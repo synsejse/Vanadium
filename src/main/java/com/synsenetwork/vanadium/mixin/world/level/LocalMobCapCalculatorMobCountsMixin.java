@@ -13,7 +13,11 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** Replaces per-player mob-cap counts with an atomic array so local cap checks and spawns never lock or box. */
+/**
+ * Replaces per-player mob-cap counts with an atomic array so local cap checks and spawns never lock or box.
+ * Vanilla's {@code canSpawn} reads it through {@code getOrDefault}; {@code add} is replaced because vanilla's
+ * {@code computeInt} is a read and a write with a boxed count between them.
+ */
 @Mixin(LocalMobCapCalculator.MobCounts.class)
 public abstract class LocalMobCapCalculatorMobCountsMixin {
     @Shadow @Final @Mutable private Object2IntMap<MobCategory> counts;
@@ -30,14 +34,5 @@ public abstract class LocalMobCapCalculatorMobCountsMixin {
     @Overwrite
     public void add(MobCategory category) {
         ((ConcurrentMobCategoryCounts) this.counts).increment(category);
-    }
-
-    /**
-     * @author Vanadium
-     * @reason Lock-free atomic cap check.
-     */
-    @Overwrite
-    public boolean canSpawn(MobCategory category) {
-        return ((ConcurrentMobCategoryCounts) this.counts).getCount(category) < category.getMaxInstancesPerChunk();
     }
 }

@@ -23,6 +23,7 @@ import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
@@ -33,7 +34,6 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  */
 @Mixin(NaturalSpawner.SpawnState.class)
 public abstract class NaturalSpawnerSpawnStateMixin implements SpawnStateAccess {
-    @Shadow @Final private int spawnableChunkCount;
     @Shadow @Final private Object2IntOpenHashMap<MobCategory> mobCategoryCounts;
     @Shadow @Final private PotentialCalculator spawnPotential;
     @Shadow @Final private LocalMobCapCalculator localMobCapCalculator;
@@ -59,14 +59,12 @@ public abstract class NaturalSpawnerSpawnStateMixin implements SpawnStateAccess 
         }
     }
 
-    /**
-     * @author Vanadium
-     * @reason Lock-free global category cap check.
-     */
-    @Overwrite
-    private boolean canSpawnForCategoryGlobal(MobCategory category) {
-        int limit = category.getMaxInstancesPerChunk() * this.spawnableChunkCount / NaturalSpawner.MAGIC_NUMBER;
-        return this.vanadium$categoryCounts.get(category.ordinal()) < limit;
+    /** The global category cap check reads the atomic counter instead of the map {@code afterSpawn} writes. */
+    @Redirect(
+            method = "canSpawnForCategoryGlobal",
+            at = @At(value = "INVOKE", target = "Lit/unimi/dsi/fastutil/objects/Object2IntOpenHashMap;getInt(Ljava/lang/Object;)I", remap = false))
+    private int vanadium$globalCategoryCount(Object2IntOpenHashMap<MobCategory> counts, Object category) {
+        return this.vanadium$categoryCounts.get(((MobCategory) category).ordinal());
     }
 
     /**

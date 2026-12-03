@@ -1,21 +1,17 @@
 package com.synsenetwork.vanadium.mixin.world.level.pathfinder;
 
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.synsenetwork.vanadium.navigation.NodePoolAccess;
 import com.synsenetwork.vanadium.navigation.PathfindingFastPath;
-import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
 import net.minecraft.world.level.pathfinder.Node;
 import net.minecraft.world.level.pathfinder.NodeEvaluator;
 import org.jetbrains.annotations.Nullable;
-import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.Overwrite;
-import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 
 @Mixin(NodeEvaluator.class)
 public abstract class NodeEvaluatorMixin implements NodePoolAccess {
-    @Shadow @Final protected Int2ObjectMap<Node> nodes;
-
     @Unique
     private @Nullable PathfindingFastPath.WalkScratch vanadium$nodeScratch;
 
@@ -39,22 +35,15 @@ public abstract class NodeEvaluatorMixin implements NodePoolAccess {
     }
 
     /**
-     * @author Vanadium
-     * @reason Use the per-thread generation-stamped node table and pool during {@code PathFinder.findPath} (when debug
-     *         capture is off), and avoid {@code computeIfAbsent} lambda allocation on the unpooled fallback path.
+     * Nodes come from the per-thread generation-stamped table and pool while {@code PathFinder.findPath} has one open
+     * (its fast search), and from vanilla's map otherwise.
      */
-    @Overwrite
-    protected Node getNode(int x, int y, int z) {
+    @WrapMethod(method = "getNode(III)Lnet/minecraft/world/level/pathfinder/Node;")
+    private Node vanadium$getNode(int x, int y, int z, Operation<Node> original) {
         PathfindingFastPath.WalkScratch scratch = this.vanadium$nodeScratch;
-        if (scratch != null) {
-            return scratch.getOrCreateNode(x, y, z);
+        if (scratch == null) {
+            return original.call(x, y, z);
         }
-        int hash = Node.createHash(x, y, z);
-        Node node = this.nodes.get(hash);
-        if (node == null) {
-            node = new Node(x, y, z);
-            this.nodes.put(hash, node);
-        }
-        return node;
+        return scratch.getOrCreateNode(x, y, z);
     }
 }

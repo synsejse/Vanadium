@@ -1,16 +1,12 @@
 package com.synsenetwork.vanadium.integration
 
 import net.minecraft.core.BlockPos
-import net.minecraft.core.Direction
 import net.minecraft.server.level.ServerLevel
-import net.minecraft.util.Mth
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.entity.EntitySpawnReason
 import net.minecraft.world.entity.EntityType
 import net.minecraft.world.entity.EntityTypes
 import net.minecraft.world.entity.InsideBlockEffectApplier
-import net.minecraft.world.entity.LivingEntity
-import net.minecraft.world.level.BlockGetter
 import net.minecraft.world.level.ClipContext
 import net.minecraft.world.level.block.Block
 import net.minecraft.world.level.block.Blocks
@@ -18,17 +14,13 @@ import net.minecraft.world.level.block.SlabBlock
 import net.minecraft.world.level.block.state.BlockState
 import net.minecraft.world.level.block.state.properties.SlabType
 import net.minecraft.world.level.pathfinder.WalkNodeEvaluator
-import net.minecraft.world.phys.AABB
-import net.minecraft.world.phys.HitResult
 import net.minecraft.world.phys.Vec3
-import net.minecraft.world.phys.shapes.BooleanOp
-import net.minecraft.world.phys.shapes.Shapes
-import it.unimi.dsi.fastutil.longs.LongOpenHashSet
 import kotlin.random.Random
 
 /**
- * Differential parity checks for entity hot-path mixins: `Entity.isInWall`, `Entity.checkInsideBlocks`,
- * and the packed path-type cache against uncached lookups across a block change.
+ * Differential parity checks for entity hot-path mixins: `Entity.isInWall`, `Entity.checkInsideBlocks` and
+ * `LivingEntity.hasLineOfSight` against vanilla's own methods ([withVanillaPaths]), and the packed path-type cache
+ * against uncached lookups across a block change.
  */
 internal object EntityHotPathChecks {
     private const val CHUNK_X = 40
@@ -82,7 +74,7 @@ internal object EntityHotPathChecks {
                 val eyeY = if (sample % 3 == 0) ORIGIN.y + random.nextInt(0, 3) * 0.5 else ORIGIN.y - 0.25 + random.nextDouble() * 1.5
                 entity.setPos(coordinate(ORIGIN.x), eyeY - entity.eyeHeight, coordinate(ORIGIN.z))
                 entity.noPhysics = sample == 11
-                val expected = vanillaIsInWall(entity)
+                val expected = withVanillaPaths { entity.isInWall() }
                 check(entity.isInWall() == expected) {
                     "isInWall ${entity.type} at ${entity.position()} (eye ${entity.eyeY}, noPhysics ${entity.noPhysics}) " +
                         "was ${!expected}, vanilla $expected"
@@ -93,19 +85,6 @@ internal object EntityHotPathChecks {
         }
         check(inWall in 1 until cases, "isInWall fixtures need both outcomes: $inWall of $cases")
         return inWall
-    }
-
-    /** Vanilla 26.3 `Entity.isInWall`. */
-    private fun vanillaIsInWall(entity: Entity): Boolean {
-        if (entity.noPhysics) return false
-        val level = entity.level()
-        val checkWidth = entity.bbWidth * 0.8f
-        val eyeBb = AABB.ofSize(entity.eyePosition, checkWidth.toDouble(), 1.0E-6, checkWidth.toDouble())
-        return BlockPos.betweenClosedStream(eyeBb).anyMatch { pos ->
-            val state = level.getBlockState(pos)
-            !state.isAir && state.isSuffocating(level, pos) &&
-                Shapes.joinIsNotEmpty(state.getCollisionShape(level, pos).move(pos), Shapes.create(eyeBb), BooleanOp.AND)
-        }
     }
 
     private fun checkInsideBlocksParity(level: ServerLevel): Int {
@@ -183,7 +162,7 @@ internal object EntityHotPathChecks {
                     val actualCollector = InsideBlockEffectApplier.StepBasedCollector()
                     val expectedCollector = InsideBlockEffectApplier.StepBasedCollector()
                     checkMethod.invoke(actualEnt, listOf(movement), actualCollector)
-                    vanillaCheckInsideBlocks(expectedEnt, listOf(movement), expectedCollector)
+                    withVanillaPaths { checkMethod.invoke(expectedEnt, listOf(movement), expectedCollector) }
 
                     actualCollector.applyAndClear(actualEnt)
                     expectedCollector.applyAndClear(expectedEnt)
@@ -213,75 +192,6 @@ internal object EntityHotPathChecks {
         }
         check(hitEffects > 0, "checkInsideBlocks fixture never triggered an inside-block effect across $cases cases")
         return hitEffects
-    }
-
-    /** Unmodified vanilla 26.3 `Entity.checkInsideBlocks` oracle for differential parity checks. */
-    private fun vanillaCheckInsideBlocks(
-        entity: Entity,
-        movements: List<Entity.Movement>,
-        collector: InsideBlockEffectApplier.StepBasedCollector,
-    ) {
-        val visited = LongOpenHashSet()
-        for (movement in movements) {
-            var from = movement.from()
-            val delta = movement.to().subtract(movement.from())
-            var maxSteps = 16
-            if (movement.axisDependentOriginalMovement().isPresent && delta.lengthSqr() > 0.0) {
-                for (axis in Direction.axisStepOrder(movement.axisDependentOriginalMovement().get())) {
-                    val axisDelta = delta.get(axis)
-                    if (axisDelta != 0.0) {
-                        val next = from.relative(axis.positive, axisDelta)
-                        maxSteps -= vanillaCheckInsideSegment(entity, from, next, collector, visited, maxSteps)
-                        from = next
-                    }
-                }
-            } else {
-                maxSteps -= vanillaCheckInsideSegment(entity, movement.from(), movement.to(), collector, visited, 16)
-            }
-            if (maxSteps <= 0) {
-                vanillaCheckInsideSegment(entity, movement.to(), movement.to(), collector, visited, 1)
-            }
-        }
-        visited.clear()
-    }
-
-    private fun vanillaCheckInsideSegment(
-        entity: Entity,
-        from: Vec3,
-        to: Vec3,
-        collector: InsideBlockEffectApplier.StepBasedCollector,
-        visitedBlocks: LongOpenHashSet,
-        maxSteps: Int,
-    ): Int {
-        val box = entity.makeBoundingBox(to).deflate(1.0E-5f.toDouble())
-        val movedFar = from.distanceToSqr(to) > Mth.square(0.9999900000002526)
-        val level = entity.level()
-        var lastStep = 0
-        BlockGetter.forEachBlockIntersectedBetween(from, to, box) { pos, step ->
-            if (!entity.isAlive || step >= maxSteps) return@forEachBlockIntersectedBetween false
-            lastStep = step
-            val state = level.getBlockState(pos)
-            if (state.isAir) return@forEachBlockIntersectedBetween true
-            val shape = state.getEntityInsideCollisionShape(level, pos, entity)
-            val hitBlock = shape === Shapes.block() ||
-                entity.collidedWithShapeMovingFrom(from, to, shape.move(Vec3(pos)).toAabbs())
-            val hitFluid = entity.collidedWithFluid(state.fluidState, pos, from, to)
-            if ((!hitBlock && !hitFluid) || !visitedBlocks.add(pos.asLong())) {
-                return@forEachBlockIntersectedBetween true
-            }
-            if (hitBlock) {
-                val far = movedFar || box.intersects(pos)
-                collector.advanceStep(step)
-                state.entityInside(level, pos, entity, collector, far)
-                entity.onInsideBlock(state)
-            }
-            if (hitFluid) {
-                collector.advanceStep(step)
-                state.fluidState.entityInside(level, pos, entity, collector)
-            }
-            true
-        }
-        return lastStep + 1
     }
 
     private fun checkHasLineOfSightParity(level: ServerLevel): Int {
@@ -341,7 +251,7 @@ internal object EntityHotPathChecks {
 
                 val bMode = blockModes[sample % blockModes.size]
                 val fMode = fluidModes[(sample / blockModes.size) % fluidModes.size]
-                val expected = vanillaHasLineOfSight(viewer, target, bMode, fMode, ty)
+                val expected = withVanillaPaths { viewer.hasLineOfSight(target, bMode, fMode, ty) }
                 val actual = viewer.hasLineOfSight(target, bMode, fMode, ty)
                 check(actual == expected) {
                     "hasLineOfSight mismatch round=$round sample=$sample block=$bMode fluid=$fMode " +
@@ -352,21 +262,6 @@ internal object EntityHotPathChecks {
         }
         check(clear > 50 && blocked > 50, "hasLineOfSight fixtures need both clear ($clear) and blocked ($blocked) outcomes")
         return clear
-    }
-
-    /** Vanilla 26.3 `LivingEntity.hasLineOfSight`. */
-    private fun vanillaHasLineOfSight(
-        viewer: LivingEntity,
-        target: Entity,
-        block: ClipContext.Block,
-        fluid: ClipContext.Fluid,
-        targetY: Double,
-    ): Boolean {
-        if (target.level() !== viewer.level()) return false
-        val from = Vec3(viewer.x, viewer.eyeY, viewer.z)
-        val to = Vec3(target.x, targetY, target.z)
-        if (to.distanceTo(from) > 128.0) return false
-        return viewer.level().clip(ClipContext(from, to, block, fluid, viewer)).type == HitResult.Type.MISS
     }
 
     private fun checkPathTypeCache(level: ServerLevel) {

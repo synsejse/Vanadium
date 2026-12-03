@@ -1,5 +1,7 @@
 package com.synsenetwork.vanadium.mixin.util;
 
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
@@ -67,17 +69,11 @@ public abstract class ClassInstanceMultiMapMixin<T> implements ClassGroupFiltera
         this.vanadium$groupViews = new ConcurrentHashMap<>();
     }
 
-    /**
-     * @author Vanadium
-     * @reason Serialized with class-list creation.
-     */
-    @Overwrite
-    public boolean add(T instance) {
+    /** Vanilla's add to every matching class list, serialized with class-list creation, then Lithium's groups. */
+    @WrapMethod(method = "add")
+    private boolean vanadium$add(T instance, Operation<Boolean> original) {
         synchronized (this) {
-            boolean success = false;
-            for (Map.Entry<Class<?>, List<T>> entry : byClass.entrySet()) {
-                if (entry.getKey().isInstance(instance)) success |= entry.getValue().add(instance);
-            }
+            boolean success = original.call(instance);
             if (!vanadium$groups.isEmpty()) {
                 for (Map.Entry<EntityClassGroup, List<T>> entry : vanadium$groups.entrySet()) {
                     if (entry.getKey().contains((Entity) instance)) entry.getValue().add(instance);
@@ -87,17 +83,11 @@ public abstract class ClassInstanceMultiMapMixin<T> implements ClassGroupFiltera
         }
     }
 
-    /**
-     * @author Vanadium
-     * @reason Serialized with class-list creation.
-     */
-    @Overwrite
-    public boolean remove(Object object) {
+    /** As {@link #vanadium$add}, for removal. */
+    @WrapMethod(method = "remove")
+    private boolean vanadium$remove(Object object, Operation<Boolean> original) {
         synchronized (this) {
-            boolean success = false;
-            for (Map.Entry<Class<?>, List<T>> entry : byClass.entrySet()) {
-                if (entry.getKey().isInstance(object)) success |= entry.getValue().remove(object);
-            }
+            boolean success = original.call(object);
             if (!vanadium$groups.isEmpty()) {
                 for (List<T> members : vanadium$groups.values()) members.remove(object);
             }

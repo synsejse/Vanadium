@@ -1,5 +1,7 @@
 package com.synsenetwork.vanadium.mixin.server.level;
 
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.synsenetwork.vanadium.collections.ConcurrentLongByteMap;
 import it.unimi.dsi.fastutil.longs.Long2ByteMap;
 import net.minecraft.server.level.ChunkTracker;
@@ -7,7 +9,6 @@ import net.minecraft.server.level.DistanceManager;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Mutable;
-import org.spongepowered.asm.mixin.Overwrite;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -40,14 +41,13 @@ public abstract class FixedPlayerDistanceChunkTrackerMixin extends ChunkTracker 
     }
 
     /**
-     * @author Vanadium
-     * @reason Avoid entering {@code DynamicGraphMinFixedPoint}'s synchronized {@code runUpdates} on every
-     *         concurrent {@code hasPlayersNearby} lookup when no player-distance updates are pending.
+     * Skips {@code DynamicGraphMinFixedPoint}'s synchronized {@code runUpdates} on every concurrent
+     * {@code hasPlayersNearby} lookup while no player-distance updates are pending.
      */
-    @Overwrite
-    public void runAllUpdates() {
+    @WrapMethod(method = "runAllUpdates")
+    private void vanadium$runAllUpdates(Operation<Void> original) {
         if (this.hasWork()) {
-            this.runUpdates(Integer.MAX_VALUE);
+            original.call();
         }
     }
 }

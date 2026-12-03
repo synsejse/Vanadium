@@ -30,8 +30,10 @@ the jar from `build/libs/` in `mods/` together with
 Each build is tested with the C2ME and Lithium versions it pins.
 
 Other mods that rewrite ticking (Async, DimThread, MCMT, Moonrise, ServerCore, VMP) are incompatible.
-Content mods are untested: test your modpack, and move a mod's entities or block entities to the
-server thread with the [serial type rules](docs/src/content/docs/configuration.mdx#serial-type-rules) if it misbehaves.
+Content mods are untested: test your modpack. If a mod misbehaves, move its entities or block entities to the
+server thread with the [serial type rules](docs/src/content/docs/configuration.mdx#serial-type-rules), or turn
+[`fastPaths`](docs/src/content/docs/configuration.mdx#fast-paths) off to run vanilla's own pathfinding and
+block-contact code.
 
 Settings live in `config/vanadium.toml`. `/vanadium status` shows them, `/vanadium reload` applies
 changes, and `/vanadium benchmark` measures your server's headroom.

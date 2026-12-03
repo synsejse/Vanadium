@@ -23,8 +23,6 @@ class ConcurrentMobCategoryCounts : AbstractObject2IntMap<MobCategory>() {
 
     fun increment(category: MobCategory): Int = counts.incrementAndGet(category.ordinal)
 
-    fun getCount(category: MobCategory): Int = counts.get(category.ordinal)
-
     override fun getInt(key: Any?): Int {
         val category = key as? MobCategory ?: return defRetValue
         val count = counts.get(category.ordinal)

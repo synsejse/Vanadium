@@ -26,7 +26,7 @@ class ConcurrentMobCategoryCountsTest {
         assertEquals(1, counts.increment(MobCategory.CREATURE))
         assertEquals(2, counts.size)
         assertTrue(counts.containsKey(MobCategory.MONSTER))
-        assertEquals(2, counts.getCount(MobCategory.MONSTER))
+        assertEquals(2, counts.getInt(MobCategory.MONSTER))
         assertEquals(1, counts.getInt(MobCategory.CREATURE))
 
         counts.mergeInt(MobCategory.MONSTER, 5, Int::plus)
@@ -60,8 +60,8 @@ class ConcurrentMobCategoryCountsTest {
         }
         pool.shutdown()
         assertTrue(pool.awaitTermination(30, TimeUnit.SECONDS))
-        assertEquals(threads * perThread, counts.getCount(MobCategory.MONSTER))
-        assertEquals(threads * perThread * 2, counts.getCount(MobCategory.CREATURE))
+        assertEquals(threads * perThread, counts.getInt(MobCategory.MONSTER))
+        assertEquals(threads * perThread * 2, counts.getInt(MobCategory.CREATURE))
     }
 
     @Test

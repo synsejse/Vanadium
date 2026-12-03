@@ -1,5 +1,7 @@
 package com.synsenetwork.vanadium.mixin.world.level.levelgen;
 
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import java.util.concurrent.atomic.AtomicLong;
 import net.minecraft.world.level.levelgen.LegacyRandomSource;
 import net.minecraft.world.level.levelgen.MarsagliaPolarGaussian;
@@ -46,14 +48,11 @@ public abstract class LegacyRandomSourceMixin {
         return (int) (next >>> (48 - bits));
     }
 
-    /**
-     * @author Vanadium
-     * @reason Guard {@link MarsagliaPolarGaussian}'s cached pair without synchronizing {@link #next(int)}.
-     */
-    @Overwrite
-    public double nextGaussian() {
+    /** Guards {@link MarsagliaPolarGaussian}'s cached pair without synchronizing {@link #next(int)}. */
+    @WrapMethod(method = "nextGaussian")
+    private double vanadium$nextGaussian(Operation<Double> original) {
         synchronized (this.gaussianSource) {
-            return this.gaussianSource.nextGaussian();
+            return original.call();
         }
     }
 }
