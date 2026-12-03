@@ -8,6 +8,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.block.state.BlockState;
 import com.synsenetwork.vanadium.concurrent.PerThreadRandomSource;
 import com.synsenetwork.vanadium.stage.BlockEntityStage;
+import com.synsenetwork.vanadium.stage.ParallelDimensions;
 import com.synsenetwork.vanadium.tick.Stage;
 import java.util.List;
 import net.minecraft.server.level.ServerLevel;
@@ -80,7 +81,9 @@ public abstract class LevelMixin {
 
     @Inject(method = "tickBlockEntities", at = @At(value = "FIELD", target = "Lnet/minecraft/world/level/Level;tickingBlockEntities:Z", opcode = Opcodes.PUTFIELD, ordinal = 1))
     private void finishBlockEntityTicks(CallbackInfo ci) {
-        if (vanadium$blockEntityStage != null) Vanadium.scheduler.run(Stage.BLOCK_ENTITY);
+        if (vanadium$blockEntityStage != null && !ParallelDimensions.deferBlockEntityRun) {
+            Vanadium.scheduler.run(Stage.BLOCK_ENTITY);
+        }
     }
 
     @Redirect(method = "tickBlockEntities", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/level/block/entity/TickingBlockEntity;tick()V"))

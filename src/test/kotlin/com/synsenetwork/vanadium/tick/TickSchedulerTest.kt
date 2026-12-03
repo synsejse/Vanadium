@@ -3,6 +3,7 @@ package com.synsenetwork.vanadium.tick
 import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.CyclicBarrier
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.Test
@@ -352,6 +353,47 @@ class TickSchedulerTest {
             }
             scheduler.run(Stage.SCHEDULED_TICK)
             assertEquals(2, twoThreads.size, "two isolated cliques should involve only 2 threads, not all 8")
+        }
+    }
+
+    @Test
+    fun multiDimensionRegionWaveRunsDimensionsConcurrentlyWhileKeepingPerDimensionIsolation() {
+        WorkerPool(4).use { pool ->
+            val scheduler = TickScheduler(pool, 2, participantCostNanos = 0.0)
+            val dims = listOf("minecraft:overworld", "minecraft:the_nether")
+            val bothRunning = CyclicBarrier(2)
+            val activeInDim = Array(2) { AtomicInteger() }
+            val intraDimOverlap = AtomicInteger()
+            val executed = AtomicInteger()
+
+            // Identical chunk coordinates (0,0) in two different dimensions must run concurrently,
+            // while adjacent chunks (0,0) and (1,0) within the same dimension must never overlap.
+            for (d in dims.indices) {
+                scheduler.setActiveDimension(dims[d])
+                scheduler.begin(Stage.BLOCK_ENTITY)
+                scheduler.enqueue(Stage.BLOCK_ENTITY, 0, 0, {
+                    if (activeInDim[d].getAndIncrement() > 0) intraDimOverlap.incrementAndGet()
+                    try {
+                        bothRunning.await(5, TimeUnit.SECONDS)
+                        executed.incrementAndGet()
+                    } finally {
+                        activeInDim[d].decrementAndGet()
+                    }
+                }, null)
+                scheduler.enqueue(Stage.BLOCK_ENTITY, 1, 0, {
+                    if (activeInDim[d].getAndIncrement() > 0) intraDimOverlap.incrementAndGet()
+                    try {
+                        Thread.onSpinWait()
+                        executed.incrementAndGet()
+                    } finally {
+                        activeInDim[d].decrementAndGet()
+                    }
+                }, null)
+            }
+
+            scheduler.runMulti(Stage.BLOCK_ENTITY, dims)
+            assertEquals(4, executed.get(), "every task across both dimensions must run")
+            assertEquals(0, intraDimOverlap.get(), "conflicting chunks within one dimension overlapped")
         }
     }
 }

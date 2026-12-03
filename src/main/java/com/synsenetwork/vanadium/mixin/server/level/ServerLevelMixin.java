@@ -7,12 +7,15 @@ import com.synsenetwork.vanadium.Vanadium;
 import com.synsenetwork.vanadium.chunk.ParallelChunkCache;
 import com.synsenetwork.vanadium.navigation.NavigationAccess;
 import com.synsenetwork.vanadium.navigation.NavigationIndex;
+import com.synsenetwork.vanadium.stage.DimensionTickAccess;
 import com.synsenetwork.vanadium.stage.EntityStage;
 import com.synsenetwork.vanadium.stage.EntityTickAccess;
 import com.synsenetwork.vanadium.stage.ScheduledTickStage;
 import com.synsenetwork.vanadium.tick.Stage;
 import it.unimi.dsi.fastutil.objects.ObjectLinkedOpenHashSet;
 import java.util.Iterator;
+import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.Executor;
 import java.util.function.BiConsumer;
@@ -21,10 +24,21 @@ import java.util.function.Consumer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
 import net.minecraft.core.QuartPos;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerChunkCache;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.players.SleepStatus;
+import net.minecraft.util.debug.DebugSubscriptions;
+import net.minecraft.util.debug.LevelDebugSynchronizers;
+import net.minecraft.util.profiling.Profiler;
+import net.minecraft.util.profiling.ProfilerFiller;
+import net.minecraft.world.TickRateManager;
+import net.minecraft.world.clock.ClockTimeMarkers;
+import net.minecraft.world.clock.WorldClock;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.raid.Raids;
 import net.minecraft.world.level.BlockEventData;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.block.Block;
@@ -33,10 +47,14 @@ import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.chunk.ChunkGenerator;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
+import net.minecraft.world.level.dimension.end.EnderDragonFight;
 import net.minecraft.world.level.entity.ChunkStatusUpdateListener;
 import net.minecraft.world.level.entity.EntityTickList;
+import net.minecraft.world.level.entity.PersistentEntitySectionManager;
+import net.minecraft.world.level.gamerules.GameRules;
 import net.minecraft.world.level.levelgen.structure.BoundingBox;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplateManager;
+import net.minecraft.world.level.material.Fluid;
 import net.minecraft.world.level.storage.LevelStorageSource;
 import net.minecraft.world.ticks.LevelTicks;
 import org.objectweb.asm.Opcodes;
@@ -50,7 +68,7 @@ import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(ServerLevel.class)
-public abstract class ServerLevelMixin implements NavigationAccess, EntityTickAccess {
+public abstract class ServerLevelMixin implements NavigationAccess, EntityTickAccess, DimensionTickAccess {
 
     @Shadow
     @Final
@@ -64,6 +82,88 @@ public abstract class ServerLevelMixin implements NavigationAccess, EntityTickAc
     @Shadow
     @Final
     private EntityTickList entityTickList;
+
+    @Shadow
+    private boolean handlingTick;
+
+    @Shadow
+    @Final
+    private SleepStatus sleepStatus;
+
+    @Shadow
+    @Final
+    private List<ServerPlayer> players;
+
+    @Shadow
+    @Final
+    private MinecraftServer server;
+
+    @Shadow
+    @Final
+    private LevelTicks<Block> blockTicks;
+
+    @Shadow
+    @Final
+    private LevelTicks<Fluid> fluidTicks;
+
+    @Shadow
+    @Final
+    protected Raids raids;
+
+    @Shadow
+    @Final
+    private ServerChunkCache chunkSource;
+
+    @Shadow
+    private int emptyTime;
+
+    @Shadow
+    private EnderDragonFight dragonFight;
+
+    @Shadow
+    @Final
+    private PersistentEntitySectionManager<Entity> entityManager;
+
+    @Shadow
+    @Final
+    private LevelDebugSynchronizers debugSynchronizers;
+
+    @Shadow
+    private void advanceWeatherCycle() {
+        throw new AssertionError();
+    }
+
+    @Shadow
+    private void wakeUpAllPlayers() {
+        throw new AssertionError();
+    }
+
+    @Shadow
+    public abstract void resetWeatherCycle();
+
+    @Shadow
+    protected abstract void tickTime();
+
+    @Shadow
+    private void tickBlock(BlockPos pos, Block block) {
+        throw new AssertionError();
+    }
+
+    @Shadow
+    private void tickFluid(BlockPos pos, Fluid fluid) {
+        throw new AssertionError();
+    }
+
+    @Shadow
+    private void runBlockEvents() {
+        throw new AssertionError();
+    }
+
+    @Shadow
+    public abstract void resetEmptyTime();
+
+    @Shadow
+    public abstract void tickNonPassenger(Entity entity);
 
     @Inject(method = "<init>", at = @At("RETURN"))
     private void initializeNavigations(CallbackInfo ci) {
@@ -164,5 +264,134 @@ public abstract class ServerLevelMixin implements NavigationAccess, EntityTickAc
         ChunkAccess chunk = source.getChunk(chunkX, chunkZ, ChunkStatus.BIOMES, false);
         return chunk != null ? chunk.getNoiseBiome(quartX, quartY, quartZ)
                 : ((ServerLevel) (Object) this).getUncachedNoiseBiome(quartX, quartY, quartZ);
+    }
+
+    @Override
+    public boolean vanadium$isActiveForParallelTick() {
+        return this.emptyTime < 300 || this.chunkSource.hasActiveTickets() || !this.players.isEmpty();
+    }
+
+    @Override
+    public void vanadium$tickPreScheduled() {
+        ServerLevel self = (ServerLevel) (Object) this;
+        ProfilerFiller profiler = Profiler.get();
+        this.handlingTick = true;
+        self.environmentAttributes().invalidateTickCache();
+        profiler.push("world border");
+        self.getWorldBorder().tick();
+        profiler.popPush("weather");
+        this.advanceWeatherCycle();
+        profiler.pop();
+        int sleepPercentage = self.getGameRules().get(GameRules.PLAYERS_SLEEPING_PERCENTAGE);
+        if (this.sleepStatus.areEnoughSleeping(sleepPercentage)
+                && this.sleepStatus.areEnoughDeepSleeping(sleepPercentage, this.players)) {
+            Optional<Holder<WorldClock>> clock = self.dimensionType().defaultClock();
+            if (self.getGameRules().get(GameRules.ADVANCE_TIME) && clock.isPresent()) {
+                this.server.clockManager().moveToTimeMarker(clock.get(), ClockTimeMarkers.WAKE_UP_FROM_SLEEP);
+            }
+            this.wakeUpAllPlayers();
+            if (self.getGameRules().get(GameRules.ADVANCE_WEATHER) && self.isRaining()) {
+                this.resetWeatherCycle();
+            }
+        }
+        self.updateSkyBrightness();
+        this.tickTime();
+    }
+
+    @Override
+    public void vanadium$tickScheduledSerial() {
+        ServerLevel self = (ServerLevel) (Object) this;
+        if (self.isDebug()) return;
+        long gameTime = self.getGameTime();
+        this.blockTicks.tick(gameTime, 65536, this::tickBlock);
+        this.fluidTicks.tick(gameTime, 65536, this::tickFluid);
+    }
+
+    @Override
+    public boolean vanadium$tickChunksAndEvents(BooleanSupplier shouldKeepTicking) {
+        ServerLevel self = (ServerLevel) (Object) this;
+        ProfilerFiller profiler = Profiler.get();
+        profiler.push("raid");
+        this.raids.tick(self);
+        profiler.popPush("chunkSource");
+        this.chunkSource.tick(shouldKeepTicking, true);
+        profiler.popPush("blockEvents");
+        this.runBlockEvents();
+        this.handlingTick = false;
+        profiler.pop();
+        if (this.chunkSource.hasActiveTickets()) {
+            this.resetEmptyTime();
+        }
+        this.emptyTime++;
+        boolean tickEntities = this.emptyTime < 300;
+        if (tickEntities && this.dragonFight != null) {
+            profiler.push("dragonFight");
+            this.dragonFight.tick();
+            profiler.pop();
+        }
+        return tickEntities;
+    }
+
+    @Override
+    public Consumer<Entity> vanadium$entityTickConsumer() {
+        ServerLevel self = (ServerLevel) (Object) this;
+        TickRateManager tickRateManager = self.tickRateManager();
+        ProfilerFiller profiler = Profiler.get();
+        return entity -> {
+            if (entity.isRemoved() || tickRateManager.isEntityFrozen(entity)) return;
+            profiler.push("checkDespawn");
+            entity.checkDespawn();
+            profiler.pop();
+            if (!(entity instanceof ServerPlayer)
+                    && !this.chunkSource.chunkMap.getDistanceManager().inEntityTickingRange(entity.chunkPosition().pack())) {
+                return;
+            }
+            Entity vehicle = entity.getVehicle();
+            if (vehicle != null) {
+                if (!vehicle.isRemoved() && vehicle.hasPassenger(entity)) return;
+                entity.stopRiding();
+            }
+            profiler.push("tick");
+            self.guardEntityTick(this::tickNonPassenger, entity);
+            profiler.pop();
+        };
+    }
+
+    @Override
+    public void vanadium$tickPostBlockEntities() {
+        ServerLevel self = (ServerLevel) (Object) this;
+        ProfilerFiller profiler = Profiler.get();
+        profiler.push("entityManagement");
+        this.entityManager.tick();
+        profiler.popPush("debugSynchronizers");
+        if (this.debugSynchronizers.hasAnySubscriberFor(DebugSubscriptions.NEIGHBOR_UPDATES)) {
+            self.neighborUpdater.setDebugListener(pos ->
+                    this.debugSynchronizers.broadcastEventToTracking(pos, DebugSubscriptions.NEIGHBOR_UPDATES, pos));
+        } else {
+            self.neighborUpdater.setDebugListener(null);
+        }
+        this.debugSynchronizers.tick(this.server.debugSubscribers());
+        profiler.pop();
+        this.chunkSource.randomState().garbageCollect();
+    }
+
+    @Override
+    public LevelTicks<Block> vanadium$blockTicks() {
+        return this.blockTicks;
+    }
+
+    @Override
+    public LevelTicks<Fluid> vanadium$fluidTicks() {
+        return this.fluidTicks;
+    }
+
+    @Override
+    public BiConsumer<BlockPos, Block> vanadium$blockTicker() {
+        return this::tickBlock;
+    }
+
+    @Override
+    public BiConsumer<BlockPos, Fluid> vanadium$fluidTicker() {
+        return this::tickFluid;
     }
 }

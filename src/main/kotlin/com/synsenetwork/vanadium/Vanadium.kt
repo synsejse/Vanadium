@@ -63,7 +63,9 @@ object Vanadium : ModInitializer {
             scheduler.setDimension(level.dimension().identifier().toString())
             if (config.enabled) (level as NavigationAccess).`vanadium$navigations`().refresh()
         }
-        ServerTickEvents.END_LEVEL_TICK.register { scheduler.finishWorld() }
+        ServerTickEvents.END_LEVEL_TICK.register { level ->
+            scheduler.finishWorld(level.dimension().identifier().toString())
+        }
         ServerTickEvents.END_SERVER_TICK.register(::onTickEnd)
         ServerLifecycleEvents.SERVER_STOPPING.register { AsyncTasks.shutdown() }
         ServerLifecycleEvents.SERVER_STOPPED.register(::onServerStopped)
