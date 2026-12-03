@@ -234,37 +234,29 @@ class TickScheduler internal constructor(
         if (stage == Stage.SPAWNING && limit != null) participants = minOf(participants, limit)
         runMeasured(stage, grid.taskCount, regions.size, participants, isolation, recording) { watch, waitRecorder ->
             val start = System.nanoTime()
-            var tasks: List<Runnable> = if (watch == null) regions else watch.wrap(regions)
-            val durations = if (recording != null) LongArray(tasks.size) else null
-            if (durations != null) {
-                // Profiling only: each region records its own run time.
-                val timed = ArrayList<Runnable>(tasks.size)
-                for (index in tasks.indices) {
-                    val task = tasks[index]
-                    timed.add(Runnable {
-                        val regionStart = System.nanoTime()
-                        try {
-                            task.run()
-                        } finally {
-                            durations[index] = System.nanoTime() - regionStart
-                        }
-                    })
-                }
-                tasks = timed
-            }
+            val tasks: List<Runnable> = if (watch == null) regions else watch.wrap(regions)
+            val durations = grid.durationBuffer(tasks.size)
             var busy = -1L
             try {
                 if (regions.size == 1) {
-                    tasks[0].run()
+                    val regionStart = System.nanoTime()
+                    try {
+                        tasks[0].run()
+                    } finally {
+                        durations[0] = System.nanoTime() - regionStart
+                    }
                     return
                 }
                 if (participants == 1) {
                     var failure: Throwable? = null
                     for (i in tasks.indices) {
+                        val regionStart = System.nanoTime()
                         try {
                             tasks[i].run()
                         } catch (t: Throwable) {
                             if (failure == null) failure = t
+                        } finally {
+                            durations[i] = System.nanoTime() - regionStart
                         }
                     }
                     if (failure != null) throw RuntimeException("Vanadium worker task failed", failure)
@@ -272,17 +264,17 @@ class TickScheduler internal constructor(
                 }
                 // Heavy regions pack best by dynamic claiming; cheap ones by dataflow, which never scans.
                 val wave = if (grid.nanosPerRegion >= CLAIM_MIN_REGION_NANOS) {
-                    ClaimWave(tasks, grid.neighborStart, grid.neighbors)
+                    ClaimWave(tasks, grid.neighborStart, grid.neighbors, durations)
                 } else {
-                    DataflowWave(tasks, grid.neighborStart, grid.neighbors, grid.colours)
+                    DataflowWave(tasks, grid.neighborStart, grid.neighbors, grid.colours, durations)
                 }
                 pool.runWave(wave.participants(participants), waitRecorder)
                 busy = wave.busyNanos
                 val failure = wave.failure
                 if (failure != null) throw RuntimeException("Vanadium worker task failed", failure)
             } finally {
-                grid.recordWave(if (busy >= 0) busy else System.nanoTime() - start)
-                if (recording != null && durations != null) recording.recordRegions(stage, durations)
+                grid.recordWave(if (busy >= 0) busy else System.nanoTime() - start, durations)
+                if (recording != null) recording.recordRegions(stage, durations, regions.size)
             }
         }
     }

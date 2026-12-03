@@ -159,4 +159,29 @@ class RegionWaveTest {
             assertFalse(Thread.currentThread().isInterrupted)
         }
     }
+
+    @Test
+    fun recordsPerRegionDurations() {
+        for (claiming in listOf(false, true)) {
+            val durations = LongArray(4)
+            val work = List(4) {
+                Runnable {
+                    val until = System.nanoTime() + 50_000L
+                    while (System.nanoTime() < until) Thread.onSpinWait()
+                }
+            }
+            val start = intArrayOf(0, 1, 3, 5, 6)
+            val neighbors = intArrayOf(1, 0, 2, 1, 3, 2)
+            val colours = intArrayOf(0, 1, 0, 1)
+            WorkerPool(3).use { pool ->
+                val wave: RegionWave = if (claiming) ClaimWave(work, start, neighbors, durations)
+                else DataflowWave(work, start, neighbors, colours, durations)
+                pool.runWave(wave.participants(4))
+                assertNull(wave.failure)
+            }
+            for (i in durations.indices) {
+                assertTrue(durations[i] > 0L, "region $i duration was not recorded (claiming=$claiming)")
+            }
+        }
+    }
 }

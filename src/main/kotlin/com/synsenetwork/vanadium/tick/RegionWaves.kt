@@ -44,6 +44,7 @@ internal class ClaimWave(
     private val work: List<Runnable>,
     private val neighborStart: IntArray,
     private val neighbors: IntArray,
+    private val durations: LongArray? = null,
 ) : RegionWave {
     private val count = work.size
     private val states = AtomicIntegerArray(count * STRIDE)
@@ -136,16 +137,19 @@ internal class ClaimWave(
             sawPending = true
             if (state != PENDING || blocked(i) || !tryClaim(i)) continue
             val begin = System.nanoTime()
+            var elapsed = 0L
             try {
                 work[i].run()
             } catch (t: Throwable) {
                 firstFailure.compareAndSet(null, t)
             } finally {
+                elapsed = System.nanoTime() - begin
+                if (durations != null) durations[i] = elapsed
                 states.set(i * STRIDE, DONE)
                 val left = remaining.decrementAndGet()
                 wakeWaiters(i, left, waiters)
             }
-            return System.nanoTime() - begin
+            return elapsed
         }
         return if (sawPending) BLOCKED else NO_PENDING
     }
@@ -239,6 +243,7 @@ internal class DataflowWave(
     private val neighborStart: IntArray,
     private val neighbors: IntArray,
     private val colours: IntArray,
+    private val durations: LongArray? = null,
 ) : RegionWave {
     private val count = work.size
 
@@ -292,7 +297,9 @@ internal class DataflowWave(
             } catch (t: Throwable) {
                 firstFailure.compareAndSet(null, t)
             } finally {
-                spent += System.nanoTime() - start
+                val elapsed = System.nanoTime() - start
+                if (durations != null) durations[region] = elapsed
+                spent += elapsed
                 release(region)
             }
         }
