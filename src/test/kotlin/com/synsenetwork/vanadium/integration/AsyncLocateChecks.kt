@@ -178,6 +178,14 @@ internal object AsyncLocateChecks {
             check(savedData.centerX == expectedCenterX && savedData.centerZ == expectedCenterZ) {
                 "shared MapItemSavedData center mismatch: got (${savedData.centerX}, ${savedData.centerZ}) expected ($expectedCenterX, $expectedCenterZ)"
             }
+            // Verify off-thread prepareExplorationMap matches vanilla renderBiomePreviewMap byte-for-byte.
+            val syncProbe = ItemStack(Items.FILLED_MAP)
+            net.minecraft.world.item.MapItem.applyNewSavedData(nether, syncProbe, target.x, target.z, 2.toByte(), true, true)
+            net.minecraft.world.item.MapItem.renderBiomePreviewMap(nether, syncProbe)
+            val syncData = checkNotNull(net.minecraft.world.item.MapItem.getSavedData(syncProbe, nether))
+            check(savedData.colors.contentEquals(syncData.colors)) {
+                "off-thread biome preview colors differ from vanilla MapItem.renderBiomePreviewMap"
+            }
         }
 
         val dolphinBase = BlockPos(20, 10, 20)

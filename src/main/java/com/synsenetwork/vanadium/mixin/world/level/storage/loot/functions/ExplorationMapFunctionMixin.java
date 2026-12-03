@@ -70,8 +70,11 @@ public abstract class ExplorationMapFunctionMixin {
         AsyncTasks.locate(
                 level.getServer(),
                 "explorer map",
-                () -> level.findNearestMapStructure(this.destination, originPos, this.searchRadius, this.skipKnownStructures),
-                found -> AsyncTasks.completeExplorationMap(level, stack, mapId, found, this.zoom, this.mapDecoration));
+                () -> AsyncTasks.prepareExplorationMap(
+                        level,
+                        level.findNearestMapStructure(this.destination, originPos, this.searchRadius, this.skipKnownStructures),
+                        this.zoom),
+                prepared -> AsyncTasks.completeExplorationMap(level, stack, mapId, prepared, this.mapDecoration));
         return stack;
     }
 }

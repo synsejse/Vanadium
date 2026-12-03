@@ -196,27 +196,23 @@ object AsyncTasks {
         }
     }
 
+    /** Per-thread one-shot handoff so [prepareExplorationMap] can reuse vanilla `MapItem.renderBiomePreviewMap` off-thread. */
+    private val previewTarget = ThreadLocal<MapItemSavedData?>()
+
+    /** Prepared off-thread explorer-map payload ready to install on the server thread. */
+    class PreparedExplorationMap(val pos: BlockPos, val savedData: MapItemSavedData)
+
     /**
-     * Installs the located destination onto an explorer map's pre-allocated [mapId] back on the server thread.
-     * Updating the shared [MapId] with a fresh [MapItemSavedData] updates both the original [stack] and any copy
-     * a player already took (for example, bought from a cartographer trade) before the search finished.
+     * Runs the structure lookup AND renders the 128×128 biome preview onto a fresh [MapItemSavedData]
+     * on an [AsyncTaskThread], leaving only cheap map-data installation for the server thread.
      */
     @JvmStatic
-    fun completeExplorationMap(
+    fun prepareExplorationMap(
         level: ServerLevel,
-        stack: ItemStack,
-        mapId: MapId,
         found: BlockPos?,
         zoom: Byte,
-        mapDecoration: Holder<MapDecorationType>,
-    ) {
-        if (found == null) {
-            // Match vanilla when no structure is found: leave the uncopied stack without a map ID.
-            if (!stack.isEmpty && mapId == stack.get(DataComponents.MAP_ID)) {
-                stack.remove(DataComponents.MAP_ID)
-            }
-            return
-        }
+    ): PreparedExplorationMap? {
+        if (found == null) return null
         val fresh = MapItemSavedData.createFresh(
             found.x.toDouble(),
             found.z.toDouble(),
@@ -225,10 +221,46 @@ object AsyncTasks {
             true,
             level.dimension(),
         )
+        previewTarget.set(fresh)
+        try {
+            MapItem.renderBiomePreviewMap(level, ItemStack.EMPTY)
+        } finally {
+            previewTarget.remove()
+        }
+        return PreparedExplorationMap(found, fresh)
+    }
+
+    /** Consumed once by `MapItemMixin` inside [prepareExplorationMap]. */
+    @JvmStatic
+    fun consumePreviewTarget(): MapItemSavedData? {
+        val data = previewTarget.get() ?: return null
+        previewTarget.remove()
+        return data
+    }
+
+    /**
+     * Installs the pre-rendered [prepared] explorer map onto its pre-allocated [mapId] back on the server thread.
+     * Updating the shared [MapId] with the fresh [MapItemSavedData] updates both the original [stack] and any copy
+     * a player already took (for example, bought from a cartographer trade) before the search finished.
+     */
+    @JvmStatic
+    fun completeExplorationMap(
+        level: ServerLevel,
+        stack: ItemStack,
+        mapId: MapId,
+        prepared: PreparedExplorationMap?,
+        mapDecoration: Holder<MapDecorationType>,
+    ) {
+        if (prepared == null) {
+            // Match vanilla when no structure is found: leave the uncopied stack without a map ID.
+            if (!stack.isEmpty && mapId == stack.get(DataComponents.MAP_ID)) {
+                stack.remove(DataComponents.MAP_ID)
+            }
+            return
+        }
+        val found = prepared.pos
+        val fresh = prepared.savedData
         level.setMapData(mapId, fresh)
-        val probe = ItemStack(Items.FILLED_MAP)
-        probe.set(DataComponents.MAP_ID, mapId)
-        MapItem.renderBiomePreviewMap(level, probe)
         // Store the target icon directly in the saved data so copies that already left the original stack show it too.
         fresh.addDecoration(mapDecoration, level, "+", found.x.toDouble(), found.z.toDouble(), 180.0, null)
         if (!stack.isEmpty && mapId == stack.get(DataComponents.MAP_ID)) {
