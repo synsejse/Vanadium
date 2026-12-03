@@ -70,6 +70,10 @@ class VanadiumConfig : ConfigData {
             + "Live next tick.")
     @JvmField var fastPaths = true
 
+    @field:Comment("Run structure, biome and POI searches asynchronously (/locate, explorer maps, Eyes of Ender, and "
+            + "dolphin treasure searches) so chunk generation for locate does not stall server ticks. Live next call.")
+    @JvmField var asyncLocate = true
+
     @field:Comment("What worker threads and the server thread do between ticks. lean (default): nothing spins, the "
             + "least CPU. balanced: workers park and the server thread spins until the next tick, about one core "
             + "while the world has parallel work. hot: workers spin too; on a 72-thread Xeon VM every worker that "

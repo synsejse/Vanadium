@@ -18,7 +18,9 @@ import net.minecraft.world.level.chunk.status.ChunkStatus
 import net.minecraft.world.level.entity.ChunkStatusUpdateListener
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplateManager
 import net.minecraft.world.level.storage.LevelStorageSource
+import java.util.concurrent.CancellationException
 import java.util.concurrent.CompletableFuture
+import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 import java.util.concurrent.ForkJoinWorkerThread
@@ -83,6 +85,9 @@ class ParallelChunkCache(
         val pos = ChunkPos.pack(chunkX, chunkZ)
         val full = loadedChunks[pos]
         if (full != null) return full
+        if (AsyncLocator.isLocateThread()) {
+            return getChunkForLocate(chunkX, chunkZ, pos, requiredStatus, load)
+        }
         val worker = WorkerPool.isWorkerThread()
         var stalled: Runnable? = null
         if (worker || WorkerPool.isParallelWaveCaller()) {
@@ -118,6 +123,43 @@ class ParallelChunkCache(
     /** Under the load lock: the previous holder's full chunk was published by setLoaded before its load completed. */
     private fun getChunkUnderLoadLock(chunkX: Int, chunkZ: Int, pos: Long, status: ChunkStatus, load: Boolean): ChunkAccess? =
         loadedChunks[pos] ?: super.getChunk(chunkX, chunkZ, status, load)
+
+    /**
+     * Non-blocking chunk-status lookup for [AsyncLocator.LocateThread]: hits already-completed holders directly and
+     * otherwise schedules [getChunkFutureMainThread] on the server thread without calling `managedBlock` there.
+     * The server thread only creates the ticket/future and returns immediately; this locate thread waits interruptibly.
+     */
+    private fun getChunkForLocate(chunkX: Int, chunkZ: Int, pos: Long, requiredStatus: ChunkStatus, load: Boolean): ChunkAccess? {
+        if (AsyncLocator.isShuttingDown()) throw CancellationException("Async locate cancelled during server shutdown")
+        val holder = getVisibleChunkIfPresent(pos)
+        if (holder != null) {
+            val chunk = completed(holder, requiredStatus)
+            if (chunk != null) return chunk
+        } else if (!load) {
+            return null
+        }
+        val future = CompletableFuture.supplyAsync(
+            {
+                if (AsyncLocator.isShuttingDown()) {
+                    CompletableFuture.failedFuture(CancellationException("Async locate cancelled during server shutdown"))
+                } else {
+                    getChunkFutureMainThread(chunkX, chunkZ, requiredStatus, load)
+                }
+            },
+            mainThreadProcessor,
+        ).thenCompose { it }
+        return try {
+            val chunk = future.get().orElse(null)
+            if (chunk is ImposterProtoChunk) chunk.wrapped else chunk
+        } catch (e: InterruptedException) {
+            Thread.currentThread().interrupt()
+            throw CancellationException("Async locate interrupted").apply { initCause(e) }
+        } catch (e: ExecutionException) {
+            val cause = e.cause
+            if (cause is CancellationException) throw cause
+            throw RuntimeException("Async locate chunk load failed for ($chunkX, $chunkZ) at $requiredStatus", cause ?: e)
+        }
+    }
 
     /** Enables the short-lived spawning-wave proto-chunk structure cache; server thread, before `Stage.SPAWNING`. */
     fun beginStructureWave() {

@@ -1,0 +1,50 @@
+package com.synsenetwork.vanadium.mixin.world.item;
+
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.synsenetwork.vanadium.chunk.AsyncLocator;
+import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.tags.StructureTags;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.EnderEyeItem;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
+import org.spongepowered.asm.mixin.Mixin;
+
+@Mixin(EnderEyeItem.class)
+public abstract class EnderEyeItemMixin extends Item {
+    private EnderEyeItemMixin(Properties properties) {
+        super(properties);
+    }
+
+    @WrapMethod(method = "use")
+    private InteractionResult vanadium$useAsync(Level level, Player player, InteractionHand hand,
+            Operation<InteractionResult> original) {
+        if (!AsyncLocator.isEnabled() || !(level instanceof ServerLevel serverLevel)) {
+            return original.call(level, player, hand);
+        }
+        ItemStack stack = player.getItemInHand(hand);
+        BlockHitResult hit = getPlayerPOVHitResult(level, player, ClipContext.Fluid.NONE);
+        if (hit.getType() == HitResult.Type.BLOCK && level.getBlockState(hit.getBlockPos()).is(Blocks.END_PORTAL_FRAME)) {
+            return InteractionResult.PASS;
+        }
+        player.startUsingItem(hand);
+        if (!AsyncLocator.hasEyeOfEnderPlacements(serverLevel)) {
+            return InteractionResult.CONSUME;
+        }
+        BlockPos origin = player.blockPosition();
+        AsyncLocator.locate(
+                serverLevel.getServer(),
+                () -> serverLevel.findNearestMapStructure(StructureTags.EYE_OF_ENDER_LOCATED, origin, 100, false),
+                found -> AsyncLocator.launchEyeOfEnder(serverLevel, player, stack, found));
+        return InteractionResult.SUCCESS_SERVER;
+    }
+}
