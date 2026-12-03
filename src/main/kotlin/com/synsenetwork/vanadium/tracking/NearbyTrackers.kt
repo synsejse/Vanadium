@@ -49,6 +49,10 @@ class NearbyTrackers {
     private val moveScans = ArrayList<MoveScan>()
     private var membershipChanged = false
 
+    /** Per-slot stamp marking tasks already enqueued in the current [diffPlayers] pass. */
+    private var enqueuedStamp = IntArray(0)
+    private var enqueueStamp = 0
+
     /** Staged trackers in arrival order, with the tick they were added. */
     private val staging = Reference2LongLinkedOpenHashMap<TrackedEntity>()
     private var tick = 0L
@@ -116,7 +120,9 @@ class NearbyTrackers {
         membershipChanged = false
         ordered.clear()
         ordered.addAll(trackingTasks.values)
-        ordered.forEachIndexed { slot, task -> task.slot = slot }
+        for (slot in 0 until ordered.size) ordered[slot].slot = slot
+        // Slots shifted: zero previously written bytes so stale dirty indices never alias reassigned slots.
+        for (diff in playerDiffs.values) diff.clearActions()
         moveScans.clear()
         for (start in ordered.indices step TRACKERS_PER_JOB) {
             moveScans.add(MoveScan(start, minOf(ordered.size, start + TRACKERS_PER_JOB)))
@@ -129,8 +135,11 @@ class NearbyTrackers {
      * the area map.
      */
     private fun detectMoves() {
-        if (ordered.size < MIN_PARALLEL_TRACKERS || moveScans.size < 2) moveScans.forEach(MoveScan::run)
-        else Vanadium.scheduler.prepare(PreparationKind.TRACKING_MOVES, moveScans)
+        if (ordered.size < MIN_PARALLEL_TRACKERS || moveScans.size < 2) {
+            for (i in 0 until moveScans.size) moveScans[i].run()
+        } else {
+            Vanadium.scheduler.prepare(PreparationKind.TRACKING_MOVES, moveScans)
+        }
         // Only chunk-crossers, in slot order as before; each scan listed its own.
         for (scan in moveScans) {
             val repaints = scan.repaints
@@ -216,19 +225,42 @@ class NearbyTrackers {
             diff.tickets = tickets
             if (diff.actions.size < ordered.size) {
                 diff.actions = ByteArray(maxOf(ordered.size, diff.actions.size * 2))
+                diff.dirtySlots.clear()
             }
             diffs.add(diff)
         }
         // tick() excludes membership/index changes. Each job owns exactly one player's known set; workers
         // write separate action arrays and never invoke tracking callbacks. Slots are assigned on the
         // caller and remain stable through both preparation and tracking barriers.
-        val comparisons = diffs.sumOf { it.known.size.toLong() + it.current.size }
-        if (diffs.size < 2 || comparisons < MIN_PARALLEL_COMPARISONS) diffs.forEach(PlayerDiff::run)
-        else Vanadium.scheduler.prepare(PreparationKind.TRACKING_DIFFS, diffs)
-        for (task in ordered) {
-            if (diffs.any { it.actions[task.slot].toInt() != 0 }) {
-                task.diffs = diffs
-                enqueue(task.tracker, task)
+        var comparisons = 0L
+        for (i in 0 until diffs.size) {
+            val diff = diffs[i]
+            comparisons += diff.known.size + diff.current.size
+        }
+        if (diffs.size < 2 || comparisons < MIN_PARALLEL_COMPARISONS) {
+            for (i in 0 until diffs.size) diffs[i].run()
+        } else {
+            Vanadium.scheduler.prepare(PreparationKind.TRACKING_DIFFS, diffs)
+        }
+        if (enqueuedStamp.size < ordered.size) {
+            enqueuedStamp = IntArray(maxOf(ordered.size, enqueuedStamp.size * 2))
+        }
+        var stamp = ++enqueueStamp
+        if (stamp == 0) {
+            enqueuedStamp.fill(0)
+            stamp = 1
+            enqueueStamp = 1
+        }
+        for (i in 0 until diffs.size) {
+            val dirty = diffs[i].dirtySlots
+            for (j in 0 until dirty.size) {
+                val slot = dirty.getInt(j)
+                if (enqueuedStamp[slot] != stamp) {
+                    enqueuedStamp[slot] = stamp
+                    val task = ordered[slot]
+                    task.diffs = diffs
+                    enqueue(task.tracker, task)
+                }
             }
         }
     }
@@ -240,15 +272,25 @@ class NearbyTrackers {
         lateinit var tickets: DistanceManager
         var actions = ByteArray(0)
 
+        /** Slots with a non-zero byte in [actions] from the most recent [run], unique per player. */
+        val dirtySlots = IntArrayList()
+
+        fun clearActions() {
+            for (i in 0 until dirtySlots.size) actions[dirtySlots.getInt(i)] = 0
+            dirtySlots.clear()
+        }
+
         override fun run() {
-            actions.fill(0, 0, ordered.size)
+            clearActions()
             val iterator = known.iterator()
             while (iterator.hasNext()) {
                 val tracker = iterator.next()
                 if (tracker !in current) {
                     iterator.remove()
                     val task = checkNotNull(trackingTasks[tracker]) { "known tracker without a task" }
-                    actions[task.slot] = REMOVE.toByte()
+                    val slot = task.slot
+                    actions[slot] = REMOVE.toByte()
+                    dirtySlots.add(slot)
                 }
             }
             for (tracker in current) {
@@ -257,7 +299,11 @@ class NearbyTrackers {
                 val entity = tracker.entity
                 val send = entity.needsSync || tickets.inEntityTickingRange(entity.chunkPosition().pack())
                 val update = fresh || playerMoved || task.moved
-                if (send || update) actions[task.slot] = ((if (send) SEND else 0) or (if (update) UPDATE else 0)).toByte()
+                if (send || update) {
+                    val slot = task.slot
+                    actions[slot] = ((if (send) SEND else 0) or (if (update) UPDATE else 0)).toByte()
+                    dirtySlots.add(slot)
+                }
             }
         }
     }
