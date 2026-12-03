@@ -2,7 +2,7 @@ package com.synsenetwork.vanadium.mixin.world.entity.animal.dolphin;
 
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
-import com.synsenetwork.vanadium.chunk.AsyncLocator;
+import com.synsenetwork.vanadium.chunk.AsyncTasks;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.StructureTags;
@@ -33,7 +33,7 @@ public abstract class DolphinSwimToTreasureGoalMixin {
 
     @WrapMethod(method = "start")
     private void vanadium$startAsync(Operation<Void> original) {
-        if (!AsyncLocator.isEnabled() || !(this.dolphin.level() instanceof ServerLevel level)) {
+        if (!AsyncTasks.isLocateEnabled() || !(this.dolphin.level() instanceof ServerLevel level)) {
             this.vanadium$locating = false;
             original.call();
             return;
@@ -45,7 +45,7 @@ public abstract class DolphinSwimToTreasureGoalMixin {
         int gen = ++this.vanadium$generation;
         this.vanadium$locating = true;
         BlockPos origin = this.dolphin.blockPosition();
-        AsyncLocator.locate(
+        AsyncTasks.locate(
                 level.getServer(),
                 "dolphin treasure",
                 () -> level.findNearestMapStructure(StructureTags.DOLPHIN_LOCATED, origin, 50, false),

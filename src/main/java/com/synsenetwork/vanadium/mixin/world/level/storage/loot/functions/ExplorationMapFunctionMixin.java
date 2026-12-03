@@ -2,7 +2,7 @@ package com.synsenetwork.vanadium.mixin.world.level.storage.loot.functions;
 
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
-import com.synsenetwork.vanadium.chunk.AsyncLocator;
+import com.synsenetwork.vanadium.chunk.AsyncTasks;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
 import net.minecraft.core.HolderSet;
@@ -55,7 +55,7 @@ public abstract class ExplorationMapFunctionMixin {
 
     @WrapMethod(method = "run")
     private ItemStack vanadium$runAsync(ItemStack stack, LootContext context, Operation<ItemStack> original) {
-        if (!AsyncLocator.isEnabled()) return original.call(stack, context);
+        if (!AsyncTasks.isLocateEnabled()) return original.call(stack, context);
         if (stack.isEmpty()) return stack;
         Vec3 origin = context.getOptional(LootContextParams.ORIGIN);
         if (origin == null) return stack;
@@ -67,11 +67,11 @@ public abstract class ExplorationMapFunctionMixin {
         MapItem.applyNewSavedData(level, stack, originPos.getX(), originPos.getZ(), this.zoom, true, true);
         MapId mapId = stack.get(DataComponents.MAP_ID);
         if (mapId == null) return stack;
-        AsyncLocator.locate(
+        AsyncTasks.locate(
                 level.getServer(),
                 "explorer map",
                 () -> level.findNearestMapStructure(this.destination, originPos, this.searchRadius, this.skipKnownStructures),
-                found -> AsyncLocator.completeExplorationMap(level, stack, mapId, found, this.zoom, this.mapDecoration));
+                found -> AsyncTasks.completeExplorationMap(level, stack, mapId, found, this.zoom, this.mapDecoration));
         return stack;
     }
 }

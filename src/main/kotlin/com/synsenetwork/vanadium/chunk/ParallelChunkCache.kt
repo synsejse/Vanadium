@@ -85,8 +85,8 @@ class ParallelChunkCache(
         val pos = ChunkPos.pack(chunkX, chunkZ)
         val full = loadedChunks[pos]
         if (full != null) return full
-        if (AsyncLocator.isLocateThread()) {
-            return getChunkForLocate(chunkX, chunkZ, pos, requiredStatus, load)
+        if (AsyncTasks.isAsyncTaskThread()) {
+            return getChunkAsync(chunkX, chunkZ, pos, requiredStatus, load)
         }
         val worker = WorkerPool.isWorkerThread()
         var stalled: Runnable? = null
@@ -125,12 +125,52 @@ class ParallelChunkCache(
         loadedChunks[pos] ?: super.getChunk(chunkX, chunkZ, status, load)
 
     /**
-     * Non-blocking chunk-status lookup for [AsyncLocator.LocateThread]: hits already-completed holders directly and
-     * otherwise schedules [getChunkFutureMainThread] on the server thread without calling `managedBlock` there.
-     * The server thread only creates the ticket/future and returns immediately; this locate thread waits interruptibly.
+     * Non-blocking region preload for [AsyncPortal]: adds a `TicketType.PORTAL` ticket (300-tick lifetime,
+     * avoiding `TicketType.UNKNOWN`'s 1-tick expiry on ungenerated `FULL` chunks) and schedules all chunks in
+     * the `(2*radius+1)^2` square concurrently on the server thread, waiting interruptibly off-thread.
      */
-    private fun getChunkForLocate(chunkX: Int, chunkZ: Int, pos: Long, requiredStatus: ChunkStatus, load: Boolean): ChunkAccess? {
-        if (AsyncLocator.isShuttingDown()) throw CancellationException("Async locate cancelled during server shutdown")
+    fun preloadPortalChunks(center: ChunkPos, radius: Int, isCancelled: () -> Boolean) {
+        if (AsyncTasks.isShuttingDown() || isCancelled()) return
+        val futures = CompletableFuture.supplyAsync(
+            {
+                if (AsyncTasks.isShuttingDown() || isCancelled()) {
+                    emptyList()
+                } else {
+                    addTicketWithRadius(net.minecraft.server.level.TicketType.PORTAL, center, radius)
+                    val list = ArrayList<CompletableFuture<*>>((radius * 2 + 1) * (radius * 2 + 1))
+                    for (dx in -radius..radius) {
+                        for (dz in -radius..radius) {
+                            list.add(getChunkFutureMainThread(center.x() + dx, center.z() + dz, ChunkStatus.FULL, true))
+                        }
+                    }
+                    list
+                }
+            },
+            mainThreadProcessor,
+        )
+        try {
+            val scheduled = futures.get()
+            for (future in scheduled) {
+                if (AsyncTasks.isShuttingDown() || isCancelled()) return
+                future.get()
+            }
+        } catch (e: InterruptedException) {
+            Thread.currentThread().interrupt()
+            throw CancellationException("Async portal chunk preload interrupted").apply { initCause(e) }
+        } catch (e: ExecutionException) {
+            val cause = e.cause
+            if (cause is CancellationException) throw cause
+            throw RuntimeException("Async portal chunk preload failed around $center", cause ?: e)
+        }
+    }
+
+    /**
+     * Non-blocking chunk-status lookup for [AsyncTasks.AsyncTaskThread]: hits already-completed holders directly and
+     * otherwise schedules [getChunkFutureMainThread] on the server thread without calling `managedBlock` there.
+     * The server thread only creates the ticket/future and returns immediately; this thread waits interruptibly.
+     */
+    private fun getChunkAsync(chunkX: Int, chunkZ: Int, pos: Long, requiredStatus: ChunkStatus, load: Boolean): ChunkAccess? {
+        if (AsyncTasks.isShuttingDown()) throw CancellationException("Async task cancelled during server shutdown")
         val holder = getVisibleChunkIfPresent(pos)
         if (holder != null) {
             val chunk = completed(holder, requiredStatus)
@@ -140,8 +180,8 @@ class ParallelChunkCache(
         }
         val future = CompletableFuture.supplyAsync(
             {
-                if (AsyncLocator.isShuttingDown()) {
-                    CompletableFuture.failedFuture(CancellationException("Async locate cancelled during server shutdown"))
+                if (AsyncTasks.isShuttingDown()) {
+                    CompletableFuture.failedFuture(CancellationException("Async task cancelled during server shutdown"))
                 } else {
                     getChunkFutureMainThread(chunkX, chunkZ, requiredStatus, load)
                 }
@@ -153,11 +193,11 @@ class ParallelChunkCache(
             if (chunk is ImposterProtoChunk) chunk.wrapped else chunk
         } catch (e: InterruptedException) {
             Thread.currentThread().interrupt()
-            throw CancellationException("Async locate interrupted").apply { initCause(e) }
+            throw CancellationException("Async task interrupted").apply { initCause(e) }
         } catch (e: ExecutionException) {
             val cause = e.cause
             if (cause is CancellationException) throw cause
-            throw RuntimeException("Async locate chunk load failed for ($chunkX, $chunkZ) at $requiredStatus", cause ?: e)
+            throw RuntimeException("Async chunk load failed for ($chunkX, $chunkZ) at $requiredStatus", cause ?: e)
         }
     }
 

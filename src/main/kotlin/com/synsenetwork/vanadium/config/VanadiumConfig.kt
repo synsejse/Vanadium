@@ -74,6 +74,14 @@ class VanadiumConfig : ConfigData {
             + "dolphin treasure searches) so chunk generation for locate does not stall server ticks. Live next call.")
     @JvmField var asyncLocate = true
 
+    @field:Comment("Run Nether portal destination searches and destination chunk preloading asynchronously while the "
+            + "entity stays in the portal; leaving the portal cancels the pending transition. Live next transition.")
+    @JvmField var asyncPortals = true
+
+    @field:Comment("Experimental: run player data, advancements and stats disk writes asynchronously (serialized per "
+            + "file and drained on shutdown) and preload them off-thread during login configuration. Live next call.")
+    @JvmField var asyncPlayerIo = false
+
     @field:Comment("What worker threads and the server thread do between ticks. lean (default): nothing spins, the "
             + "least CPU. balanced: workers park and the server thread spins until the next tick, about one core "
             + "while the world has parallel work. hot: workers spin too; on a 72-thread Xeon VM every worker that "
