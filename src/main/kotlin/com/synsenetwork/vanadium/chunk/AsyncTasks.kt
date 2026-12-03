@@ -35,17 +35,18 @@ import net.minecraft.world.level.saveddata.maps.MapItemSavedData
 import net.minecraft.world.phys.Vec3
 
 /**
- * Runs structure, biome and POI locate queries off the server thread and posts completion callbacks back to
- * [MinecraftServer.execute]. Chunk-status requests from [LocateThread] are handled non-blockingly by
- * [ParallelChunkCache.getChunk] so the server thread never enters `managedBlock` while locating.
+ * Bounded pool of daemon [AsyncTaskThread]s for off-thread world searches (structures, biomes, POIs,
+ * explorer maps, Eyes of Ender, dolphin treasure, and Nether portals). Chunk-status requests from an
+ * [AsyncTaskThread] are handled non-blockingly by [ParallelChunkCache.getChunk] so the server thread
+ * never enters `managedBlock`.
  */
-object AsyncLocator {
+object AsyncTasks {
     private const val KEEP_ALIVE_SECONDS = 60L
     private const val SHUTDOWN_WAIT_SECONDS = 5L
     private const val MAX_THREADS = 4
 
-    /** Marker thread subclass so [ParallelChunkCache.getChunk] recognizes locate callers in one instanceof check. */
-    internal class LocateThread(target: Runnable, name: String) : Thread(target, name) {
+    /** Marker thread subclass so [ParallelChunkCache.getChunk] recognizes async-task callers in one instanceof check. */
+    internal class AsyncTaskThread(target: Runnable, name: String) : Thread(target, name) {
         init {
             isDaemon = true
         }
@@ -61,19 +62,19 @@ object AsyncLocator {
     private val inFlight = AtomicInteger()
 
     @JvmStatic
-    fun isLocateThread(): Boolean = Thread.currentThread() is LocateThread
+    fun isAsyncTaskThread(): Boolean = Thread.currentThread() is AsyncTaskThread
 
     @JvmStatic
     fun isShuttingDown(): Boolean = shuttingDown
 
     @JvmStatic
-    fun isEnabled(): Boolean = Vanadium.config.enabled && Vanadium.config.asyncLocate && executor != null && !shuttingDown
+    fun isLocateEnabled(): Boolean = Vanadium.config.enabled && Vanadium.config.asyncLocate && executor != null && !shuttingDown
 
-    /** Whether the locate thread pool is running (shared with [AsyncPortal]). */
+    /** Whether the shared async task pool is running (used by [AsyncPortal] and locate callers). */
     internal fun isPoolRunning(): Boolean = executor != null && !shuttingDown
 
-    /** Runs background work on the shared [LocateThread] pool so chunk lookups stay non-blocking. */
-    internal fun submitOnLocatePool(
+    /** Runs background work on the shared [AsyncTaskThread] pool so chunk lookups stay non-blocking. */
+    internal fun submitTask(
         server: MinecraftServer,
         isCancelled: () -> Boolean,
         work: () -> Unit,
@@ -93,11 +94,11 @@ object AsyncLocator {
         return submitted
     }
 
-    /** Number of locate tasks currently queued or executing (diagnostics and live tests). */
+    /** Number of async tasks currently queued or executing (diagnostics and live tests). */
     @JvmStatic
     fun activeCount(): Int = inFlight.get()
 
-    /** Starts the per-server locate pool; called from `SERVER_STARTING`. */
+    /** Starts the per-server async task pool; called from `SERVER_STARTING`. */
     fun start(workers: Int) {
         shutdown()
         shuttingDown = false
@@ -108,13 +109,13 @@ object AsyncLocator {
             KEEP_ALIVE_SECONDS,
             TimeUnit.SECONDS,
             LinkedBlockingQueue(),
-        ) { task -> LocateThread(task, "Vanadium-Locate-${threadIds.incrementAndGet()}") }
+        ) { task -> AsyncTaskThread(task, "Vanadium-Async-${threadIds.incrementAndGet()}") }
         pool.allowCoreThreadTimeOut(true)
         executor = pool
     }
 
     /**
-     * Cancels in-flight locate tasks and interrupts threads blocked on chunk futures. Called on both
+     * Cancels in-flight tasks and interrupts threads blocked on chunk futures. Called on both
      * `SERVER_STOPPING` (before chunks save/unload) and `SERVER_STOPPED` (idempotent).
      */
     fun shutdown() {
@@ -124,7 +125,7 @@ object AsyncLocator {
         pool.shutdownNow()
         try {
             if (!pool.awaitTermination(SHUTDOWN_WAIT_SECONDS, TimeUnit.SECONDS)) {
-                Vanadium.LOGGER.warn("Async locate pool did not stop within {}s", SHUTDOWN_WAIT_SECONDS)
+                Vanadium.LOGGER.warn("Async task pool did not stop within {}s", SHUTDOWN_WAIT_SECONDS)
             }
         } catch (e: InterruptedException) {
             Thread.currentThread().interrupt()
@@ -133,8 +134,8 @@ object AsyncLocator {
     }
 
     /**
-     * Runs [work] on a [LocateThread] and invokes [onResult] on the server thread once it finishes.
-     * Drops silently if the server stops while locating; logs unexpected errors without crashing the server.
+     * Runs [work] on an [AsyncTaskThread] and invokes [onResult] on the server thread once it finishes.
+     * Drops silently if the server stops while running; logs unexpected errors without crashing the server.
      */
     @JvmStatic
     fun <T> locate(server: MinecraftServer, label: String, work: Supplier<T>, onResult: Consumer<T>) {

@@ -2,7 +2,7 @@ package com.synsenetwork.vanadium.mixin.world.item;
 
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
-import com.synsenetwork.vanadium.chunk.AsyncLocator;
+import com.synsenetwork.vanadium.chunk.AsyncTasks;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.StructureTags;
@@ -28,7 +28,7 @@ public abstract class EnderEyeItemMixin extends Item {
     @WrapMethod(method = "use")
     private InteractionResult vanadium$useAsync(Level level, Player player, InteractionHand hand,
             Operation<InteractionResult> original) {
-        if (!AsyncLocator.isEnabled() || !(level instanceof ServerLevel serverLevel)) {
+        if (!AsyncTasks.isLocateEnabled() || !(level instanceof ServerLevel serverLevel)) {
             return original.call(level, player, hand);
         }
         ItemStack stack = player.getItemInHand(hand);
@@ -37,15 +37,15 @@ public abstract class EnderEyeItemMixin extends Item {
             return InteractionResult.PASS;
         }
         player.startUsingItem(hand);
-        if (!AsyncLocator.hasEyeOfEnderPlacements(serverLevel)) {
+        if (!AsyncTasks.hasEyeOfEnderPlacements(serverLevel)) {
             return InteractionResult.CONSUME;
         }
         BlockPos origin = player.blockPosition();
-        AsyncLocator.locate(
+        AsyncTasks.locate(
                 serverLevel.getServer(),
                 "eye of ender",
                 () -> serverLevel.findNearestMapStructure(StructureTags.EYE_OF_ENDER_LOCATED, origin, 100, false),
-                found -> AsyncLocator.launchEyeOfEnder(serverLevel, player, stack, found));
+                found -> AsyncTasks.launchEyeOfEnder(serverLevel, player, stack, found));
         return InteractionResult.SUCCESS_SERVER;
     }
 }

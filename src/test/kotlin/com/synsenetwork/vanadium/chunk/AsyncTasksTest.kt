@@ -13,24 +13,24 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-class AsyncLocatorTest {
-    private fun locatePool() = Executors.newSingleThreadExecutor { task ->
-        AsyncLocator.LocateThread(task, "Vanadium-Locate-Test")
+class AsyncTasksTest {
+    private fun taskPool() = Executors.newSingleThreadExecutor { task ->
+        AsyncTasks.AsyncTaskThread(task, "Vanadium-Async-Test")
     }
 
     @Test
-    fun runsWorkOnLocateThreadAndDeliversResult() {
-        val pool = locatePool()
+    fun runsWorkOnAsyncTaskThreadAndDeliversResult() {
+        val pool = taskPool()
         try {
-            assertFalse(AsyncLocator.isLocateThread())
-            val ranOnLocateThread = AtomicBoolean(false)
+            assertFalse(AsyncTasks.isAsyncTaskThread())
+            val ranOnTaskThread = AtomicBoolean(false)
             val result = AtomicReference<String>()
             val done = CountDownLatch(1)
-            val submitted = AsyncLocator.submit(
+            val submitted = AsyncTasks.submit(
                 pool = pool,
                 isCancelled = { false },
                 work = {
-                    ranOnLocateThread.set(AsyncLocator.isLocateThread())
+                    ranOnTaskThread.set(AsyncTasks.isAsyncTaskThread())
                     "found"
                 },
                 onResult = { result.set(it) },
@@ -38,8 +38,8 @@ class AsyncLocatorTest {
                 onFinally = { done.countDown() },
             )
             assertTrue(submitted)
-            assertTrue(done.await(5, TimeUnit.SECONDS), "locate task timed out")
-            assertTrue(ranOnLocateThread.get(), "work did not run on LocateThread")
+            assertTrue(done.await(5, TimeUnit.SECONDS), "async task timed out")
+            assertTrue(ranOnTaskThread.get(), "work did not run on AsyncTaskThread")
             assertEquals("found", result.get())
         } finally {
             pool.shutdownNow()
@@ -48,7 +48,7 @@ class AsyncLocatorTest {
 
     @Test
     fun suppressesResultWhenCancelledDuringWork() {
-        val pool = locatePool()
+        val pool = taskPool()
         try {
             val cancelled = AtomicBoolean(false)
             val entered = CountDownLatch(1)
@@ -57,7 +57,7 @@ class AsyncLocatorTest {
             val delivered = AtomicBoolean(false)
             val error = AtomicReference<Throwable>()
 
-            assertTrue(AsyncLocator.submit(
+            assertTrue(AsyncTasks.submit(
                 pool = pool,
                 isCancelled = { cancelled.get() },
                 work = {
@@ -83,11 +83,11 @@ class AsyncLocatorTest {
 
     @Test
     fun ignoresCancellationExceptionAndReportsUnexpectedErrors() {
-        val pool = locatePool()
+        val pool = taskPool()
         try {
             val cancelDone = CountDownLatch(1)
             val cancelError = AtomicReference<Throwable>()
-            assertTrue(AsyncLocator.submit(
+            assertTrue(AsyncTasks.submit(
                 pool = pool,
                 isCancelled = { false },
                 work = { throw CancellationException("shutdown") },
@@ -100,7 +100,7 @@ class AsyncLocatorTest {
 
             val failDone = CountDownLatch(1)
             val caught = AtomicReference<Throwable>()
-            assertTrue(AsyncLocator.submit(
+            assertTrue(AsyncTasks.submit(
                 pool = pool,
                 isCancelled = { false },
                 work = { throw IllegalStateException("boom") },
@@ -118,14 +118,14 @@ class AsyncLocatorTest {
 
     @Test
     fun shutdownCancelsAndInterruptsBlockedTasks() {
-        AsyncLocator.start(workers = 4)
+        AsyncTasks.start(workers = 4)
         try {
-            assertFalse(AsyncLocator.isShuttingDown())
-            assertEquals(0, AsyncLocator.activeCount())
+            assertFalse(AsyncTasks.isShuttingDown())
+            assertEquals(0, AsyncTasks.activeCount())
         } finally {
-            AsyncLocator.shutdown()
+            AsyncTasks.shutdown()
         }
-        assertTrue(AsyncLocator.isShuttingDown())
-        assertEquals(0, AsyncLocator.activeCount())
+        assertTrue(AsyncTasks.isShuttingDown())
+        assertEquals(0, AsyncTasks.activeCount())
     }
 }

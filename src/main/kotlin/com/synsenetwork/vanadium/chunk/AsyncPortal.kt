@@ -17,7 +17,7 @@ import net.minecraft.world.level.portal.TeleportTransition
 
 /**
  * Runs Nether portal destination POI searches and destination chunk preloading off the server thread
- * (`asyncPortals`) on [AsyncLocator]'s `LocateThread` pool. The entity stays in the portal until the
+ * (`asyncPortals`) on [AsyncTasks]'s `AsyncTaskThread` pool. The entity stays in the portal until the
  * search finishes, and stepping out of the portal (or disconnecting/removal) cancels the search immediately.
  */
 object AsyncPortal {
@@ -73,7 +73,7 @@ object AsyncPortal {
     }
 
     @JvmStatic
-    fun isEnabled(): Boolean = Vanadium.config.enabled && Vanadium.config.asyncPortals && AsyncLocator.isPoolRunning()
+    fun isEnabled(): Boolean = Vanadium.config.enabled && Vanadium.config.asyncPortals && AsyncTasks.isPoolRunning()
 
     /**
      * Starts an off-thread Nether portal search and destination chunk preload for [entity].
@@ -95,21 +95,21 @@ object AsyncPortal {
         val spectator = entity.isSpectator
         val pending = PendingSearch(originLevel, destLevel, processor, exitPos, isNether)
 
-        val submitted = AsyncLocator.submitOnLocatePool(
+        val submitted = AsyncTasks.submitTask(
             server = originLevel.server,
             isCancelled = { pending.isCancelled() },
             work = {
                 val start = System.nanoTime()
-                if (pending.isCancelled()) return@submitOnLocatePool
+                if (pending.isCancelled()) return@submitTask
                 val found = destLevel.portalForcer.findClosestPortalPosition(exitPos, isNether, worldBorder)
-                if (pending.isCancelled()) return@submitOnLocatePool
+                if (pending.isCancelled()) return@submitTask
                 // Preload destination chunks off-thread so getLargestRectangleAround / createPortal / teleport
                 // never block the server thread when the transition executes.
                 val preloadCenter = if (found.isPresent) found.get() else if (!spectator) exitPos else null
                 if (preloadCenter != null) {
                     preloadChunks(destLevel, preloadCenter, pending)
                 }
-                if (pending.isCancelled()) return@submitOnLocatePool
+                if (pending.isCancelled()) return@submitTask
                 pending.result = found
                 pending.done = true
                 completedSearches.incrementAndGet()
