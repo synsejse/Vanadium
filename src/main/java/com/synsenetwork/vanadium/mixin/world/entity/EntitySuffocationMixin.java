@@ -1,5 +1,8 @@
 package com.synsenetwork.vanadium.mixin.world.entity;
 
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.synsenetwork.vanadium.Vanadium;
 import net.minecraft.core.BlockPos;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
@@ -14,20 +17,18 @@ import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
-import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 /**
  * Vanilla's {@code isInWall}, which every living entity runs every tick, streams the blocks of its eye box
  * through {@code BlockPos.betweenClosedStream(...).anyMatch(...)}: about ten objects per call (eye position,
  * box, stream pipeline, spliterator, iterator, cursor, predicate, sink). This is the same test as a loop: the
  * same box, the same positions in the same order (x fastest, then y, then z), the same block-state checks and
- * the same early exit. The eye box becomes a shape only once a suffocating block is found.
+ * the same early exit. The eye box becomes a shape only once a suffocating block is found. Vanilla's method
+ * runs instead while {@code fastPaths} is off.
  *
  * <p>Lithium's cached variant ({@code experimental.entity.block_caching.suffocation}, under the experimental
  * options that are off by default) is disabled in {@code lithium:options}. If a user enables it anyway, its
- * injection still applies but sits after this one, which always returns first.
+ * injection applies to vanilla's method, which this wrap only calls while {@code fastPaths} is off.
  */
 @Mixin(Entity.class)
 public abstract class EntitySuffocationMixin {
@@ -42,9 +43,12 @@ public abstract class EntitySuffocationMixin {
 
     @Shadow public abstract double getZ();
 
-    @Inject(method = "isInWall", at = @At("HEAD"), cancellable = true)
-    private void vanadium$isInWall(CallbackInfoReturnable<Boolean> cir) {
-        cir.setReturnValue(!this.noPhysics && this.vanadium$eyeInWall());
+    @WrapMethod(method = "isInWall")
+    private boolean vanadium$isInWall(Operation<Boolean> original) {
+        if (!Vanadium.config.fastPaths) {
+            return original.call();
+        }
+        return !this.noPhysics && this.vanadium$eyeInWall();
     }
 
     @Unique

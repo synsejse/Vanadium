@@ -2,6 +2,7 @@ package com.synsenetwork.vanadium.mixin.world.entity;
 
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.synsenetwork.vanadium.Vanadium;
 import com.synsenetwork.vanadium.concurrent.Interactions;
 import com.synsenetwork.vanadium.entity.LineOfSightFastPath;
 import net.minecraft.server.level.ServerLevel;
@@ -71,7 +72,10 @@ public abstract class LivingEntityMixin extends Entity {
         }
     }
 
-    /** Allocation-free exact DDA raycast for line-of-sight checks; falls back if a custom Level overrides {@code clip}. */
+    /**
+     * Allocation-free exact DDA raycast for line-of-sight checks. Runs vanilla's method instead while
+     * {@code fastPaths} is off or a custom Level overrides {@code clip}.
+     */
     @WrapMethod(method = "hasLineOfSight(Lnet/minecraft/world/entity/Entity;Lnet/minecraft/world/level/ClipContext$Block;Lnet/minecraft/world/level/ClipContext$Fluid;D)Z")
     private boolean vanadium$hasLineOfSight(
             Entity target,
@@ -80,11 +84,11 @@ public abstract class LivingEntityMixin extends Entity {
             double targetY,
             Operation<Boolean> original) {
         Level level = this.level();
+        if (!Vanadium.config.fastPaths || !LineOfSightFastPath.usesDefaultClip(level)) {
+            return original.call(target, block, fluid, targetY);
+        }
         if (target.level() != level) {
             return false;
-        }
-        if (!LineOfSightFastPath.usesDefaultClip(level)) {
-            return original.call(target, block, fluid, targetY);
         }
         return LineOfSightFastPath.hasLineOfSight((LivingEntity) (Object) this, level, target, block, fluid, targetY);
     }

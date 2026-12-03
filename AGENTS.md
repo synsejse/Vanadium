@@ -165,6 +165,12 @@ Paths below are relative to `com/synsenetwork/vanadium/` under `src/main/kotlin/
   merges use priority > 1000 and `require = 0` (users can disable Lithium options).
 - The server thread runs chunk-system work (status changes, mods' load/unload callbacks) when it loads
   during a wave; prefer `WorkerPool.runDeferrable`, or queue callbacks with `runAfterParallelWave`.
+- Replace a vanilla method with `@WrapMethod` and call `original` wherever vanilla's body is still valid: the
+  fallback cases, and for an exact rewrite of vanilla logic (pathfinding, line of sight, `isInWall`, inside-block
+  checks) also `Vanadium.config.fastPaths == false`, which the parity checks use as their reference
+  (`withVanillaPaths`). Keep a hot handler small, with a long body in its own `@Unique` method, so the JIT inlines
+  it and never allocates the `Operation`. `@Overwrite` only where vanilla's body can never run on a worker (a
+  replaced data structure, a check-then-act that became atomic).
 - Do not rely on `@Shadow` field initializers to replace vanilla collections: once a mixin adds other
   initialized fields, Mixin may drop them. Install replacements explicitly at `<init>` RETURN, and carry over
   whatever the constructor configured on vanilla's collection (the chunk and POI tracker maps' default levels).

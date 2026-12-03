@@ -2,6 +2,7 @@ package com.synsenetwork.vanadium.mixin.world.entity;
 
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.synsenetwork.vanadium.Vanadium;
 import com.synsenetwork.vanadium.entity.InsideBlockFastPath;
 import it.unimi.dsi.fastutil.longs.LongSet;
 import java.util.List;
@@ -22,7 +23,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  * Replaces the per-tick allocations in {@code Entity.checkInsideBlocks} ({@code LongOpenHashSet},
  * {@code BlockPos.betweenCornersInDirection} iterator/lambda, {@code AABB.deflate}/{@code move}, {@code Vec3.relative},
  * {@code AtomicInteger} and the 10-capture {@code BlockStepVisitor}) with an exact primitive traversal and direct
- * chunk-section air skipping. Falls back to vanilla whenever entity-block-intersection debug subscribers are active.
+ * chunk-section air skipping. Runs vanilla's method instead while {@code fastPaths} is off or entity-block-intersection
+ * debug subscribers are active.
  */
 @Mixin(Entity.class)
 public abstract class EntityInsideBlocksMixin {
@@ -65,6 +67,10 @@ public abstract class EntityInsideBlocksMixin {
             List<Entity.Movement> movements,
             InsideBlockEffectApplier.StepBasedCollector collector,
             Operation<Void> original) {
+        if (!Vanadium.config.fastPaths) {
+            original.call(movements, collector);
+            return;
+        }
         if (!this.isAffectedByBlocks()) {
             return;
         }

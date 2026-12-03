@@ -64,6 +64,12 @@ class VanadiumConfig : ConfigData {
     @field:Comment("Index crowded entity sections by cell so pushing and small box queries test only nearby entities")
     @JvmField var crowdedSectionIndex = true
 
+    @field:Comment("Use Vanadium's own versions of pathfinding, line-of-sight, suffocation and block-contact checks: the "
+            + "same results as vanilla's without their per-call allocations. false runs vanilla's code for them, "
+            + "including whatever other mods hook into it; try that first if a modded mob or block misbehaves. "
+            + "Live next tick.")
+    @JvmField var fastPaths = true
+
     @field:Comment("What worker threads and the server thread do between ticks. lean (default): nothing spins, the "
             + "least CPU. balanced: workers park and the server thread spins until the next tick, about one core "
             + "while the world has parallel work. hot: workers spin too; on a 72-thread Xeon VM every worker that "

@@ -1,5 +1,6 @@
 package com.synsenetwork.vanadium.integration
 
+import com.synsenetwork.vanadium.navigation.PathfindingFastPath
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap
 import it.unimi.dsi.fastutil.objects.Object2BooleanOpenHashMap
@@ -37,15 +38,18 @@ import net.minecraft.world.level.pathfinder.Target
 import net.minecraft.world.level.pathfinder.WalkNodeEvaluator
 import net.minecraft.world.phys.AABB
 import net.minecraft.world.phys.Vec3
+import kotlin.random.Random
 
 /**
  * Differential parity checks for Vanadium's exact pathfinding fast paths.
  *
  * Builds an obstacle course straddling negative/positive chunk boundaries (`x = -1..0`, `z = -1..0`) and section Y
  * seams (`y = 79..80`) with doors, fences, rails, slabs, stairs, trapdoors, honey, water, lava, cactus, fire, gaps
- * and sealed barriers, then compares Vanadium+Lithium's live `PathFinder` + `WalkNodeEvaluator` against an
- * unmodified vanilla reference implementation across adult villagers (1×2×1), baby villagers (1×1×1) and iron golems
- * (2×3×2) for reached, partial, unreachable, single-target and multi-target queries.
+ * and sealed barriers, then compares Vanadium's fast `PathFinder` + `WalkNodeEvaluator` across adult villagers
+ * (1×2×1), baby villagers (1×1×1) and iron golems (2×3×2) for reached, partial, unreachable, single-target and
+ * multi-target queries against two references: the same server with `fastPaths` off ([withVanillaPaths]: vanilla's
+ * own methods with Lithium's mixins), on the fixed and on seeded random queries, and [VanillaOracle], a transcription
+ * of vanilla 26.3 that reads block states directly and so is independent of Lithium too, on the fixed ones.
  */
 internal object PathfindingParityChecks {
     fun run(level: ServerLevel) {
@@ -86,14 +90,34 @@ internal object PathfindingParityChecks {
                 for (z in (oz - 16)..(oz + 16)) {
                     val expected = VanillaOracle.getPathTypeStatic(region, x, y, z)
                     val actual = liveEval.getPathType(context, x, y, z)
-                    check(actual == expected) {
-                        "PathType mismatch at ($x, $y, $z): expected=$expected actual=$actual"
+                    val vanilla = withVanillaPaths { liveEval.getPathType(context, x, y, z) }
+                    check(actual == expected && actual == vanilla) {
+                        "PathType mismatch at ($x, $y, $z): oracle=$expected vanilla=$vanilla actual=$actual"
                     }
                     typeChecks++
                 }
             }
         }
         liveEval.done()
+
+        // The type of each mob's whole footprint, with the search's malus table loaded and without it.
+        var mobTypeChecks = 0
+        for (mob in listOf(adultVillager, babyVillager, golem)) {
+            val eval = evaluator(mob !== golem)
+            eval.prepare(region, mob)
+            val mobContext = PathfindingContext(region, mob)
+            for (x in (ox - 16)..(ox + 16)) {
+                for (y in (oy - 1)..(oy + 2)) {
+                    for (z in (oz - 16)..(oz + 16)) {
+                        val actual = eval.getPathTypeOfMob(mobContext, x, y, z, mob)
+                        val vanilla = withVanillaPaths { eval.getPathTypeOfMob(mobContext, x, y, z, mob) }
+                        check(actual == vanilla) { "${mob.type} footprint type at ($x, $y, $z): vanilla=$vanilla actual=$actual" }
+                        mobTypeChecks++
+                    }
+                }
+            }
+            eval.done()
+        }
 
         // Full A* path parity across mob sizes, single/multi targets, reached/partial/budget-exhausted cases.
         val cases = listOf(
@@ -141,14 +165,10 @@ internal object PathfindingParityChecks {
             q.mob.setPos(q.start.x + 0.5, q.start.y.toDouble(), q.start.z + 0.5)
             q.mob.setOnGround(true)
             val r = PathNavigationRegion(level, q.start.offset(-56, -56, -56), q.start.offset(56, 56, 56))
-            val eval = WalkNodeEvaluator()
-            eval.setCanPassDoors(true)
-            eval.setCanOpenDoors(q.mob !== golem)
-            eval.setCanFloat(q.mob !== golem)
-            val finder = PathFinder(eval, q.budget)
-            val actual = finder.findPath(r, q.mob, q.targets, q.maxPathLength, q.reachRange, 1.0f)
+            val actual = findPath(r, q, q.mob !== golem)
             val expected = VanillaOracle.findPath(r, q.mob, q.targets, q.maxPathLength, q.reachRange, q.budget, true, q.mob !== golem, q.mob !== golem)
             assertPathsEqual(q.name, expected, actual)
+            assertPathsEqual("${q.name}-vanilla", withVanillaPaths { findPath(r, q, q.mob !== golem) }, actual)
             savedPaths.add(q to actual)
             expectedPaths.add(expected)
         }
@@ -156,6 +176,39 @@ internal object PathfindingParityChecks {
         for (i in savedPaths.indices) {
             assertPathsEqual("${savedPaths[i].first.name}-post-reuse", expectedPaths[i], savedPaths[i].second)
         }
+
+        // Seeded random queries over the whole arena against vanilla's own search.
+        val random = Random(2634)
+        val mobs = listOf(adultVillager, babyVillager, golem)
+        var reached = 0
+        repeat(RANDOM_QUERIES) { i ->
+            fun position() = BlockPos(ox + random.nextInt(-14, 15), oy + random.nextInt(0, 2), oz + random.nextInt(-14, 15))
+            val q = Query(
+                "random-$i",
+                mobs[i % mobs.size],
+                position(),
+                (0..random.nextInt(0, 3)).mapTo(HashSet()) { position() },
+                random.nextInt(8, 49).toFloat(),
+                random.nextInt(0, 3),
+                random.nextInt(32, 513),
+            )
+            q.mob.setPos(q.start.x + 0.5, q.start.y.toDouble(), q.start.z + 0.5)
+            q.mob.setOnGround(i % 4 != 0)
+            val r = PathNavigationRegion(level, q.start.offset(-56, -56, -56), q.start.offset(56, 56, 56))
+            val actual = findPath(r, q, i % 5 != 0)
+            assertPathsEqual(q.name, withVanillaPaths { findPath(r, q, i % 5 != 0) }, actual)
+            if (actual != null && actual.canReach()) reached++
+        }
+        check(reached in 1 until RANDOM_QUERIES, "random queries need reached and partial paths: $reached of $RANDOM_QUERIES reached")
+
+        // The option decides which search runs: only the fast one borrows this thread's scratch tables.
+        val probe = cases[0]
+        probe.mob.setPos(probe.start.x + 0.5, probe.start.y.toDouble(), probe.start.z + 0.5)
+        val generation = scratchGeneration()
+        withVanillaPaths { findPath(region, probe, true) }
+        check(scratchGeneration() == generation, "a search with fastPaths off used the fast path's scratch tables")
+        findPath(region, probe, true)
+        check(scratchGeneration() == generation + 1, "a search with fastPaths on did not use the fast path's scratch tables")
 
         // Also check debug capture works cleanly on multi-target and single-target.
         adultVillager.setPos(ox - 10.5, oy.toDouble(), oz - 10.5)
@@ -172,7 +225,30 @@ internal object PathfindingParityChecks {
         val flatSec = flatChunk.sections[0]
         val flatSafe = net.caffeinemc.mods.lithium.common.ai.pathing.PathNodeCache.isSectionSafeAsNeighbor(flatSec)
         check(flatSafe) { "flat spawn section was falsely marked unsafe as a pathfinding neighbor" }
-        println("PATHFINDING_PARITY_CHECKS_PASSED typeChecks=$typeChecks queries=${cases.size} flatSafe=$flatSafe")
+        println(
+            "PATHFINDING_PARITY_CHECKS_PASSED typeChecks=$typeChecks mobTypeChecks=$mobTypeChecks queries=${cases.size} " +
+                "randomQueries=$RANDOM_QUERIES randomReached=$reached flatSafe=$flatSafe",
+        )
+    }
+
+    private const val RANDOM_QUERIES = 240
+
+    private fun evaluator(opensDoorsAndFloats: Boolean): WalkNodeEvaluator {
+        val evaluator = WalkNodeEvaluator()
+        evaluator.setCanPassDoors(true)
+        evaluator.setCanOpenDoors(opensDoorsAndFloats)
+        evaluator.setCanFloat(opensDoorsAndFloats)
+        return evaluator
+    }
+
+    private fun findPath(region: PathNavigationRegion, q: Query, opensDoorsAndFloats: Boolean): Path? =
+        PathFinder(evaluator(opensDoorsAndFloats), q.budget).findPath(region, q.mob, q.targets, q.maxPathLength, q.reachRange, 1.0f)
+
+    /** The generation of the server thread's `WalkScratch`, which each fast search bumps once. */
+    private fun scratchGeneration(): Int {
+        val field = PathfindingFastPath::class.java.getDeclaredField("threadScratch").apply { isAccessible = true }
+        val scratch = (field.get(null) as ThreadLocal<*>).get() as PathfindingFastPath.WalkScratch
+        return scratch.gen
     }
 
     private data class Query(

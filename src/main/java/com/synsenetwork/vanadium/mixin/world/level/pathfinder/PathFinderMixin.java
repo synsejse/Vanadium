@@ -1,5 +1,8 @@
 package com.synsenetwork.vanadium.mixin.world.level.pathfinder;
 
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.synsenetwork.vanadium.Vanadium;
 import com.synsenetwork.vanadium.navigation.NodePoolAccess;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -24,14 +27,14 @@ import net.minecraft.world.level.pathfinder.Target;
 import org.jetbrains.annotations.Nullable;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.Overwrite;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 
 /**
  * Synchronizes {@link PathFinder#findPath} per finder instance and eliminates per-search stream pipelines,
  * per-pop/per-neighbor {@code HashMap$KeyIterator} allocations, and O(N²) path reconstruction while preserving
- * exact target order, tie-breaking, float arithmetic and debug capture.
+ * exact target order, tie-breaking and float arithmetic. Vanilla's search runs instead, still synchronized, while
+ * {@code fastPaths} is off or the finder captures debug data.
  */
 @Mixin(PathFinder.class)
 public abstract class PathFinderMixin {
@@ -43,19 +46,29 @@ public abstract class PathFinderMixin {
 
     @Shadow protected abstract float distance(Node from, Node to);
 
-    /**
-     * @author Vanadium
-     * @reason Synchronize per-finder searches and remove stream/iterator/O(N²) reconstruction overhead with identical results.
-     */
-    @Overwrite
-    public synchronized @Nullable Path findPath(
-            PathNavigationRegion level, Mob entity, Set<BlockPos> targets, float maxPathLength, int reachRange, float maxVisitedNodesMultiplier) {
-        boolean captureDebug = this.captureDebug.getAsBoolean();
-        boolean pooled = !captureDebug;
-        NodePoolAccess poolAccess = (NodePoolAccess) (Object) this.nodeEvaluator;
-        if (pooled) {
-            poolAccess.vanadium$beginNodePool();
+    @WrapMethod(method = "findPath(Lnet/minecraft/world/level/PathNavigationRegion;Lnet/minecraft/world/entity/Mob;Ljava/util/Set;FIF)Lnet/minecraft/world/level/pathfinder/Path;")
+    private @Nullable Path vanadium$findPath(
+            PathNavigationRegion level,
+            Mob entity,
+            Set<BlockPos> targets,
+            float maxPathLength,
+            int reachRange,
+            float maxVisitedNodesMultiplier,
+            Operation<Path> original) {
+        synchronized (this) {
+            if (!Vanadium.config.fastPaths || this.captureDebug.getAsBoolean()) {
+                return original.call(level, entity, targets, maxPathLength, reachRange, maxVisitedNodesMultiplier);
+            }
+            return this.vanadium$findPathPooled(level, entity, targets, maxPathLength, reachRange, maxVisitedNodesMultiplier);
         }
+    }
+
+    /** The search on this thread's pooled nodes: every returned path holds copies, the pool is reused by the next search. */
+    @Unique
+    private @Nullable Path vanadium$findPathPooled(
+            PathNavigationRegion level, Mob entity, Set<BlockPos> targets, float maxPathLength, int reachRange, float maxVisitedNodesMultiplier) {
+        NodePoolAccess poolAccess = (NodePoolAccess) (Object) this.nodeEvaluator;
+        poolAccess.vanadium$beginNodePool();
         boolean prepared = false;
         try {
             this.openSet.clear();
@@ -66,36 +79,33 @@ public abstract class PathFinderMixin {
                 return null;
             }
 
-            if (targets.size() == 1 && !captureDebug) {
+            if (targets.size() == 1) {
                 BlockPos targetPos = targets.iterator().next();
                 Target target = this.nodeEvaluator.getTarget(targetPos.getX(), targetPos.getY(), targetPos.getZ());
-                return this.vanadium$findSingleTarget(from, target, targetPos, maxPathLength, reachRange, maxVisitedNodesMultiplier, pooled);
-            } else {
-                Map<Target, BlockPos> targetMap = new HashMap<>();
-                for (BlockPos pos : targets) {
-                    Target target = this.nodeEvaluator.getTarget(pos.getX(), pos.getY(), pos.getZ());
-                    if (targetMap.put(target, pos) != null) {
-                        throw new IllegalStateException("Duplicate target key " + target);
-                    }
-                }
-                return this.vanadium$findMultiTarget(from, targetMap, maxPathLength, reachRange, maxVisitedNodesMultiplier, captureDebug, pooled);
+                return this.vanadium$findSingleTarget(from, target, targetPos, maxPathLength, reachRange, maxVisitedNodesMultiplier);
             }
+            Map<Target, BlockPos> targetMap = new HashMap<>();
+            for (BlockPos pos : targets) {
+                Target target = this.nodeEvaluator.getTarget(pos.getX(), pos.getY(), pos.getZ());
+                if (targetMap.put(target, pos) != null) {
+                    throw new IllegalStateException("Duplicate target key " + target);
+                }
+            }
+            return this.vanadium$findMultiTarget(from, targetMap, maxPathLength, reachRange, maxVisitedNodesMultiplier);
         } finally {
             try {
                 if (prepared) {
                     this.nodeEvaluator.done();
                 }
             } finally {
-                if (pooled) {
-                    poolAccess.vanadium$endNodePool();
-                }
+                poolAccess.vanadium$endNodePool();
             }
         }
     }
 
     @Unique
     private Path vanadium$findSingleTarget(
-            Node from, Target target, BlockPos targetPos, float maxPathLength, int reachRange, float maxVisitedNodesMultiplier, boolean cloneNodes) {
+            Node from, Target target, BlockPos targetPos, float maxPathLength, int reachRange, float maxVisitedNodesMultiplier) {
         ProfilerFiller profiler = Profiler.get();
         profiler.push("find_path");
         profiler.markForCharting(MetricCategory.PATH_FINDING);
@@ -150,20 +160,19 @@ public abstract class PathFinderMixin {
             }
         }
 
-        Path path = vanadium$reconstructPath(target.getBestNode(), targetPos, reached, cloneNodes);
+        Path path = vanadium$reconstructPath(target.getBestNode(), targetPos, reached);
         profiler.pop();
         return path;
     }
 
     @Unique
     private @Nullable Path vanadium$findMultiTarget(
-            Node from, Map<Target, BlockPos> targetMap, float maxPathLength, int reachRange, float maxVisitedNodesMultiplier, boolean captureDebug, boolean cloneNodes) {
+            Node from, Map<Target, BlockPos> targetMap, float maxPathLength, int reachRange, float maxVisitedNodesMultiplier) {
         ProfilerFiller profiler = Profiler.get();
         profiler.push("find_path");
         profiler.markForCharting(MetricCategory.PATH_FINDING);
 
-        Set<Target> targets = targetMap.keySet();
-        Target[] targetArray = targets.toArray(new Target[0]);
+        Target[] targetArray = targetMap.keySet().toArray(new Target[0]);
         int targetCount = targetArray.length;
 
         from.g = 0.0F;
@@ -172,8 +181,9 @@ public abstract class PathFinderMixin {
 
         this.openSet.clear();
         this.openSet.insert(from);
-        Set<Node> closedSet = captureDebug ? new HashSet<>() : Set.of();
         int count = 0;
+        // The capacity of vanilla's Sets.newHashSetWithExpectedSize (Guava 33.6): reached targets can tie on node
+        // count, and then this set's iteration order picks the path.
         Set<Target> reachedTargets = HashSet.newHashSet(targetCount);
         int maxVisitedNodesAdjusted = (int) (this.maxVisitedNodes * maxVisitedNodesMultiplier);
 
@@ -195,10 +205,6 @@ public abstract class PathFinderMixin {
 
             if (!reachedTargets.isEmpty()) {
                 break;
-            }
-
-            if (captureDebug) {
-                closedSet.add(current);
             }
 
             if (!(current.distanceTo(from) >= maxPathLength)) {
@@ -227,7 +233,7 @@ public abstract class PathFinderMixin {
         if (!reachedTargets.isEmpty()) {
             int bestCount = Integer.MAX_VALUE;
             for (Target target : reachedTargets) {
-                Path candidate = vanadium$reconstructPath(target.getBestNode(), targetMap.get(target), true, cloneNodes);
+                Path candidate = vanadium$reconstructPath(target.getBestNode(), targetMap.get(target), true);
                 int nodeCount = candidate.getNodeCount();
                 if (bestPath == null || nodeCount < bestCount) {
                     bestPath = candidate;
@@ -239,7 +245,7 @@ public abstract class PathFinderMixin {
             int bestCount = Integer.MAX_VALUE;
             for (int t = 0; t < targetCount; t++) {
                 Target target = targetArray[t];
-                Path candidate = vanadium$reconstructPath(target.getBestNode(), targetMap.get(target), false, cloneNodes);
+                Path candidate = vanadium$reconstructPath(target.getBestNode(), targetMap.get(target), false);
                 double dist = candidate.getDistToTarget();
                 int nodeCount = candidate.getNodeCount();
                 if (bestPath == null) {
@@ -258,12 +264,6 @@ public abstract class PathFinderMixin {
         }
 
         profiler.pop();
-        if (bestPath == null) {
-            return null;
-        }
-        if (captureDebug) {
-            bestPath.setDebug(List.of(this.openSet.getHeap()), List.copyOf(closedSet), targets);
-        }
         return bestPath;
     }
 
@@ -282,7 +282,7 @@ public abstract class PathFinderMixin {
     }
 
     @Unique
-    private static Path vanadium$reconstructPath(Node closest, BlockPos target, boolean reached, boolean cloneNodes) {
+    private static Path vanadium$reconstructPath(Node closest, BlockPos target, boolean reached) {
         List<Node> nodes = new ArrayList<>();
         Node node = closest;
         nodes.add(node);
@@ -291,15 +291,13 @@ public abstract class PathFinderMixin {
             nodes.add(node);
         }
         Collections.reverse(nodes);
-        if (cloneNodes) {
-            Node prev = null;
-            for (int i = 0, size = nodes.size(); i < size; i++) {
-                Node src = nodes.get(i);
-                Node copy = src.cloneAndMove(src.x, src.y, src.z);
-                copy.cameFrom = prev;
-                nodes.set(i, copy);
-                prev = copy;
-            }
+        Node prev = null;
+        for (int i = 0, size = nodes.size(); i < size; i++) {
+            Node src = nodes.get(i);
+            Node copy = src.cloneAndMove(src.x, src.y, src.z);
+            copy.cameFrom = prev;
+            nodes.set(i, copy);
+            prev = copy;
         }
         return new Path(nodes, target, reached);
     }

@@ -316,7 +316,7 @@ return true
 <Term>O(1) generation tables and winner-only cloning</Term>
 
 - **`TickThread.walkScratch`:** Cache-line-padded scratch workspace holding generation-stamped spatial caches, a lazy malus table, and an open-addressed primitive `Node` table (initial 2,048 slots) backed by a reusable pool (capped at 4,096).
-- **Zero escaping pooled nodes:** Active only during `PathFinder.findPath` when `!captureDebug`; clones only the ~5–25 winning path nodes before `done()` releases the pool.
+- **Zero escaping pooled nodes:** Active only during `PathFinder.findPath` (vanilla's own search runs with debug capture or [`fastPaths`](configuration#fast-paths) off); clones only the ~5–25 winning path nodes before `done()` releases the pool.
 - **Fast block classification:** Reads Lithium section block flags directly from `PathNavigationRegion`, keeps global path-type slots in lock-free atomic longs (`PathTypeSlots`), and filters invalidations via `NavigationIndex`.
 
 </Side>

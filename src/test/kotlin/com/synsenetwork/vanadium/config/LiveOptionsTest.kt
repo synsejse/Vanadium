@@ -57,7 +57,7 @@ class LiveOptionsTest {
             listOf(
                 "enabled", "isolation", "parallelEntities", "skipFailedEntityTicks", "parallelBlockEntities",
                 "parallelChunkTicks", "parallelScheduledTicks", "parallelSpawning", "parallelTracking",
-                "parallelChunkPackets", "consolidateFlushes", "crowdedSectionIndex",
+                "parallelChunkPackets", "consolidateFlushes", "crowdedSectionIndex", "fastPaths",
                 "idleWorkers", "slowWaveMillis", "detailedTickDiagnostics",
             ),
             LiveOptions.names.toList(),

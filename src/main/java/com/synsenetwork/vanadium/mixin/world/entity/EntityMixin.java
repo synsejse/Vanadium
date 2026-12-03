@@ -1,5 +1,6 @@
 package com.synsenetwork.vanadium.mixin.world.entity;
 
+import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.synsenetwork.vanadium.concurrent.ImpulseSlot;
@@ -17,7 +18,6 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.Overwrite;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
@@ -27,27 +27,21 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(Entity.class)
 public abstract class EntityMixin implements InteractionAccess, CrowdAccess {
     @Shadow
-    private @Nullable BlockState inBlockState;
-
-    @Shadow
     public abstract Level level();
 
     @Shadow
     public abstract BlockPos blockPosition();
 
     /**
-     * @author Vanadium
-     * @reason Vanilla reads {@code inBlockState} twice, so a concurrent {@code setPosRaw} clearing it on another
-     *         thread can make a pushability/climbable check observe {@code null} and throw NPE.
+     * Vanilla reads {@code inBlockState} twice, so a concurrent {@code setPosRaw} clearing it on another thread
+     * between the two reads makes it return null, and a pushability or climbable check throws.
      */
-    @Overwrite
-    public BlockState getInBlockState() {
-        BlockState state = this.inBlockState;
-        if (state == null) {
-            state = this.level().getBlockState(this.blockPosition());
-            this.inBlockState = state;
+    @ModifyReturnValue(method = "getInBlockState", at = @At("RETURN"))
+    private BlockState vanadium$inBlockStateNeverNull(@Nullable BlockState state) {
+        if (state != null) {
+            return state;
         }
-        return state;
+        return this.level().getBlockState(this.blockPosition());
     }
 
     @Unique
