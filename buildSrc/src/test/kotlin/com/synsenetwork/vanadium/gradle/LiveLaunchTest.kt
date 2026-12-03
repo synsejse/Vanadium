@@ -19,7 +19,7 @@ class LiveLaunchTest {
         val launch = launch(LiveFixture.INTEGRATION, "live.ticks" to "800")
         assertEquals(mapOf("vanadium.live.mode" to "integration", "vanadium.live.jfr" to "false", "vanadium.live.ticks" to "800",
             "vanadium.live.sprint" to "true"), launch.systemProperties)
-        assertEquals(listOf("-Xms2g", "-Xmx2g", "-XX:+UseG1GC"), launch.jvmArgs)
+        assertEquals(listOf("-Xms2g", "-Xmx2g", "-XX:+UseZGC"), launch.jvmArgs)
         assertEquals(LiveSettings(), launch.settings)
         assertEquals(5L, launch.timeoutMinutes)
         assertTrue(launch.outputs.isEmpty())
@@ -52,7 +52,7 @@ class LiveLaunchTest {
         assertEquals(mapOf("vanadium.live.mode" to "featureBench", "vanadium.live.jfr" to "false", "vanadium.bench.workers" to "4",
             "vanadium.bench.rounds" to "2", "vanadium.bench.scale" to "0.1", "vanadium.bench.filter" to "spawn-.*", "vanadium.bench.jfr" to "true"),
             launch.systemProperties)
-        assertEquals(listOf("-Xms2g", "-Xmx2g", "-XX:+UseG1GC"), launch.jvmArgs)
+        assertEquals(listOf("-Xms2g", "-Xmx2g", "-XX:+UseZGC"), launch.jvmArgs)
         assertEquals(20L, launch.timeoutMinutes)
         assertEquals("-1", launch.settings.serverProperties["max-tick-time"])
         assertEquals(LiveSettings().vanadium, launch.settings.vanadium)

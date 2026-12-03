@@ -71,6 +71,7 @@ loom {
         listOf("client", "server").forEach { name ->
             named(name) {
                 runDirectory.set(file(providers.gradleProperty("vanadiumRunDir").getOrElse("run")))
+                jvmArguments.add("-XX:+UseZGC")
             }
         }
     }

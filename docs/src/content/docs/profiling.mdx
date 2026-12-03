@@ -67,7 +67,7 @@ Windows are fixed numbers of ticks, so both modes advance the world equally. Wit
 | `mixed.c2me`                                      | C2ME default          | `globalExecutorParallelism`.                                                                                            |
 | `mixed.viewDistance` / `mixed.simulationDistance` | `8` / `6`             | Server view and simulation distance.                                                                                    |
 | `mixed.heap` / `mixed.jvmArgs`                    | `4g` / none           | `-Xms`/`-Xmx` and extra JVM flags (space-separated; collector flags rejected, use `mixed.gc`).                          |
-| `mixed.gc`                                        | `g1`                  | `g1` (`-XX:+UseG1GC`) or `zgc` (`-XX:+UseZGC`, generational).                                                           |
+| `mixed.gc`                                        | `zgc`                 | `zgc` (`-XX:+UseZGC`, generational, default) or `g1` (`-XX:+UseG1GC`).                                                  |
 | `mixed.gcLog`                                     | `false`               | GC and safepoint logging into the run's `gc.log`; `-Xloggc` and conflicting `-Xlog` flags are then rejected.            |
 | `live.jfr`                                        | `false`               | Record into `live.jfr` (100 µs monitor/park thresholds) from `mixed.jfrLead` ticks before the first window to the last. |
 | `mixed.jfrLead`                                   | `200`                 | Ticks of recording before the first window, at least 1; with warmup shorter than lead, starts at end of setup.          |

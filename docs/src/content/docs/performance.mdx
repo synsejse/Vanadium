@@ -52,10 +52,12 @@ Without SMT, one worker per core plus the server thread oversubscribes the cores
 
 ## Recommended JVM flags
 
+**Strongly recommended on every machine:** run with **Generational ZGC (`-XX:+UseZGC`)** on Java 25. Vanadium's parallel workers allocate heavily across cores; stop-the-world collectors like G1GC produce 25–50+ ms GC spikes under load, and Vanadium prints a prominent startup warning when ZGC is not active.
+
 On Linux with more than one NUMA node (`lscpu` shows the node count), and with memory to dedicate to the server:
 
 ```sh title="Linux multi-NUMA JVM flags"
-java -Xms4G -Xmx4G -XX:+UseNUMA -XX:+UseTransparentHugePages -XX:+AlwaysPreTouch \
+java -Xms4G -Xmx4G -XX:+UseZGC -XX:+UseNUMA -XX:+UseTransparentHugePages -XX:+AlwaysPreTouch \
      -XX:+UseCompactObjectHeaders -jar server.jar nogui
 ```
 
