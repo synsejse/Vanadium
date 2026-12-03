@@ -178,4 +178,27 @@ class RegionGridTest {
         assertEquals(12, independent.maxConcurrency)
         independent.endTick()
     }
+
+    @Test
+    fun measuredRegionCostsOrderCostliestChunksFirst() {
+        val grid = RegionGrid()
+        val chunks = listOf(0 to 0, 20 to 0, 40 to 0)
+        fun perChunk(x: Int, z: Int) = when (x) {
+            0 -> 1     // 1 slow task
+            20 -> 10   // 10 cheap tasks
+            else -> 5  // 5 medium tasks
+        }
+        // Unmeasured first plan orders by task count: 20 (10) -> 40 (5) -> 0 (1).
+        fill(grid, chunks, ::perChunk)
+        val first = grid.plan(8, 2)
+        assertEquals(listOf(20, 40, 0), first.map { it.minX }, "unmeasured plan orders by task count")
+        grid.recordWave(750_000L, longArrayOf(50_000L, 200_000L, 500_000L))
+        grid.endTick()
+
+        // Replan (triggered by participant count change) orders by measured cost: 0 (500 µs) -> 40 (200 µs) -> 20 (50 µs).
+        fill(grid, chunks, ::perChunk)
+        val replanned = grid.plan(7, 2)
+        assertEquals(listOf(0, 40, 20), replanned.map { it.minX }, "measured plan orders costliest region first (LPT)")
+        grid.endTick()
+    }
 }

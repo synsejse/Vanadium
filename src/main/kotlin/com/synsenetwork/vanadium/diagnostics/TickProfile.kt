@@ -23,9 +23,9 @@ class TickProfile {
     fun recordPhase(dimension: String, phase: String, nanos: Long) =
         phases.getOrPut("$dimension / $phase") { Samples() }.add(nanos)
 
-    fun recordRegions(stage: Stage, durations: LongArray) {
+    fun recordRegions(stage: Stage, durations: LongArray, count: Int = durations.size) {
         val regions = stages.getValue(stage).regionDurations
-        for (duration in durations) regions.add(duration)
+        for (i in 0 until count) regions.add(durations[i])
     }
 
     fun recordWait(stage: Stage, nanos: Long) {

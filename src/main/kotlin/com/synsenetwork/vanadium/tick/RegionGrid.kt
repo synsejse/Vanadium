@@ -42,6 +42,9 @@ class RegionGrid {
         @JvmField var count = 0
         @JvmField var lastActiveTick = 0L
 
+        /** Smoothed measured execution time (ns) of this chunk's tasks in recent waves; 0 until measured. */
+        @JvmField var costNanos = 0L
+
         /** The region of plan [planGeneration]; meaningless for any other plan. */
         @JvmField var region: Region? = null
         @JvmField var planGeneration = 0
@@ -90,6 +93,15 @@ class RegionGrid {
 
     /** Estimated cost of one task, from previous waves; sets the smallest region worth claiming. */
     private var nanosPerTask = 0.0
+
+    /** Reusable per-region duration scratch filled by waves and consumed by [recordWave]. */
+    private var regionDurations = LongArray(64)
+
+    /** Returns a reusable duration buffer with at least [count] slots. */
+    internal fun durationBuffer(count: Int): LongArray {
+        if (regionDurations.size < count) regionDurations = LongArray(maxOf(count, regionDurations.size * 2))
+        return regionDurations
+    }
 
     val isEmpty: Boolean get() = logSize == 0
 
@@ -177,10 +189,26 @@ class RegionGrid {
             prefixSums(tile)
             split(tile, 0, 0, TILE)
         }
-        // Weights for ordering come from this wave's tasks: count them per region before sorting.
-        for (region in planned) region.weight = 0
-        for (bucket in activeBuckets) bucket.region!!.weight += bucket.count
-        if (planned.size > 1) planned.sortWith(HEAVIEST_FIRST)
+        // Order regions longest-processing-time first: measured per-chunk costs when history exists,
+        // otherwise task count. Starting the slowest regions at index 0 / colour 0 minimizes wave tail wait.
+        var hasCost = false
+        for (region in planned) {
+            region.weight = 0
+            region.costNanos = 0L
+        }
+        val fallbackPerTask = nanosPerTask.toLong()
+        for (bucket in activeBuckets) {
+            val region = bucket.region!!
+            region.weight += bucket.count
+            val cost = bucket.costNanos
+            if (cost > 0L) {
+                hasCost = true
+                region.costNanos += cost
+            } else if (fallbackPerTask > 0L) {
+                region.costNanos += bucket.count * fallbackPerTask
+            }
+        }
+        if (planned.size > 1) planned.sortWith(if (hasCost) COSTLIEST_FIRST else HEAVIEST_FIRST)
         buildConflicts(isolation)
         colour()
         boundConcurrency()
@@ -192,11 +220,28 @@ class RegionGrid {
     /** Estimated work per region of the current plan, or 0 before any wave was measured. */
     val nanosPerRegion: Double get() = if (planned.isEmpty()) 0.0 else nanosPerTask * logSize / planned.size
 
-    /** Feeds back the time spent running this wave's tasks so the next plan can size regions by cost. */
-    fun recordWave(busyNanos: Long) {
+    /**
+     * Feeds back this wave's busy time (for region sizing) and optional per-region durations (for LPT ordering
+     * on the next [replan]). Must be called before [endTick] clears [activeBuckets] and region task lists.
+     */
+    fun recordWave(busyNanos: Long, regionNanos: LongArray? = null) {
         if (logSize == 0) return
         val sample = busyNanos.toDouble() / logSize
         nanosPerTask = if (nanosPerTask == 0.0) sample else nanosPerTask + (sample - nanosPerTask) * COST_SMOOTHING
+        if (regionNanos != null && planned.isNotEmpty()) {
+            for (i in 0 until planned.size) {
+                planned[i].measuredNanos = regionNanos[i]
+            }
+            for (i in 0 until activeBuckets.size) {
+                val bucket = activeBuckets[i]
+                val region = bucket.region ?: continue
+                val tasks = region.tasks.size
+                if (tasks <= 0) continue
+                val share = maxOf(1L, region.measuredNanos * bucket.count / tasks)
+                val previous = bucket.costNanos
+                bucket.costNanos = if (previous == 0L) share else previous + ((share - previous) shr 2)
+            }
+        }
     }
 
     /** Starts a new tick: evicts chunks and tiles idle for [IDLE_EVICT_TICKS] stage begins. */
@@ -446,6 +491,10 @@ class RegionGrid {
         private const val INITIAL_CAPACITY = 256
 
         private val HEAVIEST_FIRST = Comparator<Region> { a, b -> Integer.compare(b.weight, a.weight) }
+        private val COSTLIEST_FIRST = Comparator<Region> { a, b ->
+            val byCost = java.lang.Long.compare(b.costNanos, a.costNanos)
+            if (byCost != 0) byCost else Integer.compare(b.weight, a.weight)
+        }
 
         private fun pack(x: Int, z: Int): Long = (x.toLong() shl 32) or (z.toLong() and 0xFFFFFFFFL)
     }
@@ -467,8 +516,14 @@ class Region : Runnable {
 
     internal val tasks = ArrayList<Runnable>()
 
-    /** Tasks when the plan was made; orders regions heaviest first. */
+    /** Tasks when the plan was made; fallback ordering before region costs are measured. */
     internal var weight = 0
+
+    /** Estimated work in nanoseconds from chunk history; orders regions longest-first on replan. */
+    internal var costNanos = 0L
+
+    /** Scratch slot holding this region's latest measured run time while [RegionGrid.recordWave] updates buckets. */
+    internal var measuredNanos = 0L
 
     val taskCount: Int get() = tasks.size
 
