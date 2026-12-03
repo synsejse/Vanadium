@@ -3,8 +3,10 @@ package com.synsenetwork.vanadium.mixin.world.entity.ai.village.poi;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import com.synsenetwork.vanadium.collections.ConcurrentLongSet;
 import com.synsenetwork.vanadium.concurrent.PoiClaims;
 import com.synsenetwork.vanadium.concurrent.PoiDistanceAccess;
+import it.unimi.dsi.fastutil.longs.LongSet;
 import java.util.Optional;
 import java.util.function.BiPredicate;
 import java.util.function.Predicate;
@@ -15,16 +17,33 @@ import net.minecraft.core.SectionPos;
 import net.minecraft.world.entity.ai.village.poi.PoiManager;
 import net.minecraft.world.entity.ai.village.poi.PoiRecord;
 import net.minecraft.world.entity.ai.village.poi.PoiType;
+import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Mutable;
 import org.spongepowered.asm.mixin.Overwrite;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(PoiManager.class)
 public abstract class PoiManagerMixin {
     @Shadow
     @SuppressWarnings("unused")
     private PoiManager.DistanceTracker distanceTracker;
+
+    @Shadow
+    @Final
+    @Mutable
+    private LongSet loadedChunks;
+
+    /** Guard {@code ensureLoadedAndValid}'s checked-chunk set for concurrent async portal searches. */
+    @Inject(method = "<init>", at = @At("RETURN"))
+    private void vanadium$installConcurrentLoadedChunks(CallbackInfo ci) {
+        ConcurrentLongSet concurrent = new ConcurrentLongSet();
+        concurrent.addAll(this.loadedChunks);
+        this.loadedChunks = concurrent;
+    }
 
     @Shadow
     public abstract Stream<PoiRecord> getInRange(Predicate<Holder<PoiType>> predicate, BlockPos center, int radius,

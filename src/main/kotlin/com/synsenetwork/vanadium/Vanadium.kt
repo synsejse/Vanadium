@@ -2,6 +2,7 @@ package com.synsenetwork.vanadium
 
 import com.synsenetwork.vanadium.chunk.AsyncLocator
 import com.synsenetwork.vanadium.commands.VanadiumCommand
+import com.synsenetwork.vanadium.io.AsyncPlayerIo
 import com.synsenetwork.vanadium.concurrent.Interactions
 import com.synsenetwork.vanadium.concurrent.PerThreadRandValue
 import com.synsenetwork.vanadium.config.DeveloperProperties
@@ -90,6 +91,7 @@ object Vanadium : ModInitializer {
         this.diagnostics = diagnostics
         scheduler.diagnostics = diagnostics
         AsyncLocator.start(workers)
+        AsyncPlayerIo.start()
     }
 
     private fun onTickStart(server: MinecraftServer) {
@@ -123,6 +125,7 @@ object Vanadium : ModInitializer {
 
     private fun onServerStopped(server: MinecraftServer) {
         AsyncLocator.shutdown()
+        AsyncPlayerIo.drainAndShutdown()
         TickBenchmark.onServerStopped()
         TickProfiler.onServerStopped()
         diagnostics?.close()

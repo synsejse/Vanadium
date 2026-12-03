@@ -1,0 +1,50 @@
+package com.synsenetwork.vanadium.mixin.world.level.storage;
+
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.synsenetwork.vanadium.io.AsyncPlayerIo;
+import java.io.File;
+import java.util.Optional;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.server.players.NameAndId;
+import net.minecraft.util.ProblemReporter;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.storage.PlayerDataStorage;
+import net.minecraft.world.level.storage.TagValueOutput;
+import org.slf4j.Logger;
+import org.spongepowered.asm.mixin.Final;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
+
+@Mixin(PlayerDataStorage.class)
+public abstract class PlayerDataStorageMixin {
+    @Shadow
+    @Final
+    private static Logger LOGGER;
+
+    @Shadow
+    @Final
+    private File playerDir;
+
+    @WrapMethod(method = "save")
+    private void vanadium$saveAsync(Player player, Operation<Void> original) {
+        if (!AsyncPlayerIo.isEnabled()) {
+            original.call(player);
+            return;
+        }
+        CompoundTag tag;
+        try (ProblemReporter.ScopedCollector collector = new ProblemReporter.ScopedCollector(player.problemPath(), LOGGER)) {
+            TagValueOutput output = TagValueOutput.createWithContext(collector, player.registryAccess());
+            player.saveWithoutId(output);
+            tag = output.buildResult();
+        }
+        AsyncPlayerIo.savePlayerData(this.playerDir.toPath(), player.getStringUUID(), tag);
+    }
+
+    @WrapMethod(method = "load(Lnet/minecraft/server/players/NameAndId;Ljava/lang/String;)Ljava/util/Optional;")
+    private Optional<CompoundTag> vanadium$awaitPendingBeforeLoad(NameAndId nameAndId, String suffix,
+            Operation<Optional<CompoundTag>> original) {
+        AsyncPlayerIo.awaitPending(this.playerDir.toPath().resolve(nameAndId.id() + ".dat"));
+        return original.call(nameAndId, suffix);
+    }
+}

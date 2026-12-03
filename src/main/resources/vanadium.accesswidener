@@ -7,6 +7,8 @@ accessible method net/minecraft/server/level/ServerChunkCache getVisibleChunkIfP
 accessible method net/minecraft/server/level/ServerChunkCache getChunkFutureMainThread (IILnet/minecraft/world/level/chunk/status/ChunkStatus;Z)Ljava/util/concurrent/CompletableFuture;
 accessible class net/minecraft/world/entity/animal/dolphin/Dolphin$DolphinSwimToTreasureGoal
 accessible field net/minecraft/world/entity/animal/dolphin/Dolphin treasurePos Lnet/minecraft/core/BlockPos;
+accessible field net/minecraft/world/entity/PortalProcessor portal Lnet/minecraft/world/level/block/Portal;
+accessible class net/minecraft/server/PlayerAdvancements$Data
 accessible method net/minecraft/world/level/saveddata/maps/MapItemSavedData addDecoration (Lnet/minecraft/core/Holder;Lnet/minecraft/world/level/LevelAccessor;Ljava/lang/String;DDDLnet/minecraft/network/chat/Component;)V
 accessible class net/minecraft/server/level/ChunkMap$TrackedEntity
 accessible class net/minecraft/world/level/chunk/LevelChunk$RebindableTickingBlockEntityWrapper

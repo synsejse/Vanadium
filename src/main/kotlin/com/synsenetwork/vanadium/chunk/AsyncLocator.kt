@@ -69,6 +69,30 @@ object AsyncLocator {
     @JvmStatic
     fun isEnabled(): Boolean = Vanadium.config.enabled && Vanadium.config.asyncLocate && executor != null && !shuttingDown
 
+    /** Whether the locate thread pool is running (shared with [AsyncPortal]). */
+    internal fun isPoolRunning(): Boolean = executor != null && !shuttingDown
+
+    /** Runs background work on the shared [LocateThread] pool so chunk lookups stay non-blocking. */
+    internal fun submitOnLocatePool(
+        server: MinecraftServer,
+        isCancelled: () -> Boolean,
+        work: () -> Unit,
+        onError: (Throwable) -> Unit,
+    ): Boolean {
+        val pool = executor ?: return false
+        inFlight.incrementAndGet()
+        val submitted = submit(
+            pool,
+            isCancelled = { shuttingDown || server.isStopped || isCancelled() },
+            work = work,
+            onResult = {},
+            onError = onError,
+            onFinally = { inFlight.decrementAndGet() },
+        )
+        if (!submitted) inFlight.decrementAndGet()
+        return submitted
+    }
+
     /** Number of locate tasks currently queued or executing (diagnostics and live tests). */
     @JvmStatic
     fun activeCount(): Int = inFlight.get()

@@ -125,6 +125,46 @@ class ParallelChunkCache(
         loadedChunks[pos] ?: super.getChunk(chunkX, chunkZ, status, load)
 
     /**
+     * Non-blocking region preload for [AsyncPortal]: adds a `TicketType.PORTAL` ticket (300-tick lifetime,
+     * avoiding `TicketType.UNKNOWN`'s 1-tick expiry on ungenerated `FULL` chunks) and schedules all chunks in
+     * the `(2*radius+1)^2` square concurrently on the server thread, waiting interruptibly off-thread.
+     */
+    fun preloadPortalChunks(center: ChunkPos, radius: Int, isCancelled: () -> Boolean) {
+        if (AsyncLocator.isShuttingDown() || isCancelled()) return
+        val futures = CompletableFuture.supplyAsync(
+            {
+                if (AsyncLocator.isShuttingDown() || isCancelled()) {
+                    emptyList()
+                } else {
+                    addTicketWithRadius(net.minecraft.server.level.TicketType.PORTAL, center, radius)
+                    val list = ArrayList<CompletableFuture<*>>((radius * 2 + 1) * (radius * 2 + 1))
+                    for (dx in -radius..radius) {
+                        for (dz in -radius..radius) {
+                            list.add(getChunkFutureMainThread(center.x() + dx, center.z() + dz, ChunkStatus.FULL, true))
+                        }
+                    }
+                    list
+                }
+            },
+            mainThreadProcessor,
+        )
+        try {
+            val scheduled = futures.get()
+            for (future in scheduled) {
+                if (AsyncLocator.isShuttingDown() || isCancelled()) return
+                future.get()
+            }
+        } catch (e: InterruptedException) {
+            Thread.currentThread().interrupt()
+            throw CancellationException("Async portal chunk preload interrupted").apply { initCause(e) }
+        } catch (e: ExecutionException) {
+            val cause = e.cause
+            if (cause is CancellationException) throw cause
+            throw RuntimeException("Async portal chunk preload failed around $center", cause ?: e)
+        }
+    }
+
+    /**
      * Non-blocking chunk-status lookup for [AsyncLocator.LocateThread]: hits already-completed holders directly and
      * otherwise schedules [getChunkFutureMainThread] on the server thread without calling `managedBlock` there.
      * The server thread only creates the ticket/future and returns immediately; this locate thread waits interruptibly.
