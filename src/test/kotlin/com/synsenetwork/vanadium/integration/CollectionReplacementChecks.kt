@@ -1,5 +1,6 @@
 package com.synsenetwork.vanadium.integration
 
+import com.synsenetwork.vanadium.chunk.ParallelChunkCache
 import com.synsenetwork.vanadium.stage.BlockEntityStage
 import com.synsenetwork.vanadium.stage.ChunkTickAccess
 import com.synsenetwork.vanadium.stage.EntityTickAccess
@@ -68,6 +69,24 @@ internal object CollectionReplacementChecks {
         val name = level.dimension().identifier()
         val failures = ArrayList<String>()
         if ((level.chunkSource as ChunkTickAccess).`vanadium$chunkStage`() == null) failures.add("$name has no chunk stage")
+        val chunkSource = level.chunkSource
+        if (chunkSource is ParallelChunkCache) {
+            val loaded = chunkSource.loadedChunkPositions()
+            if (loaded.isNotEmpty()) {
+                if (!chunkSource.isTrackingTickingChunks()) {
+                    failures.add("$name ParallelChunkCache did not observe C2ME c2me\$setBlockTicking")
+                } else {
+                    for (pos in loaded) {
+                        val expected = chunkSource.getVisibleChunkIfPresent(pos)?.tickingChunk
+                        val actual = chunkSource.getTickingChunkNow(pos)
+                        if (actual !== expected) {
+                            failures.add("$name tickingChunks mismatch at $pos: actual=$actual expected=$expected")
+                            break
+                        }
+                    }
+                }
+            }
+        }
         val blockEntityStage = BLOCK_ENTITY_STAGE.get(level)
         if (blockEntityStage == null) {
             failures.add("$name has no block-entity stage")

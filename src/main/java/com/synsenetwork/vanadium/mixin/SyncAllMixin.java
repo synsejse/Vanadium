@@ -2,7 +2,7 @@ package com.synsenetwork.vanadium.mixin;
 
 import net.caffeinemc.mods.lithium.common.util.deduplication.LithiumInterner;
 import net.caffeinemc.mods.lithium.common.world.listeners.WorldBorderPositionListenerMulti;
-import net.minecraft.advancements.triggers.SimpleCriterionTrigger;
+import net.minecraft.server.PlayerAdvancements;
 import net.minecraft.world.entity.ai.navigation.PathNavigation;
 import net.minecraft.world.entity.ai.village.poi.PoiSection;
 import net.minecraft.world.entity.monster.warden.AngerManagement;
@@ -22,7 +22,7 @@ import org.spongepowered.asm.mixin.Mixin;
  * synchronized by {@code PathFinderMixin}) and {@code EnderDragon} ticks serially.
  */
 @Mixin(value = {LevelChunkTicks.class, DynamicGraphMinFixedPoint.class, PathNavigation.class,
-        EuclideanGameEventListenerRegistry.class, AngerManagement.class, SimpleCriterionTrigger.class,
+        EuclideanGameEventListenerRegistry.class, AngerManagement.class, PlayerAdvancements.class,
         PoiSection.class,
         MapItemSavedData.class, TicketStorage.class, LithiumInterner.class, WorldBorderPositionListenerMulti.class})
 public class SyncAllMixin {
