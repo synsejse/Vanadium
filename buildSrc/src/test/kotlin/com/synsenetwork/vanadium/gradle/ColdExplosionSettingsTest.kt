@@ -14,7 +14,7 @@ class ColdExplosionSettingsTest {
         val settings = settings()
         assertEquals("sham", settings.systemProperties["vanadium.cold.arm"])
         assertEquals("8", settings.systemProperties["vanadium.cold.blasts"])
-        assertEquals(listOf("-Xms2g", "-Xmx2g", "-XX:+UseG1GC"), settings.jvmArgs)
+        assertEquals(listOf("-Xms2g", "-Xmx2g", "-XX:+UseZGC"), settings.jvmArgs)
         assertEquals("true", settings.liveSettings.vanadium["enabled"])
         assertEquals("0", settings.liveSettings.vanadium["workers"])
         assertEquals(1L + 8, settings.expectedOutputs()["cold-explosion/blasts.csv"])

@@ -46,7 +46,7 @@ data class LiveLaunch(
     }
 
     companion object {
-        val DEFAULT_JVM_ARGS = listOf("-Xms2g", "-Xmx2g", "-XX:+UseG1GC")
+        val DEFAULT_JVM_ARGS = listOf("-Xms2g", "-Xmx2g", "-XX:+UseZGC")
 
         fun resolve(fixture: LiveFixture, property: (String) -> String?): LiveLaunch {
             // Passed through as given: the fixtures and the verifier read it leniently.

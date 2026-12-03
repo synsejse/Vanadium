@@ -15,7 +15,7 @@ class MixedBenchSettingsTest {
         assertEquals("enabled", settings.mode)
         assertEquals("1200", settings.systemProperties["vanadium.mixed.window"])
         assertEquals("false", settings.systemProperties["vanadium.mixed.sprint"])
-        assertEquals(listOf("-Xms4g", "-Xmx4g", "-XX:+UseG1GC"), settings.jvmArgs)
+        assertEquals(listOf("-Xms4g", "-Xmx4g", "-XX:+UseZGC"), settings.jvmArgs)
         val live = settings.liveSettings
         assertEquals("minecraft:normal", live.serverProperties["level-type"])
         assertEquals("8", live.serverProperties["max-players"])

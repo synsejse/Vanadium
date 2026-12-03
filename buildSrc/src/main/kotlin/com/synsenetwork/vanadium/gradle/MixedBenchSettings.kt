@@ -31,8 +31,8 @@ class MixedBenchSettings(property: (String) -> String?) {
     val heap = (properties["mixed.heap"] ?: "4g").also {
         require(it.matches(Regex("[1-9][0-9]*[mMgG]"))) { "mixed.heap must look like 4g or 6144m, not '$it'" }
     }
-    /** One collector per run: `g1` (default) or `zgc` (generational, the only ZGC mode on Java 25). */
-    val gc = properties.choice("mixed.gc", "g1", GCS.keys)
+    /** One collector per run: `zgc` (default; generational, the only ZGC mode on Java 25) or `g1`. */
+    val gc = properties.choice("mixed.gc", "zgc", GCS.keys)
     /** GC and safepoint unified logging into the run directory's `gc.log`, decorated with JVM uptime in nanoseconds. */
     val gcLog = properties.bool("mixed.gcLog", false)
     /**

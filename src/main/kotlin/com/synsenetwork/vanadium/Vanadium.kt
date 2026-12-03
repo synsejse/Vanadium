@@ -18,6 +18,7 @@ import com.synsenetwork.vanadium.tick.IdleWorkers
 import com.synsenetwork.vanadium.tick.ServerSpin
 import com.synsenetwork.vanadium.tick.TickScheduler
 import com.synsenetwork.vanadium.tick.WorkerPool
+import java.lang.management.ManagementFactory
 import java.util.function.LongSupplier
 import me.shedaniel.autoconfig.AutoConfig
 import net.fabricmc.api.ModInitializer
@@ -81,6 +82,7 @@ object Vanadium : ModInitializer {
         } else {
             LOGGER.info("Will use {} threads, isolation {} chunks", workers, config.isolation)
         }
+        warnIfNotZgc()
         val pool = WorkerPool(workers)
         this.pool = pool
         PerThreadRandValue.setServerThread(Thread.currentThread())
@@ -137,5 +139,28 @@ object Vanadium : ModInitializer {
         diagnostics = null
         pool = null
         tickEvent = null
+    }
+
+    internal fun isUsingZgc(
+        collectors: List<String> = ManagementFactory.getGarbageCollectorMXBeans().map { it.name },
+    ): Boolean = collectors.any { it.contains("ZGC", ignoreCase = true) }
+
+    internal fun warnIfNotZgc(
+        collectors: List<String> = ManagementFactory.getGarbageCollectorMXBeans().map { it.name },
+        log: (String) -> Unit = LOGGER::warn,
+    ) {
+        if (isUsingZgc(collectors)) return
+        val active = if (collectors.isEmpty()) "unknown" else collectors.joinToString(", ")
+        log(
+            "\n" +
+                "========================================================================\n" +
+                "  [VANADIUM] WARNING: ZGC IS NOT ENABLED — PERFORMANCE WILL NOT BE OPTIMAL\n" +
+                "  Active garbage collector: $active\n" +
+                "  Vanadium's parallel worker threads allocate heavily across cores.\n" +
+                "  Stop-the-world collectors like G1GC cause 25-50+ ms tick spikes.\n" +
+                "  Add -XX:+UseZGC to your server JVM flags (Generational ZGC on Java 25)\n" +
+                "  for sub-millisecond GC pauses and optimal tick latency.\n" +
+                "========================================================================"
+        )
     }
 }

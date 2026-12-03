@@ -20,7 +20,7 @@ class ColdExplosionSettings(property: (String) -> String?) {
     /** Class-load unified logging into the run's `class-load.log`, on the JVM-uptime clock of `ticks.csv`. */
     val classLog = properties.bool("cold.classLog", false)
 
-    val jvmArgs: List<String> get() = listOf("-Xms2g", "-Xmx2g", "-XX:+UseG1GC") + if (classLog) listOf(CLASS_LOG) else emptyList()
+    val jvmArgs: List<String> get() = listOf("-Xms2g", "-Xmx2g", "-XX:+UseZGC") + if (classLog) listOf(CLASS_LOG) else emptyList()
 
     val systemProperties: Map<String, String> get() = linkedMapOf(
         "vanadium.cold.arm" to arm,

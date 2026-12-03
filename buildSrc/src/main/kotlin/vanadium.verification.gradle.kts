@@ -16,6 +16,7 @@ val javaToolchain = extensions.getByType<JavaPluginExtension>().toolchain
 
 tasks.named<Test>("test") {
     useJUnitPlatform()
+    jvmArgs("-XX:+UseZGC")
     dependsOn(tasks.named<Jar>("jar"))
     val release = tasks.named<Jar>("jar").flatMap { it.archiveFile }
     inputs.file(release)
@@ -143,7 +144,7 @@ fun registerBench(name: String, summary: String, mainClass: String) = tasks.regi
     dependsOn("testClasses")
     classpath = sourceSets.getByName("test").runtimeClasspath
     this.mainClass = "com.synsenetwork.vanadium.bench.$mainClass"
-    jvmArgs("-XX:+UseParallelGC")
+    jvmArgs("-XX:+UseZGC")
 }
 
 registerBench("benchScheduler", "Runs the scheduler micro-benchmark", "SchedulerBench")
