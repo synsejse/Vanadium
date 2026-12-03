@@ -1,6 +1,7 @@
 package com.synsenetwork.vanadium.chunk
 
 import com.synsenetwork.vanadium.Vanadium
+import java.util.Locale
 import java.util.concurrent.CancellationException
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.LinkedBlockingQueue
@@ -112,19 +113,25 @@ object AsyncLocator {
      * Drops silently if the server stops while locating; logs unexpected errors without crashing the server.
      */
     @JvmStatic
-    fun <T> locate(server: MinecraftServer, work: Supplier<T>, onResult: Consumer<T>) {
+    fun <T> locate(server: MinecraftServer, label: String, work: Supplier<T>, onResult: Consumer<T>) {
         val pool = executor ?: return
         inFlight.incrementAndGet()
         val submitted = submit(
             pool,
             isCancelled = { shuttingDown || server.isStopped },
-            work = { work.get() },
+            work = {
+                val start = System.nanoTime()
+                val result = work.get()
+                val elapsedMs = "%.1f".format(Locale.ROOT, (System.nanoTime() - start) / 1e6)
+                Vanadium.LOGGER.info("Async locate ({}) took {} ms on {}", label, elapsedMs, Thread.currentThread().name)
+                result
+            },
             onResult = { result ->
                 server.execute {
                     if (!shuttingDown && !server.isStopped) onResult.accept(result)
                 }
             },
-            onError = { error -> Vanadium.LOGGER.warn("Async locate failed", error) },
+            onError = { error -> Vanadium.LOGGER.warn("Async locate ({}) failed", label, error) },
             onFinally = { inFlight.decrementAndGet() },
         )
         if (!submitted) inFlight.decrementAndGet()

@@ -47,6 +47,7 @@ public abstract class DolphinSwimToTreasureGoalMixin {
         BlockPos origin = this.dolphin.blockPosition();
         AsyncLocator.locate(
                 level.getServer(),
+                "dolphin treasure",
                 () -> level.findNearestMapStructure(StructureTags.DOLPHIN_LOCATED, origin, 50, false),
                 found -> {
                     if (this.vanadium$generation != gen || !this.vanadium$locating) return;
