@@ -69,6 +69,7 @@ public abstract class ExplorationMapFunctionMixin {
         if (mapId == null) return stack;
         AsyncLocator.locate(
                 level.getServer(),
+                "explorer map",
                 () -> level.findNearestMapStructure(this.destination, originPos, this.searchRadius, this.skipKnownStructures),
                 found -> AsyncLocator.completeExplorationMap(level, stack, mapId, found, this.zoom, this.mapDecoration));
         return stack;

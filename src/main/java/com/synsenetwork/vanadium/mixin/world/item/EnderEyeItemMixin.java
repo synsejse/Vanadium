@@ -43,6 +43,7 @@ public abstract class EnderEyeItemMixin extends Item {
         BlockPos origin = player.blockPosition();
         AsyncLocator.locate(
                 serverLevel.getServer(),
+                "eye of ender",
                 () -> serverLevel.findNearestMapStructure(StructureTags.EYE_OF_ENDER_LOCATED, origin, 100, false),
                 found -> AsyncLocator.launchEyeOfEnder(serverLevel, player, stack, found));
         return InteractionResult.SUCCESS_SERVER;

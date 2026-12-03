@@ -66,6 +66,7 @@ public abstract class LocateCommandMixin {
         Stopwatch stopwatch = Stopwatch.createStarted(Util.TICKER);
         AsyncLocator.locate(
                 level.getServer(),
+                "structure " + structure.asPrintable(),
                 () -> {
                     Pair<BlockPos, Holder<Structure>> pair = level.getChunkSource().getGenerator()
                             .findNearestMapStructure(level, holderSet, origin, 100, false);
@@ -92,6 +93,7 @@ public abstract class LocateCommandMixin {
         Stopwatch stopwatch = Stopwatch.createStarted(Util.TICKER);
         AsyncLocator.locate(
                 level.getServer(),
+                "biome " + biome.asPrintable(),
                 () -> {
                     Pair<BlockPos, Holder<Biome>> pair = level.findClosestBiome3d(biome, origin, 6400, 32, 64);
                     stopwatch.stop();
@@ -117,6 +119,7 @@ public abstract class LocateCommandMixin {
         Stopwatch stopwatch = Stopwatch.createStarted(Util.TICKER);
         AsyncLocator.locate(
                 level.getServer(),
+                "poi " + poi.asPrintable(),
                 () -> {
                     Optional<Pair<Holder<PoiType>, BlockPos>> found = level.getPoiManager()
                             .findClosestWithType(poi, origin, 256, PoiManager.Occupancy.ANY);
