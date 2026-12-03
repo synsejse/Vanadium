@@ -71,6 +71,7 @@
     "world.entity.npc.villager.VillagerMixin",
     "world.entity.raid.RaiderMixin",
     "world.item.EnderEyeItemMixin",
+    "world.item.MapItemMixin",
     "world.level.LevelMixin",
     "world.level.LocalMobCapCalculatorMixin",
     "world.level.LocalMobCapCalculatorMobCountsMixin",
