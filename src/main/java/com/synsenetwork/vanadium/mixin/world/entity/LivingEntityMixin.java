@@ -72,6 +72,17 @@ public abstract class LivingEntityMixin extends Entity {
         }
     }
 
+    /** Projectiles attribute hits back to their shooter while both may tick in the same flat wave. */
+    @WrapMethod(method = "setLastHurtMob")
+    private void vanadium$setLastHurtMob(Entity target, Operation<Void> original) {
+        boolean scoped = Interactions.active && Interactions.enter(this, Interactions.Write.OTHER);
+        try {
+            original.call(target);
+        } finally {
+            if (scoped) Interactions.exit();
+        }
+    }
+
     /**
      * Allocation-free exact DDA raycast for line-of-sight checks. Runs vanilla's method instead while
      * {@code fastPaths} is off or a custom Level overrides {@code clip}.

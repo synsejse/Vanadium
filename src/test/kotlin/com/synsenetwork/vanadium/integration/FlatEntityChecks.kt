@@ -1,5 +1,6 @@
 package com.synsenetwork.vanadium.integration
 
+import com.mojang.authlib.GameProfile
 import com.synsenetwork.vanadium.Vanadium
 import com.synsenetwork.vanadium.concurrent.InteractionAccess
 import com.synsenetwork.vanadium.concurrent.Interactions
@@ -7,13 +8,21 @@ import com.synsenetwork.vanadium.concurrent.Interactions.Write
 import com.synsenetwork.vanadium.stage.EntityTickAccess
 import com.synsenetwork.vanadium.tick.WorkerPool
 import net.minecraft.core.BlockPos
+import net.minecraft.server.level.ClientInformation
 import net.minecraft.server.level.ServerLevel
+import net.minecraft.server.level.ServerPlayer
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.entity.EntitySpawnReason
 import net.minecraft.world.entity.EntityTypes
 import net.minecraft.world.entity.LivingEntity
+import net.minecraft.world.entity.projectile.arrow.AbstractArrow
+import net.minecraft.world.entity.projectile.arrow.Arrow
+import net.minecraft.world.item.ItemStack
+import net.minecraft.world.item.Items
 import net.minecraft.world.level.block.Blocks
+import net.minecraft.world.phys.EntityHitResult
 import net.minecraft.world.phys.Vec3
+import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.CyclicBarrier
 import java.util.concurrent.TimeUnit
@@ -31,6 +40,7 @@ internal object FlatEntityChecks {
             checkForeignDamageWaitsForTheOwner(level, pool)
             checkMutualDamage(level, pool)
             checkOwnAndSharedWrites(level, pool)
+            checkParallelProjectileInteractions(level, pool)
             checkAFailedTickIsSkippedOnce(level, pool)
         }
         check(Interactions.timeouts + Interactions.cycles == unprotected) { "an interaction ran unprotected" }
@@ -39,7 +49,89 @@ internal object FlatEntityChecks {
         val tnt = EntityTypes.TNT.create(level, EntitySpawnReason.COMMAND)!!
         val ticks = (level as EntityTickAccess).`vanadium$entityStage`()
         check(ticks.requiresSerial(tnt) && !ticks.requiresSerial(zombie(level))) { "serial rules for flat ticking are wrong" }
+        checkProjectileSerialRules(level, ticks)
         println("FLAT_ENTITY_CHECKS_PASSED")
+    }
+
+    /** Exact audited vanilla projectiles tick in the flat wave; unsafe/modded subclasses stay serial. */
+    private fun checkProjectileSerialRules(level: ServerLevel, ticks: com.synsenetwork.vanadium.stage.EntityStage) {
+        val parallelTypes = listOf(
+            EntityTypes.ARROW, EntityTypes.SPECTRAL_ARROW, EntityTypes.SNOWBALL, EntityTypes.EGG,
+            EntityTypes.EXPERIENCE_BOTTLE, EntityTypes.LLAMA_SPIT, EntityTypes.SMALL_FIREBALL,
+        )
+        for (type in parallelTypes) {
+            val entity = type.create(level, EntitySpawnReason.COMMAND)!!
+            check(!ticks.requiresSerial(entity)) { "$type should run in the parallel entity wave" }
+        }
+        val serialTypes = listOf(
+            EntityTypes.ENDER_PEARL, EntityTypes.FIREWORK_ROCKET, EntityTypes.FIREBALL,
+            EntityTypes.WITHER_SKULL, EntityTypes.DRAGON_FIREBALL, EntityTypes.WIND_CHARGE,
+            EntityTypes.TRIDENT, EntityTypes.SHULKER_BULLET, EntityTypes.SPLASH_POTION,
+        )
+        for (type in serialTypes) {
+            val entity = type.create(level, EntitySpawnReason.COMMAND)!!
+            check(ticks.requiresSerial(entity)) { "$type must remain serial" }
+        }
+        // Modded subclass of Arrow must not match the exact-class whitelist.
+        val customArrow = object : Arrow(EntityTypes.ARROW, level) {}
+        check(ticks.requiresSerial(customArrow)) { "custom Arrow subclass should remain serial" }
+    }
+
+    /**
+     * Concurrent flame-arrow hits against shared targets (hurt + fire + shooter attribution) and concurrent
+     * player pickups of one grounded arrow must complete cleanly without duplication or unprotected writes.
+     */
+    private fun checkParallelProjectileInteractions(level: ServerLevel, pool: WorkerPool) {
+        val shooter = zombie(level)
+        val targets = List(4) { zombie(level).apply { invulnerableTime = 0 } }
+        val arrows = List(8) { i ->
+            Arrow(level, shooter, ItemStack(Items.ARROW), null).apply {
+                setDeltaMovement(2.0, 0.0, 0.0)
+                igniteForSeconds(5f)
+                setPos(0.0, 100.0 + i, 0.0)
+            }
+        }
+        val hitMethod = AbstractArrow::class.java.getDeclaredMethod("onHitEntity", EntityHitResult::class.java)
+            .apply { isAccessible = true }
+        val gate = CyclicBarrier(4)
+        wave(pool, *arrows.mapIndexed { i, arrow ->
+            arrow to { _: Entity ->
+                if (i < 4) gate.await(10, TimeUnit.SECONDS)
+                val target = targets[i % targets.size]
+                target.invulnerableTime = 0
+                hitMethod.invoke(arrow, EntityHitResult(target))
+                Unit
+            }
+        }.toTypedArray())
+        check(targets.all { it.health < it.maxHealth && it.remainingFireTicks > 0 }) {
+            "parallel flame arrows failed to hurt/ignite all targets"
+        }
+
+        // Two players race to pick up the same grounded arrow: exactly one gets it, zero duplication.
+        val grounded = Arrow(EntityTypes.ARROW, level).apply {
+            pickup = AbstractArrow.Pickup.ALLOWED
+            setPos(0.0, 100.0, 0.0)
+        }
+        val setInGround = AbstractArrow::class.java.getDeclaredMethod("setInGround", Boolean::class.javaPrimitiveType)
+            .apply { isAccessible = true }
+        setInGround.invoke(grounded, true)
+        val p1 = ServerPlayer(level.server, level, GameProfile(UUID.randomUUID(), "ArrowA"), ClientInformation.createDefault())
+        val p2 = ServerPlayer(level.server, level, GameProfile(UUID.randomUUID(), "ArrowB"), ClientInformation.createDefault())
+        val pickupGate = CyclicBarrier(2)
+        wave(pool,
+            p1 to { _: Entity ->
+                pickupGate.await(10, TimeUnit.SECONDS)
+                grounded.playerTouch(p1)
+            },
+            p2 to { _: Entity ->
+                pickupGate.await(10, TimeUnit.SECONDS)
+                grounded.playerTouch(p2)
+            })
+        val totalPickedUp = p1.inventory.countItem(Items.ARROW) + p2.inventory.countItem(Items.ARROW)
+        check(totalPickedUp == 1 && grounded.isRemoved) {
+            "concurrent arrow pickup duplicated or lost the arrow: count=$totalPickedUp removed=${grounded.isRemoved}"
+        }
+        Interactions.takeCounts()
     }
 
     private fun zombie(level: ServerLevel): LivingEntity = EntityTypes.ZOMBIE.create(level, EntitySpawnReason.COMMAND)!!

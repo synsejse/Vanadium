@@ -11,6 +11,7 @@ import com.synsenetwork.vanadium.entity.CrowdAccess;
 import com.synsenetwork.vanadium.entity.CrowdGrid;
 import com.synsenetwork.vanadium.navigation.NavigationIndex;
 import net.minecraft.core.BlockPos;
+import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
@@ -165,6 +166,38 @@ public abstract class EntityMixin implements InteractionAccess, CrowdAccess {
         boolean scoped = Interactions.active && Interactions.enter((Entity) (Object) this, Interactions.Write.REMOVE);
         try {
             original.call(reason);
+        } finally {
+            if (scoped) Interactions.exit();
+        }
+    }
+
+    /** Damage to non-living targets (frames, minecarts, crystals) waits for their tick too; LivingEntity re-enters cheaply. */
+    @WrapMethod(method = "hurt")
+    private void vanadium$hurt(DamageSource source, float amount, Operation<Void> original) {
+        boolean scoped = Interactions.active && Interactions.enter((Entity) (Object) this, Interactions.Write.HURT);
+        try {
+            original.call(source, amount);
+        } finally {
+            if (scoped) Interactions.exit();
+        }
+    }
+
+    @WrapMethod(method = "hurtOrSimulate")
+    private boolean vanadium$hurtOrSimulate(DamageSource source, float amount, Operation<Boolean> original) {
+        boolean scoped = Interactions.active && Interactions.enter((Entity) (Object) this, Interactions.Write.HURT);
+        try {
+            return original.call(source, amount);
+        } finally {
+            if (scoped) Interactions.exit();
+        }
+    }
+
+    /** Ignition from another entity's tick (flame arrows, fireballs, burning mobs) waits for this entity's tick. */
+    @WrapMethod(method = "setRemainingFireTicks")
+    private void vanadium$setRemainingFireTicks(int ticks, Operation<Void> original) {
+        boolean scoped = Interactions.active && Interactions.enter((Entity) (Object) this, Interactions.Write.OTHER);
+        try {
+            original.call(ticks);
         } finally {
             if (scoped) Interactions.exit();
         }
