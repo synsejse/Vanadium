@@ -274,6 +274,40 @@ class PersistentTickTasks<E : Any> internal constructor(private val list: TickLi
         }
     }
 
+    /** Updates membership and serial classification ahead of a shared multi-dimension wave; returns parallel member count. */
+    fun prepareForBatch(rulesKey: Any?, labels: Boolean): Int {
+        update(rulesKey, labels)
+        return waveSize
+    }
+
+    /**
+     * Plans groups for [participants], runs this list's serial members inline on the calling thread, and appends
+     * its parallel groups to [out]. Pair with [finishBatch] after the shared wave returns.
+     */
+    fun collectBatch(participants: Int, body: Consumer<E>, out: MutableList<Runnable>) {
+        if (this.homeCount != 0) {
+            this.homeCount = 0
+            planned = false
+        }
+        plan(participants)
+        this.body = body
+        for (i in serialTasks.indices) body.accept(serialTasks[i].item)
+        caller = Thread.currentThread()
+        waveStarted = clock.asLong
+        callerDone = waveStarted
+        out.addAll(wave)
+    }
+
+    /** Finishes learning and clears per-tick dispatch references after a shared multi-dimension wave. */
+    fun finishBatch(completed: Boolean) {
+        try {
+            if (completed) learn()
+        } finally {
+            this.body = null
+            caller = null
+        }
+    }
+
     /** Drops all state: for the disabled path, where the tick list is iterated directly. */
     fun stop() {
         if (!tracking && size == 0) return

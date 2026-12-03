@@ -27,7 +27,7 @@ tocHeading: 'Sections'
 
 [AGENTS.md](https://github.com/synsejse/Vanadium/blob/dev/AGENTS.md#source-map) maps the same packages to source paths and states which classes must stay Java.
 
-`Vanadium` creates fresh scheduling state on server start and closes diagnostics and the worker pool after the last wave on shutdown. Chunk caches own their maintenance executors; load-lock tables own no threads. Integrated-server reopen must create a new lifecycle.
+`Vanadium` creates fresh scheduling state on server start and closes diagnostics and the worker pool after the last wave on shutdown. Chunk caches own their maintenance executors; load-lock tables own no threads. Integrated-server reopen must create a new lifecycle. `TickScheduler` keeps a separate `RegionGrid` per dimension and stage so active dimensions never evict each other's plans; with experimental `parallelDimensions = true` and two or more awake dimensions, `ParallelDimensions` keeps server-thread lifecycle/chunk-system work on the server thread while combining `SCHEDULED_TICK`, `ENTITY` and `BLOCK_ENTITY` across active dimensions into shared waves on the worker pool (with disjoint per-dimension conflict graphs).
 
 | Stage                            | Collection and completion boundary                                                           |
 | -------------------------------- | -------------------------------------------------------------------------------------------- |

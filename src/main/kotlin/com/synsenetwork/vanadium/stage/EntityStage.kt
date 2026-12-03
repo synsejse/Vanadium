@@ -72,6 +72,22 @@ class EntityStage(private val list: EntityTickList, private val active: Int2Obje
         if (profile != null) tasks.recordLastWave(profile, Stage.ENTITY)
     }
 
+    /** Updates persistent entity tasks ahead of a shared multi-dimension wave; returns parallel entity count. */
+    fun prepareForMulti(): Int =
+        tasks.prepareForBatch(Vanadium.config.serialEntityRulesKey(), Vanadium.scheduler.detailedDiagnostics)
+
+    /** Runs this level's serial entities inline and appends its parallel groups to [out]. */
+    fun collectMulti(participants: Int, body: Consumer<Entity>, out: MutableList<Runnable>) {
+        tasks.collectBatch(participants, body, out)
+    }
+
+    /** Completes learning and profiling after a shared multi-dimension entity wave. */
+    fun finishMulti(completed: Boolean) {
+        tasks.finishBatch(completed)
+        val profile = Vanadium.scheduler.profile
+        if (completed && profile != null) tasks.recordLastWave(profile, Stage.ENTITY)
+    }
+
     /**
      * Whether [entity] ticks on the server thread before the wave. A vehicle and its passengers execute together,
      * so the strictest member decides their thread.

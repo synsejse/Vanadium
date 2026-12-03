@@ -83,6 +83,8 @@ class ServerIntegrationChecks : ModInitializer {
             AsyncLocateChecks.schedule(level, ticked)
             ticked.phase("AsyncPlayerIoAndPortalChecks")
             AsyncPlayerIoAndPortalChecks.schedule(level, ticked)
+            ticked.phase("ParallelDimensionsChecks")
+            ParallelDimensionsChecks.schedule(server, ticked)
             ticked.phase("ReportChecks")
             ReportChecks.schedule(server, ticked)
             ticked.start { com.synsenetwork.vanadium.live.LiveServer.finish(server, "integration", settleTicks = 2) }

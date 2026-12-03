@@ -82,6 +82,10 @@ class VanadiumConfig : ConfigData {
             + "file and drained on shutdown) and preload them off-thread during login configuration. Live next call.")
     @JvmField var asyncPlayerIo = false
 
+    @field:Comment("Experimental: tick active dimensions together in shared SCHEDULED_TICK, ENTITY and BLOCK_ENTITY "
+            + "waves on the worker pool instead of sequentially one dimension at a time. Live next tick.")
+    @JvmField var parallelDimensions = false
+
     @field:Comment("What worker threads and the server thread do between ticks. lean (default): nothing spins, the "
             + "least CPU. balanced: workers park and the server thread spins until the next tick, about one core "
             + "while the world has parallel work. hot: workers spin too; on a 72-thread Xeon VM every worker that "

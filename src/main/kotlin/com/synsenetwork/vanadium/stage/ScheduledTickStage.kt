@@ -50,6 +50,70 @@ object ScheduledTickStage {
         }
     }
 
+    /**
+     * Collects due scheduled ticks from all [levels] into each dimension's SCHEDULED_TICK grid and executes
+     * them in a single combined multi-dimension wave, releasing every `LevelTicks` monitor before the wave starts.
+     */
+    fun dispatchMulti(levels: List<net.minecraft.server.level.ServerLevel>, isFluid: Boolean) {
+        val scheduler = Vanadium.scheduler
+        val dims = ArrayList<String>(levels.size)
+        val collected = ArrayList<ScheduledTickAccess<Any>>(levels.size)
+        var total = 0
+        try {
+            for (i in 0 until levels.size) {
+                val level = levels[i]
+                if (level.isDebug) continue
+                val dim = level.dimension().identifier().toString()
+                dims.add(dim)
+                scheduler.setActiveDimension(dim)
+                scheduler.begin(Stage.SCHEDULED_TICK)
+                val access = level as DimensionTickAccess
+                val time = level.gameTime
+                if (isFluid) {
+                    @Suppress("UNCHECKED_CAST")
+                    val ticks = access.`vanadium$fluidTicks`() as ScheduledTickAccess<Any>
+                    @Suppress("UNCHECKED_CAST")
+                    val ticker = access.`vanadium$fluidTicker`() as BiConsumer<BlockPos, Any>
+                    total = collectLevel(ticks, time, ticker, total, collected, scheduler)
+                } else {
+                    @Suppress("UNCHECKED_CAST")
+                    val ticks = access.`vanadium$blockTicks`() as ScheduledTickAccess<Any>
+                    @Suppress("UNCHECKED_CAST")
+                    val ticker = access.`vanadium$blockTicker`() as BiConsumer<BlockPos, Any>
+                    total = collectLevel(ticks, time, ticker, total, collected, scheduler)
+                }
+            }
+            if (dims.isNotEmpty()) scheduler.runMulti(Stage.SCHEDULED_TICK, dims)
+        } finally {
+            for (i in 0 until total) taskPool[i].clear()
+            for (i in 0 until collected.size) collected[i].`vanadium$finish`()
+        }
+    }
+
+    private fun collectLevel(
+        ticks: ScheduledTickAccess<Any>,
+        time: Long,
+        ticker: BiConsumer<BlockPos, Any>,
+        offset: Int,
+        collected: MutableList<ScheduledTickAccess<Any>>,
+        scheduler: com.synsenetwork.vanadium.tick.TickScheduler,
+    ): Int {
+        val due = ticks.`vanadium$collect`(time, MAX_TICKS_PER_LEVEL)
+        collected.add(ticks)
+        val count = due.size
+        ensurePool(offset + count)
+        for (i in 0 until count) {
+            val tick = due[i]
+            val pos = tick.pos()
+            val task = taskPool[offset + i]
+            task.set(ticks, ticker, tick, i)
+            scheduler.enqueue(Stage.SCHEDULED_TICK, pos.x shr 4, pos.z shr 4, task, null)
+        }
+        return offset + count
+    }
+
+    private const val MAX_TICKS_PER_LEVEL = 65536
+
     private fun ensurePool(needed: Int) {
         while (taskPool.size < needed) taskPool.add(TickTask())
     }

@@ -41,3 +41,4 @@ mutable field net/minecraft/world/level/pathfinder/Node x I
 mutable field net/minecraft/world/level/pathfinder/Node y I
 mutable field net/minecraft/world/level/pathfinder/Node z I
 mutable field net/minecraft/world/level/pathfinder/Node hash I
+accessible field net/minecraft/world/level/Level neighborUpdater Lnet/minecraft/world/level/redstone/CollectingNeighborUpdater;

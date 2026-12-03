@@ -1,10 +1,15 @@
 package com.synsenetwork.vanadium.mixin.server;
 
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.synsenetwork.vanadium.Vanadium;
+import com.synsenetwork.vanadium.stage.ParallelDimensions;
 import com.synsenetwork.vanadium.tick.ServerSpin;
 import com.synsenetwork.vanadium.tick.WorkerPool;
+import java.util.Collections;
 import java.util.function.BooleanSupplier;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.Util;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -19,6 +24,18 @@ public abstract class MinecraftServerMixin {
     @Inject(method = "tickChildren", at = @At(value = "INVOKE", target = "Ljava/lang/Iterable;iterator()Ljava/util/Iterator;"))
     private void preTick(BooleanSupplier shouldKeepTicking, CallbackInfo ci) {
         Vanadium.scheduler.setIsolation(Vanadium.config.isolation);
+    }
+
+    @WrapOperation(method = "tickChildren", at = @At(value = "INVOKE", target = "Lnet/minecraft/server/MinecraftServer;getAllLevels()Ljava/lang/Iterable;"))
+    private Iterable<ServerLevel> vanadium$tickParallelDimensions(
+            MinecraftServer server, Operation<Iterable<ServerLevel>> original, BooleanSupplier shouldKeepTicking) {
+        Iterable<ServerLevel> levels = original.call(server);
+        if (!Vanadium.config.enabled || !Vanadium.config.parallelDimensions) return levels;
+        Vanadium.scheduler.setIsolation(Vanadium.config.isolation);
+        if (ParallelDimensions.tickIfMulti(server, levels, shouldKeepTicking)) {
+            return Collections.emptyList();
+        }
+        return levels;
     }
 
     @Shadow
