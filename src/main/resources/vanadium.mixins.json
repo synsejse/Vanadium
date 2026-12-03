@@ -70,6 +70,8 @@
     "world.entity.animal.dolphin.DolphinSwimToTreasureGoalMixin",
     "world.entity.item.ItemEntityMixin",
     "world.entity.npc.villager.VillagerMixin",
+    "world.entity.projectile.ProjectileMixin",
+    "world.entity.projectile.arrow.AbstractArrowMixin",
     "world.entity.raid.RaiderMixin",
     "world.item.EnderEyeItemMixin",
     "world.item.MapItemMixin",

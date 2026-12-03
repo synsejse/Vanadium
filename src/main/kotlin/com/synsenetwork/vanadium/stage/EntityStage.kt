@@ -18,7 +18,14 @@ import net.minecraft.world.entity.boss.wither.WitherBoss
 import net.minecraft.world.entity.item.PrimedTnt
 import net.minecraft.world.entity.monster.warden.Warden
 import net.minecraft.world.entity.projectile.EvokerFangs
+import net.minecraft.world.entity.projectile.LlamaSpit
 import net.minecraft.world.entity.projectile.Projectile
+import net.minecraft.world.entity.projectile.arrow.Arrow
+import net.minecraft.world.entity.projectile.arrow.SpectralArrow
+import net.minecraft.world.entity.projectile.hurtingprojectile.SmallFireball
+import net.minecraft.world.entity.projectile.throwableitemprojectile.Snowball
+import net.minecraft.world.entity.projectile.throwableitemprojectile.ThrownEgg
+import net.minecraft.world.entity.projectile.throwableitemprojectile.ThrownExperienceBottle
 import net.minecraft.world.entity.vehicle.minecart.AbstractMinecartContainer
 import net.minecraft.world.entity.vehicle.minecart.MinecartTNT
 import net.minecraft.world.level.entity.EntityTickList
@@ -71,11 +78,30 @@ class EntityStage(private val list: EntityTickList, private val active: Int2Obje
      */
     fun requiresSerial(entity: Entity): Boolean = fixedSerial(entity) || changingSerial(entity)
 
-    /** Projectiles, the entities that [changesManyOthers], and the configured serial types. */
+    /** Unsafe/modded projectiles, entities that [changesManyOthers], and configured serial types. */
     override fun fixedSerial(item: Entity): Boolean {
         val config = Vanadium.config
-        return item is Projectile || changesManyOthers(item) ||
+        return (item is Projectile && !isParallelSafeProjectile(item)) || changesManyOthers(item) ||
                 config.hasSerialEntityRules() && config.isSerialEntity(BuiltInRegistries.ENTITY_TYPE.getKey(item.type))
+    }
+
+    /**
+     * Exact-class whitelist of vanilla projectiles whose foreign writes (damage, effects, fire, block hits,
+     * arrow pickup, redirection) are covered by [Interactions] scopes and whose ticks never teleport immediately.
+     * Modded subclasses and player-coupled/explosive/AoE/teleporting projectiles (ender pearls, fishing hooks,
+     * fireworks, tridents, shulker bullets, potions, large fireballs, wither skulls, dragon fireballs, wind
+     * charges) stay serial on the server thread.
+     */
+    private fun isParallelSafeProjectile(entity: Projectile): Boolean = when (entity.javaClass) {
+        Arrow::class.java,
+        SpectralArrow::class.java,
+        Snowball::class.java,
+        ThrownEgg::class.java,
+        ThrownExperienceBottle::class.java,
+        LlamaSpit::class.java,
+        SmallFireball::class.java,
+        -> true
+        else -> false
     }
 
     /** Portal contact and serial passengers, which portal-entry and mount hooks report (`EntityTickRuleMixin`). */

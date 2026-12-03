@@ -65,7 +65,7 @@ serialEntityTypes = ["minecraft:villager", "example:custom_mob"]
 serialBlockEntityTypes = ["minecraft:hopper", "example:machine"]
 ```
 
-Use `[]` to clear a rule, then run `/vanadium reload`. Unknown but well-formed IDs are allowed and have no effect until that type is present. Matching entity and block-entity tickers run on the server thread before the stage's queued parallel work; a serial passenger takes its whole vehicle tree with it. Projectiles, entities in portals and entities whose ticks mostly change other things (TNT, container minecarts, the dragon, the wither, lightning, effect clouds, evoker fangs, copper golems, wardens) always tick serially.
+Use `[]` to clear a rule, then run `/vanadium reload`. Unknown but well-formed IDs are allowed and have no effect until that type is present. Matching entity and block-entity tickers run on the server thread before the stage's queued parallel work; a serial passenger takes its whole vehicle tree with it. Entities in portals, player-coupled/explosive/teleporting/modded projectiles (ender pearls, fishing hooks, fireworks, tridents, shulker bullets, potions, large fireballs, wither skulls, dragon fireballs, wind charges) and entities whose ticks mostly change other things (TNT, container minecarts, the dragon, the wither, lightning, effect clouds, evoker fangs, copper golems, wardens) always tick serially; audited simple vanilla projectiles (arrows, spectral arrows, snowballs, eggs, experience bottles, llama spit, small fireballs) tick in the parallel entity wave.
 
 <Note tone="warn">
 
