@@ -27,6 +27,7 @@ import net.minecraft.world.entity.EntityTypes
 import net.minecraft.world.entity.PathfinderMob
 import net.minecraft.world.entity.ai.Brain
 import net.minecraft.world.entity.ai.behavior.AcquirePoi
+import net.minecraft.world.entity.ai.behavior.VillagerGoalPackages
 import net.minecraft.world.entity.ai.behavior.declarative.MemoryAccessor
 import net.minecraft.world.entity.ai.memory.MemoryModuleType
 import net.minecraft.world.entity.ai.village.poi.PoiManager
@@ -76,7 +77,22 @@ internal object PoiChecks {
         PoiEvictionChecks.checkReloadKeepsTicketsAndCentre(level, c2me, site(9))
         PoiEvictionChecks.checkUnloadKeepsColumnsInUse(level, c2me, site(10))
         checkCreateOnce(level, site(11))
+        checkUnloadedBedPoiSkipped(level)
         println("POI_CHECKS_PASSED")
+    }
+
+    /** Bed POI validation must skip unloaded border chunks rather than triggering a synchronous chunk load. */
+    private fun checkUnloadedBedPoiSkipped(level: ServerLevel) {
+        val pos = BlockPos(999_999, 64, 999_999)
+        check(level.chunkSource.getChunkNow(pos.x shr 4, pos.z shr 4) == null) { "probe chunk was unexpectedly loaded" }
+        val validate = VillagerGoalPackages::class.java
+            .getDeclaredMethod("validateBedPoi", ServerLevel::class.java, BlockPos::class.java)
+            .apply { isAccessible = true }
+        val valid = validate.invoke(null, level, pos) as Boolean
+        check(!valid) { "validateBedPoi returned true for an unloaded chunk" }
+        check(level.chunkSource.getChunkNow(pos.x shr 4, pos.z shr 4) == null) {
+            "validateBedPoi loaded an unloaded chunk"
+        }
     }
 
     /** Records hold no monitor; sections keep theirs on structural state, except the lazy record stream. */

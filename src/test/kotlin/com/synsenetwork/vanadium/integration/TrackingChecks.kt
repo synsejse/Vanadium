@@ -62,6 +62,12 @@ internal object TrackingChecks {
                 index.add(tracker(level, newcomer, ConcurrentHashMap.newKeySet()), players)
                 tick(index, players, level)
                 check(watchers.all { it.size == 9 }, "joining player lost tracking actions")
+                // Keep a quiet distant tracker while removing several active ones so slots shift over dirty indices.
+                val distantMob = Pig(EntityTypes.PIG, level).apply { setPos(50000.0, 100.0, 50000.0) }
+                val distantWatchers = ConcurrentHashMap.newKeySet<ServerPlayer>()
+                val distantTracker = tracker(level, distantMob, distantWatchers)
+                index.add(distantTracker, players)
+                repeat(202) { tick(index, players, level) }
                 val leaving = players.removeFirst()
                 index.remove(playerTrackers.first())
                 index.remove(mobTrackers.first())
@@ -69,7 +75,9 @@ internal object TrackingChecks {
                 removed.clear()
                 repeat(3) { tick(index, players, level) }
                 check(removed.isEmpty(), "removed tracker received stale actions")
+                check(distantWatchers.isEmpty(), "distant tracker received stale actions after slot reassignment")
                 check(watchers.all { it.size == 8 && leaving !in it && newcomer in it }, "player removal or slot reuse corrupted actions")
+                index.remove(distantTracker)
                 println("TRACKING_PREPARATION_CHECKS_PASSED players=8 mobs=160")
                 checkNoPlayerTicks(level, ::player)
             } finally {

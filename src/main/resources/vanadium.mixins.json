@@ -54,6 +54,7 @@
     "world.entity.ai.behavior.AcquirePoiMixin",
     "world.entity.ai.behavior.AnimalMakeLoveMixin",
     "world.entity.ai.behavior.ShowTradesToPlayerMixin",
+    "world.entity.ai.behavior.VillagerGoalPackagesMixin",
     "world.entity.ai.behavior.VillagerMakeLoveMixin",
     "world.entity.ai.goal.BreedGoalMixin",
     "world.entity.ai.navigation.PathNavigationMixin",

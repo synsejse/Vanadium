@@ -197,6 +197,11 @@ class NavigationIndex : AbstractMutableSet<Mob>() {
         }
     }
 
+    /** Refreshes between stages when queries have already been frequent since the last refresh. */
+    fun refreshIfQueried() {
+        if (queriesSinceRefresh.get() >= MIN_QUERIES_FOR_REFRESH) refresh()
+    }
+
     /**
      * Called between world ticks. Never acquire a navigation monitor while holding this index's lock.
      * Only entries queued before the refresh starts are processed; later invalidations stay dirty.

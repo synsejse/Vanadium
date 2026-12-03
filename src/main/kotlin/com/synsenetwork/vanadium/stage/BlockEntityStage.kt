@@ -1,6 +1,7 @@
 package com.synsenetwork.vanadium.stage
 
 import com.synsenetwork.vanadium.Vanadium
+import com.synsenetwork.vanadium.navigation.NavigationAccess
 import com.synsenetwork.vanadium.tick.Stage
 import java.util.concurrent.ConcurrentLinkedQueue
 import net.minecraft.core.registries.BuiltInRegistries
@@ -34,6 +35,11 @@ class BlockEntityStage(private val level: ServerLevel, private val tickers: Muta
         while (true) {
             val ticker = pending.poll() ?: break
             tickers.add(ticker)
+        }
+        // Mobs that moved during the ENTITY stage just dirtied the navigation index; refresh it before
+        // block entities (e.g. moving pistons) fire sendBlockUpdated when edits have already been active.
+        if (Vanadium.config.enabled && tickers.isNotEmpty()) {
+            (level as NavigationAccess).`vanadium$navigations`().refreshIfQueried()
         }
         cached = false
         Vanadium.scheduler.begin(Stage.BLOCK_ENTITY)
