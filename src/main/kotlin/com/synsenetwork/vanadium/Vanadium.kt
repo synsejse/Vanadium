@@ -1,5 +1,6 @@
 package com.synsenetwork.vanadium
 
+import com.synsenetwork.vanadium.chunk.AsyncLocator
 import com.synsenetwork.vanadium.commands.VanadiumCommand
 import com.synsenetwork.vanadium.concurrent.Interactions
 import com.synsenetwork.vanadium.concurrent.PerThreadRandValue
@@ -63,6 +64,7 @@ object Vanadium : ModInitializer {
         }
         ServerTickEvents.END_LEVEL_TICK.register { scheduler.finishWorld() }
         ServerTickEvents.END_SERVER_TICK.register(::onTickEnd)
+        ServerLifecycleEvents.SERVER_STOPPING.register { AsyncLocator.shutdown() }
         ServerLifecycleEvents.SERVER_STOPPED.register(::onServerStopped)
         LOGGER.info("Vanadium Initialized")
     }
@@ -87,6 +89,7 @@ object Vanadium : ModInitializer {
         val diagnostics = WaveDiagnostics(LOGGER::warn)
         this.diagnostics = diagnostics
         scheduler.diagnostics = diagnostics
+        AsyncLocator.start(workers)
     }
 
     private fun onTickStart(server: MinecraftServer) {
@@ -119,6 +122,7 @@ object Vanadium : ModInitializer {
     }
 
     private fun onServerStopped(server: MinecraftServer) {
+        AsyncLocator.shutdown()
         TickBenchmark.onServerStopped()
         TickProfiler.onServerStopped()
         diagnostics?.close()

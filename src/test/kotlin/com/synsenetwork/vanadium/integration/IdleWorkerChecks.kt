@@ -129,7 +129,8 @@ internal object IdleWorkerChecks {
             check(steppedParallel) { "no stepped tick ran in parallel" }
             true
         }
-        checks.then("idle workers: unfreeze and restore") {
+        // Paced so setFrozen(false) runs outside a sprint; ending a sprint would otherwise restore previousIsFrozen=true.
+        checks.awaitAsync("idle workers: unfreeze and restore", 1) {
             server.tickRateManager().setFrozen(false)
             Vanadium.config.parallelTracking = tracking
             rider?.close()
@@ -138,6 +139,7 @@ internal object IdleWorkerChecks {
             set(IdleWorkers.parse(original)!!)
             level.setChunkForced(CHUNK_X, CHUNK_Z, false)
             println("IDLE_WORKER_CHECKS_PASSED")
+            true
         }
     }
 

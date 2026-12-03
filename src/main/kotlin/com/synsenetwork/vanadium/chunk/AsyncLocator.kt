@@ -1,0 +1,241 @@
+package com.synsenetwork.vanadium.chunk
+
+import com.synsenetwork.vanadium.Vanadium
+import java.util.concurrent.CancellationException
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.function.Consumer
+import java.util.function.Supplier
+import net.minecraft.advancements.triggers.CriteriaTriggers
+import net.minecraft.core.BlockPos
+import net.minecraft.core.Holder
+import net.minecraft.core.component.DataComponents
+import net.minecraft.core.registries.Registries
+import net.minecraft.server.MinecraftServer
+import net.minecraft.server.level.ServerLevel
+import net.minecraft.server.level.ServerPlayer
+import net.minecraft.sounds.SoundEvents
+import net.minecraft.sounds.SoundSource
+import net.minecraft.stats.Stats
+import net.minecraft.tags.StructureTags
+import net.minecraft.util.Mth
+import net.minecraft.world.entity.player.Player
+import net.minecraft.world.entity.projectile.EyeOfEnder
+import net.minecraft.world.item.ItemStack
+import net.minecraft.world.item.Items
+import net.minecraft.world.item.MapItem
+import net.minecraft.world.level.gameevent.GameEvent
+import net.minecraft.world.level.saveddata.maps.MapDecorationType
+import net.minecraft.world.level.saveddata.maps.MapId
+import net.minecraft.world.level.saveddata.maps.MapItemSavedData
+import net.minecraft.world.phys.Vec3
+
+/**
+ * Runs structure, biome and POI locate queries off the server thread and posts completion callbacks back to
+ * [MinecraftServer.execute]. Chunk-status requests from [LocateThread] are handled non-blockingly by
+ * [ParallelChunkCache.getChunk] so the server thread never enters `managedBlock` while locating.
+ */
+object AsyncLocator {
+    private const val KEEP_ALIVE_SECONDS = 60L
+    private const val SHUTDOWN_WAIT_SECONDS = 5L
+    private const val MAX_THREADS = 4
+
+    /** Marker thread subclass so [ParallelChunkCache.getChunk] recognizes locate callers in one instanceof check. */
+    internal class LocateThread(target: Runnable, name: String) : Thread(target, name) {
+        init {
+            isDaemon = true
+        }
+    }
+
+    @Volatile
+    private var executor: ThreadPoolExecutor? = null
+
+    @Volatile
+    private var shuttingDown = false
+
+    private val threadIds = AtomicInteger()
+    private val inFlight = AtomicInteger()
+
+    @JvmStatic
+    fun isLocateThread(): Boolean = Thread.currentThread() is LocateThread
+
+    @JvmStatic
+    fun isShuttingDown(): Boolean = shuttingDown
+
+    @JvmStatic
+    fun isEnabled(): Boolean = Vanadium.config.enabled && Vanadium.config.asyncLocate && executor != null && !shuttingDown
+
+    /** Number of locate tasks currently queued or executing (diagnostics and live tests). */
+    @JvmStatic
+    fun activeCount(): Int = inFlight.get()
+
+    /** Starts the per-server locate pool; called from `SERVER_STARTING`. */
+    fun start(workers: Int) {
+        shutdown()
+        shuttingDown = false
+        val threads = (workers / 4).coerceIn(1, MAX_THREADS)
+        val pool = ThreadPoolExecutor(
+            threads,
+            threads,
+            KEEP_ALIVE_SECONDS,
+            TimeUnit.SECONDS,
+            LinkedBlockingQueue(),
+        ) { task -> LocateThread(task, "Vanadium-Locate-${threadIds.incrementAndGet()}") }
+        pool.allowCoreThreadTimeOut(true)
+        executor = pool
+    }
+
+    /**
+     * Cancels in-flight locate tasks and interrupts threads blocked on chunk futures. Called on both
+     * `SERVER_STOPPING` (before chunks save/unload) and `SERVER_STOPPED` (idempotent).
+     */
+    fun shutdown() {
+        shuttingDown = true
+        val pool = executor ?: return
+        executor = null
+        pool.shutdownNow()
+        try {
+            if (!pool.awaitTermination(SHUTDOWN_WAIT_SECONDS, TimeUnit.SECONDS)) {
+                Vanadium.LOGGER.warn("Async locate pool did not stop within {}s", SHUTDOWN_WAIT_SECONDS)
+            }
+        } catch (e: InterruptedException) {
+            Thread.currentThread().interrupt()
+        }
+        inFlight.set(0)
+    }
+
+    /**
+     * Runs [work] on a [LocateThread] and invokes [onResult] on the server thread once it finishes.
+     * Drops silently if the server stops while locating; logs unexpected errors without crashing the server.
+     */
+    @JvmStatic
+    fun <T> locate(server: MinecraftServer, work: Supplier<T>, onResult: Consumer<T>) {
+        val pool = executor ?: return
+        inFlight.incrementAndGet()
+        val submitted = submit(
+            pool,
+            isCancelled = { shuttingDown || server.isStopped },
+            work = { work.get() },
+            onResult = { result ->
+                server.execute {
+                    if (!shuttingDown && !server.isStopped) onResult.accept(result)
+                }
+            },
+            onError = { error -> Vanadium.LOGGER.warn("Async locate failed", error) },
+            onFinally = { inFlight.decrementAndGet() },
+        )
+        if (!submitted) inFlight.decrementAndGet()
+    }
+
+    /** Seam for unit-testing task lifecycle, cancellation and error isolation without booting Minecraft. */
+    internal fun <T> submit(
+        pool: ExecutorService,
+        isCancelled: () -> Boolean,
+        work: () -> T,
+        onResult: (T) -> Unit,
+        onError: (Throwable) -> Unit,
+        onFinally: () -> Unit = {},
+    ): Boolean {
+        if (isCancelled()) return false
+        try {
+            pool.execute {
+                try {
+                    if (isCancelled()) return@execute
+                    val result = work()
+                    if (isCancelled() || Thread.currentThread().isInterrupted) return@execute
+                    onResult(result)
+                } catch (_: CancellationException) {
+                    // Expected during server shutdown.
+                } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                } catch (t: Throwable) {
+                    if (!isCancelled()) onError(t)
+                } finally {
+                    onFinally()
+                }
+            }
+            return true
+        } catch (_: RuntimeException) {
+            // RejectedExecutionException when racing with shutdown().
+            return false
+        }
+    }
+
+    /**
+     * Installs the located destination onto an explorer map's pre-allocated [mapId] back on the server thread.
+     * Updating the shared [MapId] with a fresh [MapItemSavedData] updates both the original [stack] and any copy
+     * a player already took (for example, bought from a cartographer trade) before the search finished.
+     */
+    @JvmStatic
+    fun completeExplorationMap(
+        level: ServerLevel,
+        stack: ItemStack,
+        mapId: MapId,
+        found: BlockPos?,
+        zoom: Byte,
+        mapDecoration: Holder<MapDecorationType>,
+    ) {
+        if (found == null) {
+            // Match vanilla when no structure is found: leave the uncopied stack without a map ID.
+            if (!stack.isEmpty && mapId == stack.get(DataComponents.MAP_ID)) {
+                stack.remove(DataComponents.MAP_ID)
+            }
+            return
+        }
+        val fresh = MapItemSavedData.createFresh(
+            found.x.toDouble(),
+            found.z.toDouble(),
+            zoom,
+            true,
+            true,
+            level.dimension(),
+        )
+        level.setMapData(mapId, fresh)
+        val probe = ItemStack(Items.FILLED_MAP)
+        probe.set(DataComponents.MAP_ID, mapId)
+        MapItem.renderBiomePreviewMap(level, probe)
+        // Store the target icon directly in the saved data so copies that already left the original stack show it too.
+        fresh.addDecoration(mapDecoration, level, "+", found.x.toDouble(), found.z.toDouble(), 180.0, null)
+        if (!stack.isEmpty && mapId == stack.get(DataComponents.MAP_ID)) {
+            MapItemSavedData.addTargetDecoration(stack, found, "+", mapDecoration)
+        }
+    }
+
+    /**
+     * Fast check for whether [level] can generate any Eye-of-Ender target (for example, false in the Nether and End),
+     * so vanilla's immediate `CONSUME` return is preserved without dispatching an async search.
+     */
+    @JvmStatic
+    fun hasEyeOfEnderPlacements(level: ServerLevel): Boolean {
+        if (!level.server.worldGenSettings.options().generateStructures()) return false
+        val structures = level.registryAccess().lookupOrThrow(Registries.STRUCTURE)
+        val targets = structures.get(StructureTags.EYE_OF_ENDER_LOCATED).orElse(null) ?: return false
+        val state = level.chunkSource.generatorState
+        for (structure in targets) {
+            if (state.getPlacementsForStructure(structure).isNotEmpty()) return true
+        }
+        return false
+    }
+
+    /** Completes an Eye of Ender throw on the server thread once the stronghold position is resolved. */
+    @JvmStatic
+    fun launchEyeOfEnder(level: ServerLevel, player: Player, stack: ItemStack, found: BlockPos?) {
+        if (found == null || player.isRemoved || player.level() !== level) return
+        if (!player.hasInfiniteMaterials() && (stack.isEmpty || !stack.`is`(Items.ENDER_EYE))) return
+        val eye = EyeOfEnder(level, player.x, player.getY(0.5), player.z)
+        eye.setItem(stack.copyWithCount(1))
+        eye.signalTo(Vec3.atLowerCornerOf(found))
+        level.gameEvent(GameEvent.PROJECTILE_SHOOT, eye.position(), GameEvent.Context.of(player))
+        level.addFreshEntity(eye)
+        if (player is ServerPlayer) {
+            CriteriaTriggers.USED_ENDER_EYE.trigger(player, found)
+        }
+        val pitch = Mth.lerp(level.random.nextFloat(), 0.33f, 0.5f)
+        level.playSound(null, player.x, player.y, player.z, SoundEvents.ENDER_EYE_LAUNCH, SoundSource.NEUTRAL, 1.0f, pitch)
+        stack.consume(1, player)
+        player.awardStat(Stats.ITEM_USED.get(Items.ENDER_EYE))
+    }
+}

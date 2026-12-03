@@ -79,6 +79,8 @@ class ServerIntegrationChecks : ModInitializer {
             IdleWorkerChecks.schedule(level, ticked)
             ticked.phase("PlayerChecks")
             PlayerChecks.schedule(level, ticked)
+            ticked.phase("AsyncLocateChecks")
+            AsyncLocateChecks.schedule(level, ticked)
             ticked.phase("ReportChecks")
             ReportChecks.schedule(server, ticked)
             ticked.start { com.synsenetwork.vanadium.live.LiveServer.finish(server, "integration", settleTicks = 2) }
