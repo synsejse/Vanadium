@@ -50,6 +50,16 @@ class ParallelChunkCache(
     private val loadedChunks = NonBlockingHashMapLong<LevelChunk>()
 
     /**
+     * Loaded chunks that C2ME has promoted to `BLOCK_TICKING` (`c2me$setBlockTicking(true)`). Served lock-free
+     * to avoid C2ME's `NewChunkHolderVanillaInterface.getTickingChunk()` synchronizing on `ItemHolder` and
+     * allocating a `ChunkResult` + `CompletableFuture` on every call.
+     */
+    private val tickingChunks = NonBlockingHashMapLong<LevelChunk>()
+
+    @Volatile
+    private var trackingTickingChunks = false
+
+    /**
      * Border proto-chunks (at `STRUCTURE_STARTS`/`STRUCTURE_REFERENCES`, outside [loadedChunks]) resolved during the
      * active spawning wave. Cleared immediately after the wave ([endStructureWave]) so chunks are never retained
      * across unloads and 36 spawning workers do not contend on the same structure-origin C2ME `ItemHolder`.
@@ -179,12 +189,42 @@ class ParallelChunkCache(
     override fun hasChunk(chunkX: Int, chunkZ: Int): Boolean =
         loadedChunks[ChunkPos.pack(chunkX, chunkZ)] != null || super.hasChunk(chunkX, chunkZ)
 
+    /** Whether C2ME's `c2me$setBlockTicking` hook is feeding [tickingChunks]. */
+    fun isTrackingTickingChunks(): Boolean = trackingTickingChunks
+
+    /** Lock-free `ChunkHolder.getTickingChunk()` when [isTrackingTickingChunks] is active. */
+    fun getTickingChunkNow(pos: Long): LevelChunk? = tickingChunks[pos]
+
+    override fun isPositionTicking(chunkKey: Long): Boolean {
+        if (trackingTickingChunks) {
+            return level.shouldTickBlocksAt(chunkKey) && tickingChunks[chunkKey] != null
+        }
+        return super.isPositionTicking(chunkKey)
+    }
+
     /** Called from `LevelChunk.setLoaded` on whichever thread (server or C2ME) changes the state. */
     fun onChunkLoaded(chunk: LevelChunk, loaded: Boolean) {
         val pos = chunk.pos.pack()
         synchronized(loadedChunks) {
-            if (loaded) loadedChunks.put(pos, chunk)
-            else if (loadedChunks.get(pos) === chunk) loadedChunks.remove(pos)
+            if (loaded) {
+                loadedChunks.put(pos, chunk)
+            } else {
+                if (loadedChunks.get(pos) === chunk) loadedChunks.remove(pos)
+                if (tickingChunks.get(pos) === chunk) tickingChunks.remove(pos)
+            }
+        }
+    }
+
+    /** Called from C2ME's `c2me$setBlockTicking` when a chunk enters or leaves `BLOCK_TICKING`. */
+    fun onChunkBlockTicking(chunk: LevelChunk, ticking: Boolean) {
+        val pos = chunk.pos.pack()
+        if (!trackingTickingChunks) trackingTickingChunks = true
+        synchronized(loadedChunks) {
+            if (ticking) {
+                if (loadedChunks.get(pos) === chunk) tickingChunks.put(pos, chunk)
+            } else if (tickingChunks.get(pos) === chunk) {
+                tickingChunks.remove(pos)
+            }
         }
     }
 
@@ -194,7 +234,10 @@ class ParallelChunkCache(
         } finally {
             loadLockMaintenance.close()
             endStructureWave()
-            synchronized(loadedChunks) { loadedChunks.clear() }
+            synchronized(loadedChunks) {
+                loadedChunks.clear()
+                tickingChunks.clear()
+            }
             loadLocks.evictIdle()
         }
     }

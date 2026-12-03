@@ -74,11 +74,14 @@ class MixinTargetsTest {
 
     /**
      * Methods the pinned C2ME release merges, by target internal name, as read from its nested
-     * `c2me-fabric-rewrites-chunk-system` jar (`MixinPointOfInterestStorage`). Hooks into them are optional and
-     * `VanadiumMixinPlugin` fails the transformation if one exists but its hook did not bind; live POI checks call them.
+     * `c2me-fabric-rewrites-chunk-system` jar (`MixinPointOfInterestStorage`, `MixinWorldChunk`). Hooks into them
+     * are optional (`require = 0`): `VanadiumMixinPlugin` enforces the POI unload hook wherever its target exists,
+     * and live checks exercise both hooks.
      */
     private val c2meMerged: Map<String, List<Pair<String, String>>> = mapOf(
-        "net/minecraft/world/entity/ai/village/poi/PoiManager" to listOf("c2me\$shouldUnloadPoi" to "(Lnet/minecraft/world/level/ChunkPos;)Z"))
+        "net/minecraft/world/entity/ai/village/poi/PoiManager" to listOf("c2me\$shouldUnloadPoi" to "(Lnet/minecraft/world/level/ChunkPos;)Z"),
+        "net/minecraft/world/level/chunk/LevelChunk" to listOf("c2me\$setBlockTicking" to "(Z)V"),
+    )
 
     /** Methods each Lithium mixin class adds to its targets, by target internal name. */
     private val lithiumMerged: Map<String, List<Pair<String, String>>> by lazy {

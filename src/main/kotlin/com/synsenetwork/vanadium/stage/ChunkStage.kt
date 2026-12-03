@@ -253,7 +253,11 @@ class ChunkStage(private val cache: ServerChunkCache, private val level: ServerL
      */
     private inner class ChunkTask(private val pos: Long) : Runnable {
         override fun run() {
-            val chunk = cache.getVisibleChunkIfPresent(pos)?.tickingChunk ?: return
+            val chunk = if (structures != null && structures.isTrackingTickingChunks()) {
+                structures.getTickingChunkNow(pos)
+            } else {
+                cache.getVisibleChunkIfPresent(pos)?.tickingChunk
+            } ?: return
             level.tickChunk(chunk, tickSpeed)
         }
     }

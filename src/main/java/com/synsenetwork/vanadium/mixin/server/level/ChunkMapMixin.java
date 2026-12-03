@@ -3,6 +3,7 @@ package com.synsenetwork.vanadium.mixin.server.level;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.synsenetwork.vanadium.Vanadium;
+import com.synsenetwork.vanadium.chunk.ParallelChunkCache;
 import com.synsenetwork.vanadium.collections.ConcurrentLongSet;
 import com.synsenetwork.vanadium.collections.ConcurrentIntObjectMap;
 import com.synsenetwork.vanadium.tick.Stage;
@@ -24,6 +25,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.chunk.LevelChunk;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Mutable;
@@ -147,6 +149,20 @@ public abstract class ChunkMapMixin {
     private void vanadium$unregisterTracker(ChunkMap.TrackedEntity tracker) {
         this.vanadium$nearbyTrackers.remove(tracker);
         tracker.broadcastRemoved();
+    }
+
+    /**
+     * Reads published {@code BLOCK_TICKING} chunks from {@link ParallelChunkCache} instead of C2ME's
+     * {@code getTickingChunk()}, which synchronizes on {@code ItemHolder} and allocates a wrapper
+     * {@code CompletableFuture} per chunk on every tick.
+     */
+    @Redirect(method = "collectSpawningChunks", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/server/level/ChunkHolder;getTickingChunk()Lnet/minecraft/world/level/chunk/LevelChunk;"))
+    private LevelChunk vanadium$fastTickingChunk(ChunkHolder holder) {
+        if (this.level.getChunkSource() instanceof ParallelChunkCache cache && cache.isTrackingTickingChunks()) {
+            return cache.getTickingChunkNow(holder.getPos().pack());
+        }
+        return holder.getTickingChunk();
     }
 
     /**

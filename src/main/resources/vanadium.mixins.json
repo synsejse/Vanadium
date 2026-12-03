@@ -6,6 +6,7 @@
   "mixins": [
     "SyncAllMixin",
     "RandValueMixin",
+    "advancements.triggers.SimpleCriterionTriggerMixin",
     "compat.lithium.ChunkStatusTrackerMixin",
     "compat.lithium.GameEventDispatcherStorageMixin",
     "compat.lithium.ListeningLong2ObjectOpenHashMapAccessor",

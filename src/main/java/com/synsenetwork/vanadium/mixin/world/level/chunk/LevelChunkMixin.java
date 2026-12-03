@@ -67,4 +67,17 @@ public abstract class LevelChunkMixin {
             cache.onChunkLoaded((LevelChunk) (Object) this, loaded);
         }
     }
+
+    /**
+     * Tracks C2ME's block-ticking flag in {@link ParallelChunkCache} so hot callers
+     * ({@code ChunkMap.collectSpawningChunks}, {@code ChunkStage}, {@code isPositionTicking}) read a lock-free
+     * map instead of C2ME's {@code getTickingChunk()} future wrapper. Absent without C2ME's chunk system.
+     */
+    @Inject(method = "c2me$setBlockTicking", at = @At("TAIL"), require = 0)
+    private void publishBlockTicking(boolean ticking, CallbackInfo ci) {
+        if (this.level instanceof ServerLevel serverLevel
+                && serverLevel.getChunkSource() instanceof ParallelChunkCache cache) {
+            cache.onChunkBlockTicking((LevelChunk) (Object) this, ticking);
+        }
+    }
 }
