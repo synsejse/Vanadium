@@ -5,9 +5,12 @@ import com.synsenetwork.vanadium.Vanadium
 import com.synsenetwork.vanadium.tick.WorkerPool
 import org.jctools.maps.NonBlockingHashMapLong
 import net.minecraft.server.level.ChunkHolder
+import net.minecraft.server.level.ChunkLevel
 import net.minecraft.server.level.GenerationChunkHolder
 import net.minecraft.server.level.ServerChunkCache
 import net.minecraft.server.level.ServerLevel
+import net.minecraft.server.level.Ticket
+import net.minecraft.server.level.TicketType
 import net.minecraft.util.Util
 import net.minecraft.world.level.ChunkPos
 import net.minecraft.world.level.chunk.ChunkAccess
@@ -136,7 +139,7 @@ class ParallelChunkCache(
                 if (AsyncTasks.isShuttingDown() || isCancelled()) {
                     emptyList()
                 } else {
-                    addTicketWithRadius(net.minecraft.server.level.TicketType.PORTAL, center, radius)
+                    addTicketWithRadius(TicketType.PORTAL, center, radius)
                     val list = ArrayList<CompletableFuture<*>>((radius * 2 + 1) * (radius * 2 + 1))
                     for (dx in -radius..radius) {
                         for (dz in -radius..radius) {
@@ -168,6 +171,9 @@ class ParallelChunkCache(
      * Non-blocking chunk-status lookup for [AsyncTasks.AsyncTaskThread]: hits already-completed holders directly and
      * otherwise schedules [getChunkFutureMainThread] on the server thread without calling `managedBlock` there.
      * The server thread only creates the ticket/future and returns immediately; this thread waits interruptibly.
+     *
+     * For `load = true` at [ChunkStatus.FULL] (or if a 1-tick `TicketType.UNKNOWN` expires across a tick boundary),
+     * a `TicketType.PORTAL` ticket is added so C2ME does not cancel the chunk load mid-flight.
      */
     private fun getChunkAsync(chunkX: Int, chunkZ: Int, pos: Long, requiredStatus: ChunkStatus, load: Boolean): ChunkAccess? {
         if (AsyncTasks.isShuttingDown()) throw CancellationException("Async task cancelled during server shutdown")
@@ -178,27 +184,38 @@ class ParallelChunkCache(
         } else if (!load) {
             return null
         }
-        val future = CompletableFuture.supplyAsync(
-            {
-                if (AsyncTasks.isShuttingDown()) {
-                    CompletableFuture.failedFuture(CancellationException("Async task cancelled during server shutdown"))
-                } else {
-                    getChunkFutureMainThread(chunkX, chunkZ, requiredStatus, load)
-                }
-            },
-            mainThreadProcessor,
-        ).thenCompose { it }
-        return try {
-            val chunk = future.get().orElse(null)
-            if (chunk is ImposterProtoChunk) chunk.wrapped else chunk
-        } catch (e: InterruptedException) {
-            Thread.currentThread().interrupt()
-            throw CancellationException("Async task interrupted").apply { initCause(e) }
-        } catch (e: ExecutionException) {
-            val cause = e.cause
-            if (cause is CancellationException) throw cause
-            throw RuntimeException("Async chunk load failed for ($chunkX, $chunkZ) at $requiredStatus", cause ?: e)
+        var usePortalTicket = load && requiredStatus === ChunkStatus.FULL
+        for (attempt in 0 until ASYNC_CHUNK_RETRIES) {
+            val keepAliveTicket = usePortalTicket
+            val future = CompletableFuture.supplyAsync(
+                {
+                    if (AsyncTasks.isShuttingDown()) {
+                        CompletableFuture.failedFuture(CancellationException("Async task cancelled during server shutdown"))
+                    } else {
+                        if (keepAliveTicket) {
+                            addTicket(Ticket(TicketType.PORTAL, ChunkLevel.byStatus(requiredStatus)), ChunkPos(chunkX, chunkZ))
+                        }
+                        getChunkFutureMainThread(chunkX, chunkZ, requiredStatus, load)
+                    }
+                },
+                mainThreadProcessor,
+            ).thenCompose { it }
+            val chunk = try {
+                val resolved = future.get().orElse(null)
+                if (resolved is ImposterProtoChunk) resolved.wrapped else resolved
+            } catch (e: InterruptedException) {
+                Thread.currentThread().interrupt()
+                throw CancellationException("Async task interrupted").apply { initCause(e) }
+            } catch (e: ExecutionException) {
+                val cause = e.cause
+                if (cause is CancellationException) throw cause
+                throw RuntimeException("Async chunk load failed for ($chunkX, $chunkZ) at $requiredStatus", cause ?: e)
+            }
+            if (chunk != null || !load || AsyncTasks.isShuttingDown()) return chunk
+            // A 1-tick UNKNOWN ticket expired before generation completed; retry with a longer-lived PORTAL ticket.
+            usePortalTicket = true
         }
+        return null
     }
 
     /** Enables the short-lived spawning-wave proto-chunk structure cache; server thread, before `Stage.SPAWNING`. */
@@ -327,6 +344,7 @@ class ParallelChunkCache(
     private companion object {
         const val LOCK_EVICT_SECONDS = 30L
         const val WORKER_WAIT_WARNING_NANOS = 60_000_000_000L
+        const val ASYNC_CHUNK_RETRIES = 3
 
         /** Shared by all worlds: one warning a minute is enough to name the caller. */
         val lastWorkerWaitWarning = AtomicLong()
