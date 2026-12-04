@@ -109,23 +109,33 @@ public abstract class ChunkMapMixin {
         }
     }
 
+    /** Only player joins/leaves touch {@code playerMap}/distance tracking; non-player entities use lock-free maps and queues. */
     @WrapMethod(method = "addEntity")
-    private synchronized void synchronizeAddEntity(Entity entity, Operation<Void> original) {
+    private void synchronizeAddEntity(Entity entity, Operation<Void> original) {
+        if (entity instanceof ServerPlayer) {
+            synchronized (this) {
+                original.call(entity);
+            }
+            return;
+        }
         original.call(entity);
     }
 
     @WrapMethod(method = "removeEntity")
-    private synchronized void synchronizeRemoveEntity(Entity entity, Operation<Void> original) {
+    private void synchronizeRemoveEntity(Entity entity, Operation<Void> original) {
+        if (entity instanceof ServerPlayer) {
+            synchronized (this) {
+                original.call(entity);
+            }
+            return;
+        }
         original.call(entity);
     }
 
     /**
-     * Runs entity tracking as a parallel TRACKING wave driven by the {@link NearbyTrackers}
-     * area-map index instead of vanilla's O(entities x players) scans. The serial phase
-     * (index maintenance, per-player diff) runs here on the server thread; the per-tracker
-     * work it produces executes as cell tasks, keyed by the tracked entity's chunk so each
-     * tracker's listener set and entry are touched by one worker only. Chunk work has
-     * already completed before this phase, and tracking finishes before entity ticking.
+     * Runs entity tracking as a flat parallel TRACKING wave driven by the {@link NearbyTrackers}
+     * area-map index instead of vanilla's O(entities x players) scans. Each tracker owns a unique
+     * task, so no region isolation is needed.
      */
     @Inject(method = "tick()V", at = @At("HEAD"), cancellable = true)
     private void vanadium$parallelTracking(CallbackInfo ci) {
@@ -137,7 +147,6 @@ public abstract class ChunkMapMixin {
             this.updateChunkTracking(player);
         }
         this.vanadium$nearbyTrackers.tick(this.level.players(), this.getDistanceManager());
-        Vanadium.scheduler.run(Stage.TRACKING);
         ci.cancel();
     }
 

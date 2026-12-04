@@ -237,38 +237,86 @@ internal class ClaimWave(
  * that slot alone, avoiding shared queue polling. Cheap regions complete in tens of microseconds, so
  * spinning on the slot avoids kernel park/unpark latency across colour layers. Failed regions still
  * release their successors.
+ *
+ * Instances may be reused across waves through [reset] to avoid per-wave atomic array and participant
+ * list allocations when a [RegionGrid] reuses its plan.
  */
-internal class DataflowWave(
-    private val work: List<Runnable>,
-    private val neighborStart: IntArray,
-    private val neighbors: IntArray,
-    private val colours: IntArray,
-    private val durations: LongArray? = null,
-) : RegionWave {
-    private val count = work.size
+internal class DataflowWave() : RegionWave {
+    private var work: List<Runnable> = emptyList()
+    private var neighborStart: IntArray = EMPTY_INTS
+    private var neighbors: IntArray = EMPTY_INTS
+    private var colours: IntArray = EMPTY_INTS
+    private var durations: LongArray? = null
+    private var count = 0
 
     /** Unfinished lower-coloured conflicts per region, one per 64-byte line. */
-    private val waiting = AtomicIntegerArray(count * STRIDE)
+    private var waiting = AtomicIntegerArray(0)
 
     /** Region index + 1 in the order regions became ready; 0 while a slot is unfilled. */
-    private val slots = AtomicIntegerArray(count)
+    private var slots = AtomicIntegerArray(0)
     private val published = AtomicInteger()
     private val taken = AtomicInteger()
     private val firstFailure = AtomicReference<Throwable?>()
     private val busy = AtomicLong()
+    private val participantLoop = Runnable(::participate)
+    private val participantPool = ArrayList<Runnable>()
 
-    init {
-        for (i in 0 until count) {
+    constructor(
+        work: List<Runnable>,
+        neighborStart: IntArray,
+        neighbors: IntArray,
+        colours: IntArray,
+        durations: LongArray? = null,
+    ) : this() {
+        val n = work.size
+        val inDegree = IntArray(n)
+        val initialReady = IntArray(n)
+        var readyCount = 0
+        for (i in 0 until n) {
             var lower = 0
             for (k in neighborStart[i] until neighborStart[i + 1]) if (colours[neighbors[k]] < colours[i]) lower++
-            waiting.set(i * STRIDE, lower)
+            inDegree[i] = lower
+            if (lower == 0) initialReady[readyCount++] = i
         }
+        reset(work, neighborStart, neighbors, colours, inDegree, initialReady, readyCount, durations)
+    }
+
+    /** Reinitializes this wave using precomputed in-degrees and initially ready regions from [RegionGrid]. */
+    fun reset(
+        work: List<Runnable>,
+        neighborStart: IntArray,
+        neighbors: IntArray,
+        colours: IntArray,
+        inDegree: IntArray,
+        initialReady: IntArray,
+        initialReadyCount: Int,
+        durations: LongArray? = null,
+    ) {
+        val n = work.size
+        this.work = work
+        this.neighborStart = neighborStart
+        this.neighbors = neighbors
+        this.colours = colours
+        this.durations = durations
+        this.count = n
+        val neededWaiting = n * STRIDE
+        if (waiting.length() < neededWaiting) waiting = AtomicIntegerArray(maxOf(neededWaiting, waiting.length() * 2))
+        if (slots.length() < n) slots = AtomicIntegerArray(maxOf(n, slots.length() * 2))
+        for (i in 0 until n) waiting.set(i * STRIDE, inDegree[i])
         // Regions are sorted largest first, so the initially ready ones start in that order.
-        for (i in 0 until count) if (waiting.get(i * STRIDE) == 0) publish(i)
+        for (i in 0 until initialReadyCount) slots.set(i, initialReady[i] + 1)
+        for (i in initialReadyCount until n) slots.set(i, 0)
+        published.set(initialReadyCount)
+        taken.set(0)
+        firstFailure.set(null)
+        busy.set(0L)
     }
 
     /** One loop per participant; each returns once every region has been taken and run. */
-    override fun participants(participants: Int): List<Runnable> = List(participants) { Runnable(::participate) }
+    override fun participants(participants: Int): List<Runnable> {
+        while (participantPool.size < participants) participantPool.add(participantLoop)
+        return participantPool.subList(0, participants)
+    }
 
     /** The first region failure, rethrown by the caller after the wave. */
     override val failure: Throwable? get() = firstFailure.get()
@@ -298,6 +346,7 @@ internal class DataflowWave(
                 firstFailure.compareAndSet(null, t)
             } finally {
                 val elapsed = System.nanoTime() - start
+                val durations = this.durations
                 if (durations != null) durations[region] = elapsed
                 spent += elapsed
                 release(region)
@@ -322,5 +371,6 @@ internal class DataflowWave(
     private companion object {
         /** One counter per 64-byte line: releases of one region do not invalidate a neighbor's line. */
         const val STRIDE = 16
+        val EMPTY_INTS = IntArray(0)
     }
 }

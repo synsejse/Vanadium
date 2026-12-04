@@ -74,7 +74,8 @@ Paths below are relative to `com/synsenetwork/vanadium/` under `src/main/kotlin/
   subtypes above and `PackedPositionKeys` (hash encoding for packed-position keys).
 - `concurrent/`: entity ownership for the flat entity wave (`Interactions`, `OwnerLocks`, `ImpulseSlot` /
   `DeferredQueue` inboxes, `StableDistance`), POI claims (`PoiClaims`), striped locks and per-thread random sources.
-- `tracking/`: area maps and nearby-player indexing for entity tracking.
+- `tracking/`: area maps and nearby-player indexing for entity tracking. Tracking tasks run in one flat wave:
+  each owns one tracker and may write nothing else.
 - `navigation/`: navigation invalidation index, path-type cache, exact walk/finder fast paths, and Java navigation duck interfaces.
 - `spawning/`: spawn counting and lazy count state.
 - `diagnostics/`: tick profiles, JFR events, wave watchdog, crash-report section, benchmark capture, summaries, and result files.
