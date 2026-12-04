@@ -65,6 +65,7 @@ class NavigationIndex : AbstractMutableSet<Mob>() {
     override fun add(element: Mob): Boolean {
         val added = lock.write {
             if (!members.add(element)) return@write false
+            element.state.`vanadium$setNavigationBoundsState`(NavigationState.BOUNDS_INDEXED)
             element.state.`vanadium$setNavigationMember`(true)
             true
         }
@@ -76,6 +77,7 @@ class NavigationIndex : AbstractMutableSet<Mob>() {
     override fun remove(element: Mob): Boolean = lock.write {
         if (!members.remove(element)) return false
         element.state.`vanadium$setNavigationMember`(false)
+        element.state.`vanadium$setNavigationBoundsState`(NavigationState.BOUNDS_INDEXED)
         unbounded.remove(element)
         areas.remove(element)
         true
@@ -166,7 +168,7 @@ class NavigationIndex : AbstractMutableSet<Mob>() {
             } finally {
                 if (reusableSeen != null) {
                     reusableSeen.clear()
-                    if (out.size > 256) reusableSeen.trim(64)
+                    if (out.size > 4096) reusableSeen.trim(1024)
                 }
             }
             return if (out.isEmpty()) emptyList() else out
@@ -261,22 +263,32 @@ class NavigationIndex : AbstractMutableSet<Mob>() {
         dirtyCount.decrement()
         if (!state.`vanadium$navigationMember`()) return
         val navigation = mob.navigation
+        val vanillaPredicate = VANILLA_PREDICATE.get(navigation.javaClass)
         val bounds = synchronized(navigation) {
-            if (VANILLA_PREDICATE.get(navigation.javaClass)) bounds(mob, navigation.path) else Unbounded
+            if (vanillaPredicate) bounds(mob, navigation.path) else Unbounded
         }
         lock.write {
             if (mob !in members) return
             unbounded.remove(mob)
             when (bounds) {
-                null -> areas.remove(mob)
+                null -> {
+                    areas.remove(mob)
+                    state.`vanadium$setNavigationBoundsState`(NavigationState.BOUNDS_EMPTY)
+                }
                 Unbounded -> {
                     areas.remove(mob)
                     unbounded.add(mob)
+                    state.`vanadium$setNavigationBoundsState`(
+                        if (vanillaPredicate) NavigationState.BOUNDS_INDEXED else NavigationState.BOUNDS_CUSTOM_UNBOUNDED
+                    )
                 }
-                is Area -> if (mob in areas) {
-                    areas.update(mob, bounds.x, bounds.z, bounds.radius)
-                } else {
-                    areas.add(mob, bounds.x, bounds.z, bounds.radius)
+                is Area -> {
+                    if (mob in areas) {
+                        areas.update(mob, bounds.x, bounds.z, bounds.radius)
+                    } else {
+                        areas.add(mob, bounds.x, bounds.z, bounds.radius)
+                    }
+                    state.`vanadium$setNavigationBoundsState`(NavigationState.BOUNDS_INDEXED)
                 }
             }
         }
@@ -391,6 +403,48 @@ class NavigationIndex : AbstractMutableSet<Mob>() {
                 val level = entity.level() as? ServerLevel ?: return
                 (level as NavigationAccess).`vanadium$navigations`().markDirty(entity)
             }
+        }
+
+        /**
+         * Invalidates [entity] from movement or `PathNavigation.tick`/`stop` only when it can still affect
+         * `shouldRecomputePath`: skips mobs already classified as pathless (while their path remains null/done)
+         * and custom-predicate mobs already permanently in `unbounded`.
+         */
+        @JvmStatic
+        fun invalidateIfActive(entity: Entity) {
+            if (entity !is Mob) return
+            val state = entity.state
+            if (!state.`vanadium$navigationMember`()) return
+            val boundsState = state.`vanadium$navigationBoundsState`()
+            if (boundsState == NavigationState.BOUNDS_CUSTOM_UNBOUNDED) return
+            if (boundsState == NavigationState.BOUNDS_EMPTY) {
+                val path = entity.navigation.path
+                if (path == null || path.isDone) return
+            }
+            val level = entity.level() as? ServerLevel ?: return
+            (level as NavigationAccess).`vanadium$navigations`().markDirty(entity)
+        }
+
+        /** Invalidates [mob] on `PathNavigation.moveTo(Path, double)`; skips no-op null/done paths on pathless mobs. */
+        @JvmStatic
+        fun invalidatePathChange(mob: Mob, newPath: Path?) {
+            val state = mob.state
+            if (!state.`vanadium$navigationMember`()) return
+            val boundsState = state.`vanadium$navigationBoundsState`()
+            if (boundsState == NavigationState.BOUNDS_CUSTOM_UNBOUNDED) return
+            if (boundsState == NavigationState.BOUNDS_EMPTY && (newPath == null || newPath.isDone)) return
+            val level = mob.level() as? ServerLevel ?: return
+            (level as NavigationAccess).`vanadium$navigations`().markDirty(mob)
+        }
+
+        /** Invalidates [mob] on `PathNavigation.recomputePath`; skips permanently unbounded custom predicates. */
+        @JvmStatic
+        fun invalidateRecompute(mob: Mob) {
+            val state = mob.state
+            if (!state.`vanadium$navigationMember`()) return
+            if (state.`vanadium$navigationBoundsState`() == NavigationState.BOUNDS_CUSTOM_UNBOUNDED) return
+            val level = mob.level() as? ServerLevel ?: return
+            (level as NavigationAccess).`vanadium$navigations`().markDirty(mob)
         }
 
         private val Mob.state: NavigationState get() = this as NavigationState

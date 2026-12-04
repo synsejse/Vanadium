@@ -3,6 +3,7 @@ package com.synsenetwork.vanadium.mixin.world.entity;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.synsenetwork.vanadium.Vanadium;
+import com.synsenetwork.vanadium.tick.TickThread;
 import net.minecraft.core.BlockPos;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
@@ -52,6 +53,24 @@ public abstract class EntitySuffocationMixin {
     }
 
     @Unique
+    private static final ThreadLocal<BlockPos.MutableBlockPos> VANADIUM$FALLBACK_POS =
+            ThreadLocal.withInitial(BlockPos.MutableBlockPos::new);
+
+    @Unique
+    private static BlockPos.MutableBlockPos vanadium$scratchPos() {
+        Thread thread = Thread.currentThread();
+        if (thread instanceof TickThread tickThread) {
+            BlockPos.MutableBlockPos pos = (BlockPos.MutableBlockPos) tickThread.scratchPos;
+            if (pos == null) {
+                pos = new BlockPos.MutableBlockPos();
+                tickThread.scratchPos = pos;
+            }
+            return pos;
+        }
+        return VANADIUM$FALLBACK_POS.get();
+    }
+
+    @Unique
     private boolean vanadium$eyeInWall() {
         float checkWidth = this.dimensions.width() * 0.8F;
         double x = this.getX();
@@ -65,7 +84,7 @@ public abstract class EntitySuffocationMixin {
         int fromX = Mth.floor(minX), fromY = Mth.floor(minY), fromZ = Mth.floor(minZ);
         int toX = Mth.floor(maxX), toY = Mth.floor(maxY), toZ = Mth.floor(maxZ);
         Level level = this.level();
-        BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+        BlockPos.MutableBlockPos pos = vanadium$scratchPos();
         @Nullable VoxelShape eye = null;
         for (int bz = fromZ; bz <= toZ; bz++) {
             for (int by = fromY; by <= toY; by++) {

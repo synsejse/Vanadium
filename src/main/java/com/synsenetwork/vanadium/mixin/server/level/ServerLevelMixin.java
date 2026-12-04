@@ -5,6 +5,7 @@ import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.mojang.datafixers.DataFixer;
 import com.synsenetwork.vanadium.Vanadium;
 import com.synsenetwork.vanadium.chunk.ParallelChunkCache;
+import com.synsenetwork.vanadium.chunk.WorldBorderCacheAccess;
 import com.synsenetwork.vanadium.navigation.NavigationAccess;
 import com.synsenetwork.vanadium.navigation.NavigationIndex;
 import com.synsenetwork.vanadium.stage.DimensionTickAccess;
@@ -43,6 +44,7 @@ import net.minecraft.world.level.BlockEventData;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.border.WorldBorder;
 import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.chunk.ChunkGenerator;
 import net.minecraft.world.level.chunk.LevelChunk;
@@ -57,11 +59,13 @@ import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemp
 import net.minecraft.world.level.material.Fluid;
 import net.minecraft.world.level.storage.LevelStorageSource;
 import net.minecraft.world.ticks.LevelTicks;
+import org.jspecify.annotations.Nullable;
 import org.objectweb.asm.Opcodes;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Mutable;
 import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.Redirect;
@@ -165,9 +169,28 @@ public abstract class ServerLevelMixin implements NavigationAccess, EntityTickAc
     @Shadow
     public abstract void tickNonPassenger(Entity entity);
 
+    @Unique
+    private volatile @Nullable WorldBorder vanadium$worldBorder;
+
     @Inject(method = "<init>", at = @At("RETURN"))
     private void initializeNavigations(CallbackInfo ci) {
         navigatingMobs = new NavigationIndex();
+        ((WorldBorderCacheAccess) this.chunkSource.getDataStorage())
+                .vanadium$setWorldBorderInvalidator(() -> this.vanadium$worldBorder = null);
+    }
+
+    /**
+     * Caches the initialized {@link WorldBorder} directly on the level so entity moves and spawn checks avoid
+     * {@code SavedDataStorage.computeIfAbsent} on every call. Invalidated whenever {@code SavedDataStorage.set}
+     * replaces {@code WorldBorder.TYPE}.
+     */
+    @WrapMethod(method = "getWorldBorder")
+    private WorldBorder vanadium$getWorldBorder(Operation<WorldBorder> original) {
+        WorldBorder cached = this.vanadium$worldBorder;
+        if (cached != null) return cached;
+        WorldBorder border = original.call();
+        this.vanadium$worldBorder = border;
+        return border;
     }
 
     @Override

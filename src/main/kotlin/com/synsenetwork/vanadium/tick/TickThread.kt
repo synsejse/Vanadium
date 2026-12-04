@@ -49,6 +49,10 @@ abstract class TickThread(name: String) : Thread(name) {
     @JvmField
     var navScratch: Any? = null
 
+    /** Per-thread scratch `BlockPos.MutableBlockPos` for non-reentrant block queries (`EntitySuffocationMixin`). */
+    @JvmField
+    var scratchPos: Any? = null
+
     private companion object {
         private val SEED = AtomicLong(System.nanoTime() xor -0x61c8864680b583ebL)
 
