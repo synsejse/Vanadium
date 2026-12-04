@@ -104,6 +104,7 @@
     "world.level.gameevent.GameEventDispatcherMixin",
     "world.level.levelgen.LegacyRandomSourceMixin",
     "world.level.levelgen.structure.StructureCheckMixin",
+    "world.level.lighting.DataLayerStorageMapMixin",
     "world.level.pathfinder.NodeEvaluatorMixin",
     "world.level.pathfinder.NodeMixin",
     "world.level.pathfinder.PathFinderMixin",

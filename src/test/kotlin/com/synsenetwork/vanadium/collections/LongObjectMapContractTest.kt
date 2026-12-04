@@ -21,6 +21,14 @@ class LongObjectMapContractTest {
     private val subjects = listOf(
         Subject("ConcurrentLongObjectMap", defaults = true, writableViews = true) { ConcurrentLongObjectMap() },
         Subject("ConcurrentLongObjectOpenHashMap", defaults = true, writableViews = true) { ConcurrentLongObjectOpenHashMap() },
+        Subject("CopyOnWriteLongObjectOpenHashMap", defaults = true, writableViews = true) { CopyOnWriteLongObjectOpenHashMap() },
+        // A clone shares every shard with its source, so each first write per shard copies it.
+        Subject("CopyOnWriteLongObjectOpenHashMap clone", defaults = true, writableViews = true) {
+            val source = CopyOnWriteLongObjectOpenHashMap<String>()
+            for (key in KEYS) source.put(key, "source")
+            for (key in KEYS) source.remove(key)
+            source.clone()
+        },
         // Mutated only through put and remove, which report to the listener; its views are read-only and it keeps no default.
         Subject("ListeningConcurrentLongObjectMap", defaults = false, writableViews = false) {
             ListeningConcurrentLongObjectMap({ _, _, _ -> }, LongUnaryOperator { it shr 4 })
