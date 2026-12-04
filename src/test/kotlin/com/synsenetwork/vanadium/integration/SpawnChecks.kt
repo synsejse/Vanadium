@@ -1,10 +1,12 @@
 package com.synsenetwork.vanadium.integration
 
+import com.google.common.collect.ImmutableList
 import com.mojang.authlib.GameProfile
 import com.synsenetwork.vanadium.Vanadium
 import com.synsenetwork.vanadium.spawning.SpawnCounts
 import com.synsenetwork.vanadium.spawning.SpawnPreparation
 import java.util.UUID
+import kotlin.random.Random
 import net.minecraft.core.BlockPos
 import net.minecraft.server.level.ClientInformation
 import net.minecraft.server.level.ServerLevel
@@ -103,7 +105,49 @@ internal object SpawnChecks {
         check(!combined.localMobCapCalculator.canSpawn(MobCategory.MONSTER, ChunkPos(0, 0)), "reduction lost local player caps")
         check(combined.spawnPotential.getPotentialEnergyChange(BlockPos.ZERO, 1.0) ==
                 density.getPotentialEnergyChange(BlockPos.ZERO, 1.0), "reduction changed charge values/order")
-        println("SPAWN_PREPARATION_CHECKS_PASSED entities=2048 counts=${parallel.mobCategoryCounts}")
+        val localCapAllowed = checkLocalCapParity(level)
+        println("SPAWN_PREPARATION_CHECKS_PASSED entities=2048 counts=${parallel.mobCategoryCounts} localCapAllowed=$localCapAllowed")
+    }
+
+    /**
+     * `LocalMobCapCalculator.canSpawn` against vanilla's method ([withVanillaPaths]) for chunks near no, one or
+     * several players, each player below, at or above its cap in every category, or without counts.
+     */
+    private fun checkLocalCapParity(level: ServerLevel): Int {
+        val players = List(4) {
+            ServerPlayer(level.server, level, GameProfile(UUID.randomUUID(), "LocalCap$it"), ClientInformation.createDefault())
+        }
+        val random = Random(2635)
+        var allowed = 0
+        var cases = 0
+        repeat(20) {
+            val caps = LocalMobCapCalculator(level.chunkSource.chunkMap)
+            // The last player never gets counts: vanilla lets it spawn every category.
+            for ((index, player) in players.dropLast(1).withIndex()) {
+                val own = ChunkPos(100 + index, 0)
+                caps.playersNearChunk.put(own.pack(), ImmutableList.of(player))
+                for (category in MobCategory.entries) {
+                    val cap = category.maxInstancesPerChunk
+                    val from = maxOf(0, cap - 1)
+                    repeat(random.nextInt(from, maxOf(from + 1, cap + 2))) { caps.addMob(own, category) }
+                }
+            }
+            for (chunk in 0 until 16) {
+                val near = players.filter { random.nextInt(3) == 0 }.shuffled(random)
+                caps.playersNearChunk.put(ChunkPos.pack(chunk, 0), if (near.isEmpty()) listOf() else ImmutableList.copyOf(near))
+                for (category in MobCategory.entries) {
+                    val pos = ChunkPos(chunk, 0)
+                    val expected = withVanillaPaths { caps.canSpawn(category, pos) }
+                    check(caps.canSpawn(category, pos) == expected) {
+                        "canSpawn($category) near players ${near.map { players.indexOf(it) }} was ${!expected}, vanilla $expected"
+                    }
+                    cases++
+                    if (expected) allowed++
+                }
+            }
+        }
+        check(allowed in 1 until cases, "local cap fixtures need both outcomes: $allowed of $cases")
+        return allowed
     }
 
     private fun expectUnsupported(message: String, action: () -> Unit) {
