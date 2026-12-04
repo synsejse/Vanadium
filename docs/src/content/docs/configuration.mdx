@@ -80,7 +80,7 @@ Five of vanilla's hottest per-mob routines are replaced by Vanadium's own implem
 
 `fastPaths = false` (or `/vanadium set fastPaths false`, live) runs vanilla's methods instead, hooks included. Parallel ticking is unaffected; only these routines get slower: on the [test machine](performance#environment-and-limits) at 36 workers the combat world ran at 289 TPS with the option off against 624 with it on, and the spread-out world at 338 against 363 (five rotated rounds with it off, twelve and five with it on, 2026-12-03). Try it first when a modded mob paths, sees or takes block effects differently than without Vanadium, and report the mod if it helps.
 
-The option also covers natural spawning's per-player cap check, `LocalMobCapCalculator.canSpawn`, which Vanadium runs without vanilla's per-call iterator.
+The option also covers natural spawning: the per-player cap check and mob counting (`LocalMobCapCalculator`, from a snapshot of the players' positions instead of vanilla's per-chunk player lists), the spawning-chunk collection and `NaturalSpawner.spawnForChunk`.
 
 ### JVM properties
 

@@ -1,7 +1,10 @@
 package com.synsenetwork.vanadium.collections
 
 import it.unimi.dsi.fastutil.longs.AbstractLong2ByteMap
+import it.unimi.dsi.fastutil.longs.AbstractLongSet
 import it.unimi.dsi.fastutil.longs.Long2ByteMap
+import it.unimi.dsi.fastutil.longs.LongIterator
+import it.unimi.dsi.fastutil.longs.LongSet
 import it.unimi.dsi.fastutil.objects.AbstractObjectSet
 import it.unimi.dsi.fastutil.objects.ObjectIterator
 import it.unimi.dsi.fastutil.objects.ObjectSet
@@ -61,6 +64,39 @@ class ConcurrentLongByteMap @JvmOverloads constructor(versioned: Boolean = false
 
     fun interface EntryConsumer {
         fun accept(key: Long, value: Byte)
+    }
+
+    override val keys: LongSet get() = keySetView
+
+    private val keySetView = object : AbstractLongSet() {
+        override val size: Int get() = backing.size
+        override fun contains(k: Long): Boolean = backing.containsKey(k)
+        override fun remove(k: Long): Boolean {
+            val previous: Byte? = backing.remove(k)
+            if (previous != null) {
+                changed()
+                return true
+            }
+            return false
+        }
+        override fun clear() = this@ConcurrentLongByteMap.clear()
+        override fun iterator(): LongIterator = object : LongIterator {
+            private val source = backing.IteratorLong()
+            private var lastKey = 0L
+            private var hasLast = false
+            override fun hasNext(): Boolean = source.hasNext()
+            override fun nextLong(): Long {
+                val key = source.nextLong()
+                lastKey = key
+                hasLast = true
+                return key
+            }
+            override fun remove() {
+                check(hasLast)
+                hasLast = false
+                if (backing.remove(lastKey) != null) changed()
+            }
+        }
     }
 
     override fun long2ByteEntrySet(): ObjectSet<Long2ByteMap.Entry> = entrySetView

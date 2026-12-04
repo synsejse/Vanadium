@@ -30,7 +30,8 @@ import net.minecraft.world.level.gamerules.GameRules
  * One level's SPAWNING and CHUNK stages: what `ServerChunkCache.tickChunks` queues, created with its chunk cache.
  * A tick runs, in vanilla's order:
  * 1. [beginTick] (`tickChunks` HEAD) starts the spawning stage. The spawn count ([spawnCounts]) follows.
- * 2. For each spawning chunk in vanilla's shuffled order, [thunder] then [spawn] (`tickSpawningChunk`).
+ * 2. For each spawning chunk in vanilla's shuffled order, `tickSpawningChunk`: [tickSpawningChunk] when the
+ *    whole call is queued, [spawn] when only the attempt is.
  * 3. [tickChunks] (`forEachBlockTickingChunk`): the spawning wave, then the chunks it deferred, on this thread,
  *    then the separate block-ticking pass as the CHUNK wave. Both waves end before vanilla's next step.
  *
@@ -45,8 +46,9 @@ import net.minecraft.world.level.gamerules.GameRules
  * | true      | true                 | true               | wave           | wave          | wave        |
  *
  * Inline, a chunk's thunder runs at vanilla's call, before that chunk's eligibility checks and spawn attempt,
- * whether or not an attempt follows. In the wave a chunk's thunder and attempt are tasks of the same chunk,
- * which run in enqueue order. Server-thread only, except the tasks.
+ * whether or not an attempt follows. With both options on, vanilla's whole `tickSpawningChunk` body (inhabited
+ * time, thunder, eligibility, attempt) is one task of that chunk, so the server thread no longer runs the
+ * per-chunk prelude serially. Server-thread only, except the tasks.
  */
 class ChunkStage(private val cache: ServerChunkCache, private val level: ServerLevel) {
     /** The spawn count `tickChunks` makes before spawning, skipped while nothing can use it. */
@@ -54,8 +56,6 @@ class ChunkStage(private val cache: ServerChunkCache, private val level: ServerL
 
     private val structures = cache as? ParallelChunkCache
     private val deferred = ConcurrentLinkedQueue<SpawnTask>()
-    private val thunderPool = ArrayList<ThunderTask>()
-    private var thunderCount = 0
     private val spawnPool = ArrayList<SpawnTask>()
     private var spawnCount = 0
     private var spawnState: NaturalSpawner.SpawnState? = null
@@ -78,19 +78,19 @@ class ChunkStage(private val cache: ServerChunkCache, private val level: ServerL
         deferred.clear()
     }
 
-    /** Replaces `tickSpawningChunk`'s `tickThunder`. */
-    fun thunder(chunk: LevelChunk) {
-        val config = Vanadium.config
-        if (!config.enabled || !config.parallelChunkTicks || !config.parallelSpawning) {
-            level.tickThunder(chunk)
-            return
-        }
+    /**
+     * Replaces `tickSpawningChunk` when both `parallelSpawning` and `parallelChunkTicks` are on: queues one task
+     * per chunk that increments inhabited time, checks thunder eligibility, and runs spawning in vanilla's order.
+     */
+    fun tickSpawningChunk(chunk: LevelChunk, categories: List<MobCategory>, state: NaturalSpawner.SpawnState) {
+        spawnState = state
+        spawnCategories = categories
         val pos = chunk.pos
-        val task = borrowThunderTask(chunk)
+        val task = borrowSpawnTask(chunk, withThunder = true)
         Vanadium.scheduler.enqueue(Stage.SPAWNING, pos.x(), pos.z(), task, null)
     }
 
-    /** Replaces `tickSpawningChunk`'s `spawnForChunk`. */
+    /** Replaces `tickSpawningChunk`'s `spawnForChunk` when `parallelSpawning` is on without `parallelChunkTicks`. */
     fun spawn(chunk: LevelChunk, state: NaturalSpawner.SpawnState, categories: List<MobCategory>) {
         val config = Vanadium.config
         if (!config.enabled || !config.parallelSpawning) {
@@ -100,7 +100,7 @@ class ChunkStage(private val cache: ServerChunkCache, private val level: ServerL
         spawnState = state
         spawnCategories = categories
         val pos = chunk.pos
-        val task = borrowSpawnTask(chunk)
+        val task = borrowSpawnTask(chunk, withThunder = false)
         Vanadium.scheduler.enqueue(Stage.SPAWNING, pos.x(), pos.z(), task, null)
     }
 
@@ -147,23 +147,13 @@ class ChunkStage(private val cache: ServerChunkCache, private val level: ServerL
                 task.spawn.run()
             } finally {
                 task.chunk = null
+                task.withThunder = false
             }
         }
         return count
     }
 
-    private fun borrowThunderTask(chunk: LevelChunk): ThunderTask {
-        val index = thunderCount++
-        val task = if (index < thunderPool.size) {
-            thunderPool[index]
-        } else {
-            ThunderTask().also { thunderPool.add(it) }
-        }
-        task.chunk = chunk
-        return task
-    }
-
-    private fun borrowSpawnTask(chunk: LevelChunk): SpawnTask {
+    private fun borrowSpawnTask(chunk: LevelChunk, withThunder: Boolean): SpawnTask {
         val index = spawnCount++
         val task = if (index < spawnPool.size) {
             spawnPool[index]
@@ -171,13 +161,16 @@ class ChunkStage(private val cache: ServerChunkCache, private val level: ServerL
             SpawnTask().also { spawnPool.add(it) }
         }
         task.chunk = chunk
+        task.withThunder = withThunder
         return task
     }
 
     private fun clearSpawningTasks() {
-        for (i in 0 until thunderCount) thunderPool[i].chunk = null
-        thunderCount = 0
-        for (i in 0 until spawnCount) spawnPool[i].chunk = null
+        for (i in 0 until spawnCount) {
+            val task = spawnPool[i]
+            task.chunk = null
+            task.withThunder = false
+        }
         spawnCount = 0
         spawnState = null
         spawnCategories = null
@@ -186,21 +179,9 @@ class ChunkStage(private val cache: ServerChunkCache, private val level: ServerL
     /** Current entity-ticking positions, in visit order. For checks; server thread. */
     fun cachedPositions(): LongArray = positions.copyOf(count)
 
-    private inner class ThunderTask : Runnable {
-        var chunk: LevelChunk? = null
-
-        override fun run() {
-            val target = chunk ?: return
-            try {
-                level.tickThunder(target)
-            } finally {
-                chunk = null
-            }
-        }
-    }
-
     /**
-     * One chunk's spawn attempt in the spawning wave. Spawn checks look up structure starts, which can be chunks that
+     * One chunk's spawning-pass task: optionally runs inhabited-time/thunder and spawn-eligibility checks
+     * ([withThunder]), then the spawn attempt. Spawn checks look up structure starts, which can be chunks that
      * only the server thread can still load or generate, and the server thread is busy in the same wave (and loading
      * there would run chunk-system work alongside the workers). Such a chunk's spawning is deferred instead, then
      * reruns on the server thread after the wave ([runDeferred]), where vanilla's blocking lookup is safe. Deferred
@@ -211,6 +192,8 @@ class ChunkStage(private val cache: ServerChunkCache, private val level: ServerL
         var chunk: ChunkAccess? = null,
         customSpawn: Runnable? = null,
     ) : Runnable {
+        var withThunder: Boolean = false
+
         val spawn: Runnable = customSpawn ?: Runnable {
             val target = chunk as? LevelChunk ?: return@Runnable
             NaturalSpawner.spawnForChunk(level, target, spawnState!!, spawnCategories!!)
@@ -218,11 +201,26 @@ class ChunkStage(private val cache: ServerChunkCache, private val level: ServerL
 
         override fun run() {
             val target = chunk ?: return
+            if (withThunder) {
+                val levelChunk = target as LevelChunk
+                val pos = levelChunk.pos
+                levelChunk.incrementInhabitedTime()
+                if (cache.chunkMap.distanceManager.inEntityTickingRange(pos.pack())) {
+                    level.tickThunder(levelChunk)
+                }
+                val categories = spawnCategories
+                if (categories == null || categories.isEmpty() || !level.canSpawnEntitiesInChunk(pos)) {
+                    chunk = null
+                    withThunder = false
+                    return
+                }
+            }
             // Checking first keeps the common deferral free of partial spawns; the signal catches other lookups.
             if (!structureStartsAvailable(target) || !WorkerPool.runDeferrable(spawn)) {
                 deferred.add(this)
             } else {
                 chunk = null
+                withThunder = false
             }
         }
     }

@@ -29,6 +29,19 @@ class LongByteMapVersionTest {
             entries.remove()
         }
         assertEquals(0, map.size)
+        changed(true) { map.put(10L, 5) }
+        changed(true) { map.put(-20L, 6) }
+        val iterated = HashSet<Long>()
+        val keyIt = map.keys.iterator()
+        while (keyIt.hasNext()) {
+            val k = keyIt.nextLong()
+            iterated.add(k)
+            if (k == 10L) changed(true) { keyIt.remove() }
+        }
+        assertEquals(setOf(10L, -20L), iterated)
+        assertEquals(1, map.size)
+        changed(true) { map.keys.remove(-20L) }
+        assertEquals(0, map.size)
         changed(true) { map.clear() }
         assertEquals(33.toByte(), map.get(1L))
         assertFailsWith<IllegalStateException> { ConcurrentLongByteMap().version }

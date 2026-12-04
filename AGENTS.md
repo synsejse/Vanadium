@@ -47,9 +47,10 @@ Paths below are relative to `com/synsenetwork/vanadium/` under `src/main/kotlin/
 - **Kotlin vs. Java:** Mixin classes must be Java. So are the duck interfaces they implement
   (`vanadium$`-prefixed methods: `NavigationAccess`, `NavigationState`, `NodeAccess`, `NodePoolAccess`,
   `PathNavigationRegionAccess`, `InteractionAccess`, `PoiDistanceAccess`, `PoiTicketAccess`, `PoiSectionAccess`,
-  `SectionStorageAccess`, `SpawnStateAccess`, `EntityTickAccess`, `ChunkTickAccess`, `BlockEntityTaskAccess`,
-  `ScheduledTickAccess`, `CrowdAccess`, `CrowdSlotAccess`, `CrowdGridsAccess`) and code that runs during Mixin
-  bootstrap (`mixin/VanadiumMixinPlugin.java`, `compat/C2ME.java`, `compat/Lithium.java`). Everything else is Kotlin.
+  `SectionStorageAccess`, `SpawnStateAccess`, `LocalMobCapAccess`, `EntityTickAccess`, `ChunkTickAccess`,
+  `BlockEntityTaskAccess`, `ScheduledTickAccess`, `CrowdAccess`, `CrowdSlotAccess`, `CrowdGridsAccess`) and code that
+  runs during Mixin bootstrap (`mixin/VanadiumMixinPlugin.java`, `compat/C2ME.java`, `compat/Lithium.java`).
+  Everything else is Kotlin.
   Kotlin APIs called from mixins are static on the JVM: `@JvmField`/`@JvmStatic`, or a `lateinit`
   property of an `object` (`Vanadium.config`, `Vanadium.scheduler`); call `vanadium$` methods from
   Kotlin with backticks.

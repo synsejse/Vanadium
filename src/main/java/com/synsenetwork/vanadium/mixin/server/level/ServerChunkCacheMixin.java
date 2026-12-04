@@ -1,8 +1,11 @@
 package com.synsenetwork.vanadium.mixin.server.level;
 
 import com.llamalad7.mixinextras.injector.ModifyReturnValue;
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import com.synsenetwork.vanadium.Vanadium;
+import com.synsenetwork.vanadium.chunk.ParallelChunkCache;
 import com.synsenetwork.vanadium.spawning.SpawnCounts;
 import com.synsenetwork.vanadium.stage.ChunkStage;
 import com.synsenetwork.vanadium.stage.ChunkTickAccess;
@@ -79,16 +82,36 @@ public abstract class ServerChunkCacheMixin implements ChunkTickAccess {
         return state;
     }
 
-    @Redirect(method = "tickSpawningChunk", at = @At(value = "INVOKE",
-            target = "Lnet/minecraft/server/level/ServerLevel;tickThunder(Lnet/minecraft/world/level/chunk/LevelChunk;)V"))
-    private void dispatchThunder(ServerLevel level, LevelChunk chunk) {
-        vanadium$chunkStage.thunder(chunk);
+    @WrapMethod(method = "tickSpawningChunk")
+    private void vanadium$tickSpawningChunk(
+            LevelChunk chunk, List<MobCategory> categories, NaturalSpawner.SpawnState state, Operation<Void> original) {
+        if (Vanadium.config.enabled && Vanadium.config.parallelSpawning && Vanadium.config.parallelChunkTicks) {
+            vanadium$chunkStage.tickSpawningChunk(chunk, categories, state);
+            return;
+        }
+        original.call(chunk, categories, state);
     }
 
     @Redirect(method = "tickSpawningChunk", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/level/NaturalSpawner;spawnForChunk(Lnet/minecraft/server/level/ServerLevel;Lnet/minecraft/world/level/chunk/LevelChunk;Lnet/minecraft/world/level/NaturalSpawner$SpawnState;Ljava/util/List;)V"))
     private void dispatchSpawning(ServerLevel level, LevelChunk chunk, NaturalSpawner.SpawnState info,
                                   List<MobCategory> categories) {
         vanadium$chunkStage.spawn(chunk, info, categories);
+    }
+
+    /**
+     * Reads published FULL chunks lock-free during natural-spawn counting instead of calling C2ME's
+     * {@code getFullChunkFuture().getNow(...)} (which locks {@code ItemHolder} and allocates a future and result).
+     */
+    @WrapMethod(method = "getFullChunk")
+    private void vanadium$getFullChunk(long pos, Consumer<LevelChunk> output, Operation<Void> original) {
+        if ((Object) this instanceof ParallelChunkCache cache) {
+            LevelChunk loaded = cache.getChunkNow(pos);
+            if (loaded != null) {
+                output.accept(loaded);
+                return;
+            }
+        }
+        original.call(pos, output);
     }
 
     @WrapOperation(method = "tickChunks(Lnet/minecraft/util/profiling/ProfilerFiller;)V", at = @At(value = "INVOKE",
