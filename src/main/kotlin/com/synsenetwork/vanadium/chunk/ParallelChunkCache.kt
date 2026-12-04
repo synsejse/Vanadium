@@ -25,14 +25,12 @@ import java.util.concurrent.CancellationException
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executor
-import java.util.concurrent.Executors
 import java.util.concurrent.ForkJoinWorkerThread
-import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 
 /**
- * Unconditional loaded-FULL lookups; vanilla/C2ME synchronous misses run on the server thread under load locks
- * ([ChunkLoadLocks]).
+ * Unconditional loaded-FULL lookups; vanilla/C2ME synchronous misses on wave helpers are handed to the
+ * wave caller (the server thread) via [WorkerPool.callOnWaveCaller].
  */
 class ParallelChunkCache(
     level: ServerLevel,
@@ -47,9 +45,6 @@ class ParallelChunkCache(
     statusListener: ChunkStatusUpdateListener,
 ) : ServerChunkCache(level, storage, dataFixer, structureManager, workerExecutor, generator, viewDistance,
     simulationDistance, syncWrites, statusListener) {
-
-    /** Taken only on the server thread, which is the only thread that can finish a miss. */
-    private val loadLocks = ChunkLoadLocks { mainThreadProcessor.isSameThread }
 
     /** Full chunks published by `LevelChunk.setLoaded`; removal matches the published instance. */
     private val loadedChunks = NonBlockingHashMapLong<LevelChunk>()
@@ -73,12 +68,6 @@ class ParallelChunkCache(
 
     @Volatile
     private var structureWaveActive = false
-
-    private val loadLockMaintenance = Executors.newSingleThreadScheduledExecutor { task ->
-        Thread(task, "Vanadium-ChunkMaintenance-${level.dimension().identifier().path}").apply { isDaemon = true }
-    }.apply {
-        scheduleWithFixedDelay(loadLocks::evictIdle, LOCK_EVICT_SECONDS, LOCK_EVICT_SECONDS, TimeUnit.SECONDS)
-    }
 
     override fun getChunk(chunkX: Int, chunkZ: Int, requiredStatus: ChunkStatus, load: Boolean): ChunkAccess? {
         // A server "Main" worker thread must not load chunks off the main thread; bounce it back.
@@ -120,12 +109,14 @@ class ParallelChunkCache(
             }
         }
         // A worker's lookup runs on the wave's caller, the server thread, which serves it between its tasks.
-        return loadLocks.load(pos, { getChunkUnderLoadLock(chunkX, chunkZ, pos, requiredStatus, load) }, stalled)
+        if (worker) {
+            return WorkerPool.callOnWaveCaller(
+                { loadedChunks[pos] ?: super.getChunk(chunkX, chunkZ, requiredStatus, load) },
+                stalled,
+            )
+        }
+        return loadedChunks[pos] ?: super.getChunk(chunkX, chunkZ, requiredStatus, load)
     }
-
-    /** Under the load lock: the previous holder's full chunk was published by setLoaded before its load completed. */
-    private fun getChunkUnderLoadLock(chunkX: Int, chunkZ: Int, pos: Long, status: ChunkStatus, load: Boolean): ChunkAccess? =
-        loadedChunks[pos] ?: super.getChunk(chunkX, chunkZ, status, load)
 
     /**
      * Non-blocking region preload for [AsyncPortal]: adds a `TicketType.PORTAL` ticket (300-tick lifetime,
@@ -331,18 +322,15 @@ class ParallelChunkCache(
         try {
             super.close()
         } finally {
-            loadLockMaintenance.close()
             endStructureWave()
             synchronized(loadedChunks) {
                 loadedChunks.clear()
                 tickingChunks.clear()
             }
-            loadLocks.evictIdle()
         }
     }
 
     private companion object {
-        const val LOCK_EVICT_SECONDS = 30L
         const val WORKER_WAIT_WARNING_NANOS = 60_000_000_000L
         const val ASYNC_CHUNK_RETRIES = 3
 
