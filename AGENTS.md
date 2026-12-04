@@ -57,7 +57,8 @@ Paths below are relative to `com/synsenetwork/vanadium/` under `src/main/kotlin/
   `Abstract*` base. A field typed by a concrete fastutil class needs a subclass of that class
   (`ConcurrentLongSet` for vanilla's `LongLinkedOpenHashSet` fields, `ConcurrentLongObjectOpenHashMap`
   for Lithium's `Long2ObjectOpenHashMap` POI column index, `SynchronizedLongReferenceOpenHashMap` for
-  Lithium's per-world callback map): override every method that would read the unused superclass
+  Lithium's per-world callback map, `CopyOnWriteLongObjectOpenHashMap` for the light storages' section
+  maps): override every method that would read the unused superclass
   storage, or, where the superclass storage is kept, guard every access to it.
 - `Vanadium.kt`: config, server lifecycle ownership of the shared scheduler/pool, command registration.
 - `tick/`: wave machinery only: adaptive region planning (`RegionGrid`), claim and dataflow waves, stage
