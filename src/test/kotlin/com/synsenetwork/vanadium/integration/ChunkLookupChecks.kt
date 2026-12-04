@@ -56,7 +56,7 @@ internal object ChunkLookupChecks {
                 check(!source.hasChunk(pos.x(), pos.z()), "untracked chunk reported present")
                 check(source.getChunk(pos.x(), pos.z(), ChunkStatus.FULL, false) == null, "missing lookup returned a chunk")
             }
-            // Exercise real misses/loads and publication under the per-chunk load locks, with Vanadium still disabled.
+            // Exercise real misses/loads and publication, with Vanadium still disabled.
             for (index in 0..1) {
                 val chunk = level.getChunk(-8 - index, -8)
                 check(source.getChunkNow(chunk.pos.x(), chunk.pos.z()) === chunk, "loaded chunk was not published")

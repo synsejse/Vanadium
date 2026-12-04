@@ -251,7 +251,7 @@ public abstract class ServerLevelMixin implements NavigationAccess, EntityTickAc
 
     /**
      * Biome reads (mob AI, weather, spawning) ask for {@code BIOMES} status, which vanilla serves through
-     * the chunk-load path and its per-chunk load lock. For a loaded full chunk vanilla returns its
+     * the chunk-load path. For a loaded full chunk vanilla returns its
      * {@code ImposterProtoChunk}, which delegates biome reads to the full chunk, so the lock-free
      * full-chunk lookup gives the same answer.
      */

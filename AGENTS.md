@@ -68,8 +68,7 @@ Paths below are relative to `com/synsenetwork/vanadium/` under `src/main/kotlin/
   ticks), `BlockEntityStage`, `ScheduledTickStage`. Stage mixins are thin hooks that forward to them.
 - `entity/`: lock-free entity section index; `CrowdGrid` cell grids prefilter box queries in crowded
   sections (every write to an entity's box or section must keep them in step: see its invariant).
-- `chunk/`: chunk cache (`ParallelChunkCache`), server-thread load routing and per-position loading
-  locks, chunk packet preparation.
+- `chunk/`: chunk cache (`ParallelChunkCache`), server-thread load routing, chunk packet preparation.
 - `collections/`: fastutil-compatible adapters over JDK/JCTools collections, including the concrete
   subtypes above and `PackedPositionKeys` (hash encoding for packed-position keys).
 - `concurrent/`: entity ownership for the flat entity wave (`Interactions`, `OwnerLocks`, `ImpulseSlot` /
@@ -114,7 +113,6 @@ Paths below are relative to `com/synsenetwork/vanadium/` under `src/main/kotlin/
 - Worlds are processed sequentially through one shared scheduler. Enqueue/reset operations
   belong to the server thread; workers read/run regions only within a wave.
 - Create a fresh scheduler/pool per server lifecycle and close the pool after the final wave.
-  Chunk managers own their maintenance executors; `ChunkLoadLocks` owns no background threads.
 - Entities tick in one flat wave with no regions: any two entity ticks may overlap,
   however close. A tick owns its vehicle tree; pushes go to the target's inbox; every other write to
   another tree, to blocks or to listeners must run inside an `Interactions` scope (`enter`/`enterShared`
@@ -144,11 +142,10 @@ Paths below are relative to `com/synsenetwork/vanadium/` under `src/main/kotlin/
   serves it between its own tasks and in the tail; hold no lock the server thread may wait for.
 - Do not wait at a worker barrier while holding a monitor needed by those workers.
   Scheduled ticks are collected under vanilla scheduling and dispatched after its monitor releases.
-- Keep lock ordering deterministic. Preserve reservation/eviction atomicity in `ChunkLoadLocks`,
-  and take its chunk load locks only on the server thread: any other holder would wait
-  for the server thread while holding one.
+- Keep lock ordering deterministic.
 - Full chunks are published by `LevelChunk.setLoaded` before their load completes; recheck that
-  map under the load lock, and never publish unloaded or null chunks.
+  map right before a miss (a load callback can ask for the chunk being loaded), and never publish
+  unloaded or null chunks.
 - Use floor division/modulo for negative chunk coordinates. Chunks, blocks,
   and packed positions are distinct; verify conversions at zero and negative boundaries.
 - Isolation does not protect every cross-region interaction. Preserve world synchronization

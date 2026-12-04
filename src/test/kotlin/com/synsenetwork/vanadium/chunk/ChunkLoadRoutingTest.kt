@@ -2,88 +2,31 @@ package com.synsenetwork.vanadium.chunk
 
 import com.synsenetwork.vanadium.tick.WorkerPool
 import org.junit.jupiter.api.Assertions.assertTimeoutPreemptively
+import org.junit.jupiter.api.function.ThrowingSupplier
 import java.time.Duration
+import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.CyclicBarrier
-import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.function.Supplier
-import kotlin.concurrent.thread
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 /**
- * The per-chunk locks exclude per chunk and survive eviction while held. A wave must not deadlock or stall on a chunk
- * load requested from inside it. The reported deadlock: a worker took a chunk's load lock and waited for a load only
- * the server thread can finish, while the server thread, a participant in the same wave, waited for that lock.
+ * The routing of [ParallelChunkCache]'s misses, which [routeLoad] repeats without Minecraft types: a wave helper
+ * hands a lookup that only the server thread can finish to the wave's caller with [WorkerPool.callOnWaveCaller], and
+ * the caller serves it between its own tasks and while it waits for the tail, so the wave cannot deadlock on it.
  */
-class ChunkLoadLocksTest {
-    // The lock tests count every thread as the server thread, so each load takes its chunk's lock.
+class ChunkLoadRoutingTest {
+    private fun <T> routeLoad(work: Supplier<T>): T =
+        if (WorkerPool.isWorkerThread()) WorkerPool.callOnWaveCaller(work) else work.get()
 
-    @Test
-    fun sameChunkLockIsMutuallyExclusiveEvenWhileEvicting() {
-        val locks = ChunkLoadLocks { true }
-        val inside = AtomicInteger()
-        val overlap = AtomicBoolean(false)
-        val ops = AtomicInteger()
-        val stop = AtomicBoolean(false)
-        // Hammer eviction concurrently to stress the reserve-vs-evict race.
-        val evictor = thread { while (!stop.get()) locks.evictIdle() }
-        val threads = 8
-        val pool = Executors.newFixedThreadPool(threads)
-        val done = CountDownLatch(threads)
-        repeat(threads) {
-            pool.submit {
-                try {
-                    repeat(5000) {
-                        locks.load(42L, Supplier {
-                            if (inside.incrementAndGet() != 1) overlap.set(true)
-                            ops.incrementAndGet()
-                            inside.decrementAndGet()
-                        })
-                    }
-                } finally {
-                    done.countDown()
-                }
-            }
-        }
-        assertTrue(done.await(30, TimeUnit.SECONDS), "workers did not finish in time")
-        stop.set(true)
-        evictor.join(2000)
-        pool.shutdownNow()
-        assertFalse(overlap.get(), "two threads were inside the same chunk lock at once")
-        assertEquals(threads * 5000, ops.get())
-    }
-
-    @Test
-    fun differentChunksDoNotBlockEachOther() {
-        val locks = ChunkLoadLocks { true }
-        val acquired = AtomicBoolean(false)
-        locks.load(1L, Supplier {
-            thread { locks.load(2L, Supplier { acquired.set(true) }) }.join(2000)
-        })
-        assertTrue(acquired.get(), "locking a different chunk blocked on an unrelated chunk's lock")
-    }
-
-    @Test
-    fun idleLocksAreEvictedButHeldLocksAreNot() {
-        val locks = ChunkLoadLocks { true }
-        locks.load(7L, Supplier {})
-        assertEquals(1, locks.size, "lock is retained until eviction runs")
-        locks.load(9L, Supplier {
-            locks.evictIdle()
-            assertEquals(1, locks.size, "only the idle lock is evicted")
-        })
-        locks.evictIdle()
-        assertEquals(0, locks.size)
-    }
     /** A chunk that, as with C2ME, only the server thread can finish loading; elsewhere a load waits for it. */
     private class ServerOnlyChunk {
         @Volatile
@@ -91,8 +34,6 @@ class ChunkLoadLocksTest {
         val chunk = Any()
         val loads = ConcurrentLinkedQueue<Thread>()
         val finished = CountDownLatch(1)
-
-        /** Counted when a load starts off the server thread: before the fix, the worker then held the load lock. */
         val loadingOffServer = CountDownLatch(1)
 
         val load = Supplier {
@@ -102,7 +43,6 @@ class ChunkLoadLocksTest {
                 finished.countDown()
             } else {
                 loadingOffServer.countDown()
-                // Bounded, so a wave that could never finish fails instead of hanging.
                 check(finished.await(STUCK_SECONDS, TimeUnit.SECONDS)) {
                     "${thread.name} waited for a load that only the server thread can finish"
                 }
@@ -110,9 +50,6 @@ class ChunkLoadLocksTest {
             chunk
         }
 
-        val locks = ChunkLoadLocks { Thread.currentThread() === server }
-
-        /** Whether the worker's lookup is in flight: queued for the caller, or (before the fix) loading itself. */
         fun workerAsked(): Boolean = WorkerPool.callerHasRequests() || loadingOffServer.count == 0L
     }
 
@@ -121,14 +58,13 @@ class ChunkLoadLocksTest {
         val system = ServerOnlyChunk()
         val results = ConcurrentHashMap<String, Any>()
         val start = CyclicBarrier(2)
-        // Two tasks on two threads: the worker asks first, then the server thread asks for the same chunk.
         val task = Runnable {
             start.await(STUCK_SECONDS, TimeUnit.SECONDS)
             if (WorkerPool.isWorkerThread()) {
-                results["worker"] = system.locks.load(POS, system.load)
+                results["worker"] = routeLoad(system.load)
             } else {
                 awaitTrue("the worker's lookup") { system.workerAsked() }
-                results["server"] = system.locks.load(POS, system.load)
+                results["server"] = routeLoad(system.load)
             }
         }
         runOnServerThread(system) { pool -> pool.runWave(listOf(task, task)) }
@@ -144,8 +80,7 @@ class ChunkLoadLocksTest {
         val start = CyclicBarrier(2)
         val task = Runnable {
             start.await(STUCK_SECONDS, TimeUnit.SECONDS)
-            // The caller's own task ends at once: nothing it does would load for the worker.
-            if (WorkerPool.isWorkerThread()) result.set(system.locks.load(POS, system.load) === system.chunk)
+            if (WorkerPool.isWorkerThread()) result.set(routeLoad(system.load) === system.chunk)
         }
         runOnServerThread(system) { pool -> pool.runWave(listOf(task, task)) }
         assertTrue(result.get())
@@ -162,13 +97,11 @@ class ChunkLoadLocksTest {
         val start = CyclicBarrier(2)
         val claims = AtomicInteger()
         val task = Runnable {
-            // The first two claims go to different threads: the first waits here until another thread claims.
             if (claims.getAndIncrement() < 2) start.await(STUCK_SECONDS, TimeUnit.SECONDS)
             if (WorkerPool.isWorkerThread()) {
                 if (workerAsked.compareAndSet(false, true)) {
-                    system.locks.load(POS, system.load)
+                    routeLoad(system.load)
                 } else {
-                    // Leave the remaining tasks to the caller until it has run its second one.
                     callerSecond.await(STUCK_SECONDS, TimeUnit.SECONDS)
                 }
                 return@Runnable
@@ -187,7 +120,42 @@ class ChunkLoadLocksTest {
         assertEquals(listOf(system.server), system.loads.toList())
     }
 
-    /** Runs [wave] on a thread that stands in for the server thread, failing instead of hanging if it never ends. */
+    private data class Ran(val what: String, val onServer: Boolean)
+
+    private inner class ReentrantLoads {
+        @Volatile
+        var server: Thread? = null
+        val trace: MutableList<Ran> = Collections.synchronizedList(ArrayList())
+
+        fun <T> load(what: String, body: () -> T): T = routeLoad(Supplier {
+            trace += Ran(what, Thread.currentThread() === server)
+            body()
+        })
+    }
+
+    @Test
+    fun aWorkersLoadDuringTheServerThreadsLoadRunsOnTheServerThreadAfterIt() {
+        val system = ReentrantLoads()
+        val insideA = CountDownLatch(1)
+        val start = CyclicBarrier(2)
+        val task = Runnable {
+            start.await(STUCK_MILLIS, TimeUnit.MILLISECONDS)
+            if (WorkerPool.isWorkerThread()) {
+                check(insideA.await(STUCK_MILLIS, TimeUnit.MILLISECONDS)) { "the server thread never loaded A" }
+                check(system.load("C") { system.load("D") { "d" } } == "d")
+            } else {
+                system.load("A") {
+                    insideA.countDown()
+                    awaitTrue("the worker's request") { WorkerPool.callerHasRequests() }
+                    system.load("B") {}
+                    system.trace += Ran("A done", true)
+                }
+            }
+        }
+        onServerThread(system) { WorkerPool(1).use { pool -> pool.runWave(listOf(task, task)) } }
+        assertEquals(listOf("A", "B", "A done", "C", "D").map { Ran(it, true) }, system.trace)
+    }
+
     private fun runOnServerThread(system: ServerOnlyChunk, wave: (WorkerPool) -> Unit) {
         WorkerPool(1).use { pool ->
             assertTimeoutPreemptively(Duration.ofSeconds(WAVE_SECONDS)) {
@@ -196,6 +164,12 @@ class ChunkLoadLocksTest {
             }
         }
     }
+
+    private fun <T> onServerThread(system: ReentrantLoads, body: () -> T): T =
+        assertTimeoutPreemptively(Duration.ofSeconds(WAVE_SECONDS), ThrowingSupplier {
+            system.server = Thread.currentThread()
+            body()
+        })
 
     private fun awaitTrue(what: String, condition: () -> Boolean) {
         val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(STUCK_SECONDS)
@@ -206,8 +180,8 @@ class ChunkLoadLocksTest {
     }
 
     private companion object {
-        const val POS = 0x0000_0007_FFFF_FFFEL
         const val STUCK_SECONDS = 3L
+        const val STUCK_MILLIS = 3_000L
         const val WAVE_SECONDS = 20L
     }
 }

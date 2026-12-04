@@ -549,12 +549,6 @@ enum class Stage {
 
 /** Independent jobs run through [TickScheduler.prepare], named for profiles and JFR events. */
 enum class PreparationKind {
-    /** Entity stage collection: chunk keys and tasks for large entity lists. */
-    ENTITY_BATCH,
-
-    /** Random-tick collection: ticking chunk keys and tasks. */
-    CHUNK_BATCH,
-
     /** Natural spawn counts over entity slices. */
     SPAWN_COUNTS,
 
