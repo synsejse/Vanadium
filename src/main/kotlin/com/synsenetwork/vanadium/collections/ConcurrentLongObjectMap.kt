@@ -195,9 +195,10 @@ class ConcurrentLongObjectMap<V> @JvmOverloads constructor(initialCapacity: Int 
 }
 
 /**
- * Converts an expected entry count into a JCTools [NonBlockingHashMapLong] slot count. With `opt_for_space = true`,
- * JCTools resizes at 50% occupancy (vs. 25% by default); 3x keeps load at or below ~33% and avoids multi-thread
- * `help_copy` resize storms when many workers populate a fresh map simultaneously.
+ * Converts an expected entry count into a JCTools [NonBlockingHashMapLong] slot count. JCTools 4.0.7 rounds it up to
+ * a power of two and resizes once a put probes 10 slots while the table is at least half full (`opt_for_space` only
+ * makes it double instead of quadruple). 3x keeps load at or below ~33% and avoids multi-thread `help_copy` resize
+ * storms when many workers populate a fresh map simultaneously.
  */
 internal fun nonBlockingSlots(expectedEntries: Int): Int {
     if (expectedEntries <= 4) return 16

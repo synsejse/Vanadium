@@ -2,7 +2,9 @@ package com.synsenetwork.vanadium.integration
 
 import net.minecraft.core.BlockPos
 import net.minecraft.server.level.ServerLevel
+import net.minecraft.tags.FluidTags
 import net.minecraft.world.entity.Entity
+import net.minecraft.world.entity.EntityFluidInteraction
 import net.minecraft.world.entity.EntitySpawnReason
 import net.minecraft.world.entity.EntityType
 import net.minecraft.world.entity.EntityTypes
@@ -10,6 +12,7 @@ import net.minecraft.world.entity.InsideBlockEffectApplier
 import net.minecraft.world.level.ClipContext
 import net.minecraft.world.level.block.Block
 import net.minecraft.world.level.block.Blocks
+import net.minecraft.world.level.block.LiquidBlock
 import net.minecraft.world.level.block.SlabBlock
 import net.minecraft.world.level.block.state.BlockState
 import net.minecraft.world.level.block.state.properties.SlabType
@@ -18,9 +21,9 @@ import net.minecraft.world.phys.Vec3
 import kotlin.random.Random
 
 /**
- * Differential parity checks for entity hot-path mixins: `Entity.isInWall`, `Entity.checkInsideBlocks` and
- * `LivingEntity.hasLineOfSight` against vanilla's own methods ([withVanillaPaths]), and the packed path-type cache
- * against uncached lookups across a block change.
+ * Differential parity checks for entity hot-path mixins: `Entity.isInWall`, `Entity.checkInsideBlocks`,
+ * `EntityFluidInteraction.getFluidHeight` and `LivingEntity.hasLineOfSight` against vanilla's own methods
+ * ([withVanillaPaths]), and the packed path-type cache against uncached lookups across a block change.
  */
 internal object EntityHotPathChecks {
     private const val CHUNK_X = 40
@@ -33,9 +36,10 @@ internal object EntityHotPathChecks {
         try {
             val suffocating = checkIsInWall(level)
             val insideHits = checkInsideBlocksParity(level)
+            val inFluid = checkFluidHeightParity(level)
             val losClear = checkHasLineOfSightParity(level)
             checkPathTypeCache(level)
-            println("ENTITY_HOT_PATH_CHECKS_PASSED inWall=$suffocating insideBlocks=$insideHits losClear=$losClear")
+            println("ENTITY_HOT_PATH_CHECKS_PASSED inWall=$suffocating insideBlocks=$insideHits inFluid=$inFluid losClear=$losClear")
         } finally {
             for (pos in BlockPos.betweenClosed(ORIGIN.offset(-4, -3, -4), ORIGIN.offset(4, 3, 4))) {
                 level.setBlock(pos, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS)
@@ -192,6 +196,68 @@ internal object EntityHotPathChecks {
         }
         check(hitEffects > 0, "checkInsideBlocks fixture never triggered an inside-block effect across $cases cases")
         return hitEffects
+    }
+
+    /**
+     * Fluid heights after vanilla's own `update`, read through the indexed scan and vanilla's. Entities keep their
+     * interaction across rounds, so tracker lists carry several fluids (still and flowing water are separate trackers)
+     * and trackers reset to zero height, in vanilla's order.
+     */
+    private fun checkFluidHeightParity(level: ServerLevel): Int {
+        val interactionField = Entity::class.java.getDeclaredField("fluidInteraction").apply { isAccessible = true }
+        val palette = listOf(
+            Blocks.AIR.defaultBlockState(),
+            Blocks.AIR.defaultBlockState(),
+            Blocks.AIR.defaultBlockState(),
+            Blocks.STONE.defaultBlockState(),
+            Blocks.WATER.defaultBlockState(),
+            Blocks.WATER.defaultBlockState().setValue(LiquidBlock.LEVEL, 3),
+            Blocks.WATER.defaultBlockState().setValue(LiquidBlock.LEVEL, 7),
+            Blocks.WATER.defaultBlockState().setValue(LiquidBlock.LEVEL, 8),
+            Blocks.LAVA.defaultBlockState(),
+            Blocks.LAVA.defaultBlockState().setValue(LiquidBlock.LEVEL, 4),
+            Blocks.STONE_SLAB.defaultBlockState().setValue(SlabBlock.WATERLOGGED, true),
+        )
+        val tags = listOf(FluidTags.WATER, FluidTags.LAVA, FluidTags.ENTITY_FLOATABLE)
+        val entities = listOf<EntityType<out Entity>>(EntityTypes.ZOMBIE, EntityTypes.CHICKEN, EntityTypes.IRON_GOLEM)
+            .map { it.create(level, EntitySpawnReason.COMMAND)!! }
+        val random = Random(2634)
+        var inWater = 0
+        var inLava = 0
+        var cases = 0
+        repeat(40) { round ->
+            for (pos in BlockPos.betweenClosed(ORIGIN.offset(-2, -1, -2), ORIGIN.offset(2, 1, 2))) {
+                val state = if (round == 0) Blocks.AIR.defaultBlockState() else palette[random.nextInt(palette.size)]
+                level.setBlock(pos, state, Block.UPDATE_CLIENTS)
+            }
+            for (entity in entities) repeat(10) { sample ->
+                entity.setPos(
+                    ORIGIN.x - 1.0 + random.nextDouble() * 3.0,
+                    ORIGIN.y - 1.5 + random.nextDouble() * 2.0,
+                    ORIGIN.z - 1.0 + random.nextDouble() * 3.0,
+                )
+                val interaction = interactionField.get(entity) as EntityFluidInteraction
+                interaction.update(entity, sample % 2 == 0)
+                for (tag in tags) {
+                    val expected = withVanillaPaths { entity.getFluidHeight(tag) }
+                    val actual = entity.getFluidHeight(tag)
+                    check(actual == expected) {
+                        "getFluidHeight(${tag.location()}) ${entity.type} at ${entity.position()} round=$round " +
+                            "sample=$sample was $actual, vanilla $expected"
+                    }
+                    check(interaction.isInFluid(tag) == withVanillaPaths { interaction.isInFluid(tag) }) {
+                        "isInFluid(${tag.location()}) ${entity.type} at ${entity.position()} differs from vanilla"
+                    }
+                }
+                if (entity.getFluidHeight(FluidTags.WATER) > 0.0) inWater++
+                if (entity.getFluidHeight(FluidTags.LAVA) > 0.0) inLava++
+                cases++
+            }
+        }
+        check(inWater > 0 && inLava > 0 && inWater + inLava < cases) {
+            "fluid height fixtures need water ($inWater), lava ($inLava) and dry cases of $cases"
+        }
+        return inWater + inLava
     }
 
     private fun checkHasLineOfSightParity(level: ServerLevel): Int {
