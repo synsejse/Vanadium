@@ -38,8 +38,18 @@ public abstract class NaturalSpawnerSpawnStateMixin implements SpawnStateAccess 
     @Shadow @Final private PotentialCalculator spawnPotential;
     @Shadow @Final private LocalMobCapCalculator localMobCapCalculator;
 
+    @Shadow private boolean canSpawnForCategoryLocal(MobCategory category, ChunkPos pos) {
+        throw new AssertionError();
+    }
+
     @Unique
     private AtomicIntegerArray vanadium$categoryCounts;
+
+    @Unique
+    private NaturalSpawner.SpawnPredicate vanadium$canSpawnPredicate;
+
+    @Unique
+    private NaturalSpawner.AfterSpawnCallback vanadium$afterSpawnCallback;
 
     @Inject(method = "<init>", at = @At("RETURN"))
     private void vanadium$initCategoryCounts(
@@ -49,7 +59,24 @@ public abstract class NaturalSpawnerSpawnStateMixin implements SpawnStateAccess 
             LocalMobCapCalculator localMobCapCalculator,
             CallbackInfo ci) {
         this.vanadium$categoryCounts = new AtomicIntegerArray(MobCategory.values().length);
+        this.vanadium$canSpawnPredicate = this::canSpawn;
+        this.vanadium$afterSpawnCallback = this::afterSpawn;
         vanadium$syncCategoryCounts();
+    }
+
+    @Override
+    public boolean vanadium$canSpawnForCategoryLocal(MobCategory category, ChunkPos pos) {
+        return this.canSpawnForCategoryLocal(category, pos);
+    }
+
+    @Override
+    public NaturalSpawner.SpawnPredicate vanadium$canSpawnPredicate() {
+        return this.vanadium$canSpawnPredicate;
+    }
+
+    @Override
+    public NaturalSpawner.AfterSpawnCallback vanadium$afterSpawnCallback() {
+        return this.vanadium$afterSpawnCallback;
     }
 
     @Override

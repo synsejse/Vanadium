@@ -6,9 +6,11 @@ import com.synsenetwork.vanadium.Vanadium;
 import com.synsenetwork.vanadium.chunk.ParallelChunkCache;
 import com.synsenetwork.vanadium.collections.ConcurrentLongSet;
 import com.synsenetwork.vanadium.collections.ConcurrentIntObjectMap;
+import com.synsenetwork.vanadium.spawning.SpawningPlayerSnapshot;
 import com.synsenetwork.vanadium.tick.Stage;
 import com.synsenetwork.vanadium.tracking.NearbyTrackers;
 import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
+import it.unimi.dsi.fastutil.longs.LongIterator;
 import it.unimi.dsi.fastutil.longs.LongSet;
 import it.unimi.dsi.fastutil.objects.ObjectCollection;
 import it.unimi.dsi.fastutil.objects.ObjectLists;
@@ -78,6 +80,12 @@ public abstract class ChunkMapMixin {
 
     @Unique
     private final NearbyTrackers vanadium$nearbyTrackers = new NearbyTrackers();
+
+    @Unique
+    private double[] vanadium$spawnPlayerX = new double[16];
+
+    @Unique
+    private double[] vanadium$spawnPlayerZ = new double[16];
 
     @Inject(method = "<init>", at = @At("RETURN"))
     private void installConcurrentCollections(CallbackInfo ci) {
@@ -149,6 +157,58 @@ public abstract class ChunkMapMixin {
     private void vanadium$unregisterTracker(ChunkMap.TrackedEntity tracker) {
         this.vanadium$nearbyTrackers.remove(tracker);
         tracker.broadcastRemoved();
+    }
+
+    /**
+     * Snapshots non-spectator player coordinates once and reads {@code BLOCK_TICKING} chunks directly from
+     * {@link ParallelChunkCache}, skipping {@code visibleChunkMap.get} and per-chunk player-set iteration.
+     */
+    @WrapMethod(method = "collectSpawningChunks")
+    private void vanadium$collectSpawningChunks(List<LevelChunk> output, Operation<Void> original) {
+        if (Vanadium.config.fastPaths
+                && this.level.getChunkSource() instanceof ParallelChunkCache cache
+                && cache.isTrackingTickingChunks()) {
+            this.vanadium$collectSpawningChunksFast(output, cache);
+            return;
+        }
+        original.call(output);
+    }
+
+    @Unique
+    private void vanadium$collectSpawningChunksFast(List<LevelChunk> output, ParallelChunkCache cache) {
+        int playerCount = 0;
+        double[] xs = this.vanadium$spawnPlayerX;
+        double[] zs = this.vanadium$spawnPlayerZ;
+        for (ServerPlayer player : this.playerMap.getAllPlayers()) {
+            if (player.isSpectator()) continue;
+            if (playerCount == xs.length) {
+                int grown = xs.length * 2;
+                xs = java.util.Arrays.copyOf(xs, grown);
+                zs = java.util.Arrays.copyOf(zs, grown);
+                this.vanadium$spawnPlayerX = xs;
+                this.vanadium$spawnPlayerZ = zs;
+            }
+            xs[playerCount] = player.getX();
+            zs[playerCount] = player.getZ();
+            playerCount++;
+        }
+        if (playerCount == 0) return;
+        LongIterator candidates = this.getDistanceManager().getSpawnCandidateChunks();
+        while (candidates.hasNext()) {
+            long packed = candidates.nextLong();
+            LevelChunk chunk = cache.getTickingChunkNow(packed);
+            if (chunk == null) continue;
+            double cx = (double) ((ChunkPos.getX(packed) << 4) + 8);
+            double cz = (double) ((ChunkPos.getZ(packed) << 4) + 8);
+            for (int i = 0; i < playerCount; i++) {
+                double dx = cx - xs[i];
+                double dz = cz - zs[i];
+                if (dx * dx + dz * dz < SpawningPlayerSnapshot.SPAWN_DISTANCE_SQR) {
+                    output.add(chunk);
+                    break;
+                }
+            }
+        }
     }
 
     /**

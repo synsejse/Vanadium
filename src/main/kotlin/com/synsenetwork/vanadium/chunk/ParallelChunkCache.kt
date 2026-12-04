@@ -275,6 +275,9 @@ class ParallelChunkCache(
     override fun getChunkNow(chunkX: Int, chunkZ: Int): LevelChunk? =
         loadedChunks[ChunkPos.pack(chunkX, chunkZ)]
 
+    /** Packed-position overload for callers that already hold the packed chunk key. */
+    fun getChunkNow(pos: Long): LevelChunk? = loadedChunks[pos]
+
     /** Preserve ticket-level presence for chunks still loading, beyond the published FULL index. */
     override fun hasChunk(chunkX: Int, chunkZ: Int): Boolean =
         loadedChunks[ChunkPos.pack(chunkX, chunkZ)] != null || super.hasChunk(chunkX, chunkZ)

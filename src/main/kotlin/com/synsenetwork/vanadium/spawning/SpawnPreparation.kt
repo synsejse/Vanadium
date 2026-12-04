@@ -28,10 +28,15 @@ object SpawnPreparation {
 
     private val sourceCapture = ThreadLocal<SourceCapture?>()
     private val sharedPlayersNear = ThreadLocal<Long2ObjectMap<List<ServerPlayer>>?>()
+    private val sharedPlayerSnapshot = ThreadLocal<SpawningPlayerSnapshot?>()
 
     /** Shared per-chunk player cache for parallel jobs constructed inside [count], or null outside. */
     @JvmStatic
     fun sharedPlayersNear(): Long2ObjectMap<List<ServerPlayer>>? = sharedPlayersNear.get()
+
+    /** Shared player snapshot for parallel jobs constructed inside [count], or null outside. */
+    @JvmStatic
+    fun sharedPlayerSnapshot(): SpawningPlayerSnapshot? = sharedPlayerSnapshot.get()
 
     /**
      * Replaces `tickChunks`' `createState` with parallel spawning on: the world's entities, counted in slices.
@@ -40,13 +45,17 @@ object SpawnPreparation {
     fun count(chunkCount: Int, level: ServerLevel, chunks: NaturalSpawner.ChunkGetter,
               localCaps: LocalMobCapCalculator, chunkMap: ChunkMap): NaturalSpawner.SpawnState {
         val shared = localCaps.playersNearChunk
+        val snapshot = (localCaps as LocalMobCapAccess).`vanadium$playerSnapshot`()
         return count(chunkCount, level, capture(chunkCount, level, chunks, localCaps), chunks, localCaps) {
             val previous = sharedPlayersNear.get()
+            val previousSnapshot = sharedPlayerSnapshot.get()
             sharedPlayersNear.set(shared)
+            sharedPlayerSnapshot.set(snapshot)
             try {
                 LocalMobCapCalculator(chunkMap)
             } finally {
                 if (previous == null) sharedPlayersNear.remove() else sharedPlayersNear.set(previous)
+                if (previousSnapshot == null) sharedPlayerSnapshot.remove() else sharedPlayerSnapshot.set(previousSnapshot)
             }
         }
     }
@@ -200,6 +209,7 @@ object SpawnPreparation {
                 for (entry in counts.counts.object2IntEntrySet()) existing.counts.mergeInt(entry.key, entry.intValue, Int::plus)
             }
         }
+        (target as LocalMobCapAccess).`vanadium$syncSnapshotCounts`()
     }
 
     /** A lazy filtered view; createState iterates it once. */

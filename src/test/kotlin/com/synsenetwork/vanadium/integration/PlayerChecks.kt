@@ -1,6 +1,8 @@
 package com.synsenetwork.vanadium.integration
 
 import com.synsenetwork.vanadium.live.TestPlayer
+import com.synsenetwork.vanadium.spawning.LocalMobCapAccess
+import kotlin.random.Random
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
 import net.minecraft.network.protocol.game.ClientboundAddEntityPacket
@@ -12,11 +14,14 @@ import net.minecraft.network.protocol.game.ClientboundRemoveEntitiesPacket
 import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket
 import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket
 import net.minecraft.server.level.ServerLevel
+import net.minecraft.server.level.ServerPlayer
 import net.minecraft.world.entity.EntitySpawnReason
 import net.minecraft.world.entity.EntityTypes
+import net.minecraft.world.entity.MobCategory
 import net.minecraft.world.entity.animal.pig.Pig
 import net.minecraft.world.level.ChunkPos
 import net.minecraft.world.level.GameType
+import net.minecraft.world.level.LocalMobCapCalculator
 import net.minecraft.world.level.block.Blocks
 import net.minecraft.world.phys.Vec3
 
@@ -24,6 +29,11 @@ import net.minecraft.world.phys.Vec3
 internal object PlayerChecks {
     /** The pig, the edited block and the second player are in (16, 8); the first player walks into (17, 8). */
     private val CHUNKS = listOf(16 to 8, 17 to 8)
+
+    /** Chunks around the first player for the snapshot check: past the 8-chunk spawn distance on every side. */
+    private const val SNAPSHOT_RADIUS = 10
+    /** About eight per category near a player: some categories reach their cap, others stay below it. */
+    private const val SNAPSHOT_MOBS = 150
 
     /**
      * The floor loads the fixture chunks before the players join, so vanilla tracking sends them at once
@@ -45,6 +55,46 @@ internal object PlayerChecks {
     private fun pairedWith(test: TestPlayer, id: Int): Boolean = test.packets.lastOrNull {
         (it is ClientboundAddEntityPacket && it.id == id) || (it is ClientboundRemoveEntitiesPacket && id in it.entityIds)
     } is ClientboundAddEntityPacket
+
+    /**
+     * `LocalMobCapCalculator`'s player snapshot (with `fastPaths` on, while nothing writes its per-chunk map) against
+     * vanilla's per-chunk player lists ([withVanillaPaths]), with real players in the chunk map: mobs counted in
+     * chunks on both sides of the 128-block spawn distance, some near only one player, then every category's
+     * `canSpawn` in each of those chunks.
+     */
+    private fun checkSnapshotCaps(level: ServerLevel, players: List<ServerPlayer>) {
+        val map = level.chunkSource.chunkMap
+        val fast = LocalMobCapCalculator(map)
+        val vanilla = withVanillaPaths { LocalMobCapCalculator(map) }
+        check((fast as LocalMobCapAccess).`vanadium$playerSnapshot`() != null) { "no spawning player snapshot" }
+        val centre = players[0].chunkPosition()
+        val chunks = (-SNAPSHOT_RADIUS..SNAPSHOT_RADIUS).flatMap { dx ->
+            (-SNAPSHOT_RADIUS..SNAPSHOT_RADIUS).map { dz -> ChunkPos(centre.x() + dx, centre.z() + dz) }
+        }
+        val random = Random(2026)
+        repeat(SNAPSHOT_MOBS) {
+            val chunk = chunks[random.nextInt(chunks.size)]
+            val category = MobCategory.entries[random.nextInt(MobCategory.entries.size)]
+            fast.addMob(chunk, category)
+            withVanillaPaths { vanilla.addMob(chunk, category) }
+        }
+        check(fast.playersNearChunk.isEmpty()) { "the fast calculator filled vanilla's per-chunk cache" }
+        check(fast.playerMobCounts.keys == vanilla.playerMobCounts.keys) { "players with local counts differ" }
+        for ((player, counts) in vanilla.playerMobCounts) {
+            check(fast.playerMobCounts.getValue(player).counts == counts.counts) {
+                "local counts for ${player.gameProfile.name}: ${fast.playerMobCounts.getValue(player).counts} != ${counts.counts}"
+            }
+        }
+        var allowed = 0
+        var cases = 0
+        for (chunk in chunks) for (category in MobCategory.entries) {
+            val expected = withVanillaPaths { vanilla.canSpawn(category, chunk) }
+            check(fast.canSpawn(category, chunk) == expected) { "canSpawn($category, $chunk) was ${!expected}, vanilla $expected" }
+            cases++
+            if (expected) allowed++
+        }
+        check(allowed in 1 until cases) { "local cap fixtures need both outcomes: $allowed of $cases" }
+    }
 
     fun schedule(level: ServerLevel, checks: TickedChecks) {
         val server = level.server
@@ -100,6 +150,9 @@ internal object PlayerChecks {
                 first.send(ServerboundMovePlayerPacket.Pos(startX + moved * 0.5, first.player.y, first.player.z, true, false))
                 false
             }
+        }
+        checks.then("local mob caps from the player snapshot match vanilla's per-chunk player lists") {
+            checkSnapshotCaps(level, listOf(first.player, second.player))
         }
         checks.await("the other player receives movement", 10) {
             second.packets.any { packet ->
