@@ -63,7 +63,7 @@ class TickScheduler internal constructor(
     private fun gridsFor(dimension: String): EnumMap<Stage, RegionGrid> =
         gridsByDimension.computeIfAbsent(dimension) {
             EnumMap<Stage, RegionGrid>(Stage::class.java).apply {
-                Stage.entries.forEach { if (it != Stage.ENTITY) put(it, RegionGrid()) }
+                Stage.entries.forEach { if (it != Stage.ENTITY && it != Stage.TRACKING) put(it, RegionGrid()) }
             }
         }
 
@@ -192,7 +192,7 @@ class TickScheduler internal constructor(
         currentStage = stage
         dimension = dimensions.joinToString("+")
         if (profile != null) preparationStarts[stage] = System.nanoTime()
-        if (stage != Stage.ENTITY) {
+        if (stage != Stage.ENTITY && stage != Stage.TRACKING) {
             for (dim in dimensions) gridsFor(dim)[stage]?.beginTick()
         }
     }
@@ -311,7 +311,11 @@ class TickScheduler internal constructor(
             var busy = 0L
             runMeasured(stage, tasks = units, regions = 0, participants = participants, isolation = 0, recording = recording) { watch, waitRecorder ->
                 val wave = if (watch == null) tasks else watch.wrap(tasks)
-                Interactions.runWave({ busy = pool.runWave(wave, waitRecorder, participants, homes) }, pool)
+                if (stage == Stage.ENTITY) {
+                    Interactions.runWave({ busy = pool.runWave(wave, waitRecorder, participants, homes) }, pool)
+                } else {
+                    busy = pool.runWave(wave, waitRecorder, participants, homes)
+                }
             }
             learn(flatNanosPerTask, stage.ordinal, busy, units)
         } finally {
@@ -363,7 +367,18 @@ class TickScheduler internal constructor(
                 val wave = if (grid.nanosPerRegion >= CLAIM_MIN_REGION_NANOS) {
                     ClaimWave(tasks, grid.neighborStart, grid.neighbors, durations)
                 } else {
-                    DataflowWave(tasks, grid.neighborStart, grid.neighbors, grid.colours, durations)
+                    grid.dataflow.also {
+                        it.reset(
+                            tasks,
+                            grid.neighborStart,
+                            grid.neighbors,
+                            grid.colours,
+                            grid.inDegree,
+                            grid.initialReady,
+                            grid.initialReadyCount,
+                            durations,
+                        )
+                    }
                 }
                 pool.runWave(wave.participants(participants), waitRecorder)
                 busy = wave.busyNanos

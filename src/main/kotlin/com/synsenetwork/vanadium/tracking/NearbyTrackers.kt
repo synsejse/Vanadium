@@ -9,6 +9,7 @@ import it.unimi.dsi.fastutil.ints.IntArrayList
 import it.unimi.dsi.fastutil.objects.Reference2LongLinkedOpenHashMap
 import it.unimi.dsi.fastutil.objects.Reference2ObjectOpenHashMap
 import it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet
+import java.util.concurrent.ConcurrentLinkedQueue
 import kotlin.math.ceil
 import net.minecraft.core.SectionPos
 import net.minecraft.server.level.ChunkMap.TrackedEntity
@@ -22,8 +23,8 @@ import net.minecraft.world.phys.Vec3
  * Inverted entity-tracking index, replacing the O(entities x players) scans in vanilla's tracking tick.
  * Algorithm derived from VMP-fabric's NearbyEntityTracking (MIT, Copyright (c) ishland), restructured
  * for Vanadium's wave model. The caller maintains the index; independent player diffs prepare actions,
- * then one task per tracker applies them in player order. TRACKING cells ensure each tracker's listener
- * set and entry state are only touched by one worker.
+ * then one task per tracker runs in a flat TRACKING wave (every task owns its unique tracker and
+ * `ServerEntity`, so no region isolation is needed).
  *
  * Each tracker is indexed onto an [AreaMap] square of its own track distance, so "which trackers must
  * consider player P" is one lookup. Freshly loaded trackers spend [STAGING_TICKS] in a brute-force
@@ -31,8 +32,9 @@ import net.minecraft.world.phys.Vec3
  * paint/erase churn. Trackers with no player in range are not ticked; the first watcher triggers a
  * forced full resync (see [forceResync]).
  *
- * [add]/[remove] are synchronized because entity load/unload can run on workers mid-wave (spawns);
- * [tick] runs on the server thread between waves.
+ * Non-player [add]/[remove] calls from parallel entity/spawning waves push onto a lock-free [pending]
+ * queue drained on the server thread at the start of [tick] (and before any player join/leave), avoiding
+ * shared monitor contention and `AreaMap` churn during waves.
  */
 class NearbyTrackers {
     private val areaMap = AreaMap<TrackedEntity>()
@@ -49,6 +51,9 @@ class NearbyTrackers {
     private val moveScans = ArrayList<MoveScan>()
     private var membershipChanged = false
 
+    /** Reusable flat-wave task list filled during [tick] and cleared after the wave. */
+    private val waveTasks = ArrayList<Runnable>()
+
     /** Per-slot stamp marking tasks already enqueued in the current [diffPlayers] pass. */
     private var enqueuedStamp = IntArray(0)
     private var enqueueStamp = 0
@@ -58,22 +63,61 @@ class NearbyTrackers {
     private var tick = 0L
 
     /**
+     * Lock-free FIFO of non-player membership updates queued during waves: a [TrackedEntity] means add,
+     * a [Removal] means remove. Drained on the server thread before [tick] and before any player add/remove.
+     */
+    private val pending = ConcurrentLinkedQueue<Any>()
+
+    private class Removal(val tracker: TrackedEntity)
+
+    /**
      * Registers a freshly loaded tracker and runs the initial visibility pass (the same per-player scan
      * vanilla's addEntity does). Called from addEntity in both config modes.
      */
-    @Synchronized
     fun add(tracker: TrackedEntity, players: List<ServerPlayer>) {
+        if (tracker.entity is ServerPlayer || !Vanadium.config.enabled || !Vanadium.config.parallelTracking) {
+            synchronized(this) {
+                drainPending()
+                applyAdd(tracker)
+            }
+        } else {
+            pending.add(tracker)
+        }
+        for (i in 0 until players.size) tracker.updatePlayer(players[i])
+    }
+
+    /** Unregisters a tracker; the caller still runs vanilla's removal broadcast afterwards. */
+    fun remove(tracker: TrackedEntity) {
+        if (tracker.entity is ServerPlayer || !Vanadium.config.enabled || !Vanadium.config.parallelTracking) {
+            synchronized(this) {
+                drainPending()
+                applyRemove(tracker)
+            }
+        } else {
+            pending.add(Removal(tracker))
+        }
+    }
+
+    private fun drainPending() {
+        while (true) {
+            val op = pending.poll() ?: break
+            if (op is Removal) {
+                applyRemove(op.tracker)
+            } else {
+                applyAdd(op as TrackedEntity)
+            }
+        }
+    }
+
+    private fun applyAdd(tracker: TrackedEntity) {
         val player = tracker.entity as? ServerPlayer
         if (player != null) playerDiffs[player] = PlayerDiff(player)
         trackingTasks[tracker] = TrackingTask(tracker)
         membershipChanged = true
         staging.put(tracker, tick)
-        for (player in players) tracker.updatePlayer(player)
     }
 
-    /** Unregisters a tracker; the caller still runs vanilla's removal broadcast afterwards. */
-    @Synchronized
-    fun remove(tracker: TrackedEntity) {
+    private fun applyRemove(tracker: TrackedEntity) {
         val player = tracker.entity as? ServerPlayer
         if (player != null) removePlayer(player)
         staging.removeLong(tracker)
@@ -96,12 +140,12 @@ class NearbyTrackers {
     }
 
     /**
-     * Prepares the TRACKING stage: the caller maintains the index, independent player diffs run inline or
-     * in parallel, then the caller enqueues per-tracker callbacks into cells. The caller begins the stage
-     * before this method and drains those cells after it returns.
+     * Maintains the tracking index, runs independent player diffs, and dispatches per-tracker callbacks
+     * as one flat TRACKING wave. The caller calls `scheduler.begin(Stage.TRACKING)` before this method.
      */
     @Synchronized
     fun tick(players: List<ServerPlayer>, tickets: DistanceManager) {
+        drainPending()
         tick++
         if (membershipChanged) rebuildOrder()
         // Moves matter only to players' diffs. Without players the scan is skipped: moves are detected by
@@ -110,9 +154,15 @@ class NearbyTrackers {
         val scanned = players.isNotEmpty()
         if (scanned) detectMoves()
         migrateStaging()
-        tickStaging(players, tickets, scanned)
-        diffPlayers(players, tickets)
-        for (player in players) previousPlayerPositions[player] = player.position()
+        waveTasks.clear()
+        try {
+            tickStaging(players, tickets, scanned)
+            diffPlayers(players, tickets)
+            for (player in players) previousPlayerPositions[player] = player.position()
+            Vanadium.scheduler.runFlat(Stage.TRACKING, waveTasks)
+        } finally {
+            waveTasks.clear()
+        }
     }
 
     /** Assigns stable slots and move-scan ranges; no membership change can occur during [tick]. */
@@ -207,10 +257,9 @@ class NearbyTrackers {
             val task = checkNotNull(trackingTasks[tracker]) { "staged tracker without a task" }
             val moved = if (scanned) task.moved else entity.position() !== task.previousPosition
             val shouldTick = moved || entity.needsSync || tickets.inEntityTickingRange(entity.chunkPosition().pack())
-            enqueue(tracker) {
-                if (shouldTick) tracker.entry.sendChanges()
-                for (player in players) tracker.updatePlayer(player)
-            }
+            task.stagedPlayers = players
+            task.stagedSend = shouldTick
+            waveTasks.add(task)
         }
     }
 
@@ -259,7 +308,7 @@ class NearbyTrackers {
                     enqueuedStamp[slot] = stamp
                     val task = ordered[slot]
                     task.diffs = diffs
-                    enqueue(task.tracker, task)
+                    waveTasks.add(task)
                 }
             }
         }
@@ -308,10 +357,12 @@ class NearbyTrackers {
         }
     }
 
-    /** Reads the completed player-owned rows; one scheduled task owns all callbacks for this tracker. */
+    /** Reads the completed player-owned rows (or staged players); one flat-wave task owns all callbacks for this tracker. */
     private class TrackingTask(val tracker: TrackedEntity) : Runnable {
         var slot = 0
         var diffs: List<PlayerDiff>? = null
+        var stagedPlayers: List<ServerPlayer>? = null
+        var stagedSend = false
 
         /** Position identity at the previous scan; null counts as moved. */
         var previousPosition: Vec3? = null
@@ -323,10 +374,22 @@ class NearbyTrackers {
         var repaint = false
 
         override fun run() {
+            val players = stagedPlayers
+            if (players != null) {
+                try {
+                    if (stagedSend) tracker.entry.sendChanges()
+                    for (i in 0 until players.size) tracker.updatePlayer(players[i])
+                } finally {
+                    stagedPlayers = null
+                    stagedSend = false
+                }
+                return
+            }
             var sent = false
             val diffs = checkNotNull(diffs) { "tracking task enqueued without player diffs" }
             try {
-                for (diff in diffs) {
+                for (i in 0 until diffs.size) {
+                    val diff = diffs[i]
                     val action = diff.actions[slot].toInt()
                     if (action and REMOVE != 0) {
                         tracker.removePlayer(diff.player)
@@ -342,11 +405,6 @@ class NearbyTrackers {
                 this.diffs = null
             }
         }
-    }
-
-    private fun enqueue(tracker: TrackedEntity, task: Runnable) {
-        val chunk = tracker.entity.chunkPosition()
-        Vanadium.scheduler.enqueue(Stage.TRACKING, chunk.x(), chunk.z(), task, null)
     }
 
     companion object {

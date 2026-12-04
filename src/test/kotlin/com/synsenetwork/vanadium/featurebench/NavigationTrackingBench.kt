@@ -78,7 +78,6 @@ internal object NavigationTrackingBench {
         fun tick() {
             Vanadium.scheduler.begin(Stage.TRACKING)
             index.tick(players, level.chunkSource.chunkMap.distanceManager)
-            Vanadium.scheduler.run(Stage.TRACKING)
         }
         repeat(202) { tick() }
         val name = "tracking-8-players-$count-mobs"

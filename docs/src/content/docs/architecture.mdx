@@ -38,7 +38,7 @@ tocHeading: 'Sections'
 | Entities                         | Vanilla's complete per-entity body as one flat wave; finish before block-entity bookkeeping. |
 | Block entities                   | Queue supported tickers; finish before clearing the ticking flag.                            |
 
-Entities are the exception to region scheduling: see [Flat entity wave](#flat-entity-wave).
+Entities are the exception to region scheduling: see [Flat entity wave](#flat-entity-wave). Tracking runs flat too: each task owns one tracker (see [Tracking and chunk packets](#tracking-and-chunk-packets)).
 
 Each stage's collection lives in one Kotlin owner, created with the vanilla object that owns the stage: `EntityStage` per entity tick list, `ChunkStage` (spawning and chunk ticks) per chunk cache, and `BlockEntityStage` per server level. `ScheduledTickStage` pools reusable `TickTask`s, while `LevelTicksMixin` replaces `LevelTicks`'s container maps with concurrent maps, holds the wave's due ticks and atomic claim states, and serves `willTickThisTick` from a lazy immutable wave index without taking the `LevelTicks` monitor. The mixins only forward vanilla's calls to them; the owners decide what runs inline, what is queued and what falls back to vanilla.
 
@@ -57,7 +57,7 @@ Boxes within `isolation` chunks of each other in Chebyshev distance conflict. Co
 Both policies implement `RegionWave`:
 
 - **`ClaimWave`** dynamically claims heavy regions (estimated average ≥100 µs). Volatile `PENDING`/`TRYING`/`RUNNING`/`DONE` states and index-ordered claim resolution prevent conflicting work from overlapping. Participants exit early on `NO_PENDING`, spin 30 µs before parking on per-participant waiter slots (serving caller chunk requests and preserving the caller's interrupt flag), and selectively unpark only the count of newly freed neighbors.
-- **`DataflowWave`** handles cheaper work. A region becomes ready after all lower-coloured conflicts finish. Atomic dependency counters and ready slots avoid repeated scanning, and it stays pure-spin to avoid futex wake latency on short 20–50 µs regions.
+- **`DataflowWave`** handles cheaper work. A region becomes ready after all lower-coloured conflicts finish. Atomic dependency counters and ready slots avoid repeated scanning, and it stays pure-spin to avoid futex wake latency on short 20–50 µs regions. Each grid keeps one `DataflowWave` and its arrays, and computes the initial dependency counts when it plans, so a reused plan allocates nothing per wave.
 
 Both complete the whole wave before propagating task failures. There are no global barriers between colours, but every stage has a full completion barrier. Relative order between conflicting regions may change between ticks.
 
@@ -218,7 +218,7 @@ Vanilla counts every tick even with `spawn_mobs` false, though only `getLastSpaw
 
 ### Tracking and chunk packets
 
-Tracking owns reusable per-player diff rows and stable tracker slots through both barriers. A level without players skips the move scan; moves are detected by position identity, so the first scan after a join catches up before the first diff. Workers prepare flags without callbacks; one subsequent task per tracker applies changes in player order. Chunk packet preparation runs between simulation ticks, keeps selected batch order and vanilla packet contents, and falls back inline for small batches.
+Tracking owns reusable per-player diff rows and stable tracker slots through both barriers. A level without players skips the move scan; moves are detected by position identity, so the first scan after a join catches up before the first diff. Workers prepare flags without callbacks; one subsequent task per tracker applies changes in player order. Those tasks run as one flat wave with no region isolation: a task writes only its own tracker's watcher set and `ServerEntity`, sends to players' connections (thread-safe) and reads other entities (passengers, leash holders), which do not change during the stage; the map data item frames send is synchronized. Non-player trackers that load or unload during a wave (spawns, deaths) skip `ChunkMap`'s monitor: vanilla's per-player visibility pass runs at once, and the index update is queued and applied in order on the server thread at the next tracking tick (or before the next player joins or leaves). Players still add and remove under the monitor, and with `parallelTracking` off every update applies at once. Chunk packet preparation runs between simulation ticks, keeps selected batch order and vanilla packet contents, and falls back inline for small batches.
 
 ## C2ME and Lithium
 

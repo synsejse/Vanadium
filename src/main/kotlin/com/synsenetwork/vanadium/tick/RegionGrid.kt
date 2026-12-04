@@ -35,6 +35,8 @@ class RegionGrid {
         @JvmField val around = arrayOfNulls<Tile>(9)
         @JvmField var activeWave = -1L
         @JvmField var lastActiveTick = 0L
+        /** Lower bound on every live bucket's [Bucket.lastActiveTick] in this tile; avoids scanning active tiles every tick. */
+        @JvmField var earliestBucketTick = Long.MAX_VALUE
         @JvmField var bucketCount = 0
     }
 
@@ -51,6 +53,8 @@ class RegionGrid {
     }
 
     private val tiles = Long2ObjectOpenHashMap<Tile>()
+    private var lastTileKey = Long.MIN_VALUE
+    private var lastTile: Tile? = null
     private val activeTiles = ArrayList<Tile>()
     private val activeBuckets = ArrayList<Bucket>()
     private var logTasks = arrayOfNulls<Runnable>(INITIAL_CAPACITY)
@@ -80,6 +84,19 @@ class RegionGrid {
     /** Greedy colouring of the conflict graph in largest-first order; conflicting regions differ. */
     internal var colours = IntArray(64)
         private set
+
+    /** Lower-coloured conflict count per region, precomputed once per [replan] for [DataflowWave]. */
+    internal var inDegree = IntArray(64)
+        private set
+
+    /** Regions with zero lower-coloured conflicts, in plan order, precomputed once per [replan]. */
+    internal var initialReady = IntArray(64)
+        private set
+    internal var initialReadyCount = 0
+        private set
+
+    /** Reusable [DataflowWave] whose atomic arrays and participant views persist across reused plans. */
+    internal val dataflow = DataflowWave()
     private var stamps = IntArray(64)
     private var colourStamps = IntArray(64)
     private var cliqueOf = IntArray(64)
@@ -113,12 +130,24 @@ class RegionGrid {
         val tileX = chunkX shr TILE_SHIFT
         val tileZ = chunkZ shr TILE_SHIFT
         val key = pack(tileX, tileZ)
-        // Plain get/put: a capturing computeIfAbsent lambda would allocate on every enqueue.
-        val tile = tiles.get(key) ?: Tile(tileX, tileZ).also { tiles.put(key, it) }
+        var tile = lastTile
+        if (tile == null || lastTileKey != key) {
+            // Plain get/put: a capturing computeIfAbsent lambda would allocate on every enqueue.
+            tile = tiles.get(key)
+            if (tile == null) {
+                tile = Tile(tileX, tileZ)
+                tiles.put(key, tile)
+            }
+            lastTileKey = key
+            lastTile = tile
+        }
         val slot = (chunkX and TILE_MASK) * TILE + (chunkZ and TILE_MASK)
-        val bucket = tile.buckets[slot] ?: Bucket().also {
-            tile.buckets[slot] = it
+        var bucket = tile.buckets[slot]
+        if (bucket == null) {
+            bucket = Bucket()
+            tile.buckets[slot] = bucket
             tile.bucketCount++
+            if (tick < tile.earliestBucketTick) tile.earliestBucketTick = tick
         }
         if (bucket.count++ == 0) {
             activeBuckets.add(bucket)
@@ -211,7 +240,26 @@ class RegionGrid {
         if (planned.size > 1) planned.sortWith(if (hasCost) COSTLIEST_FIRST else HEAVIEST_FIRST)
         buildConflicts(isolation)
         colour()
+        computeDataflowLayout()
         boundConcurrency()
+    }
+
+    /** Precomputes lower-coloured conflict counts and initially ready regions once per plan for [DataflowWave]. */
+    private fun computeDataflowLayout() {
+        val n = planned.size
+        if (inDegree.size < n) inDegree = IntArray(n * 2)
+        if (initialReady.size < n) initialReady = IntArray(n * 2)
+        var ready = 0
+        for (i in 0 until n) {
+            val c = colours[i]
+            var lower = 0
+            for (k in neighborStart[i] until neighborStart[i + 1]) {
+                if (colours[neighbors[k]] < c) lower++
+            }
+            inDegree[i] = lower
+            if (lower == 0) initialReady[ready++] = i
+        }
+        initialReadyCount = ready
     }
 
     /** Estimated work of the queued tasks, or 0 before any wave was measured. */
@@ -252,16 +300,23 @@ class RegionGrid {
         while (iterator.hasNext()) {
             val tile = iterator.next()
             if (tick - tile.lastActiveTick > IDLE_EVICT_TICKS) {
+                if (lastTile === tile) lastTile = null
                 iterator.remove()
                 continue
             }
-            for (slot in tile.buckets.indices) {
-                val bucket = tile.buckets[slot] ?: continue
+            if (tick - tile.earliestBucketTick <= IDLE_EVICT_TICKS) continue
+            var earliest = Long.MAX_VALUE
+            val buckets = tile.buckets
+            for (slot in buckets.indices) {
+                val bucket = buckets[slot] ?: continue
                 if (tick - bucket.lastActiveTick > IDLE_EVICT_TICKS) {
-                    tile.buckets[slot] = null
+                    buckets[slot] = null
                     tile.bucketCount--
+                } else if (bucket.lastActiveTick < earliest) {
+                    earliest = bucket.lastActiveTick
                 }
             }
+            tile.earliestBucketTick = earliest
         }
     }
 

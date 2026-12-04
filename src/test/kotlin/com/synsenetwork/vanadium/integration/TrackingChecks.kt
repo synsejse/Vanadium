@@ -112,7 +112,6 @@ internal object TrackingChecks {
     private fun tick(index: NearbyTrackers, players: List<ServerPlayer>, level: ServerLevel) {
         Vanadium.scheduler.begin(Stage.TRACKING)
         index.tick(players, level.chunkSource.chunkMap.distanceManager)
-        Vanadium.scheduler.run(Stage.TRACKING)
     }
 
     /** A tracker that records watchers and fails if two threads ever write it at once. */
