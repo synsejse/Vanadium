@@ -1,29 +1,30 @@
 package com.synsenetwork.vanadium.mixin.util;
 
-import java.util.concurrent.Semaphore;
 import net.minecraft.util.ThreadingDetector;
-import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.Mutable;
-import org.spongepowered.asm.mixin.Shadow;
-import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.Overwrite;
 
 /**
- * Vanilla gives each detector (every {@code PalettedContainer} has one) a single permit and crashes when a
- * second thread acquires it, which assumes one server thread. 255 permits let parallel workers hold one
- * container at once.
+ * Vanilla's detector (every {@code PalettedContainer} has one) exists only to crash when two threads enter at once,
+ * assuming a single server thread. Making {@code checkAndLock} and {@code checkAndUnlock} no-ops lets parallel
+ * workers share containers without allocating a second {@code Semaphore} per container or taking
+ * {@code stackTraceLock} and a semaphore permit on every container read/write.
  */
 @Mixin(ThreadingDetector.class)
 public abstract class ThreadingDetectorMixin {
-    @Shadow
-    @Final
-    @Mutable
-    private Semaphore lock;
+    /**
+     * @author Vanadium
+     * @reason Parallel workers legitimately access paletted containers concurrently; single-thread detection does not apply.
+     */
+    @Overwrite
+    public void checkAndLock() {
+    }
 
-    @Inject(method = "<init>", at = @At("RETURN"))
-    private void installSharedPermits(CallbackInfo ci) {
-        lock = new Semaphore(255);
+    /**
+     * @author Vanadium
+     * @reason Paired no-op with {@link #checkAndLock()}.
+     */
+    @Overwrite
+    public void checkAndUnlock() {
     }
 }

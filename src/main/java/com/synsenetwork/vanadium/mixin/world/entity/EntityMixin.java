@@ -205,7 +205,7 @@ public abstract class EntityMixin implements InteractionAccess, CrowdAccess {
 
     @Inject(method = "setPosRaw", at = @At("HEAD"))
     private void invalidateNavigationPosition(double x, double y, double z, CallbackInfo ci) {
-        NavigationIndex.invalidate((Entity) (Object) this);
+        NavigationIndex.invalidateIfActive((Entity) (Object) this);
     }
 
     /** Mounting joins two vehicle trees, so it owns both; one of them is the caller's. */

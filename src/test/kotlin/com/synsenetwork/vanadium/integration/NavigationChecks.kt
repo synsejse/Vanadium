@@ -48,6 +48,7 @@ internal object NavigationChecks {
             check(moved in index.candidates(BlockPos(100000, 100, 0)), "path replacement missed dirty fallback")
             index.refresh()
             check(moved !in index.candidates(BlockPos(100000, 100, 0)), "finished path stayed indexed")
+            checkPathlessMob(index, moved, pathField)
 
             val edit = mobs[64].blockPosition()
             val candidates = index.candidates(edit).size
@@ -60,6 +61,28 @@ internal object NavigationChecks {
         } finally {
             mobs.forEach(index::remove)
         }
+    }
+
+    /**
+     * A mob without a path is skipped by the moves and navigation ticks that invalidate other mobs. It must come back
+     * when `moveTo` gives it a path, and a path written straight to the field (as a mod might) at its next move.
+     */
+    private fun checkPathlessMob(index: NavigationIndex, mob: Mob, pathField: java.lang.reflect.Field) {
+        val near = BlockPos(100002, 100, 0)
+        fun path() = Path(List(8) { j -> Node(100000 + j, 100, 0) }, BlockPos(100007, 100, 0), true)
+        check(mob.navigation.moveTo(path(), 1.0), "fixture path was not accepted")
+        check(mob.navigation.shouldRecomputePath(near), "fixture path does not cover its block")
+        check(mob in index.candidates(near), "a path given to a pathless mob missed the index")
+        index.refresh()
+        check(mob in index.candidates(near), "a path given to a pathless mob was not indexed")
+        mob.navigation.stop()
+        index.refresh()
+        pathField.set(mob.navigation, path())
+        mob.setPos(100001.0, 100.0, 0.0)
+        check(mob.navigation.shouldRecomputePath(near), "fixture path written to the field does not cover its block")
+        check(mob in index.candidates(near), "a path written to a pathless mob's field missed the index after a move")
+        mob.navigation.stop()
+        index.refresh()
     }
 
     private fun checkConcurrentCandidates(index: NavigationIndex, mobs: List<Mob>, edit: BlockPos, expected: Set<Mob>) {
