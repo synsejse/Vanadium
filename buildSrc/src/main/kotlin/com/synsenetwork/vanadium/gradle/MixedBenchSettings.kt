@@ -31,8 +31,6 @@ class MixedBenchSettings(property: (String) -> String?) {
     val heap = (properties["mixed.heap"] ?: "4g").also {
         require(it.matches(Regex("[1-9][0-9]*[mMgG]"))) { "mixed.heap must look like 4g or 6144m, not '$it'" }
     }
-    /** One collector per run: `zgc` (default; generational, the only ZGC mode on Java 25) or `g1`. */
-    val gc = properties.choice("mixed.gc", "zgc", GCS.keys)
     /** GC and safepoint unified logging into the run directory's `gc.log`, decorated with JVM uptime in nanoseconds. */
     val gcLog = properties.bool("mixed.gcLog", false)
     /**
@@ -42,7 +40,7 @@ class MixedBenchSettings(property: (String) -> String?) {
     val jfrLeadTicks = properties.int("mixed.jfrLead", 200, 1..1_000_000)
     val extraJvmArgs: List<String> = properties["mixed.jvmArgs"]?.trim()?.split(Regex("\\s+"))?.filter { it.isNotEmpty() }.orEmpty().also { args ->
         args.firstOrNull { COLLECTOR_FLAG.matches(it) }?.let {
-            throw IllegalArgumentException("mixed.jvmArgs must not select a collector ('$it'); use mixed.gc=${GCS.keys.joinToString("|")}")
+            throw IllegalArgumentException("mixed.jvmArgs must not select a collector ('$it'); every run uses ZGC")
         }
         // The requested gc.log must be the one mixed.gcLog configures: no other writer of it, and logging not disabled.
         if (gcLog) args.firstOrNull { it.startsWith("-Xloggc") || it.startsWith("-Xlog:") && ("gc.log" in it || "disable" in it) }?.let {
@@ -66,7 +64,7 @@ class MixedBenchSettings(property: (String) -> String?) {
         "vanadium/results/mixed-bench-*.json" to 1L,
     ).apply { if (gcLog) put("gc.log", 1L) }
 
-    val jvmArgs: List<String> get() = listOf("-Xms$heap", "-Xmx$heap", GCS.getValue(gc)) + (if (gcLog) listOf(GC_LOG) else emptyList()) + extraJvmArgs
+    val jvmArgs: List<String> get() = listOf("-Xms$heap", "-Xmx$heap", ZGC) + (if (gcLog) listOf(GC_LOG) else emptyList()) + extraJvmArgs
 
     val systemProperties: Map<String, String> get() = linkedMapOf(
         "vanadium.mixed.mode" to mode,
@@ -100,7 +98,8 @@ class MixedBenchSettings(property: (String) -> String?) {
 
     companion object {
         val MODES = listOf("enabled", "serial")
-        val GCS = linkedMapOf("g1" to "-XX:+UseG1GC", "zgc" to "-XX:+UseZGC")
+        /** The only supported collector: generational ZGC, the only ZGC mode on Java 25. */
+        const val ZGC = "-XX:+UseZGC"
 
         /**
          * Every GC and safepoint message, unrotated. `uptimenanos` is the clock of `mixed-bench/ticks.csv`

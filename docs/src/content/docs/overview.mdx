@@ -237,7 +237,7 @@ for (m in cell) {
 ## Zero-allocation inside-block traversal and line of sight
 
 <Lead>
-  At high worker counts, per-tick object churn saturates memory bandwidth and forces frequent G1 GC cycles. In vanilla,
+  At high worker counts, per-tick object churn saturates memory bandwidth and forces frequent GC cycles. In vanilla,
   `Entity.checkInsideBlocks` and `LivingEntity.hasLineOfSight` are two of the largest allocators in combat; Vanadium
   runs both in primitive registers with local section caching.
 </Lead>

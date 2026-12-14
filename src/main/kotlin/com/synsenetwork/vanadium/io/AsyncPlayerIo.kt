@@ -29,7 +29,7 @@ import net.minecraft.util.Util
 import net.minecraft.world.level.storage.LevelResource
 
 /**
- * Experimental asynchronous player data, advancements and stats I/O (`asyncPlayerIo`).
+ * Asynchronous player data, advancements and stats I/O (`asyncPlayerIo`).
  *
  * Writes are chained per normalized [Path] so repeated saves for one player always hit disk in strict
  * FIFO order, reads wait on any pending write for that path, and [drainAndShutdown] flushes all queued
@@ -197,7 +197,7 @@ object AsyncPlayerIo {
                     return@runAsync
                 }
                 val elapsedMs = "%.1f".format(Locale.ROOT, (System.nanoTime() - start) / 1e6)
-                Vanadium.LOGGER.info("Async player load ({}) took {} ms on {}", nameAndId.name(), elapsedMs, Thread.currentThread().name)
+                Vanadium.LOGGER.debug("Async player load ({}) took {} ms on {}", nameAndId.name(), elapsedMs, Thread.currentThread().name)
             } catch (t: Throwable) {
                 Vanadium.LOGGER.warn("Async player preload failed for {}; falling back to synchronous load", nameAndId.name(), t)
                 evictPreloaded(server, uuid)
@@ -287,7 +287,7 @@ object AsyncPlayerIo {
             try {
                 action()
                 val elapsedMs = "%.1f".format(Locale.ROOT, (System.nanoTime() - start) / 1e6)
-                Vanadium.LOGGER.info("Async player save ({}) took {} ms on {}", label, elapsedMs, Thread.currentThread().name)
+                Vanadium.LOGGER.debug("Async player save ({}) took {} ms on {}", label, elapsedMs, Thread.currentThread().name)
             } catch (t: Throwable) {
                 onError(t)
             }

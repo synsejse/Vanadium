@@ -36,7 +36,8 @@ Do not upgrade Minecraft, mappings, Loom, Gradle, Kotlin, or runtime mods as inc
 MixinTargetsTest checks vanilla member bindings without initializing Minecraft; live tests
 are still required to validate injection points and callback signatures.
 C2ME stays a release jar in the run directory's `mods/`; its nested mods are intentionally
-not flattened into Gradle's development classpath. Fabric API and Cloth Config are Gradle-managed.
+not flattened into Gradle's development classpath. Fabric API is Gradle-managed; night-config (TOML) is nested in the jar.
+ZGC is the only supported collector: runs, fixtures and docs use it, and nothing recommends another.
 
 ## Source map
 
@@ -98,7 +99,7 @@ Paths below are relative to `com/synsenetwork/vanadium/` under `src/main/kotlin/
   job Vanadium does itself. Compatibility mixins of vanilla classes follow the vanilla package:
   `PoiTakeAtMixin` (Lithium's `takeAt`) and `PoiUnloadMixin` (C2ME's POI-unload veto) in
   `mixin/world/entity/ai/village/poi/`, `EntitySectionMovementTrackingMixin` in `mixin/world/level/entity/`.
-- `config/`, `commands/`: TOML config (and its retired-key warnings), live options, validated
+- `config/`, `commands/`: TOML config (`ConfigFile`: night-config read/write with per-option comments, retired-key warnings), live options, validated
   `-Dvanadium.*` properties (`DeveloperProperties`), and Brigadier command registration. Every option,
   property and command is documented once in [configuration.mdx](docs/src/content/docs/configuration.mdx).
 - `src/main/resources/vanadium.mixins.json`: required mixin registration.

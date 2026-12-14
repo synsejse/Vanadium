@@ -50,9 +50,9 @@ The best count depends on the machine and the world: start from the default and 
 
 Without SMT, one worker per core plus the server thread oversubscribes the cores: 3 workers beat 4 by 8% and 16%. With SMT the server thread fits on a sibling. Measured 2026-11-14 at `a74931b`, four rounds with the order of the counts rotated each round.
 
-## Recommended JVM flags
+## JVM flags
 
-**Strongly recommended on every machine:** run with **Generational ZGC (`-XX:+UseZGC`)** on Java 25. Vanadium's parallel workers allocate heavily across cores; stop-the-world collectors like G1GC produce 25–50+ ms GC spikes under load, and Vanadium prints a prominent startup warning when ZGC is not active.
+**Run Generational ZGC (`-XX:+UseZGC`) on every machine.** It is the only collector Vanadium supports: its parallel workers allocate heavily across cores, and a stop-the-world collector pauses every one of them at once. Vanadium prints a prominent startup warning when ZGC is not active.
 
 On Linux with more than one NUMA node (`lscpu` shows the node count), and with memory to dedicate to the server:
 
@@ -85,7 +85,7 @@ Use the same value for `-Xms` and `-Xmx`, sized to what the machine can give the
 - **`UseNUMA` needs `libnuma.so.1`** on `LD_LIBRARY_PATH`; `-Xlog:gc+init` prints `NUMA Support: Enabled` when active. Omit it on single-node hosts.
 - Drop `-XX:+AlwaysPreTouch` and `-XX:+UseTransparentHugePages` if memory is shared with other services.
 
-Measured 2026-11-14 at `e29ec28`, `workers = 36`, `isolation = 2`, G1, `-Xms4G -Xmx4G`.
+Measured 2026-11-14 at `e29ec28`, `workers = 36`, `isolation = 2`, `-Xms4G -Xmx4G`, before ZGC became the only supported collector: these runs used G1, and the gains of the other flags on ZGC are not yet measured.
 
 ## Idle workers at 20 TPS
 
@@ -101,7 +101,7 @@ On this host the difference depended on its power state: in a slower state the s
 
 ## Environment and limits
 
-Dual Xeon E5-2699 v3 (2.3 GHz; about 3.3 GHz with one busy core, 2.7 GHz with all busy) running Proxmox. The benchmarks run in a KVM guest with 72 vCPUs (two sockets × 18 cores × two threads), each pinned 1:1 to a host CPU, two NUMA nodes bound to the host's, 15 GiB of memory, NixOS, transparent huge pages `madvise`. Other VMs share the host; guest steal time stays below 1%. OpenJDK 25.0.4.1, fixed 4 GiB G1 heap and no other JVM flags unless a section says so. Minecraft 26.3, Fabric Loader 0.20.1, Fabric API 0.165.2+26.3, Fabric Language Kotlin 1.14.2, Cloth Config 26.3.159, Lithium 0.26.3, C2ME 0.4.2-alpha.0.116 with global parallelism four.
+Dual Xeon E5-2699 v3 (2.3 GHz; about 3.3 GHz with one busy core, 2.7 GHz with all busy) running Proxmox. The benchmarks run in a KVM guest with 72 vCPUs (two sockets × 18 cores × two threads), each pinned 1:1 to a host CPU, two NUMA nodes bound to the host's, 15 GiB of memory, NixOS, transparent huge pages `madvise`. Other VMs share the host; guest steal time stays below 1%. OpenJDK 25.0.4.1, fixed 4 GiB heap and no other JVM flags unless a section says so. These sweeps predate ZGC as the only supported collector and ran on G1; they are to be repeated on ZGC. Minecraft 26.3, Fabric Loader 0.20.1, Fabric API 0.165.2+26.3, Fabric Language Kotlin 1.14.2, Cloth Config 26.3.159, Lithium 0.26.3, C2ME 0.4.2-alpha.0.116 with global parallelism four.
 
 Sprint worlds are fresh seed-12345 flat worlds with the mob area force-loaded, view and simulation distance four, no players, and spawning, time and weather cycles and mob griefing off. Mobs are summoned persistent and invulnerable (in the combat arena they get Resistance instead, so they fight), settle for 30 seconds, then two `/tick sprint` windows run back to back in one JVM.
 

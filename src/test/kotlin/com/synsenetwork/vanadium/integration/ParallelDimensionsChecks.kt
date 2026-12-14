@@ -18,7 +18,7 @@ import net.minecraft.world.level.block.entity.AbstractFurnaceBlockEntity
 import net.minecraft.world.level.block.entity.FurnaceBlockEntity
 
 /**
- * Live check for experimental `parallelDimensions`: forces chunks, spawns entities, lights furnaces,
+ * Live check for `parallelDimensions`: forces chunks, spawns entities, lights furnaces,
  * and schedules block ticks simultaneously in Overworld, Nether, and End, then verifies all three
  * dimensions tick together cleanly with zero interaction cycles or timeouts.
  */
@@ -37,8 +37,10 @@ internal object ParallelDimensionsChecks {
         var batchesBefore = 0L
         var unprotectedBefore = 0L
         var ticks = 0
+        var previous = true
 
         checks.then("enable parallelDimensions and force Overworld, Nether, and End chunks") {
+            previous = Vanadium.config.parallelDimensions
             check(server.runCommand("vanadium set parallelDimensions on") == 1) { "failed to enable parallelDimensions" }
             check(Vanadium.config.parallelDimensions) { "parallelDimensions did not turn on" }
 
@@ -116,7 +118,7 @@ internal object ParallelDimensionsChecks {
                     f.level.setBlock(f.furnacePos, Blocks.AIR.defaultBlockState(), 3)
                     f.level.setChunkForced(f.chunkX, f.chunkZ, false)
                 }
-                server.runCommand("vanadium set parallelDimensions off")
+                server.runCommand("vanadium set parallelDimensions ${if (previous) "on" else "off"}")
             }
         }
     }

@@ -5,9 +5,9 @@ import com.synsenetwork.vanadium.commands.VanadiumCommand
 import com.synsenetwork.vanadium.io.AsyncPlayerIo
 import com.synsenetwork.vanadium.concurrent.Interactions
 import com.synsenetwork.vanadium.concurrent.PerThreadRandValue
+import com.synsenetwork.vanadium.config.ConfigFile
 import com.synsenetwork.vanadium.config.DeveloperProperties
 import com.synsenetwork.vanadium.config.VanadiumConfig
-import com.synsenetwork.vanadium.config.VanadiumConfigSerializer
 import com.synsenetwork.vanadium.diagnostics.ServerTickEvent
 import com.synsenetwork.vanadium.diagnostics.TickBenchmark
 import com.synsenetwork.vanadium.diagnostics.TickProfiler
@@ -20,7 +20,6 @@ import com.synsenetwork.vanadium.tick.TickScheduler
 import com.synsenetwork.vanadium.tick.WorkerPool
 import java.lang.management.ManagementFactory
 import java.util.function.LongSupplier
-import me.shedaniel.autoconfig.AutoConfig
 import net.fabricmc.api.ModInitializer
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents
@@ -52,8 +51,7 @@ object Vanadium : ModInitializer {
     override fun onInitialize() {
         LOGGER.info("Initializing Vanadium...")
         DeveloperProperties.warnRetired()
-        val holder = AutoConfig.register(VanadiumConfig::class.java) { definition, type -> VanadiumConfigSerializer(definition, type) }
-        config = holder.config
+        config = ConfigFile.loadAtStartup()
         // Crowded-section grids are bypassed and rebuilt after an entity write ran without its owner's lock.
         CrowdGrid.unprotectedWrites = LongSupplier { Interactions.timeouts + Interactions.cycles }
 
@@ -157,7 +155,8 @@ object Vanadium : ModInitializer {
                 "  [VANADIUM] WARNING: ZGC IS NOT ENABLED — PERFORMANCE WILL NOT BE OPTIMAL\n" +
                 "  Active garbage collector: $active\n" +
                 "  Vanadium's parallel worker threads allocate heavily across cores.\n" +
-                "  Stop-the-world collectors like G1GC cause 25-50+ ms tick spikes.\n" +
+                "  Vanadium supports only ZGC: stop-the-world collectors such as G1 pause\n" +
+                "  every worker at once and stall the tick.\n" +
                 "  Add -XX:+UseZGC to your server JVM flags (Generational ZGC on Java 25)\n" +
                 "  for sub-millisecond GC pauses and optimal tick latency.\n" +
                 "========================================================================"

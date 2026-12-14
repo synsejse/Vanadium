@@ -13,7 +13,6 @@ base {
 }
 
 repositories {
-    maven("https://maven.shedaniel.me/")
     maven("https://jitpack.io")
     mavenCentral()
 }
@@ -24,9 +23,9 @@ dependencies {
     implementation("net.fabricmc.fabric-api:fabric-api:${property("fabric_version")}")
     implementation("net.fabricmc:fabric-language-kotlin:${property("fabric_kotlin_version")}")
 
-    api("me.shedaniel.cloth:cloth-config-fabric:${property("cloth_config_version")}") {
-        exclude(group = "net.fabricmc.fabric-api")
-    }
+    // TOML for config/vanadium.toml; core and format are plain jars, nested in the release jar.
+    include(implementation("com.electronwill.night-config:core:${property("night_config_version")}")!!)
+    include(implementation("com.electronwill.night-config:toml:${property("night_config_version")}")!!)
 
     // MixinSquared API for the C2ME-compat MixinCanceller; provided at runtime by C2ME, so compileOnly.
     compileOnly("com.github.bawnorton.mixinsquared:mixinsquared-fabric:0.3.3")

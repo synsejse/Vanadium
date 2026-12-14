@@ -21,13 +21,12 @@ alone ([measurements](docs/src/content/docs/performance.mdx)).
 
 ## Getting started
 
-Use **Minecraft 26.3**, **Fabric Loader 0.20.1+** and **Java 25+** with **Generational ZGC (`-XX:+UseZGC`)**
-(strongly recommended — stop-the-world collectors like G1GC cause 25–50+ ms tick spikes under parallel worker
-allocation, and Vanadium logs a startup warning if ZGC is not active). Build with `./gradlew build` and put
-the jar from `build/libs/` in `mods/` together with
+Use **Minecraft 26.3**, **Fabric Loader 0.20.1+** and **Java 25+** with **Generational ZGC (`-XX:+UseZGC`)**,
+the only supported garbage collector: Vanadium's workers allocate in parallel across every core, a stop-the-world
+collector pauses all of them at once, and Vanadium logs a startup warning when ZGC is not active. Build with
+`./gradlew build` and put the jar from `build/libs/` in `mods/` together with
 [Fabric API](https://modrinth.com/mod/fabric-api),
 [Fabric Language Kotlin](https://modrinth.com/mod/fabric-language-kotlin),
-[Cloth Config](https://modrinth.com/mod/cloth-config),
 [C2ME](https://modrinth.com/mod/c2me-fabric) and [Lithium](https://modrinth.com/mod/lithium).
 Each build is tested with the C2ME and Lithium versions it pins.
 

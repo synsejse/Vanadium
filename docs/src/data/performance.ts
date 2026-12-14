@@ -68,7 +68,7 @@ export const workerScaling: Workload[] = [
 
 export type Pair = { label: string; before: number; after: number; change: string };
 
-/** Recommended JVM flags against none, 36 workers (the performance page's flags table, all-flags column). */
+/** The JVM flags against none, 36 workers (the performance page's flags table, all-flags column). */
 export const jvmFlags: Pair[] = [
   { label: 'Spread out', before: 372, after: 613, change: '+65%' },
   { label: 'Crowded base', before: 1965, after: 2678, change: '+36%' },

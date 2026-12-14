@@ -348,7 +348,7 @@ object PathfindingFastPath {
 
     /**
      * Per-thread reusable generation-stamped spatial caches, primitive open-addressed `Node` table, and `Node` pool.
-     * Padded around hot mutable scalars so G1 evacuation cannot place two workers' counters on the same 64-byte line.
+     * Padded around hot mutable scalars so the collector cannot relocate two workers' counters on the same 64-byte line.
      */
     class WalkScratch {
         @Suppress("unused") private var pad0 = 0L; @Suppress("unused") private var pad1 = 0L

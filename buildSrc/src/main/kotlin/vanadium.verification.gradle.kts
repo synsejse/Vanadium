@@ -37,7 +37,6 @@ val checkModDependencies = tasks.register<CheckModDependencies>("checkModDepende
     expected.put("fabric-api", providers.gradleProperty("fabric_version").map { ">=${it.substringBefore('+')}" })
     expected.put("minecraft", providers.gradleProperty("minecraft_version"))
     expected.put("java", javaToolchain.languageVersion.map { ">=${it.asInt()}" })
-    expected.put("cloth-config2", pin("cloth_config_version"))
     expected.put("c2me", pin("c2me_version"))
     expected.put("lithium", pin("lithium_version"))
     marker.set(layout.buildDirectory.file("tmp/checkModDependencies/checked.txt"))

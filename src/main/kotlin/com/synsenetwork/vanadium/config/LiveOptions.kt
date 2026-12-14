@@ -3,7 +3,6 @@ package com.synsenetwork.vanadium.config
 import com.synsenetwork.vanadium.tick.IdleWorkers
 import java.lang.reflect.Field
 import java.lang.reflect.Modifier
-import me.shedaniel.autoconfig.ConfigData
 
 /** Runtime-only options for `/vanadium set`: booleans, integers and choices; worker count requires a restart. */
 object LiveOptions {
@@ -44,9 +43,9 @@ object LiveOptions {
         val previous = field.get(config)
         field.set(config, value)
         return try {
-            config.validatePostLoad()
+            config.validate()
             null
-        } catch (e: ConfigData.ValidationException) {
+        } catch (e: IllegalArgumentException) {
             field.set(config, previous)
             e.message ?: "invalid value for $name"
         }

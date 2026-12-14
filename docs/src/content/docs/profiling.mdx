@@ -66,8 +66,7 @@ Windows are fixed numbers of ticks, so both modes advance the world equally. Wit
 | `mixed.parallelSpawning`                          | `true`                | `false` writes `parallelSpawning = false` (serial spawning arm; needs `mixed.mode=enabled`).                            |
 | `mixed.c2me`                                      | C2ME default          | `globalExecutorParallelism`.                                                                                            |
 | `mixed.viewDistance` / `mixed.simulationDistance` | `8` / `6`             | Server view and simulation distance.                                                                                    |
-| `mixed.heap` / `mixed.jvmArgs`                    | `4g` / none           | `-Xms`/`-Xmx` and extra JVM flags (space-separated; collector flags rejected, use `mixed.gc`).                          |
-| `mixed.gc`                                        | `zgc`                 | `zgc` (`-XX:+UseZGC`, generational, default) or `g1` (`-XX:+UseG1GC`).                                                  |
+| `mixed.heap` / `mixed.jvmArgs`                    | `4g` / none           | `-Xms`/`-Xmx` and extra JVM flags (space-separated; collector flags rejected: every run uses ZGC).                      |
 | `mixed.gcLog`                                     | `false`               | GC and safepoint logging into the run's `gc.log`; `-Xloggc` and conflicting `-Xlog` flags are then rejected.            |
 | `live.jfr`                                        | `false`               | Record into `live.jfr` (100 µs monitor/park thresholds) from `mixed.jfrLead` ticks before the first window to the last. |
 | `mixed.jfrLead`                                   | `200`                 | Ticks of recording before the first window, at least 1; with warmup shorter than lead, starts at end of setup.          |
@@ -82,7 +81,7 @@ Outputs in the run directory:
 - `gc.log` (with `mixed.gcLog=true`): `-Xlog:gc*,safepoint:file=gc.log:time,uptime,uptimenanos,level,tags:filecount=0`.
 - `vanadium/results/mixed-bench-*.json`: the same windows with settings, JVM arguments, collectors, versions and Vanadium configuration (also logged as a `VANADIUM_RESULT` line).
 
-A run passes only when every expected file exists with at least its expected rows, plus `gc.log` when requested and a non-empty `live.jfr` with `live.jfr=true`. `gc_count`/`gc_ms` sum every `GarbageCollectorMXBean`; under ZGC cycle and pause beans overlap, so compare GC pauses using `gc.log` or JFR GC pause events rather than those columns.
+A run passes only when every expected file exists with at least its expected rows, plus `gc.log` when requested and a non-empty `live.jfr` with `live.jfr=true`. `gc_count`/`gc_ms` sum every `GarbageCollectorMXBean`; ZGC's cycle and pause beans overlap, so compare GC pauses using `gc.log` or JFR GC pause events rather than those columns.
 
 A stalled tick or setup stops the run after five minutes (`max-tick-time`) with vanilla's crash report. On early abort/SIGTERM the fixture logs `MIXED_BENCH_ABORTED`, flushes buffered ticks to `ticks.csv` and stops JFR best-effort; a killed JVM or non-returning server thread loses ticks since the last boundary. Alternate fresh runs (`enabled, serial, serial, enabled`) and compare per-window distributions (p50/p95, CPU/tick, busy cores) across several runs per mode.
 
@@ -144,7 +143,7 @@ A test-only mixin on `ServerLevel.explode` (`ExplosionObserver`) times every ser
 | `cold.spacing`  | `100`     | Ticks between measured ignitions, at least 60.                                                    |
 | `cold.filler`   | `200`     | AI cows in the pen, 0–400.                                                                        |
 | `cold.mode`     | `enabled` | `serial` sets `enabled = false`.                                                                  |
-| `cold.workers`  | `0`       | `vanadium.toml` workers (0 = automatic); isolation 2, 2 GiB G1 heap.                              |
+| `cold.workers`  | `0`       | `vanadium.toml` workers (0 = automatic); isolation 2, 2 GiB ZGC heap.                             |
 | `cold.classLog` | `false`   | `-Xlog:class+load=info:file=class-load.log:uptimenanos` in the run directory.                     |
 | `live.jfr`      | `false`   | `live.jfr` from readiness to end with `jdk.ClassLoad`/`ClassDefine` and `vanadium.ColdExplosion`. |
 

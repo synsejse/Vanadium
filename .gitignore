@@ -13,3 +13,9 @@ logs/
 hs_err_pid*.log
 .vanadium/
 .kotlin/
+
+# Eclipse / VS Code Java tooling
+bin/
+.classpath
+.project
+.settings/

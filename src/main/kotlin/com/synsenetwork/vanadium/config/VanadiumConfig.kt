@@ -3,14 +3,17 @@ package com.synsenetwork.vanadium.config
 import com.synsenetwork.vanadium.Vanadium
 import com.synsenetwork.vanadium.tick.IdleWorkers
 import com.synsenetwork.vanadium.tick.RegionGrid
-import me.shedaniel.autoconfig.ConfigData
-import me.shedaniel.autoconfig.annotation.Config
-import me.shedaniel.cloth.clothconfig.shadowed.blue.endless.jankson.Comment
 import net.minecraft.resources.Identifier
 
-/** TOML-backed options (`config/vanadium.toml`). Fields are public for AutoConfig and the Java mixins. */
-@Config(name = "vanadium")
-class VanadiumConfig : ConfigData {
+/** The explanation `config/vanadium.toml` gives above an option. */
+@Target(AnnotationTarget.FIELD)
+annotation class Comment(val value: String)
+
+/**
+ * Options of `config/vanadium.toml` ([ConfigFile]): each public field is one key. Fields are public for the file,
+ * `/vanadium set` and the Java mixins.
+ */
+class VanadiumConfig {
     @field:Comment("Master switch: false disables parallel ticking and optional optimizations; structural mixins, locks and loaded-chunk lookups remain active")
     @JvmField var enabled = true
 
@@ -78,13 +81,13 @@ class VanadiumConfig : ConfigData {
             + "entity stays in the portal; leaving the portal cancels the pending transition. Live next transition.")
     @JvmField var asyncPortals = true
 
-    @field:Comment("Experimental: run player data, advancements and stats disk writes asynchronously (serialized per "
-            + "file and drained on shutdown) and preload them off-thread during login configuration. Live next call.")
-    @JvmField var asyncPlayerIo = false
+    @field:Comment("Run player data, advancements and stats disk writes asynchronously (serialized per file and "
+            + "drained on shutdown) and preload them off-thread during login configuration. Live next call.")
+    @JvmField var asyncPlayerIo = true
 
-    @field:Comment("Experimental: tick active dimensions together in shared SCHEDULED_TICK, ENTITY and BLOCK_ENTITY "
-            + "waves on the worker pool instead of sequentially one dimension at a time. Live next tick.")
-    @JvmField var parallelDimensions = false
+    @field:Comment("Tick active dimensions together in shared SCHEDULED_TICK, ENTITY and BLOCK_ENTITY waves on the "
+            + "worker pool instead of sequentially one dimension at a time. Live next tick.")
+    @JvmField var parallelDimensions = true
 
     @field:Comment("What worker threads and the server thread do between ticks. lean (default): nothing spins, the "
             + "least CPU. balanced: workers park and the server thread spins until the next tick, about one core "
@@ -128,19 +131,14 @@ class VanadiumConfig : ConfigData {
         blockEntityRules.update(serialBlockEntityTypes)
     }
 
-    override fun validatePostLoad() {
-        if (isolation !in 1..RegionGrid.MAX_ISOLATION) {
-            throw ConfigData.ValidationException("isolation must be within 1..${RegionGrid.MAX_ISOLATION} (got $isolation).")
+    /** Throws [IllegalArgumentException] naming the first invalid option; compiles the serial type rules. */
+    fun validate() {
+        require(isolation in 1..RegionGrid.MAX_ISOLATION) { "isolation must be within 1..${RegionGrid.MAX_ISOLATION} (got $isolation)." }
+        require(slowWaveMillis >= 0) { "slowWaveMillis must be >= 0" }
+        require(IdleWorkers.parse(idleWorkers) != null) {
+            "idleWorkers must be one of ${IdleWorkers.names.joinToString()} (got '$idleWorkers')."
         }
-        if (slowWaveMillis < 0) throw ConfigData.ValidationException("slowWaveMillis must be >= 0")
-        if (IdleWorkers.parse(idleWorkers) == null) {
-            throw ConfigData.ValidationException("idleWorkers must be one of ${IdleWorkers.names.joinToString()} (got '$idleWorkers').")
-        }
-        try {
-            refreshSerialRules()
-        } catch (e: IllegalArgumentException) {
-            throw ConfigData.ValidationException(e.message)
-        }
+        refreshSerialRules()
     }
 
     companion object {
