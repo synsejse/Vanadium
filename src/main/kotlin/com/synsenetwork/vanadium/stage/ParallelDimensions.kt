@@ -11,7 +11,7 @@ import net.minecraft.server.MinecraftServer
 import net.minecraft.server.level.ServerLevel
 
 /**
- * Experimental coordinated multi-dimension ticking (`parallelDimensions`).
+ * Coordinated multi-dimension ticking (`parallelDimensions`).
  *
  * All server-thread-only work (Fabric lifecycle events, weather, sleep, C2ME chunk-system ticks,
  * serial entities including cross-dimension portals, entity manager) stays on the real server thread,

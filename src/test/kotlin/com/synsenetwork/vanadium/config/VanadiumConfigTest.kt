@@ -67,7 +67,7 @@ class VanadiumConfigTest {
         val config = VanadiumConfig()
         assertEquals(2, config.isolation)
         config.isolation = 0
-        assertFailsWith<me.shedaniel.autoconfig.ConfigData.ValidationException> { config.validatePostLoad() }
+        assertFailsWith<IllegalArgumentException> { config.validate() }
     }
 
     @Test
@@ -75,12 +75,12 @@ class VanadiumConfigTest {
         val config = VanadiumConfig()
         assertEquals(IdleWorkers.LEAN, config.idleWorkersMode())
         config.idleWorkers = "HOT"
-        config.validatePostLoad()
+        config.validate()
         assertEquals(IdleWorkers.HOT, config.idleWorkersMode())
         config.idleWorkers = "lean"
         assertEquals(IdleWorkers.LEAN, config.idleWorkersMode())
         config.idleWorkers = "warm"
-        assertFailsWith<me.shedaniel.autoconfig.ConfigData.ValidationException> { config.validatePostLoad() }
+        assertFailsWith<IllegalArgumentException> { config.validate() }
         assertFailsWith<IllegalArgumentException> { config.idleWorkersMode() }
     }
 

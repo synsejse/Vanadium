@@ -25,7 +25,7 @@ import net.minecraft.world.phys.AABB
 import net.minecraft.world.phys.Vec3
 
 /**
- * Live checks for experimental `asyncPlayerIo` (async save, read-after-write consistency, and
+ * Live checks for `asyncPlayerIo` (async save, read-after-write consistency, and
  * `PrepareSpawnTask` off-thread preload + close eviction) and `asyncPortals` (async Nether portal
  * search/teleport and cancellation when leaving the portal).
  */

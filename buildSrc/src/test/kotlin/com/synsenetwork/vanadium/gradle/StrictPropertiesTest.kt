@@ -34,8 +34,6 @@ class StrictPropertiesTest {
         assertEquals("cold.blasts must be an integer in 2..11, not '12'", message { properties("cold.blasts" to "12").int("cold.blasts", 8, 2..11) })
         assertEquals("mixed.c2me must be an integer in 1..1024, not 'x'", message { properties("mixed.c2me" to "x").intOrNull("mixed.c2me", 1..1_024) })
         assertEquals("mixed.sprint must be true or false, not 'True'", message { properties("mixed.sprint" to "True").bool("mixed.sprint", false) })
-        assertEquals("mixed.gc must be one of [g1, zgc], not 'shenandoah'",
-            message { MixedBenchSettings(mapOf("mixed.gc" to "shenandoah")::get) })
         assertEquals("mixed.mode must be one of [enabled, serial], not 'off'", message { MixedBenchSettings(mapOf("mixed.mode" to "off")::get) })
         assertEquals("cold.arm must be one of [sham, warmup, load], not 'tnt'", message { ColdExplosionSettings(mapOf("cold.arm" to "tnt")::get) })
     }

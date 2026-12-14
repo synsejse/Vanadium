@@ -1,40 +1,35 @@
 package com.synsenetwork.vanadium.integration
 
 import com.synsenetwork.vanadium.Vanadium
-import com.synsenetwork.vanadium.config.VanadiumConfig
+import com.synsenetwork.vanadium.config.ConfigFile
 import com.synsenetwork.vanadium.live.runCommand
 import java.nio.file.Files
-import java.util.concurrent.atomic.AtomicBoolean
-import me.shedaniel.autoconfig.AutoConfig
-import net.fabricmc.loader.api.FabricLoader
 import net.minecraft.server.MinecraftServer
-import net.minecraft.world.InteractionResult
 
 internal object ConfigChecks {
     fun run(server: MinecraftServer) {
-        val holder = AutoConfig.getConfigHolder(VanadiumConfig::class.java)
+        val file = ConfigFile.path
+        val saved = Files.readString(file)
+        check("# Master switch" in saved) { "the startup config file was not written with its comments" }
         val original = Vanadium.config
-        val reject = AtomicBoolean(true)
-        // A load listener exercises AutoConfig's real failure/reset path without producing an expected error log.
-        holder.registerLoadListener { _, _ -> if (reject.get()) InteractionResult.FAIL else InteractionResult.PASS }
         try {
-            check(server.runCommand("vanadium reload") == 0)
+            // Valid TOML with an invalid value: the reload fails validation and logs a warning, not an error.
+            Files.writeString(file, "isolation = 0\n")
+            check(server.runCommand("vanadium reload") == 0) { "a config with isolation = 0 reloaded" }
             check(Vanadium.config === original) { "failed reload replaced the running config" }
-            check(holder.config === original) { "failed reload left AutoConfig and the running config out of sync" }
-            reject.set(false)
-            check(server.runCommand("vanadium reload") == 1)
-            check(Vanadium.config === holder.config && Vanadium.config !== original)
         } finally {
-            reject.set(false)
+            Files.writeString(file, saved)
         }
+        check(server.runCommand("vanadium reload") == 1)
+        check(Vanadium.config !== original) { "a successful reload kept the old config" }
         println("CONFIG_RELOAD_CHECKS_PASSED")
         checkRetiredOption(server)
     }
 
     /** A file that still sets a removed option reloads, ignores it and says so once. */
     private fun checkRetiredOption(server: MinecraftServer) {
-        // AutoConfig wrote the file at startup; top-level keys come first in TOML, so prepend the retired one.
-        val file = FabricLoader.getInstance().configDir.resolve("vanadium.toml")
+        // Vanadium wrote the file at startup; top-level keys come first in TOML, so prepend the retired one.
+        val file = ConfigFile.path
         val saved = Files.readString(file)
         val retired = LogCapture { message -> if ("Config option 'parallelChunkLoads'" in message) "retired" else null }
         try {

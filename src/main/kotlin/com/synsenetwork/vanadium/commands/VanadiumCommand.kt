@@ -5,12 +5,12 @@ import com.mojang.brigadier.arguments.IntegerArgumentType
 import com.mojang.brigadier.arguments.StringArgumentType
 import com.mojang.brigadier.context.CommandContext
 import com.synsenetwork.vanadium.Vanadium
+import com.synsenetwork.vanadium.config.ConfigFile
 import com.synsenetwork.vanadium.config.LiveOptions
 import com.synsenetwork.vanadium.config.VanadiumConfig
 import com.synsenetwork.vanadium.diagnostics.TickBenchmark
 import com.synsenetwork.vanadium.diagnostics.TickProfiler
 import java.lang.reflect.Modifier
-import me.shedaniel.autoconfig.AutoConfig
 import net.fabricmc.loader.api.FabricLoader
 import net.minecraft.ChatFormatting
 import net.minecraft.commands.CommandSourceStack
@@ -93,13 +93,13 @@ object VanadiumCommand {
     }
 
     private fun reload(ctx: CommandContext<CommandSourceStack>): Int {
-        val holder = AutoConfig.getConfigHolder(VanadiumConfig::class.java)
-        if (!holder.load()) {
-            // AutoConfig resets its holder to defaults on failure; keep the running config intact.
-            holder.config = Vanadium.config
+        val config = try {
+            ConfigFile.load(ConfigFile.path)
+        } catch (e: Exception) {
+            Vanadium.LOGGER.warn("Config reload failed; the active options were retained", e)
             return fail(ctx, "config reload failed — check the file and server log; active values were retained")
         }
-        Vanadium.config = holder.config
+        Vanadium.config = config
         feedback(ctx, "config reloaded from disk")
         return SUCCESS
     }

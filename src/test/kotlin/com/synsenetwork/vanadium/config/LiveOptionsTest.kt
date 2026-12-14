@@ -32,7 +32,7 @@ class LiveOptionsTest {
 
         assertNotNull(LiveOptions.set(config, "parallelTracking", "maybe"))
         assertTrue(config.parallelTracking)
-        assertNotNull(LiveOptions.set(config, "isolation", "0")) // Rejected by validatePostLoad.
+        assertNotNull(LiveOptions.set(config, "isolation", "0")) // Rejected by validate.
         assertEquals(4, config.isolation)
         assertNotNull(LiveOptions.set(config, "isolation", "four"))
         assertNotNull(LiveOptions.set(config, "workers", "8"))
