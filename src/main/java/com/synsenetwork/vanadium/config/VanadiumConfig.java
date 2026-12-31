@@ -112,7 +112,7 @@ public final class VanadiumConfig {
             + "a core (24 workers: 24 cores, against 11-25% each otherwise), and it halved 20 TPS tick times at times "
             + "when idle threads were slow, with little or no gain otherwise. Compare the modes on your own machine "
             + "with /vanadium profile. Live next tick.")
-    public String idleWorkers = "lean";
+    public IdleWorkers idleWorkers = IdleWorkers.LEAN;
 
     @Comment("Warn about waves exceeding this many milliseconds. 0 disables diagnostics; live next tick.")
     public int slowWaveMillis = 0;
@@ -131,16 +131,6 @@ public final class VanadiumConfig {
         return this.serialBlockEntities;
     }
 
-    /** {@link #idleWorkers} as a mode. Parsed once per tick; the field is validated on load and by {@code set}. */
-    public IdleWorkers idleWorkersMode() {
-        IdleWorkers mode = IdleWorkers.parse(this.idleWorkers);
-        if (mode == null) {
-            throw new IllegalArgumentException("idleWorkers must be one of " + String.join(", ", IdleWorkers.NAMES)
-                    + " (got '" + this.idleWorkers + "').");
-        }
-        return mode;
-    }
-
     /**
      * For whoever changed an option: throws {@link IllegalArgumentException} naming the first invalid one, and puts the
      * lists of types into effect.
@@ -154,7 +144,6 @@ public final class VanadiumConfig {
             throw new IllegalArgumentException("slowWaveMillis must be >= 0");
         }
 
-        this.idleWorkersMode();
         this.serialEntities = types("serialEntityTypes", this.serialEntityTypes);
         this.serialBlockEntities = types("serialBlockEntityTypes", this.serialBlockEntityTypes);
     }

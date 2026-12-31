@@ -87,10 +87,7 @@ public final class ConfigFile {
         CommentedConfig toml = TomlFormat.newConfig(LinkedHashMap::new);
         for (ConfigOption option : ConfigOption.ALL) {
             toml.set(option.name(), option.get(config));
-            String comment = option.comment();
-            if (comment != null) {
-                toml.setComment(option.name(), wrap(comment));
-            }
+            toml.setComment(option.name(), wrap(option.comment()));
         }
 
         Path parent = file.getParent();
@@ -147,9 +144,9 @@ public final class ConfigFile {
             }
 
             expected = "an integer";
-        } else if (type == String.class) {
-            if (value instanceof String) {
-                return value;
+        } else if (type.isEnum()) {
+            if (value instanceof String text) {
+                return option.parse(text);
             }
 
             expected = "a string";

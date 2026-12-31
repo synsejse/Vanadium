@@ -5,6 +5,7 @@ import com.google.gson.GsonBuilder;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.synsenetwork.vanadium.Vanadium;
+import com.synsenetwork.vanadium.config.ConfigOption;
 import com.synsenetwork.vanadium.tick.TickScheduler;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.ChatFormatting;
@@ -177,7 +178,11 @@ public final class PerformanceResults {
 
         environment.addProperty("activeWorkers", scheduler.workerCount());
         environment.addProperty("isolation", scheduler.isolation());
-        environment.add("config", COMPACT.toJsonTree(Vanadium.config()));
+        JsonObject config = new JsonObject();
+        for (ConfigOption option : ConfigOption.ALL) {
+            config.add(option.name(), COMPACT.toJsonTree(option.get(Vanadium.config())));
+        }
+        environment.add("config", config);
         return environment;
     }
 }

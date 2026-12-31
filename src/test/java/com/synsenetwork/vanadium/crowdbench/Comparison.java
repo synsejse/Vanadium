@@ -2,7 +2,7 @@ package com.synsenetwork.vanadium.crowdbench;
 
 import com.google.gson.JsonObject;
 import com.synsenetwork.vanadium.Vanadium;
-import com.synsenetwork.vanadium.config.LiveOptions;
+import com.synsenetwork.vanadium.config.ConfigOption;
 import com.synsenetwork.vanadium.live.LiveServer;
 import net.minecraft.server.MinecraftServer;
 import org.jspecify.annotations.Nullable;
@@ -50,9 +50,9 @@ final class Comparison {
         this.server = server;
         for (String entry : options.split(",", -1)) {
             String[] sides = entry.strip().split("\\s*=\\s*", -1);
-            Object usual = LiveOptions.get(Vanadium.config(), sides[0]);
-            check(usual != null, "no live option '" + sides[0] + "'");
-            this.options.add(new Option(sides[0], usual.toString(), sides[1]));
+            ConfigOption option = ConfigOption.LIVE.get(sides[0]);
+            check(option != null, "no live option '" + sides[0] + "'");
+            this.options.add(new Option(sides[0], option.get(Vanadium.config()).toString(), sides[1]));
         }
         for (String figure : FIGURES) {
             this.figures.put(figure, new ArrayList<>());

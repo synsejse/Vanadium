@@ -1,6 +1,5 @@
 package com.synsenetwork.vanadium.config;
 
-import com.synsenetwork.vanadium.tick.IdleWorkers;
 import net.minecraft.resources.Identifier;
 import org.junit.jupiter.api.Test;
 
@@ -18,20 +17,6 @@ final class VanadiumConfigTest {
         assertEquals(2, config.isolation);
         config.isolation = 0;
         assertThrows(IllegalArgumentException.class, config::validate);
-    }
-
-    @Test
-    void idleWorkersParsesKnownModesAndRejectsOthers() {
-        VanadiumConfig config = new VanadiumConfig();
-        assertEquals(IdleWorkers.LEAN, config.idleWorkersMode());
-        config.idleWorkers = " Hot ";
-        config.validate();
-        assertEquals(IdleWorkers.HOT, config.idleWorkersMode());
-        config.idleWorkers = "balanced";
-        assertEquals(IdleWorkers.BALANCED, config.idleWorkersMode());
-        config.idleWorkers = "warm";
-        assertThrows(IllegalArgumentException.class, config::validate);
-        assertThrows(IllegalArgumentException.class, config::idleWorkersMode);
     }
 
     @Test

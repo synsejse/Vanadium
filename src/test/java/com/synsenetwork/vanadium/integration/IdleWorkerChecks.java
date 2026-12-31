@@ -22,7 +22,6 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.stream.Collectors;
 
 import static com.synsenetwork.vanadium.live.Checks.check;
@@ -50,7 +49,7 @@ final class IdleWorkerChecks {
     private final VanadiumServer vanadium = LiveServer.vanadium();
 
     /** The options before the checks. */
-    private final String originalMode = Vanadium.config().idleWorkers;
+    private final IdleWorkers originalMode = Vanadium.config().idleWorkers;
     private final boolean originalTracking = Vanadium.config().parallelTracking;
 
     /** The first one is ridden. */
@@ -110,9 +109,9 @@ final class IdleWorkerChecks {
     }
 
     private void set(IdleWorkers mode) {
-        String command = "vanadium set idleWorkers " + mode.configName();
+        String command = "vanadium set idleWorkers " + mode;
         check(LiveServer.runCommand(this.server, command) == 1, "/" + command + " failed");
-        check(Vanadium.config().idleWorkersMode() == mode, "/" + command + " did not set the option");
+        check(Vanadium.config().idleWorkers == mode, "/" + command + " did not set the option");
     }
 
     /** Applied at the next tick start; a tick that ran nothing in parallel arms nothing, so wait for one. */
@@ -233,7 +232,7 @@ final class IdleWorkerChecks {
         Vanadium.config().parallelTracking = this.originalTracking;
         this.rider.close();
         this.mobs.forEach(Entity::discard);
-        this.set(Objects.requireNonNull(IdleWorkers.parse(this.originalMode)));
+        this.set(this.originalMode);
         this.level.setChunkForced(CHUNK.x(), CHUNK.z(), false);
     }
 }

@@ -155,7 +155,7 @@ public final class VanadiumServer {
         this.tickEvent.begin();
 
         VanadiumConfig config = Vanadium.config();
-        this.pool.configureIdle(config.idleWorkersMode());
+        this.pool.configureIdle(config.idleWorkers);
         this.pool.tickStarted();
         this.profiler.beginTick();
         this.diagnostics.setThreshold(config.slowWaveMillis);
