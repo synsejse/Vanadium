@@ -20,8 +20,8 @@ public abstract class GameEventDispatcherStorageMixin {
     @Unique
     private static final StampedLock VANADIUM$LOCK = new StampedLock();
 
-    @WrapMethod(method = "addChunk")
-    private void vanadium$addChunk(long pos, Int2ObjectMap<?> dispatchers, Operation<Void> original) {
+    @WrapMethod(method = {"addChunk", "replace"})
+    private void vanadium$putChunk(long pos, Int2ObjectMap<?> dispatchers, Operation<Void> original) {
         long stamp = VANADIUM$LOCK.writeLock();
         try {
             original.call(pos, dispatchers);
@@ -35,16 +35,6 @@ public abstract class GameEventDispatcherStorageMixin {
         long stamp = VANADIUM$LOCK.writeLock();
         try {
             original.call(pos);
-        } finally {
-            VANADIUM$LOCK.unlockWrite(stamp);
-        }
-    }
-
-    @WrapMethod(method = "replace")
-    private void vanadium$replace(long pos, Int2ObjectMap<?> dispatchers, Operation<Void> original) {
-        long stamp = VANADIUM$LOCK.writeLock();
-        try {
-            original.call(pos, dispatchers);
         } finally {
             VANADIUM$LOCK.unlockWrite(stamp);
         }

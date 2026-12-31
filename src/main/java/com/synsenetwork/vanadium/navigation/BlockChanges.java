@@ -3,6 +3,7 @@ package com.synsenetwork.vanadium.navigation;
 import com.synsenetwork.vanadium.collections.ConcurrentLongObjectMap;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
+import net.minecraft.world.level.levelgen.structure.BoundingBox;
 
 /**
  * Where collision shapes changed in one level, for mobs that are on their way somewhere. Vanilla has each changed block
@@ -18,65 +19,19 @@ public final class BlockChanges {
     private static final int KEPT = 64;
 
     /**
-     * The changed blocks of one section. One box for all of them makes a mob look at a path once too often, never too
-     * rarely.
+     * The changed blocks of each section, by its key. One box for all of them makes a mob look at a path once too
+     * often, never too rarely.
      */
-    private static final class Box {
-        private int minX;
-        private int minY;
-        private int minZ;
-        private int maxX;
-        private int maxY;
-        private int maxZ;
-
-        private Box(BlockPos pos) {
-            this.minX = pos.getX();
-            this.minY = pos.getY();
-            this.minZ = pos.getZ();
-            this.maxX = pos.getX();
-            this.maxY = pos.getY();
-            this.maxZ = pos.getZ();
-        }
-
-        private synchronized void include(BlockPos pos) {
-            this.minX = Math.min(this.minX, pos.getX());
-            this.minY = Math.min(this.minY, pos.getY());
-            this.minZ = Math.min(this.minZ, pos.getZ());
-            this.maxX = Math.max(this.maxX, pos.getX());
-            this.maxY = Math.max(this.maxY, pos.getY());
-            this.maxZ = Math.max(this.maxZ, pos.getZ());
-        }
-
-        private double distanceSquared(double x, double y, double z) {
-            double dx = outside(x, this.minX, this.maxX);
-            double dy = outside(y, this.minY, this.maxY);
-            double dz = outside(z, this.minZ, this.maxZ);
-            return dx * dx + dy * dy + dz * dz;
-        }
-
-        /** How far {@code value} lies outside the block centers from {@code min} to {@code max}. */
-        private static double outside(double value, int min, int max) {
-            return Math.max(Math.max(min + 0.5 - value, value - (max + 0.5)), 0);
-        }
-    }
-
-    /** By section key. */
-    private final ConcurrentLongObjectMap<Box> noted = new ConcurrentLongObjectMap<>();
+    private final ConcurrentLongObjectMap<BoundingBox> noted = new ConcurrentLongObjectMap<>();
 
     /** Written by the server thread between waves, as is the next. */
-    private final Box[][] published = new Box[KEPT][0];
+    private final BoundingBox[][] published = new BoundingBox[KEPT][0];
     private int latest;
 
     /** Any thread. */
     public void note(BlockPos pos) {
-        long section = SectionPos.asLong(pos);
-        Box box = this.noted.get(section);
-        if (box == null) {
-            box = this.noted.putIfAbsent(section, new Box(pos));
-        }
-        if (box != null) {
-            box.include(pos);
-        }
+        this.noted.compute(SectionPos.asLong(pos), (_, box) ->
+                box == null ? new BoundingBox(pos) : BoundingBox.encapsulating(box, new BoundingBox(pos)));
     }
 
     public void publish() {
@@ -85,7 +40,7 @@ public final class BlockChanges {
         }
 
         this.latest++;
-        this.published[this.latest & (KEPT - 1)] = this.noted.values().toArray(new Box[0]);
+        this.published[this.latest & (KEPT - 1)] = this.noted.values().toArray(new BoundingBox[0]);
         this.noted.clear();
     }
 
@@ -104,12 +59,20 @@ public final class BlockChanges {
         }
 
         for (int number = seen + 1; number <= this.latest; number++) {
-            for (Box box : this.published[number & (KEPT - 1)]) {
-                if (box.distanceSquared(x, y, z) < distance * distance) {
+            for (BoundingBox box : this.published[number & (KEPT - 1)]) {
+                double dx = outside(x, box.minX(), box.maxX());
+                double dy = outside(y, box.minY(), box.maxY());
+                double dz = outside(z, box.minZ(), box.maxZ());
+                if (dx * dx + dy * dy + dz * dz < distance * distance) {
                     return true;
                 }
             }
         }
         return false;
+    }
+
+    /** How far {@code value} lies outside the block centers from {@code min} to {@code max}. */
+    private static double outside(double value, int min, int max) {
+        return Math.max(Math.max(min + 0.5 - value, value - (max + 0.5)), 0);
     }
 }
