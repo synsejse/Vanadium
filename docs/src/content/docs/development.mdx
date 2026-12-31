@@ -43,7 +43,7 @@ Build and verification configuration is separated:
 
 - `build.gradle.kts`: mod dependencies, toolchains, resources and release packaging.
 - `buildSrc/src/main/kotlin/vanadium.verification.gradle.kts`: unit tests, live fixtures and benchmarks.
-- `buildSrc/src/main/kotlin/com/synsenetwork/vanadium/gradle/`: typed download/launch actions and fixture definitions. `LiveLaunch` resolves each fixture's launch values and expected outputs from its `-P` properties in one place, and only when that fixture's run executes: a malformed `mixed.*`, `crowd.*`, `cold.*` or `bench.*` value fails that run before launch and never `build` or another fixture.
+- `buildSrc/src/main/java/com/synsenetwork/vanadium/gradle/`: typed download/launch actions and fixture definitions. `LiveLaunch` resolves each fixture's launch values and expected outputs from its `-P` properties in one place, and only when that fixture's run executes: a malformed `mixed.*`, `crowd.*`, `cold.*` or `bench.*` value fails that run before launch and never `build` or another fixture.
 
 Unit tests live in the same packages as the code they test ([Architecture](architecture#ownership-and-stages) maps the packages); live Fabric scenarios are in `integration/`. Package moves change class names in stack traces, but the `vanadium.*` JFR event names, JSON fields and command paths stay stable.
 

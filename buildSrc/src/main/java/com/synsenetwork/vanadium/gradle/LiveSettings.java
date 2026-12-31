@@ -1,0 +1,26 @@
+package com.synsenetwork.vanadium.gradle;
+
+import org.jspecify.annotations.Nullable;
+
+import java.io.Serializable;
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+/**
+ * What a fixture's server reads when it starts.
+ *
+ * @param serverProperties override the isolated defaults of {@link PrepareLiveRun}
+ * @param vanadium         the whole {@code vanadium.toml}
+ * @param c2meParallelism  null leaves C2ME on its own default
+ */
+public record LiveSettings(Map<String, String> serverProperties, Map<String, String> vanadium,
+                           @Nullable Integer c2meParallelism) implements Serializable {
+
+    /** For the fixtures that don't measure a whole server: four workers for Vanadium and for C2ME. */
+    static LiveSettings small(Map<String, String> serverProperties) {
+        Map<String, String> vanadium = new LinkedHashMap<>();
+        vanadium.put("workers", "4");
+        vanadium.put("isolation", "2");
+        return new LiveSettings(serverProperties, vanadium, 4);
+    }
+}

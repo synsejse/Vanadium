@@ -16,9 +16,13 @@ val versions = Properties().apply {
 
 dependencies {
     implementation("net.fabricmc:fabric-loom:${versions.getProperty("loom_version")}")
-    testImplementation(kotlin("test-junit5"))
     testImplementation("org.junit.jupiter:junit-jupiter:5.10.2")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+}
+
+tasks.withType<JavaCompile>().configureEach {
+    // serial: Gradle never serializes the tasks and actions themselves.
+    options.compilerArgs.addAll(listOf("-Xlint:all,-serial", "-Werror"))
 }
 
 tasks.test {

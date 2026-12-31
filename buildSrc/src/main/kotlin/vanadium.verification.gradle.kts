@@ -50,38 +50,38 @@ val testOutput = sourceSets.named("test").map { it.output }
 class LiveRun(val directory: Directory, val launch: Provider<LiveLaunch>)
 val liveRuns = LiveFixture.entries.associateWith { fixture ->
     val launch = lazy { LiveLaunch.resolve(fixture) { providers.gradleProperty(it).orNull } }
-    LiveRun(layout.projectDirectory.dir(".vanadium/runs/${fixture.runName}-${UUID.randomUUID()}"), providers.provider { launch.value })
+    LiveRun(layout.projectDirectory.dir(".vanadium/runs/${fixture.runName()}-${UUID.randomUUID()}"), providers.provider { launch.value })
 }
 
 val liveServerLock = gradle.gradleUserHomeDir.resolve("vanadium-live-server.lock")
 
 loom.runs {
     liveRuns.forEach { (fixture, run) ->
-        create(fixture.runName) {
+        create(fixture.runName()) {
             server()
             runDirectory.set(run.directory)
             generateRunConfig.set(false)
-            systemProperties.putAll(run.launch.map { it.systemProperties })
+            systemProperties.putAll(run.launch.map { it.systemProperties() })
             systemProperties.put("vanadium.live.lock", liveServerLock.path)
-            jvmArguments.addAll(run.launch.map { it.jvmArgs })
+            jvmArguments.addAll(run.launch.map { it.jvmArgs() })
         }
     }
 }
 
 liveRuns.keys.forEach { fixture ->
-    tasks.register<Jar>(fixture.jarTask) {
+    tasks.register<Jar>(fixture.jarTask()) {
         group = "verification"
-        description = "Packages the ${fixture.runName} live fixture"
+        description = "Packages the ${fixture.runName()} live fixture"
         dependsOn("testClasses")
-        archiveFileName = fixture.jarName
+        archiveFileName = fixture.jarName()
         destinationDirectory = layout.buildDirectory.dir("test-mods")
         from(testOutput) {
-            include("com/synsenetwork/vanadium/${fixture.packageDirectory}/**", "com/synsenetwork/vanadium/live/**")
+            include("com/synsenetwork/vanadium/${fixture.packageDirectory()}/**", "com/synsenetwork/vanadium/live/**")
             // Unit tests of fixture helpers stay in the test task.
             exclude("**/*Test.class", "**/*Test$*.class")
         }
-        from("src/test/resources/${fixture.descriptor}") { rename { "fabric.mod.json" } }
-        fixture.resources.forEach { from("src/test/resources/$it") }
+        from("src/test/resources/${fixture.descriptor()}") { rename { "fabric.mod.json" } }
+        fixture.resources().forEach { from("src/test/resources/$it") }
     }
 }
 
@@ -133,23 +133,23 @@ val liveServerTurn = gradle.sharedServices.registerIfAbsent("liveServerTurn", Li
 }
 // A task of its own, and the last before the server starts: a run's timeout must not count the wait, and nobody waits for a compiler.
 val awaitLiveServerTurn = tasks.register("awaitLiveServerTurn") {
-    mustRunAfter(runtimeMods, liveRuns.keys.map { it.jarTask })
+    mustRunAfter(runtimeMods, liveRuns.keys.map { it.jarTask() })
     usesService(liveServerTurn)
     doLast { liveServerTurn.get().await() }
 }
 
 val configurationCache = objects.newInstance(BuildFeaturesAccess::class.java).features.configurationCache.requested.getOrElse(false)
 liveRuns.forEach { (fixture, run) ->
-    tasks.named<JavaExec>(fixture.runTask) {
-        group = fixture.group
-        fixture.description?.let { description = it }
-        dependsOn(runtimeMods, fixture.jarTask, awaitLiveServerTurn)
+    tasks.named<JavaExec>(fixture.runTask()) {
+        group = fixture.group()
+        fixture.description()?.let { description = it }
+        dependsOn(runtimeMods, fixture.jarTask(), awaitLiveServerTurn)
         usesService(liveServerTurn)
-        timeout.set(run.launch.map { Duration.ofMinutes(it.timeoutMinutes) })
+        timeout.set(run.launch.map { Duration.ofMinutes(it.timeoutMinutes()) })
         args("nogui")
         doFirst(PrepareLiveRun(run.directory.asFile, configurationCache, layout.projectDirectory.file(".vanadium/eula.txt").asFile,
-            runtimeMods.map { it.get().destination.get().asFile }, layout.buildDirectory.file("test-mods/${fixture.jarName}").get().asFile,
-            run.launch.map { it.settings }))
+            runtimeMods.map { it.get().destination.get().asFile }, layout.buildDirectory.file("test-mods/${fixture.jarName()}").get().asFile,
+            run.launch.map { it.settings() }))
         doLast(VerifyLiveRun(run.launch))
     }
 }
