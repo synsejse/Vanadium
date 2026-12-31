@@ -77,8 +77,6 @@ final class SpawnChecks {
         NaturalSpawner.SpawnState parallel = this.checkParallelCount(mobs);
         this.checkFallback(world);
         this.checkMerge();
-        System.out.println("SPAWN_PREPARATION_CHECKS_PASSED entities=" + MOBS + " counts="
-                + parallel.mobCategoryCounts);
     }
 
     private List<Entity> createMobs() {

@@ -191,7 +191,6 @@ final class MissingChunkChecks {
         this.checkBlockEvent();
         this.checkBlockEntities();
         this.checkCommand();
-        System.out.println("MISSING_CHUNK_CHECKS_PASSED");
     }
 
     /** One chunk that nobody loads, and one that is on its way but which only the server thread can finish. */

@@ -58,7 +58,6 @@ final class SectionMoveChecks {
             this.checkMovementTrackersHearConcurrentMoves();
             this.checkAWatchedSectionStaysDuringTheWave();
         });
-        System.out.println("SECTION_MOVE_CHECKS_PASSED");
     }
 
     /**

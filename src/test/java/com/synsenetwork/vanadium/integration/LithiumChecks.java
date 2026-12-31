@@ -103,7 +103,6 @@ final class LithiumChecks {
         this.checkListenerSections();
         checkSynchronized(LithiumInterner.class, "getCanonical");
         checkSynchronized(WorldBorderPositionListenerMulti.class, "add");
-        System.out.println("LITHIUM_CHECKS_PASSED");
     }
 
     private void checkPoiStorage() {

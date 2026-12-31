@@ -194,7 +194,6 @@ final class JourneyChecks {
                 this.level.setChunkForced(chunk.x(), chunk.z(), false);
             }
             this.nether.setChunkForced(0, 0, false);
-            System.out.println("JOURNEY_CHECKS_PASSED");
         });
     }
 

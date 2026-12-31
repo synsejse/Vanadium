@@ -109,17 +109,11 @@ final class HeldInputChecks {
 
         checks.awaitAsync("held input: every step they took counts", 5, () ->
                 this.player().position().equals(this.position));
-
-        checks.then("held input: none was refused", () -> {
-            // The client is placed once by the teleport.
-            this.placements = this.client.placements();
-            System.out.println("HELD_INPUT_CHECKS_PASSED waited=" + this.waited
-                    + " steps=" + (int) ((this.position.x - ARRIVAL.x) / STEP));
-        });
     }
 
     /** Faster than the terrain is made. */
     private void scheduleFlight(TickedChecks checks) {
+        checks.then("held input: the flight begins", () -> this.placements = this.client.placements());
         checks.awaitAsync("held input: they fly on into the unknown", FLIGHT_TICKS + 5, () -> {
             this.move(FLIGHT_STEP);
             this.flightTicks++;

@@ -48,6 +48,5 @@ final class DirtyChunkChecks {
                         "dirty chunk lost: " + thread + "/" + z);
             }
         }
-        System.out.println("DIRTY_CHUNK_CONCURRENCY_PASSED");
     }
 }

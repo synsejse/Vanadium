@@ -113,7 +113,6 @@ final class PlayerPositionsChecks {
             this.level.players().addAll(present);
         }
         check(found > 1000, "only " + found + " questions had an answer");
-        System.out.println("PLAYER_POSITIONS_CHECKS_PASSED found=" + found);
     }
 
     private void createPlayers() {

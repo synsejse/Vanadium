@@ -44,13 +44,11 @@ final class PoiEvictionChecks {
         private final PoiManager poi;
         private final Method shouldUnloadPoi;
         private final Method unloadPoi;
-        private final boolean enabled;
 
-        private C2meUnload(PoiManager poi, Method shouldUnloadPoi, Method unloadPoi, boolean enabled) {
+        private C2meUnload(PoiManager poi, Method shouldUnloadPoi, Method unloadPoi) {
             this.poi = poi;
             this.shouldUnloadPoi = shouldUnloadPoi;
             this.unloadPoi = unloadPoi;
-            this.enabled = enabled;
         }
 
         /**
@@ -65,9 +63,9 @@ final class PoiEvictionChecks {
             check(Arrays.stream(PoiManager.class.getDeclaredMethods())
                             .anyMatch(method -> method.getName().endsWith("keepResident")),
                     "Vanadium's PoiUnloadMixin handler (vanadium$keepResident) is not merged into PoiManager");
-            boolean enabled = allowsUnloading();
-            check(enabled, PREREQUISITES + ": chunkSystem.allowPOIUnloading is off in this run's config/c2me.toml");
-            return new C2meUnload(poi, shouldUnloadPoi, unloadPoi, enabled);
+            check(allowsUnloading(),
+                    PREREQUISITES + ": chunkSystem.allowPOIUnloading is off in this run's config/c2me.toml");
+            return new C2meUnload(poi, shouldUnloadPoi, unloadPoi);
         }
 
         /**
@@ -88,10 +86,6 @@ final class PoiEvictionChecks {
             } catch (ClassNotFoundException e) {
                 throw new AssertionError(PREREQUISITES, e);
             }
-        }
-
-        boolean enabled() {
-            return this.enabled;
         }
 
         /** The merged answer, C2ME's own check and Vanadium's veto together: true when the column must stay. */

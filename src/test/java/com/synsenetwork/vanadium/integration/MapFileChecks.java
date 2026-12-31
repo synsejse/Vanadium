@@ -39,7 +39,6 @@ final class MapFileChecks {
         check(read.scale == 2 && this.level.getMapData(id) == read,
                 id + " is another map for whoever needs it at once");
         check(MapFiles.getOrRead(new MapId(1_000_000), this.level) == null, "there is a map that nobody made");
-        System.out.println("MAP_FILE_CHECKS_PASSED");
     }
 
     private void awaitFile(MapId id) {

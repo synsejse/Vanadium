@@ -80,7 +80,6 @@ final class ChunkLookupChecks {
             }
             this.checkMissingOnAnotherThread();
             this.checkVanillaCacheIsEmpty();
-            System.out.println("CHUNK_LOOKUP_CHECKS_PASSED enabled=on/off");
         } finally {
             for (LevelChunk chunk : chunks) {
                 chunk.setLoaded(false);

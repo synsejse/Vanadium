@@ -149,8 +149,6 @@ final class EntityRaceChecks {
                 this.races.race("beacons", () -> this.beacons(player));
             });
         }
-
-        System.out.println("ENTITY_RACE_CHECKS_PASSED");
     }
 
     /** All hit it hard enough to break it. */

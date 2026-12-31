@@ -188,8 +188,6 @@ final class PlayerTickChecks {
             }
             Fixtures.fillFloor(this.level, this.pos.below(), 3, Blocks.AIR);
             this.level.setChunkForced(this.chunk.x(), this.chunk.z(), false);
-            System.out.println("PLAYER_TICK_CHECKS_PASSED players=" + PLAYERS + " items=" + this.dropped
-                    + " experience=" + this.experience);
         });
     }
 

@@ -101,7 +101,6 @@ final class LoginChecks {
 
         checks.then("login: done", () -> {
             this.group.shutdownGracefully();
-            System.out.println("LOGIN_CHECKS_PASSED clients=" + CLIENTS + " confirmed=" + this.confirmed);
         });
     }
 

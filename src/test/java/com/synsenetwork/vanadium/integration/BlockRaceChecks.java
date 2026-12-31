@@ -120,7 +120,6 @@ final class BlockRaceChecks {
             this.races.race("brushing", this::brushing);
             this.races.race("changedBlocks", this::changedBlocks);
         });
-        System.out.println("BLOCK_RACE_CHECKS_PASSED");
     }
 
     private boolean destroyBlock() {

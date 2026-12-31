@@ -73,7 +73,6 @@ final class NavigationChecks {
         } finally {
             this.level.setBlock(onPath, before, Block.UPDATE_ALL);
         }
-        System.out.println("NAVIGATION_CHECKS_PASSED");
     }
 
     /**
@@ -153,7 +152,6 @@ final class NavigationChecks {
             this.pig.discard();
             this.level.setBlockAndUpdate(FALLEN, Blocks.AIR.defaultBlockState());
             this.level.setChunkForced(CHUNK.x(), CHUNK.z(), false);
-            System.out.println("NAVIGATION_TICK_CHECKS_PASSED");
         });
     }
 

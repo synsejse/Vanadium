@@ -113,20 +113,17 @@ final class PathfindingParityChecks {
 
         PathNavigationRegion region =
                 new PathNavigationRegion(this.level, ORIGIN.offset(-32, -16, -32), ORIGIN.offset(32, 16, 32));
-        int typeChecks = this.checkPathTypes(region, blocks(-2, 3));
-        int mobTypeChecks = this.checkPathTypesOfMobs(region);
+        this.checkPathTypes(region, blocks(-2, 3));
+        this.checkPathTypesOfMobs(region);
         List<Query> queries = this.fixedQueries();
         this.checkFixedQueries(queries);
-        int reached = this.checkRandomQueries();
+        this.checkRandomQueries();
         this.checkOption(region, queries.getFirst());
         this.checkDebugCapture(region);
         this.checkPathTypesOfMods(region);
 
-        boolean isFlatSafe = PathNodeCache.isSectionSafeAsNeighbor(this.level.getChunk(0, 0).getSection(0));
-        check(isFlatSafe, "flat spawn section was falsely marked unsafe as a pathfinding neighbor");
-        System.out.println("PATHFINDING_PARITY_CHECKS_PASSED typeChecks=" + typeChecks + " mobTypeChecks="
-                + mobTypeChecks + " queries=" + queries.size() + " randomQueries=" + RANDOM_QUERIES
-                + " randomReached=" + reached + " flatSafe=" + isFlatSafe);
+        check(PathNodeCache.isSectionSafeAsNeighbor(this.level.getChunk(0, 0).getSection(0)),
+                "flat spawn section was falsely marked unsafe as a pathfinding neighbor");
     }
 
     private void buildArena() {
@@ -207,21 +204,18 @@ final class PathfindingParityChecks {
         mob.setPos(ORIGIN.getX() + x, ORIGIN.getY(), ORIGIN.getZ() + z);
     }
 
-    /** The type of each block by itself. Returns how many it has compared. */
-    private int checkPathTypes(PathNavigationRegion region, List<BlockPos> blocks) {
+    /** The type of each block by itself. */
+    private void checkPathTypes(PathNavigationRegion region, List<BlockPos> blocks) {
         this.compareTypes(region, this.adult, blocks, (evaluator, context, pos) ->
                 evaluator.getPathType(context, pos.getX(), pos.getY(), pos.getZ()));
-        return blocks.size();
     }
 
-    /** The type of each mob's whole footprint. Returns how many it has compared. */
-    private int checkPathTypesOfMobs(PathNavigationRegion region) {
-        List<BlockPos> blocks = blocks(-1, 2);
+    /** The type of each mob's whole footprint. */
+    private void checkPathTypesOfMobs(PathNavigationRegion region) {
         for (Mob mob : this.mobs) {
-            this.compareTypes(region, mob, blocks, (evaluator, context, pos) ->
+            this.compareTypes(region, mob, blocks(-1, 2), (evaluator, context, pos) ->
                     evaluator.getPathTypeOfMob(context, pos.getX(), pos.getY(), pos.getZ(), mob));
         }
-        return this.mobs.size() * blocks.size();
     }
 
     private void compareTypes(PathNavigationRegion region, Mob mob, List<BlockPos> blocks, TypeLookup lookup) {
@@ -302,11 +296,8 @@ final class PathfindingParityChecks {
         }
     }
 
-    /**
-     * Seeded random queries over the whole arena against vanilla's own search. Returns how many of them reached a
-     * target.
-     */
-    private int checkRandomQueries() {
+    /** Seeded random queries over the whole arena against vanilla's own search. */
+    private void checkRandomQueries() {
         SplittableRandom random = new SplittableRandom(2634);
         int reached = 0;
         for (int i = 0; i < RANDOM_QUERIES; i++) {
@@ -324,7 +315,6 @@ final class PathfindingParityChecks {
         }
         check(reached >= 1 && reached < RANDOM_QUERIES, "random queries need reached and partial paths: " + reached
                 + " of " + RANDOM_QUERIES + " reached");
-        return reached;
     }
 
     private static Query randomQuery(String name, Mob mob, SplittableRandom random) {

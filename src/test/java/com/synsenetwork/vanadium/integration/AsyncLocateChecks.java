@@ -154,7 +154,6 @@ final class AsyncLocateChecks {
             }
             this.level.setChunkForced(POOL_CHUNK.x(), POOL_CHUNK.z(), false);
             this.checkEyes();
-            System.out.println("ASYNC_LOCATE_CHECKS_PASSED");
         });
     }
 

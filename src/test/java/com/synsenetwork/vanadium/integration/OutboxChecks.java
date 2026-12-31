@@ -120,7 +120,6 @@ final class OutboxChecks {
                 check(Arrays.equals(batched, expected), "threshold " + threshold + ": " + batched.length
                         + " batched bytes differ from " + expected.length + " at "
                         + Arrays.mismatch(batched, expected));
-                System.out.println("OUTBOX_PARITY_PASSED threshold=" + threshold + " bytes=" + expected.length);
             }
         } finally {
             config.batchPackets = previous;

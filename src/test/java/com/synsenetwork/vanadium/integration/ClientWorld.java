@@ -154,7 +154,6 @@ final class ClientWorld implements TrackedWaypointManager {
 
     /** The locator bar, by the entity's UUID. */
     private final Map<UUID, TrackedWaypoint> waypoints = new HashMap<>();
-    private long updates;
     private int camera;
     private final List<Vec3> sounds = new ArrayList<>();
     private final List<Integer> soundingEntities = new ArrayList<>();
@@ -194,11 +193,6 @@ final class ClientWorld implements TrackedWaypointManager {
         return this.waypoints;
     }
 
-    /** Packets about entities so far. */
-    long updates() {
-        return this.updates;
-    }
-
     /** Whom it looks through the eyes of, by the last packet that named an entity it has. */
     int camera() {
         return this.camera;
@@ -216,13 +210,11 @@ final class ClientWorld implements TrackedWaypointManager {
 
     @Override
     public void trackWaypoint(TrackedWaypoint waypoint) {
-        this.updates++;
         this.waypoints.put(waypoint.id().orThrow(), waypoint);
     }
 
     @Override
     public void updateWaypoint(TrackedWaypoint waypoint) {
-        this.updates++;
         TrackedWaypoint known = this.waypoints.get(waypoint.id().orThrow());
         check(known != null, this.name + " got an update for a waypoint it does not have");
         known.update(waypoint);
@@ -230,7 +222,6 @@ final class ClientWorld implements TrackedWaypointManager {
 
     @Override
     public void untrackWaypoint(TrackedWaypoint waypoint) {
-        this.updates++;
         check(this.waypoints.remove(waypoint.id().orThrow()) != null,
                 this.name + " lost a waypoint it does not have");
     }
@@ -351,7 +342,6 @@ final class ClientWorld implements TrackedWaypointManager {
 
     /** Null for the player's own entity, which the client does not track. */
     private @Nullable Seen known(int id, Packet<?> packet) {
-        this.updates++;
         if (id == this.client.player().getId()) {
             return null;
         }

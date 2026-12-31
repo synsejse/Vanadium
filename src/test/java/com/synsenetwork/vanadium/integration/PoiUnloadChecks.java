@@ -179,7 +179,6 @@ final class PoiUnloadChecks {
             this.checkReloaded();
             this.poi.remove(FREE_SITE);
             this.poi.remove(OCCUPIED_SITE);
-            System.out.println("POI_UNLOAD_CHECKS_PASSED");
         });
     }
 

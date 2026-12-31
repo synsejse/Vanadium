@@ -186,8 +186,6 @@ final class StageDispatchChecks {
             config.parallelChunkTicks = previousChunkTicks;
             config.parallelSpawning = previousSpawning;
         }
-
-        System.out.println("SPAWN_DISPATCH_CHECKS_PASSED chunk=" + this.pos);
     }
 
     private void checkSpawning(SpawningCase tested, LevelChunk chunk, NaturalSpawner.SpawnState state) {
@@ -255,8 +253,6 @@ final class StageDispatchChecks {
             config.validate();
             this.level.setBlock(block, Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL);
         }
-
-        System.out.println("BLOCK_ENTITY_DISPATCH_CHECKS_PASSED chunk=" + this.pos);
     }
 
     /** A fresh furnace each time: Lithium puts an idle one to sleep after its first tick. */

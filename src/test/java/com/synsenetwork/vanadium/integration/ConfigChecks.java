@@ -47,7 +47,6 @@ final class ConfigChecks {
         }
         check(runCommand(this.server, "vanadium reload") == 1, "the config from the startup did not reload");
         check(Vanadium.config() != original, "a successful reload kept the old config");
-        System.out.println("CONFIG_RELOAD_CHECKS_PASSED");
     }
 
     /** A file that still sets a removed option reloads, ignores it and says so once. */
@@ -68,6 +67,5 @@ final class ConfigChecks {
             Files.writeString(this.file, saved);
         }
         check(runCommand(this.server, "vanadium reload") == 1, "the config from the startup did not reload");
-        System.out.println("RETIRED_CONFIG_OPTION_CHECKS_PASSED");
     }
 }

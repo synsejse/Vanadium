@@ -63,7 +63,6 @@ final class ReportChecks {
         this.checkSummary("profile", LiveServer.vanadium().profiler().lastReport());
         this.checkSummary("benchmark", this.benchmark.lastReport());
         this.sprintReports.mark("end");
-        System.out.println("REPORT_CHECKS_PASSED");
     }
 
     private void runCommand(String command) {
@@ -103,7 +102,6 @@ final class ReportChecks {
         this.sprintReports.close();
         check(seen.equals(List.of("manual", REPORT, "benchmark")), "vanilla sprint reports: expected one for the "
                 + "manual /tick sprint and none for the benchmark, got " + seen);
-        System.out.println("SPRINT_REPORT_CHECKS_PASSED manual=reported benchmark=muted");
         return true;
     }
 

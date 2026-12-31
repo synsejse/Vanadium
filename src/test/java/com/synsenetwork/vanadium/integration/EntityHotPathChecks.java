@@ -63,12 +63,10 @@ final class EntityHotPathChecks {
         this.level.setChunkForced(CHUNK.x(), CHUNK.z(), true);
         this.level.getChunk(CHUNK.x(), CHUNK.z());
         try {
-            int inWall = this.checkIsInWall();
-            int insideBlocks = this.checkInsideBlocks();
-            int inFluid = this.checkFluidHeights();
-            int losClear = this.checkLineOfSight();
-            System.out.println("ENTITY_HOT_PATH_CHECKS_PASSED inWall=" + inWall + " insideBlocks=" + insideBlocks
-                    + " inFluid=" + inFluid + " losClear=" + losClear);
+            this.checkIsInWall();
+            this.checkInsideBlocks();
+            this.checkFluidHeights();
+            this.checkLineOfSight();
         } finally {
             for (BlockPos pos : BlockPos.betweenClosed(ORIGIN.offset(-4, -3, -4), ORIGIN.offset(4, 3, 4))) {
                 this.level.setBlock(pos, AIR, Block.UPDATE_CLIENTS);
@@ -85,8 +83,7 @@ final class EntityHotPathChecks {
         }
     }
 
-    /** @return how many of the cases were in a wall */
-    private int checkIsInWall() {
+    private void checkIsInWall() {
         List<BlockState> palette = List.of(AIR, AIR, Blocks.STONE.defaultBlockState(),
                 Blocks.GLASS.defaultBlockState(), Blocks.SOUL_SAND.defaultBlockState(),
                 Blocks.MUD.defaultBlockState(), BOTTOM_SLAB, TOP_SLAB, Blocks.OAK_STAIRS.defaultBlockState(),
@@ -120,7 +117,6 @@ final class EntityHotPathChecks {
         }
 
         check(inWall > 0 && inWall < cases, "isInWall fixtures need both outcomes: " + inWall + " of " + cases);
-        return inWall;
     }
 
     private void placeWalls(List<BlockState> palette, SplittableRandom random) {
@@ -141,8 +137,7 @@ final class EntityHotPathChecks {
         return sample % 4 == 0 ? base + random.nextInt(3) * 0.5 : base - 0.5 + random.nextDouble() * 2;
     }
 
-    /** @return how many of the cases were slowed down or in powder snow */
-    private int checkInsideBlocks() {
+    private void checkInsideBlocks() {
         List<BlockState> palette = List.of(AIR, AIR, AIR, Blocks.COBWEB.defaultBlockState(),
                 Blocks.WATER.defaultBlockState(), Blocks.POWDER_SNOW.defaultBlockState(),
                 Blocks.SWEET_BERRY_BUSH.defaultBlockState(), Blocks.HONEY_BLOCK.defaultBlockState(),
@@ -171,7 +166,6 @@ final class EntityHotPathChecks {
 
         check(hitEffects > 0,
                 "checkInsideBlocks fixture never triggered an inside-block effect across " + cases + " cases");
-        return hitEffects;
     }
 
     private static Vec3 moveOf(int sample, SplittableRandom random) {
@@ -230,10 +224,8 @@ final class EntityHotPathChecks {
      * Fluid heights after vanilla's own {@code update}, read through the indexed scan and vanilla's. Entities keep
      * their interaction across rounds, so tracker lists carry several fluids (still and flowing water are separate
      * trackers) and trackers reset to zero height, in vanilla's order.
-     *
-     * @return how many of the cases were in water or lava, counting those in both twice
      */
-    private int checkFluidHeights() {
+    private void checkFluidHeights() {
         List<BlockState> palette = List.of(AIR, AIR, AIR, Blocks.STONE.defaultBlockState(),
                 Blocks.WATER.defaultBlockState(), Blocks.WATER.defaultBlockState().setValue(LiquidBlock.LEVEL, 3),
                 Blocks.WATER.defaultBlockState().setValue(LiquidBlock.LEVEL, 7),
@@ -268,7 +260,6 @@ final class EntityHotPathChecks {
 
         check(inWater > 0 && inLava > 0 && inWater + inLava < cases, "fluid height fixtures need water (" + inWater
                 + "), lava (" + inLava + ") and dry cases of " + cases);
-        return inWater + inLava;
     }
 
     private static void compareFluids(Entity entity, int round, int sample) {
@@ -286,8 +277,7 @@ final class EntityHotPathChecks {
         }
     }
 
-    /** @return how many of the cases had a clear line of sight */
-    private int checkLineOfSight() {
+    private void checkLineOfSight() {
         List<BlockState> palette = List.of(AIR, AIR, AIR, AIR, Blocks.STONE.defaultBlockState(),
                 Blocks.GLASS.defaultBlockState(), BOTTOM_SLAB, TOP_SLAB, Blocks.OAK_STAIRS.defaultBlockState(),
                 Blocks.OAK_FENCE.defaultBlockState(), Blocks.SHORT_GRASS.defaultBlockState(),
@@ -327,7 +317,6 @@ final class EntityHotPathChecks {
 
         check(clear > 50 && blocked > 50, "hasLineOfSight fixtures need both clear (" + clear + ") and blocked ("
                 + blocked + ") outcomes");
-        return clear;
     }
 
     /** Where the target's eyes are, for a viewer whose eyes are there. */

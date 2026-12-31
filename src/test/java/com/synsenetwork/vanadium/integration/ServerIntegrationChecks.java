@@ -53,7 +53,6 @@ public final class ServerIntegrationChecks implements ModInitializer {
         // Last: its forced chunk changes tickets.
         run("EntityHotPathChecks", () -> new EntityHotPathChecks(level).run());
 
-        System.out.println("INTEGRATION_CHECKS_PASSED");
         System.out.println("LIVE_CHECKS_DONE elapsedMs=" + (System.nanoTime() - start) / 1_000_000);
     }
 

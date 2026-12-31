@@ -95,7 +95,6 @@ final class ArrivalChecks {
             this.pig.discard();
             this.client.close();
             Fixtures.fillFloor(this.level, this.portal.below(), 2, Blocks.AIR);
-            System.out.println("ARRIVAL_CHECKS_PASSED");
         });
     }
 

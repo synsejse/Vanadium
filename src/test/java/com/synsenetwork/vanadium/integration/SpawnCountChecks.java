@@ -212,9 +212,6 @@ final class SpawnCountChecks {
                 this.level, chunks, this.caps());
         same(reference, live, "entry point");
         sameNearPlayers(reference, live, "entry point");
-        System.out.println("SPAWN_COUNT_CHECKS_PASSED entities=" + scanned + " columns=" + columns.size()
-                + " filtered=" + (filter != null) + " charges=" + reference.spawnPotential.charges.size()
-                + " counts=" + reference.mobCategoryCounts);
     }
 
     private LocalMobCapCalculator caps() {

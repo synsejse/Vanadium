@@ -52,7 +52,6 @@ final class MidTickChecks {
             this.races.raceOnce("shulkerLid", this::shulkerLid);
             this.races.raceOnce("allayMusic", this::allayMusic);
         });
-        System.out.println("MID_TICK_CHECKS_PASSED");
     }
 
     /**

@@ -285,8 +285,6 @@ final class PlayerChecks {
             check(this.server.getPlayerList().getPlayers().isEmpty(), "the player list is not empty");
             check(this.level.players().isEmpty(), "the level still has players");
             check(this.server.getConnection().getConnections().isEmpty(), "the server still has connections");
-            System.out.println("PLAYER_CHECKS_PASSED players=2 join=1 movement=1 chunks=1 tracking=1 blockEdit=1"
-                    + " disconnect=1");
         });
     }
 }

@@ -72,7 +72,6 @@ final class TickSafetyChecks {
         this.checkBlockEvents();
         this.checkRandomPositions();
         this.checkLegacyRandom();
-        System.out.println("TICK_SAFETY_CHECKS_PASSED");
     }
 
     private void checkScheduledTicks() {

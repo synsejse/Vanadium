@@ -99,7 +99,6 @@ final class BetweenTicksChecks {
         this.scheduleShares(checks);
         this.scheduleLateTasks(checks);
         this.scheduleFlood(checks);
-        checks.thenPaced("between ticks: done", () -> System.out.println("BETWEEN_TICKS_CHECKS_PASSED"));
     }
 
     private void scheduleShares(TickedChecks checks) {

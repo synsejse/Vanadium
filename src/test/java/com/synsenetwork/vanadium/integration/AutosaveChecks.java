@@ -128,7 +128,6 @@ final class AutosaveChecks {
             check(!chunk.isUnsaved(), "the autosave left out a changed chunk");
             this.pig.discard();
             this.client.close();
-            System.out.println("AUTOSAVE_CHECKS_PASSED");
         });
     }
 

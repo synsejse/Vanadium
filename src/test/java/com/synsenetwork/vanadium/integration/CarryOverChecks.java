@@ -177,7 +177,7 @@ final class CarryOverChecks {
                 "the " + what + " had time to tick " + ticks.getAverage() + " times in " + frames + " frames");
         check(ticks.getMin() >= 2 && ticks.getMax() - ticks.getMin() <= 2,
                 "some " + what + " ticked " + ticks.getMin() + " times, others " + ticks.getMax() + " times");
-        System.out.println("CARRY_OVER_CHECKS_PASSED " + what + " ticked " + ticks.getMin() + " to " + ticks.getMax()
+        System.out.println("CARRY_OVER " + what + " ticked " + ticks.getMin() + " to " + ticks.getMax()
                 + " times in " + frames + " frames");
     }
 }

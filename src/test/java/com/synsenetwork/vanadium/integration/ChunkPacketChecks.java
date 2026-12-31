@@ -63,7 +63,6 @@ final class ChunkPacketChecks {
             Fixtures.awaitChunks(this.level, this::areSendable, () -> "fixture chunks not ready for sending");
             this.checkSending();
             this.checkFailingSend();
-            System.out.println("CHUNK_PACKET_CHECKS_PASSED chunks=" + CHUNKS + " blockEntity=chest");
         } finally {
             for (int x = 0; x < CHUNKS; x++) {
                 this.level.setChunkForced(x, 0, false);

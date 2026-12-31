@@ -187,7 +187,6 @@ final class FrameChecks {
         long full = ticks.stream().filter(steps ->
                 Collections.frequency(steps, Step.BLOCK_ENTITY) == this.fixtures.size()).count();
         check(full >= 5, "only " + full + " ticks reached every level");
-        System.out.println("FRAME_CHECKS_PASSED levels=" + this.fixtures.size() + " ticks=" + full);
     }
 
     private Collection<List<Step>> stepsByTick() {

@@ -165,8 +165,6 @@ final class TrackingChecks {
         this.scheduleRange(checks);
 
         checks.then("tracking: clean up", () -> {
-            System.out.println("TRACKING_CHECKS_PASSED mobs=" + MOBS + " rounds=" + ROUNDS + " updates="
-                    + this.viewers.stream().mapToLong(viewer -> viewer.world.updates()).sum());
             for (Viewer viewer : this.viewers) {
                 viewer.client.close();
             }

@@ -79,14 +79,11 @@ final class CollectionReplacementChecks {
         this.expect(new ClassInstanceMultiMap<>(Entity.class), "allInstances", COPY_ON_WRITE_LIST);
         this.checkPoiSection();
 
-        int levels = 0;
         for (ServerLevel each : this.level.getServer().getAllLevels()) {
             this.checkStageOwners(each);
-            levels++;
         }
         check(this.failures.isEmpty(),
                 "Vanilla collections were not replaced:\n" + String.join("\n", this.failures));
-        System.out.println("COLLECTION_REPLACEMENT_CHECKS_PASSED levels=" + levels);
     }
 
     /** Sets inside the per-type map are created on first use, by the section's add. */

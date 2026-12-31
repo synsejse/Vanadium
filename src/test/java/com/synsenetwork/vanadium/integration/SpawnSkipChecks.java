@@ -96,7 +96,6 @@ final class SpawnSkipChecks {
             for (ChunkPos chunk : this.area) {
                 this.level.setChunkForced(chunk.x(), chunk.z(), false);
             }
-            System.out.println("SPAWN_SKIP_CHECKS_PASSED entities=" + this.entities.size());
         });
     }
 

@@ -137,14 +137,12 @@ final class PoiChecks {
         this.checkAcquirePoiOnlyAfterClaim(site(7));
         // Required, not skipped: default pinned runs must exercise C2ME's POI unloading (PoiUnloadChecks, ticked).
         PoiEvictionChecks.C2meUnload c2me = PoiEvictionChecks.C2meUnload.require(this.poi);
-        System.out.println("POI_UNLOAD_PATHS c2me=true allowPOIUnloading=" + c2me.enabled() + " hook=true");
         this.checkStaleCandidatesNotClaimed(c2me, site(8));
         PoiEvictionChecks eviction = new PoiEvictionChecks(this.level, c2me);
         eviction.checkReloadKeepsTicketsAndCentre(site(9));
         eviction.checkUnloadKeepsColumnsInUse(site(10));
         this.checkCreateOnce(site(11));
         this.checkUnloadedBedPoiSkipped();
-        System.out.println("POI_CHECKS_PASSED");
     }
 
     /** Sites 256 blocks apart: village levels reach six sections (96 blocks), so the checks cannot see each other. */
@@ -522,7 +520,6 @@ final class PoiChecks {
         } finally {
             this.removeRemaining(pos, other);
         }
-        System.out.println("POI_CREATE_ONCE_PASSED");
     }
 
     /** The lock under which the column is read and its sections are created. Mixin may give the field another name. */

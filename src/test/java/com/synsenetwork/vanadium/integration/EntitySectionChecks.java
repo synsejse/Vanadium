@@ -89,8 +89,6 @@ final class EntitySectionChecks {
                 this.level.setChunkForced(chunk.x(), chunk.z(), false);
             }
         }
-
-        System.out.println("ENTITY_SECTION_CHECKS_PASSED");
     }
 
     /** They straddle X/Z zero and a section boundary in Y (112). */

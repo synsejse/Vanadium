@@ -67,7 +67,6 @@ final class FlatEntityChecks {
         check(failed == 3, "failed ticks were not counted: " + failed);
         check(!this.interactions.isActive(), "interaction hooks stayed active after the waves");
         this.checkSerialRules();
-        System.out.println("FLAT_ENTITY_CHECKS_PASSED");
     }
 
     /**
