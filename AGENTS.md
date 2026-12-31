@@ -5,7 +5,7 @@ and its build logic are written in Java.
 Read `README.md`, `docs/src/content/docs/development.mdx`, and `docs/src/content/docs/architecture.mdx` before changing tick paths.
 Version sources are `gradle.properties`, `build.gradle.kts`, and `gradle/wrapper/gradle-wrapper.properties`.
 Verification conventions and typed tasks live in `buildSrc/`; Loom's pinned version comes from `gradle.properties`.
-Do not upgrade Minecraft, mappings, Loom, Gradle, Kotlin, or runtime mods as incidental cleanup.
+Do not upgrade Minecraft, mappings, Loom, Gradle, or runtime mods as incidental cleanup.
 
 ## Environment and commands
 
@@ -13,7 +13,7 @@ Do not upgrade Minecraft, mappings, Loom, Gradle, Kotlin, or runtime mods as inc
   Both use `nix/shell.nix` and the nixpkgs pin in `flake.lock`.
   The shell supplies Java 25, nixfmt, common CLI tools, and Linux client runtime libraries.
   `nix-shell --run './gradlew runClient'` launches the interactive client.
-- Always use `./gradlew`, not a system Gradle. Kotlin and Java compile with a Java 25 toolchain.
+- Always use `./gradlew`, not a system Gradle. It compiles with a Java 25 toolchain.
   The first build needs network access for Gradle, Minecraft, and Maven artifacts.
 - Every task, what it checks and its `-P` properties are in [development.mdx](docs/src/content/docs/development.mdx#tasks)
   (live fixtures' properties and outputs in [profiling.mdx](docs/src/content/docs/profiling.mdx)). The ones you need most:

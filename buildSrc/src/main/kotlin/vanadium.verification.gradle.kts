@@ -33,7 +33,6 @@ val checkModDependencies = tasks.register<CheckModDependencies>("checkModDepende
     manifest.set(layout.projectDirectory.file("src/main/resources/fabric.mod.json"))
     fun pin(name: String) = providers.gradleProperty(name).map { ">=$it" }
     expected.put("fabricloader", pin("loader_version"))
-    expected.put("fabric-language-kotlin", pin("fabric_kotlin_version"))
     // The Fabric API version's `+26.3` is build metadata, which version ranges ignore.
     expected.put("fabric-api", providers.gradleProperty("fabric_version").map { ">=${it.substringBefore('+')}" })
     expected.put("minecraft", providers.gradleProperty("minecraft_version"))
