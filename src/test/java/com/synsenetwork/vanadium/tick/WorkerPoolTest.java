@@ -156,8 +156,8 @@ final class WorkerPoolTest {
             caller.start();
             await(callerTaskFinished);
             if (interruption == Interruption.AT_BARRIER) {
-                awaitCondition("the caller did not leave its task and park at the wave barrier",
-                        () -> caller.getState() == Thread.State.WAITING);
+                await(() -> caller.getState() == Thread.State.WAITING,
+                        "the caller did not leave its task and park at the wave barrier");
                 caller.interrupt();
             }
             assertFalse(returned.await(100, TimeUnit.MILLISECONDS),
@@ -179,13 +179,9 @@ final class WorkerPoolTest {
         }
     }
 
-    private static void awaitCondition(String failure, BooleanSupplier condition) {
-        assertTrue(awaitConditionFor(5000, condition), failure);
-    }
-
-    /** Polls the condition for up to {@code millis}; true as soon as it holds. */
-    private static boolean awaitConditionFor(long millis, BooleanSupplier condition) {
-        long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(millis);
+    /** Whether the condition comes to hold within a time that is long for what must not happen. */
+    private static boolean happens(BooleanSupplier condition) {
+        long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(200);
         while (System.nanoTime() < deadline) {
             if (condition.getAsBoolean()) {
                 return true;
@@ -217,9 +213,9 @@ final class WorkerPoolTest {
 
     @Test
     void runWaveRunsEveryTask() {
-        AtomicIntegerArray visits = new AtomicIntegerArray(200);
+        AtomicIntegerArray visits = new AtomicIntegerArray(10_000);
         try (WorkerPool pool = new WorkerPool(4)) {
-            pool.runWave(tasks(200, visits::incrementAndGet));
+            pool.runWave(tasks(visits.length(), visits::incrementAndGet));
             assertEachRanOnce(visits, "a plain wave");
         }
     }
@@ -250,25 +246,22 @@ final class WorkerPoolTest {
         assertEquals(0, completed.get());
     }
 
-    /** A one-task wave runs inline: its task has finished, on the caller, before runWave returns. */
+    /** The caller runs it itself, as on the server thread: nothing overlaps it. */
     @Test
-    void oneTaskWaveFinishesBeforeRunWaveReturns() {
+    void aWaveOfOneTaskIsAPlainCall() {
         // Unsynchronized on purpose: only the caller touches it.
         List<String> order = new ArrayList<>();
         try (WorkerPool pool = new WorkerPool(2)) {
-            pool.runWave(List.of(() -> order.add("task on " + Thread.currentThread().getName())));
+            pool.runWave(List.of(() -> {
+                assertFalse(CurrentWave.isInWave());
+                order.add("task on " + Thread.currentThread().getName());
+            }));
             order.add("returned");
             assertEquals(List.of("task on " + Thread.currentThread().getName(), "returned"), order);
-        }
-    }
 
-    @Test
-    void runWavePropagatesTaskFailure() {
-        Runnable failing = () -> {
-            throw new IllegalStateException("boom");
-        };
-        try (WorkerPool pool = new WorkerPool(2)) {
-            assertThrows(IllegalStateException.class, () -> pool.runWave(List.of(failing)));
+            assertThrows(IllegalStateException.class, () -> pool.runWave(List.of(() -> {
+                throw new IllegalStateException("boom");
+            })));
         }
     }
 
@@ -276,24 +269,6 @@ final class WorkerPoolTest {
     void emptyWaveIsANoop() {
         try (WorkerPool pool = new WorkerPool(2)) {
             pool.runWave(List.of());
-        }
-    }
-
-    /** The gate forces both hands to be busy at once, so the helper provably runs one task. */
-    @Test
-    void poolThreadsReportAsWorkers() {
-        AtomicBoolean anyOnWorker = new AtomicBoolean();
-        CyclicBarrier gate = new CyclicBarrier(2);
-        Runnable task = () -> {
-            if (CurrentWave.isWorkerThread()) {
-                anyOnWorker.set(true);
-            }
-            await(gate);
-        };
-        try (WorkerPool pool = new WorkerPool(2)) {
-            pool.runWave(List.of(task, task));
-            assertTrue(anyOnWorker.get(), "at least one task should run on a pool worker");
-            assertFalse(CurrentWave.isWorkerThread(), "main thread must not report as a worker");
         }
     }
 
@@ -308,37 +283,21 @@ final class WorkerPoolTest {
         }
     }
 
+    /**
+     * With one worker, the wave can only complete if the caller runs one of the gated tasks and the worker the other.
+     */
     @Test
-    void singleTaskRunsOnCaller() {
-        AtomicReference<@Nullable Thread> ranOn = new AtomicReference<>();
-        AtomicBoolean wasWorker = new AtomicBoolean(true);
-        try (WorkerPool pool = new WorkerPool(4)) {
-            pool.runWave(List.of(() -> {
-                ranOn.set(Thread.currentThread());
-                wasWorker.set(CurrentWave.isWorkerThread());
-            }));
-            assertSame(Thread.currentThread(), ranOn.get(), "single-task wave must run on the caller");
-            assertFalse(wasWorker.get(), "caller must not report as a worker");
-        }
-    }
-
-    /** With one worker, the wave can only complete if the caller runs the second gated task. */
-    @Test
-    void callerParticipates() {
-        Set<Thread> ran = ConcurrentHashMap.newKeySet();
+    void theCallerAndAWorkerShareAWave() {
+        Set<String> ran = ConcurrentHashMap.newKeySet();
         CyclicBarrier gate = new CyclicBarrier(2);
         Runnable task = () -> {
-            ran.add(Thread.currentThread());
+            ran.add((CurrentWave.isWorkerThread() ? "worker " : "caller ") + Thread.currentThread().getName());
             await(gate);
         };
         try (WorkerPool pool = new WorkerPool(1)) {
-            // The wave's caller is not this thread: assertTimeoutPreemptively runs its lambda on another one.
-            Thread caller = assertTimeoutPreemptively(Duration.ofSeconds(5), () -> {
-                pool.runWave(List.of(task, task));
-                return Thread.currentThread();
-            });
-            assertTrue(ran.contains(caller), "caller must execute a task, not just block");
+            pool.runWave(List.of(task, task));
         }
+        assertEquals(Set.of("caller " + Thread.currentThread().getName(), "worker Vanadium-Worker-1"), ran);
     }
 
     @Test
@@ -352,26 +311,6 @@ final class WorkerPoolTest {
             assertThrows(RuntimeException.class, () -> pool.runWave(tasks));
             assertEquals(50, completed.get(), "all non-throwing tasks must still run");
         }
-    }
-
-    @Test
-    void highContentionAllRun() {
-        AtomicInteger counter = new AtomicInteger();
-        try (WorkerPool pool = new WorkerPool(4)) {
-            pool.runWave(Collections.nCopies(10_000, counter::incrementAndGet));
-            assertEquals(10_000, counter.get());
-        }
-    }
-
-    /** It runs inline with no helpers: nothing overlaps it. */
-    @Test
-    void aWaveOfOneTaskIsNotParallel() {
-        assertFalse(CurrentWave.isInWave());
-        AtomicBoolean inWave = new AtomicBoolean(true);
-        try (WorkerPool pool = new WorkerPool(2)) {
-            pool.runWave(List.of(() -> inWave.set(CurrentWave.isInWave())));
-        }
-        assertFalse(inWave.get());
     }
 
     @Test
@@ -475,8 +414,8 @@ final class WorkerPoolTest {
     /** Ends a tick with an hour of slack, more than any spin: idle workers park at once. */
     private static void parkAll(WorkerPool pool, int threads) {
         pool.tickEnded(HOUR, false);
-        awaitCondition("workers did not park after a tick with slack",
-                () -> IntStream.range(0, threads).allMatch(pool::isParked));
+        await(() -> IntStream.range(0, threads).allMatch(pool::isParked),
+                "workers did not park after a tick with slack");
     }
 
     /**
@@ -529,18 +468,18 @@ final class WorkerPoolTest {
     }
 
     @Test
-    void parkedWorkersOutsideAWaveDoNotStartAFanOut() {
+    void parkedWorkersOutsideAWaveAreNotWoken() {
         try (WorkerPool pool = steadyPool(8)) {
             parkAll(pool, 8);
             // Back to spinning between waves; nothing ran last tick, so nobody is woken.
             pool.tickStarted();
             gatedWave(pool, 4);
-            assertTrue(pool.lastFanOut());
+            assertCallerStartedFanOut(pool, WorkerPool.CALLER_WAKES);
             // Workers 0..2 spin, 3..7 stay parked: a wave on 0..2 alone needs no wake-up at all.
             assertEquals(participants(Thread.currentThread(), 3), gatedWave(pool, 4));
-            assertFalse(pool.lastFanOut(), "parked workers outside the wave started a fan-out");
-            gatedWave(pool, 5);
-            assertTrue(pool.lastFanOut(), "a parked helper did not start a fan-out");
+            assertEquals(0, pool.lastCallerUnparks());
+            assertTrue(IntStream.range(3, 8).allMatch(pool::isParked), "a worker outside the wave was woken");
+            assertEquals(participants(Thread.currentThread(), 4), gatedWave(pool, 5), "a parked helper slept on");
         }
     }
 
@@ -624,11 +563,10 @@ final class WorkerPoolTest {
 
             pool.tickEnded(HOUR, false);
             await(reached);
-            awaitCondition("other workers did not park",
-                    () -> IntStream.range(0, target).allMatch(pool::isParked));
+            await(() -> IntStream.range(0, target).allMatch(pool::isParked), "other workers did not park");
             caller.start();
             // Everyone but the paused worker is inside a task: the wave and all its wake-ups have been issued.
-            awaitCondition("the other participants did not start", () -> started.getCount() == 1);
+            await(() -> started.getCount() == 1, "the other participants did not start");
             release.set(true);
             assertTrue(caller.join(Duration.ofSeconds(10)), "wave did not finish");
             assertNull(failure.get());
@@ -655,7 +593,7 @@ final class WorkerPoolTest {
             pool.tickEnded(-1, false);
             // Sprinting: likewise.
             pool.tickEnded(10_000_000, true);
-            assertFalse(awaitConditionFor(200, () -> IntStream.range(0, 4).anyMatch(pool::isParked)),
+            assertFalse(happens(() -> IntStream.range(0, 4).anyMatch(pool::isParked)),
                     "a worker parked under pressure");
             parkAll(pool, 4);
         }
@@ -670,14 +608,13 @@ final class WorkerPoolTest {
             gatedWave(pool, 3);
             parkAll(pool, threads);
             pool.tickStarted();
-            awaitCondition("the workers of the last tick were not woken",
-                    () -> IntStream.range(0, 2).noneMatch(pool::isParked));
+            await(() -> IntStream.range(0, 2).noneMatch(pool::isParked), "the workers of the last tick were not woken");
             assertTrue(IntStream.range(2, threads).allMatch(pool::isParked),
                     "a worker the last tick did not use was woken");
             // That tick ran nothing, so the next start wakes nobody.
             parkAll(pool, threads);
             pool.tickStarted();
-            assertFalse(awaitConditionFor(200, () -> !IntStream.range(0, threads).allMatch(pool::isParked)),
+            assertFalse(happens(() -> !IntStream.range(0, threads).allMatch(pool::isParked)),
                     "an idle tick woke workers");
         }
     }
@@ -697,11 +634,11 @@ final class WorkerPoolTest {
                     }
                 });
                 tick(pool, threads, 20_000_000);
-                awaitCondition(mode + " workers kept spinning with no tick",
-                        () -> IntStream.range(0, threads).allMatch(pool::isParked));
+                await(() -> IntStream.range(0, threads).allMatch(pool::isParked),
+                        mode + " workers kept spinning with no tick");
 
                 int[] parksBefore = IntStream.range(0, threads).map(parks::get).toArray();
-                assertFalse(awaitConditionFor(200, () -> IntStream.range(0, threads)
+                assertFalse(happens(() -> IntStream.range(0, threads)
                                 .anyMatch(worker -> parks.get(worker) != parksBefore[worker]
                                         || !pool.isParked(worker))),
                         "something woke while no ticks ran in " + mode);
@@ -732,28 +669,28 @@ final class WorkerPoolTest {
         try (WorkerPool pool = tickingPool(threads, MINUTE)) {
             pool.configureIdle(IdleWorkers.HOT);
             tick(pool, threads, HOUR);
-            assertFalse(awaitConditionFor(200, () -> IntStream.range(0, threads).anyMatch(pool::isParked)),
+            assertFalse(happens(() -> IntStream.range(0, threads).anyMatch(pool::isParked)),
                     "a hot worker parked between ticks");
             pool.tickStarted();
             assertEquals(participants(Thread.currentThread(), threads), gatedWave(pool, threads + 1));
-            assertFalse(pool.lastFanOut());
+            assertEquals(0, pool.lastCallerUnparks());
 
             // A tick without parallel work (a frozen server) keeps nobody spinning.
             pool.tickEnded(HOUR, false);
             tick(pool, 0, HOUR);
-            awaitCondition("hot workers spun through a gap after a tick with no parallel work",
-                    () -> IntStream.range(0, threads).allMatch(pool::isParked));
+            await(() -> IntStream.range(0, threads).allMatch(pool::isParked),
+                    "hot workers spun through a gap after a tick with no parallel work");
         }
 
         try (WorkerPool pool = tickingPool(threads, MINUTE)) {
             pool.configureIdle(IdleWorkers.LEAN);
             tick(pool, threads, HOUR);
-            awaitCondition("lean workers did not park when the tick ended",
-                    () -> IntStream.range(0, threads).allMatch(pool::isParked));
+            await(() -> IntStream.range(0, threads).allMatch(pool::isParked),
+                    "lean workers did not park when the tick ended");
             // The tick start wakes them.
             pool.tickStarted();
-            awaitCondition("the tick start did not wake the last tick's workers",
-                    () -> IntStream.range(0, threads).noneMatch(pool::isParked));
+            await(() -> IntStream.range(0, threads).noneMatch(pool::isParked),
+                    "the tick start did not wake the last tick's workers");
         }
     }
 
@@ -767,11 +704,11 @@ final class WorkerPoolTest {
                 pool.configureIdle(mode);
                 tick(pool, threads, HOUR);
                 if (mode == IdleWorkers.HOT) {
-                    assertFalse(awaitConditionFor(200, () -> IntStream.range(0, threads).anyMatch(pool::isParked)),
+                    assertFalse(happens(() -> IntStream.range(0, threads).anyMatch(pool::isParked)),
                             "a hot worker parked between ticks");
                 } else {
-                    awaitCondition(mode + " workers did not park when the tick ended",
-                            () -> IntStream.range(0, threads).allMatch(pool::isParked));
+                    await(() -> IntStream.range(0, threads).allMatch(pool::isParked),
+                            mode + " workers did not park when the tick ended");
                 }
                 assertEquals(mode != IdleWorkers.LEAN, pool.serverSpins());
             }

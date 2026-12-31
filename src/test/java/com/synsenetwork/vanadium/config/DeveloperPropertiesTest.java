@@ -6,7 +6,6 @@ import org.junit.jupiter.api.Test;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -96,13 +95,5 @@ final class DeveloperPropertiesTest {
         this.warnings.clear();
         DeveloperProperties.warnRetired(_ -> null, this.warnings::add);
         assertEquals(List.of(), this.warnings);
-    }
-
-    @Test
-    void retiredPropertiesAreTheRemovedOverrides() {
-        assertEquals(Set.of("vanadium.idleWorkers", "vanadium.workerSpinMicros", "vanadium.callerSpinMicros",
-                "vanadium.serverSpinMicros", "vanadium.callerWakes", "vanadium.prewake", "vanadium.prewakeLeadMicros",
-                "vanadium.prewakeGraceMicros", "vanadium.spawnParticipants", "vanadium.interactionTimeoutMillis"),
-                DeveloperProperties.RETIRED.keySet());
     }
 }

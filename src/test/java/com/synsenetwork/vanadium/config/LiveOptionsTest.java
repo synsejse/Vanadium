@@ -27,19 +27,6 @@ final class LiveOptionsTest {
     }
 
     @Test
-    void offersBooleanAndIntegerOptionsExceptWorkers() {
-        for (String name : List.of("enabled", "parallelTracking", "isolation", "slowWaveMillis")) {
-            assertTrue(LiveOptions.names().contains(name), name);
-        }
-        for (String name : List.of("workers", "cellSize", "chunkCache", "parallelChunkLoads", "serialEntityTypes",
-                "serialBlockEntityTypes")) {
-            assertFalse(LiveOptions.names().contains(name), name);
-        }
-        assertTrue(LiveOptions.isBoolean("parallelTracking"));
-        assertFalse(LiveOptions.isBoolean("isolation"));
-    }
-
-    @Test
     void parsesValuesAndRestoresInvalidOnes() {
         VanadiumConfig config = new VanadiumConfig();
         assertNull(LiveOptions.set(config, "parallelTracking", "off"));
@@ -62,7 +49,6 @@ final class LiveOptionsTest {
     @Test
     void idleWorkersTakesOneOfItsModes() {
         VanadiumConfig config = new VanadiumConfig();
-        assertTrue(LiveOptions.names().contains("idleWorkers"));
         assertEquals(List.of("balanced", "hot", "lean"), LiveOptions.choices("idleWorkers"));
         assertNull(LiveOptions.set(config, "idleWorkers", "HOT"));
         assertEquals("hot", config.idleWorkers);
@@ -71,13 +57,16 @@ final class LiveOptionsTest {
         assertNull(LiveOptions.choices("parallelTracking"));
     }
 
+    /** All options but {@code workers} and the lists of types, in the order of the config. */
     @Test
-    void optionNamesKeepTheirOrder() {
+    void offersWhatCanChangeWhileTheServerRuns() {
         assertEquals(List.of("enabled", "isolation", "parallelEntities", "skipFailedEntityTicks",
                 "parallelBlockEntities", "parallelChunkTicks", "parallelScheduledTicks", "parallelSpawning",
                 "parallelTracking", "parallelChunkPackets", "batchPackets", "leanEntityUpdates", "inputOnArrival",
                 "crowdedSectionIndex", "fastPaths", "asyncLocate", "asyncPortals", "asyncPlayerIo", "carryOver",
                 "idleWorkers", "slowWaveMillis"), List.copyOf(LiveOptions.names()));
+        assertTrue(LiveOptions.isBoolean("parallelTracking"));
+        assertFalse(LiveOptions.isBoolean("isolation"));
     }
 
     @Test

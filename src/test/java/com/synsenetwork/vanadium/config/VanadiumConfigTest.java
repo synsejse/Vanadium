@@ -79,11 +79,11 @@ final class VanadiumConfigTest {
     void idleWorkersParsesKnownModesAndRejectsOthers() {
         VanadiumConfig config = new VanadiumConfig();
         assertEquals(IdleWorkers.LEAN, config.idleWorkersMode());
-        config.idleWorkers = "HOT";
+        config.idleWorkers = " Hot ";
         config.validate();
         assertEquals(IdleWorkers.HOT, config.idleWorkersMode());
-        config.idleWorkers = "lean";
-        assertEquals(IdleWorkers.LEAN, config.idleWorkersMode());
+        config.idleWorkers = "balanced";
+        assertEquals(IdleWorkers.BALANCED, config.idleWorkersMode());
         config.idleWorkers = "warm";
         assertThrows(IllegalArgumentException.class, config::validate);
         assertThrows(IllegalArgumentException.class, config::idleWorkersMode);

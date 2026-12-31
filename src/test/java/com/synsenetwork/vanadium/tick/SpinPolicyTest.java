@@ -2,11 +2,8 @@ package com.synsenetwork.vanadium.tick;
 
 import org.junit.jupiter.api.Test;
 
-import java.util.List;
-
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 final class SpinPolicyTest {
@@ -147,13 +144,5 @@ final class SpinPolicyTest {
         policy.tickStarted();
         assertEquals(500_000, policy.workerSpinNanos());
         assertEquals(500_000, policy.callerSpinNanos());
-    }
-
-    @Test
-    void modesParseCaseInsensitively() {
-        assertEquals(IdleWorkers.HOT, IdleWorkers.parse(" Hot "));
-        assertEquals(IdleWorkers.BALANCED, IdleWorkers.parse("balanced"));
-        assertNull(IdleWorkers.parse("warm"));
-        assertEquals(List.of("balanced", "hot", "lean"), IdleWorkers.NAMES);
     }
 }

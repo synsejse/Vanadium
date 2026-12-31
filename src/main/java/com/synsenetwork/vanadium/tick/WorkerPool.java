@@ -172,7 +172,6 @@ public final class WorkerPool implements AutoCloseable {
     private int tickPeakHelpers;
 
     private int lastCallerUnparks;
-    private boolean lastFanOut;
 
     /** On the park path only; null in production. */
     private volatile @Nullable ParkHook parkHook;
@@ -300,13 +299,11 @@ public final class WorkerPool implements AutoCloseable {
         }
         this.current.set(batch);
         if (!this.anyParked(batch.helpers())) {
-            this.lastFanOut = false;
             this.lastCallerUnparks = 0;
             return;
         }
 
         batch.startWaking();
-        this.lastFanOut = true;
         this.lastCallerUnparks = batch.wake(this.workers, CALLER_WAKES);
     }
 
@@ -384,11 +381,6 @@ public final class WorkerPool implements AutoCloseable {
     /** For tests: unparks the caller itself issued for its last published batch; caller-thread only. */
     int lastCallerUnparks() {
         return this.lastCallerUnparks;
-    }
-
-    /** For tests: whether the last published batch started a fan-out; caller-thread only. */
-    boolean lastFanOut() {
-        return this.lastFanOut;
     }
 
     /**
