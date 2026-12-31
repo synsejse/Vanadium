@@ -176,7 +176,7 @@ public abstract class ChunkMapMixin implements EntityTrackerAccess {
     }
 
     /**
-     * The scans over every tracker when a player joins, leaves or moves; the player's own job covers them each tick.
+     * The scans over every tracker when a player joins, leaves or moves; the player's own task covers them each tick.
      */
     @Redirect(method = {"addEntity", "removeEntity", "move"}, at = @At(value = "INVOKE",
             target = "Lit/unimi/dsi/fastutil/ints/Int2ObjectMap;values()"

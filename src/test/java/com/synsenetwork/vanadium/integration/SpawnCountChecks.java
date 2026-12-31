@@ -154,7 +154,7 @@ final class SpawnCountChecks {
         List<EntityType<?>> types = List.of(EntityTypes.SKELETON, EntityTypes.GHAST, EntityTypes.ENDERMAN,
                 EntityTypes.STRIDER, EntityTypes.ZOMBIFIED_PIGLIN, EntityTypes.PIG, EntityTypes.ARMOR_STAND);
         for (int i = 0; i < ENTITIES; i++) {
-            // Several entities share a section; one dense section in the center holds a job's worth.
+            // Several entities share a section; one dense section in the center holds a slice's worth.
             ChunkPos chunk = i % 5 == 0 ? this.center : chunks.get(random.nextInt(chunks.size()));
             EntityType<?> type = types.get(i % types.size());
             Entity entity = Fixtures.floating(this.level, type, new Vec3(chunk.getMinBlockX() + random.nextDouble(16),
@@ -210,7 +210,7 @@ final class SpawnCountChecks {
         config.parallelSpawning = false;
         try {
             same(reference, new LevelSpawnCount(this.level, LiveServer.vanadium().scheduler())
-                    .prepare(CHUNK_COUNT, chunks, this.caps()), "parallelSpawning off");
+                    .count(CHUNK_COUNT, chunks, this.caps()), "parallelSpawning off");
         } finally {
             config.parallelSpawning = previous;
         }
@@ -220,7 +220,7 @@ final class SpawnCountChecks {
         return new LocalMobCapCalculator(this.source.chunkMap);
     }
 
-    /** Without {@link PlayerPositions}, as with {@code fastPaths} off, all jobs count in the same maps, vanilla's. */
+    /** Without {@link PlayerPositions}, as with {@code fastPaths} off, all slices count in the same maps, vanilla's. */
     private void compareSharedCaps(NaturalSpawner.ChunkGetter chunks) {
         LocalMobCapCalculator serial = this.capsInMaps();
         NaturalSpawner.createState(CHUNK_COUNT, this.level, chunks, serial);

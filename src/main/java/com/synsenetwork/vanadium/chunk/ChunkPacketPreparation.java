@@ -49,12 +49,12 @@ public final class ChunkPacketPreparation implements AutoCloseable {
 
         int count = Math.min(MAX_CHUNKS, chunks.size());
         byte[][] serialized = new byte[count][];
-        List<Runnable> jobs = new ArrayList<>(count);
+        List<Runnable> tasks = new ArrayList<>(count);
         for (int i = 0; i < count; i++) {
-            int job = i;
-            jobs.add(() -> serialized[job] = serializeSections(chunks.get(job)));
+            int index = i;
+            tasks.add(() -> serialized[index] = serializeSections(chunks.get(index)));
         }
-        scheduler.runFlat(Stage.CHUNK_PACKETS, jobs);
+        scheduler.runFlat(Stage.CHUNK_PACKETS, tasks);
 
         for (int i = 0; i < count; i++) {
             this.payloads.put(chunks.get(i), serialized[i]);

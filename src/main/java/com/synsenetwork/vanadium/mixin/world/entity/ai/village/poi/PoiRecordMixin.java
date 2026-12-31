@@ -26,7 +26,7 @@ import java.lang.invoke.VarHandle;
 @Mixin(PoiRecord.class)
 public abstract class PoiRecordMixin {
     @Unique
-    private static final VarHandle vanadium$FREE_TICKETS = vanadium$freeTickets();
+    private static final VarHandle VANADIUM$FREE_TICKETS = vanadium$freeTickets();
 
     @Shadow
     @Final
@@ -56,11 +56,11 @@ public abstract class PoiRecordMixin {
         PoiRecord self = (PoiRecord) (Object) this;
         int free;
         do {
-            free = (int) vanadium$FREE_TICKETS.getVolatile(self);
+            free = (int) VANADIUM$FREE_TICKETS.getVolatile(self);
             if (free <= 0) {
                 return false;
             }
-        } while (!vanadium$FREE_TICKETS.compareAndSet(self, free, free - 1));
+        } while (!VANADIUM$FREE_TICKETS.compareAndSet(self, free, free - 1));
         this.setDirty.run();
         return true;
     }
@@ -75,11 +75,11 @@ public abstract class PoiRecordMixin {
         int max = this.poiType.value().maxTickets();
         int free;
         do {
-            free = (int) vanadium$FREE_TICKETS.getVolatile(self);
+            free = (int) VANADIUM$FREE_TICKETS.getVolatile(self);
             if (free >= max) {
                 return false;
             }
-        } while (!vanadium$FREE_TICKETS.compareAndSet(self, free, free + 1));
+        } while (!VANADIUM$FREE_TICKETS.compareAndSet(self, free, free + 1));
         this.setDirty.run();
         return true;
     }
@@ -88,6 +88,6 @@ public abstract class PoiRecordMixin {
     @Redirect(method = {"pack", "getFreeTickets", "hasSpace", "isOccupied"}, at = @At(value = "FIELD",
             target = "Lnet/minecraft/world/entity/ai/village/poi/PoiRecord;freeTickets:I", opcode = Opcodes.GETFIELD))
     private int vanadium$readFreeTickets(PoiRecord record) {
-        return (int) vanadium$FREE_TICKETS.getVolatile(record);
+        return (int) VANADIUM$FREE_TICKETS.getVolatile(record);
     }
 }

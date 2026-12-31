@@ -51,7 +51,7 @@ final class EntityScanTest {
                     index.getOrCreate(key, _ -> new EntitySection<>(EntityAccess.class, visibility));
             int count = switch (random.nextInt(10)) {
                 case 0 -> 0;
-                case 1 -> random.nextInt(200, 600); // A dense section larger than a job.
+                case 1 -> random.nextInt(200, 600); // A dense section larger than a slice.
                 default -> random.nextInt(1, 12);
             };
             for (int j = 0; j < count; j++) {

@@ -174,7 +174,7 @@ public final class TrackedState {
         }
     }
 
-    /** What makes this entity appear, the same for everyone it appears to in this tick. For the players' jobs. */
+    /** What makes this entity appear, the same for everyone it appears to in this tick. For the players' tasks. */
     Spawn spawn(ServerPlayer player, FrameFormat format) {
         Spawn current = this.spawn;
         if (current != null && current.tick == this.level.getServer().getTickCount()) {
@@ -186,7 +186,7 @@ public final class TrackedState {
     private synchronized Spawn makeSpawn(ServerPlayer player, FrameFormat format) {
         int tick = this.level.getServer().getTickCount();
         Spawn current = this.spawn;
-        // Another player's job was faster.
+        // Another player's task was faster.
         if (current != null && current.tick == tick) {
             return current;
         }

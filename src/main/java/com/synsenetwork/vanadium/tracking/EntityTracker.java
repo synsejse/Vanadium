@@ -52,7 +52,7 @@ public final class EntityTracker {
     private static final int SPARE_SLICES = 4;
     private static final int MIN_OUTPUT = 1 << 10;
 
-    /** What one player sees. Its job is the only one to touch it while the waves run. */
+    /** What one player sees. Its task is the only one to touch it while the waves run. */
     private final class View implements Runnable {
         private final ServerPlayer player;
         private final LocatorBar.Receiver waypoints;
@@ -139,7 +139,7 @@ public final class EntityTracker {
         private void writeEntities(ByteBuf out) {
             List<EntitySlice> slices = EntityTracker.this.slices;
             for (int turn = 0; turn < slices.size(); turn++) {
-                // Each job begins elsewhere: those that meet at an entity just added wait until one has encoded its
+                // Each task begins elsewhere: those that meet at an entity just added wait until one has encoded its
                 // spawn.
                 int i = (turn + this.player.getId()) % slices.size();
                 EntitySlice slice = slices.get(i);
@@ -278,7 +278,7 @@ public final class EntityTracker {
     }
 
     /** Queues this tick's work. Between the two waves and until {@link #finish}, nothing may add or remove a player. */
-    void prepare(List<Runnable> entityJobs, List<Runnable> playerJobs) {
+    void prepare(List<Runnable> entityTasks, List<Runnable> playerTasks) {
         this.takeAdded();
         this.retireRemoved();
         LocatorBar locatorBar = this.locatorBar();
@@ -287,13 +287,13 @@ public final class EntityTracker {
             return;
         }
 
-        entityJobs.add(locatorBar);
+        entityTasks.add(locatorBar);
         for (EntitySlice slice : this.slices) {
             if (slice.hasEntities()) {
-                entityJobs.add(slice);
+                entityTasks.add(slice);
             }
         }
-        playerJobs.addAll(this.views);
+        playerTasks.addAll(this.views);
     }
 
     private void takeAdded() {

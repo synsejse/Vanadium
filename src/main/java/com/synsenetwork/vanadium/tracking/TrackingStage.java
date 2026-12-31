@@ -17,8 +17,8 @@ import java.util.List;
 public final class TrackingStage {
     private final MinecraftServer server;
     private final TickScheduler scheduler;
-    private final List<Runnable> entityJobs = new ArrayList<>();
-    private final List<Runnable> playerJobs = new ArrayList<>();
+    private final List<Runnable> entityTasks = new ArrayList<>();
+    private final List<Runnable> playerTasks = new ArrayList<>();
 
     public TrackingStage(MinecraftServer server, TickScheduler scheduler) {
         this.server = server;
@@ -33,13 +33,13 @@ public final class TrackingStage {
 
         try {
             for (EntityTracker tracker : trackers) {
-                tracker.prepare(this.entityJobs, this.playerJobs);
+                tracker.prepare(this.entityTasks, this.playerTasks);
             }
-            this.runWave(Stage.TRACKING, this.entityJobs);
-            this.runWave(Stage.OUTPUT, this.playerJobs);
+            this.runWave(Stage.TRACKING, this.entityTasks);
+            this.runWave(Stage.OUTPUT, this.playerTasks);
         } finally {
-            this.entityJobs.clear();
-            this.playerJobs.clear();
+            this.entityTasks.clear();
+            this.playerTasks.clear();
         }
 
         for (EntityTracker tracker : trackers) {
@@ -47,14 +47,14 @@ public final class TrackingStage {
         }
     }
 
-    private void runWave(Stage stage, List<Runnable> jobs) {
+    private void runWave(Stage stage, List<Runnable> tasks) {
         if (Vanadium.config().enabled && Vanadium.config().parallelTracking) {
-            this.scheduler.runFlat(stage, jobs);
+            this.scheduler.runFlat(stage, tasks);
             return;
         }
 
-        for (Runnable job : jobs) {
-            job.run();
+        for (Runnable task : tasks) {
+            task.run();
         }
     }
 }

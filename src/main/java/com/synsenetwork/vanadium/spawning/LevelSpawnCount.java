@@ -54,8 +54,8 @@ public final class LevelSpawnCount {
      * Replaces {@code tickChunks}' {@code createState}: vanilla's count without parallel spawning, else a parallel one
      * or none.
      */
-    public NaturalSpawner.SpawnState prepare(int chunkCount, NaturalSpawner.ChunkGetter chunks,
-                                             LocalMobCapCalculator localCaps) {
+    public NaturalSpawner.SpawnState count(int chunkCount, NaturalSpawner.ChunkGetter chunks,
+                                           LocalMobCapCalculator localCaps) {
         VanadiumConfig config = Vanadium.config();
         if (!config.enabled || !config.parallelSpawning) {
             this.deferred = null;

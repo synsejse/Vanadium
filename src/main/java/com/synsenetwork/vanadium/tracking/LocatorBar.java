@@ -36,7 +36,7 @@ import java.util.concurrent.ConcurrentLinkedQueue;
  * per pair and goes through all of a player's connections, both ways, whenever that player moves: with 100 players that
  * was 36% of the server thread's time ({@code a413ce0}, 2026-12-31).
  *
- * <p>Here every pair is looked at once per tick, by the jobs of the {@link EntityTracker}. First {@link #run} encodes,
+ * <p>Here every pair is looked at once per tick, by the tasks of the {@link EntityTracker}. First {@link #run} encodes,
  * once for everyone, where the transmitters that moved are now; then each player's {@link Receiver} copies what
  * concerns that player.
  */
@@ -131,7 +131,7 @@ public final class LocatorBar implements Runnable {
         }
     }
 
-    /** What one player's locator bar shows. The player's job is the only one to touch it while the waves run. */
+    /** What one player's locator bar shows. The player's task is the only one to touch it while the waves run. */
     static final class Receiver {
         private final LocatorBar bar;
         private final ServerPlayer player;

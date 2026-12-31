@@ -18,7 +18,7 @@ import net.minecraft.world.level.ChunkPos;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Up to 64 entities whose changes are collected by one job into one buffer, in slot order: a player who sees
+ * Up to 64 entities whose changes are collected by one task into one buffer, in slot order: a player who sees
  * neighbouring slots gets their frames with one copy. A {@code long} has one bit for each slot.
  */
 public final class EntitySlice implements Runnable {

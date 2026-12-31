@@ -56,7 +56,7 @@ final class SpawnPacketBench {
             List<Entity> counted = mobs.subList(0, count);
             this.measurements.compare("spawn-count-" + count, on -> Vanadium.config().parallelSpawning = on, () -> {
                 LocalMobCapCalculator caps = new LocalMobCapCalculator(map);
-                // Off is the serial count the stage falls back to (LevelSpawnCount.prepare).
+                // Off is the serial count the stage falls back to (LevelSpawnCount.count).
                 this.measurements.keep(Vanadium.config().parallelSpawning
                         ? ParallelSpawnCount.count(this.scheduler, SPAWNING_CHUNKS, this.level, counted, chunks, caps)
                         : ParallelSpawnCount.createState(SPAWNING_CHUNKS, this.level, counted, chunks, caps));

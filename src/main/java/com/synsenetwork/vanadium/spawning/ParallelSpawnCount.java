@@ -25,7 +25,7 @@ import java.util.function.Predicate;
  */
 public final class ParallelSpawnCount {
     private static final int MIN_PARALLEL_ENTITIES = 1024;
-    private static final int TARGET_ENTITIES_PER_JOB = 256;
+    private static final int TARGET_ENTITIES_PER_SLICE = 256;
 
     /** What visiting one chunk column of the section index costs, in entities (a few cache misses either way). */
     private static final int COLUMN_COST = 2;
@@ -97,13 +97,13 @@ public final class ParallelSpawnCount {
         }
 
         NaturalSpawner.SpawnState[] states = new NaturalSpawner.SpawnState[slices.size()];
-        List<Runnable> jobs = new ArrayList<>(states.length);
+        List<Runnable> tasks = new ArrayList<>(states.length);
         for (int i = 0; i < states.length; i++) {
-            int job = i;
-            jobs.add(() -> states[job] =
-                    createState(chunkCount, level, slices.get(job), chunks, capsForJob(level, localCaps)));
+            int slice = i;
+            tasks.add(() -> states[slice] =
+                    createState(chunkCount, level, slices.get(slice), chunks, capsForSlice(level, localCaps)));
         }
-        scheduler.runFlat(Stage.SPAWN_COUNTS, jobs);
+        scheduler.runFlat(Stage.SPAWN_COUNTS, tasks);
 
         // In the order of the entities, and with them their charges: it decides how a sum of doubles is rounded.
         for (int i = 1; i < states.length; i++) {
@@ -112,8 +112,8 @@ public final class ParallelSpawnCount {
         return states[0];
     }
 
-    /** The job's own, for {@link #merge}. Vanilla's maps have a lock instead, so there all jobs share one. */
-    private static LocalMobCapCalculator capsForJob(ServerLevel level, LocalMobCapCalculator localCaps) {
+    /** A slice's own, for {@link #merge}. Vanilla's maps have a lock instead, so there all slices share one. */
+    private static LocalMobCapCalculator capsForSlice(ServerLevel level, LocalMobCapCalculator localCaps) {
         return ((LocalMobCapCalculatorAccess) localCaps).vanadium$caps() == null
                 ? localCaps : new LocalMobCapCalculator(level.getChunkSource().chunkMap);
     }
@@ -147,7 +147,7 @@ public final class ParallelSpawnCount {
 
     /**
      * Lithium's section iteration: splits the index's column slots, weighted by what the previous count saw in each,
-     * without reading any column here. The jobs walk their columns themselves.
+     * without reading any column here. The tasks walk the columns themselves.
      */
     private static List<Iterable<Entity>> sliceColumns(EntityScan<Entity> columns, @Nullable Predicate<Entity> filter,
                                                        int maxSlices) {
@@ -162,7 +162,7 @@ public final class ParallelSpawnCount {
     }
 
     private static int sliceCount(long entities, int maxSlices) {
-        return (int) Math.min(maxSlices, Math.ceilDiv(entities, TARGET_ENTITIES_PER_JOB));
+        return (int) Math.min(maxSlices, Math.ceilDiv(entities, TARGET_ENTITIES_PER_SLICE));
     }
 
     private static Iterable<Entity> filtered(Iterable<Entity> entities, @Nullable Predicate<Entity> filter) {

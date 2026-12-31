@@ -187,7 +187,7 @@ public final class ChunkStage {
     /** Replaces {@code NaturalSpawner.createState}. The spawning chunks share the time that is left after it. */
     public NaturalSpawner.SpawnState countMobs(int spawningChunks, NaturalSpawner.ChunkGetter chunks,
                                                LocalMobCapCalculator caps) {
-        NaturalSpawner.SpawnState state = this.spawnCount.prepare(spawningChunks, chunks, caps);
+        NaturalSpawner.SpawnState state = this.spawnCount.count(spawningChunks, chunks, caps);
         this.spawningTurns.begin(this.frame.timeFor(TickFrame.Part.SPAWNING));
         return state;
     }
