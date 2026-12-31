@@ -89,12 +89,33 @@ final class AsyncLocateTest {
     }
 
     @Test
-    void shutdownCancelsAndInterruptsBlockedTasks() {
+    void stoppingInterruptsASearch() {
+        CountDownLatch entered = new CountDownLatch(1);
+        AtomicBoolean interrupted = new AtomicBoolean();
+        AtomicBoolean arrived = new AtomicBoolean();
+        this.searches.locate("endless", () -> {
+            entered.countDown();
+            try {
+                Thread.sleep(Long.MAX_VALUE);
+            } catch (InterruptedException e) {
+                interrupted.set(true);
+                throw e;
+            }
+            return "found";
+        }, _ -> arrived.set(true));
+        await(entered);
         assertFalse(this.searches.isStopped());
-        assertEquals(0, this.searches.inFlight());
+        assertEquals(1, this.searches.inFlight());
+
         this.searches.stop();
         assertTrue(this.searches.isStopped());
+        assertTrue(interrupted.get(), "the search went on");
+        assertFalse(arrived.get(), "a search that was interrupted found something");
         assertEquals(0, this.searches.inFlight());
+        assertFalse(this.searches.submit(() -> false, () -> "found", _ -> {
+        }, _ -> {
+        }, () -> {
+        }), "a search began after the end");
     }
 
     /**

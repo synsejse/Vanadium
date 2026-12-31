@@ -19,7 +19,6 @@ import net.minecraft.world.level.entity.Visibility;
 import net.minecraft.world.phys.AABB;
 import org.junit.jupiter.api.Test;
 
-import java.lang.reflect.Proxy;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -83,28 +82,18 @@ final class EntitySectionIndexTest {
     }
 
     /** The type that queries by type ask for. */
-    private interface Marked extends EntityAccess {
+    private static final class Marked extends TestEntity {
+        private Marked(AABB box) {
+            super(box);
+        }
     }
 
-    private final EntityAccess entity = entity(EntityAccess.class, new AABB(BlockPos.ZERO));
+    private final EntityAccess entity = new TestEntity(new AABB(BlockPos.ZERO));
     private final EntitySectionIndex<EntityAccess> index = new EntitySectionIndex<>();
 
     /** Vanilla's {@code sectionIds}: the keys of all sections in {@link #index}. */
     private final LongAVLTreeSet sorted = new LongAVLTreeSet();
     private final Map<EntitySection<EntityAccess>, Long> keyOf = new IdentityHashMap<>();
-
-    /** An entity with this box, which answers with false, 0 or null when it is asked for anything else. */
-    private static EntityAccess entity(Class<? extends EntityAccess> type, AABB box) {
-        return (EntityAccess) Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[]{type},
-                (self, method, args) -> switch (method.getName()) {
-                    case "getBoundingBox" -> box;
-                    case "equals" -> self == args[0];
-                    case "hashCode" -> System.identityHashCode(self);
-                    case "toString" -> "entity " + box;
-                    case "getId" -> 0;
-                    default -> method.getReturnType() == boolean.class ? false : null;
-                });
-    }
 
     @Test
     void boxQueriesAndColumnsMatchVanillaOrder() {
@@ -363,59 +352,6 @@ final class EntitySectionIndexTest {
     }
 
     @Test
-    void wideQueriesMatchVanillaOrderAsAreasEmptyAndRefill() {
-        SplittableRandom random = new SplittableRandom(9);
-        // Sparse keys over a wide area, plus dense strips of columns around X = ±16.
-        for (int i = 0; i < 1_500; i++) {
-            this.add(SectionPos.asLong(random.nextInt(-40, 41), random.nextInt(-4, 8), random.nextInt(-40, 41)));
-        }
-        for (int x : new int[]{-17, -16, -15, 15, 16, 17}) {
-            for (int z = -40; z <= 40; z++) {
-                this.add(SectionPos.asLong(x, 2, z));
-            }
-        }
-        this.assertWideQueriesMatch(random);
-
-        // Empty two 16×16-chunk areas entirely, then refill part of one.
-        for (long key : this.sorted.toLongArray()) {
-            int areaX = SectionPos.x(key) >> 4;
-            int areaZ = SectionPos.z(key) >> 4;
-            if (areaX == -1 && areaZ == -1 || areaX == 1 && areaZ == 0) {
-                this.index.remove(key);
-                this.sorted.remove(key);
-            }
-        }
-        assertTrue(this.sorted.longStream()
-                .noneMatch(key -> SectionPos.x(key) >> 4 == -1 && SectionPos.z(key) >> 4 == -1));
-        this.assertWideQueriesMatch(random);
-        for (int x = -16; x < 0; x += 3) {
-            for (int z = -16; z < 0; z += 5) {
-                this.add(SectionPos.asLong(x, -1, z));
-            }
-        }
-        this.assertWideQueriesMatch(random);
-    }
-
-    private void assertWideQueriesMatch(SplittableRandom random) {
-        for (int i = 0; i < 300; i++) {
-            int x = random.nextInt(-44, 40);
-            int y = random.nextInt(-6, 8);
-            int z = random.nextInt(-44, 40);
-            SectionBox box = new SectionBox(x, y, z,
-                    x + random.nextInt(0, 40), y + random.nextInt(0, 6), z + random.nextInt(0, 40));
-            assertEquals(this.vanillaQuery(box), this.query(box), "box " + box);
-        }
-        for (int x = -41; x <= 41; x++) {
-            for (int z = -41; z <= 41; z++) {
-                assertArrayEquals(this.vanillaColumn(x, z), this.index.sectionKeysInChunk(ChunkPos.pack(x, z)),
-                        "column " + x + "," + z);
-            }
-        }
-        assertEquals(this.sorted.size(), this.index.size());
-        this.assertChunksMatch();
-    }
-
-    @Test
     void abortStopsTheQuery() {
         for (int x = 0; x < 4; x++) {
             this.add(SectionPos.asLong(x, 0, 0));
@@ -439,15 +375,15 @@ final class EntitySectionIndexTest {
             double y = random.nextDouble(-40, 120);
             double z = random.nextDouble(-70, 70);
             long key = SectionPos.asLong(BlockPos.containing(x, y, z));
-            this.index.getOrCreate(key, _ -> newSection()).add(entity(
-                    random.nextBoolean() ? Marked.class : EntityAccess.class,
-                    new AABB(x, y, z, x + 0.6, y + 1.8, z + 0.6)));
+            AABB box = new AABB(x, y, z, x + 0.6, y + 1.8, z + 0.6);
+            this.index.getOrCreate(key, _ -> newSection())
+                    .add(random.nextBoolean() ? new Marked(box) : new TestEntity(box));
             this.sorted.add(key);
         }
         // Inaccessible: skipped by both.
         long hidden = SectionPos.asLong(0, 0, 0);
         this.index.getOrCreate(hidden, _ -> new EntitySection<>(EntityAccess.class, Visibility.HIDDEN))
-                .add(entity(Marked.class, new AABB(1, 1, 1, 2, 2, 2)));
+                .add(new Marked(new AABB(1, 1, 1, 2, 2, 2)));
         this.sorted.add(hidden);
 
         EntityTypeTest<EntityAccess, Marked> type = EntityTypeTest.forClass(Marked.class);

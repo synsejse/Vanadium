@@ -2,14 +2,15 @@ package com.synsenetwork.vanadium.entity;
 
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongSet;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.entity.EntityAccess;
 import net.minecraft.world.level.entity.EntitySection;
 import net.minecraft.world.level.entity.Visibility;
+import net.minecraft.world.phys.AABB;
 import org.junit.jupiter.api.Test;
 
-import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
@@ -35,13 +36,7 @@ final class ColumnScanTest {
     private final Map<EntityAccess, Integer> ids = new IdentityHashMap<>();
 
     private EntityAccess entity() {
-        EntityAccess entity = (EntityAccess) Proxy.newProxyInstance(EntityAccess.class.getClassLoader(),
-                new Class<?>[]{EntityAccess.class}, (self, method, args) -> switch (method.getName()) {
-                    case "hashCode" -> System.identityHashCode(self);
-                    case "equals" -> self == args[0];
-                    case "getId" -> 0;
-                    default -> method.getReturnType() == boolean.class ? false : null;
-                });
+        EntityAccess entity = new TestEntity(new AABB(BlockPos.ZERO));
         this.ids.put(entity, this.ids.size());
         return entity;
     }

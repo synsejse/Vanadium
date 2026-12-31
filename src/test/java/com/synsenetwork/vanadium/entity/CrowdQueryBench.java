@@ -2,13 +2,11 @@ package com.synsenetwork.vanadium.entity;
 
 import com.sun.management.ThreadMXBean;
 import com.synsenetwork.vanadium.live.Threads;
-import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
 import net.minecraft.util.AbortableIterationConsumer;
 import net.minecraft.util.Continuation;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.entity.EntityAccess;
-import net.minecraft.world.level.entity.EntityInLevelCallback;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
@@ -19,7 +17,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.SplittableRandom;
-import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.TimeUnit;
@@ -27,7 +24,6 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.LongAdder;
 import java.util.stream.LongStream;
-import java.util.stream.Stream;
 
 /**
  * Push-sized box queries (each entity's own box) in one entity section holding n mobs on flat ground: the full scan
@@ -86,94 +82,6 @@ public final class CrowdQueryBench {
         }
     }
 
-    /** A mob whose box writes follow {@code EntityMixin.vanadium$moveInCells}. */
-    private static final class Mob implements EntityAccess, CrowdAccess {
-        /** Written by the mob's owner and read by every query, without a lock, as an entity's is. */
-        private AABB box;
-        private volatile CrowdGrid.@Nullable Member<?> crowd;
-
-        private Mob(AABB box) {
-            this.box = box;
-        }
-
-        private void move(AABB next) {
-            CrowdGrid.Member<?> member = this.crowd;
-            if (member == null || !member.beginMove(next)) {
-                this.box = next;
-                return;
-            }
-
-            try {
-                this.box = next;
-            } finally {
-                member.endMove();
-            }
-        }
-
-        @Override
-        public CrowdGrid.@Nullable Member<?> vanadium$crowd() {
-            return this.crowd;
-        }
-
-        @Override
-        public void vanadium$setCrowd(CrowdGrid.@Nullable Member<?> member) {
-            this.crowd = member;
-        }
-
-        @Override
-        public AABB getBoundingBox() {
-            return this.box;
-        }
-
-        @Override
-        public int getId() {
-            return 0;
-        }
-
-        @Override
-        public UUID getUUID() {
-            return new UUID(0, 0);
-        }
-
-        @Override
-        public BlockPos blockPosition() {
-            return BlockPos.ZERO;
-        }
-
-        @Override
-        public void setLevelCallback(EntityInLevelCallback callback) {
-        }
-
-        @Override
-        public Stream<? extends EntityAccess> getSelfAndPassengers() {
-            return Stream.of(this);
-        }
-
-        @Override
-        public Stream<? extends EntityAccess> getPassengersAndSelf() {
-            return Stream.of(this);
-        }
-
-        @Override
-        public void setRemoved(Entity.RemovalReason reason) {
-        }
-
-        @Override
-        public boolean isRemoved() {
-            return false;
-        }
-
-        @Override
-        public boolean shouldBeSaved() {
-            return false;
-        }
-
-        @Override
-        public boolean isAlwaysTicking() {
-            return false;
-        }
-    }
-
     /** A section with its mobs. */
     private static final class Setup {
         /** Blocks y -64..-49; mobs stand at -60 as on a superflat world. */
@@ -183,21 +91,21 @@ public final class CrowdQueryBench {
 
         /** Null for {@link Layout#SCAN}. */
         private final @Nullable CrowdGrid<EntityAccess> grid;
-        private final List<Mob> mobs = new ArrayList<>();
+        private final List<TestEntity> mobs = new ArrayList<>();
 
         private Setup(int count, Layout layout) {
             this.grid = layout == Layout.CELLS ? new CrowdGrid<>(KEY, () -> 0) : null;
             for (int i = 0; i < count; i++) {
                 SplittableRandom random = new SplittableRandom(i);
-                this.mobs.add(new Mob(box(random.nextDouble(MIN_CENTER, MAX_CENTER),
+                this.mobs.add(new TestEntity(box(random.nextDouble(MIN_CENTER, MAX_CENTER),
                         random.nextDouble(MIN_CENTER, MAX_CENTER))));
             }
-            for (Mob mob : this.mobs) {
+            for (TestEntity mob : this.mobs) {
                 this.add(mob);
             }
         }
 
-        private void add(Mob mob) {
+        private void add(TestEntity mob) {
             if (this.grid == null) {
                 this.list.add(mob);
                 return;
@@ -218,8 +126,8 @@ public final class CrowdQueryBench {
         }
 
         /** The mobs that one of so many threads moves. */
-        private List<Mob> mobsOf(int thread, int threads) {
-            List<Mob> own = new ArrayList<>();
+        private List<TestEntity> mobsOf(int thread, int threads) {
+            List<TestEntity> own = new ArrayList<>();
             for (int i = thread; i < this.mobs.size(); i += threads) {
                 own.add(this.mobs.get(i));
             }
@@ -274,9 +182,9 @@ public final class CrowdQueryBench {
             int writer = i;
             writers.add(Thread.ofPlatform().daemon().start(() -> {
                 SplittableRandom random = new SplittableRandom(1000 + writer);
-                List<Mob> own = setup.mobsOf(writer, load.writers);
+                List<TestEntity> own = setup.mobsOf(writer, load.writers);
                 while (!stop.get()) {
-                    Mob mob = own.get(random.nextInt(own.size()));
+                    TestEntity mob = own.get(random.nextInt(own.size()));
                     mob.move(stepOf(mob, random));
                     moves.increment();
                 }
@@ -318,7 +226,7 @@ public final class CrowdQueryBench {
     }
 
     /** The box of a mob after a small step inside the section. */
-    private static AABB stepOf(Mob mob, SplittableRandom random) {
+    private static AABB stepOf(TestEntity mob, SplittableRandom random) {
         Vec3 center = mob.box.getCenter();
         double x = Math.clamp(center.x + random.nextDouble(-0.25, 0.25), MIN_CENTER, MAX_CENTER);
         double z = Math.clamp(center.z + random.nextDouble(-0.25, 0.25), MIN_CENTER, MAX_CENTER);
@@ -380,7 +288,7 @@ public final class CrowdQueryBench {
     /** So many ticks of one thread, which adds what it finds to its element of {@code found}. */
     private static Ticked tick(Setup setup, int thread, int busyNanos, int count, long[] found) {
         SplittableRandom random = new SplittableRandom(thread * 31 + count);
-        List<Mob> own = setup.mobsOf(thread, TICKING_THREADS);
+        List<TestEntity> own = setup.mobsOf(thread, TICKING_THREADS);
         AbortableIterationConsumer<EntityAccess> output = _ -> {
             found[thread]++;
             return Continuation.CONTINUE;
@@ -390,7 +298,7 @@ public final class CrowdQueryBench {
         long fallbacks = 0;
 
         for (int i = 0; i < count; i++) {
-            Mob mob = own.get(random.nextInt(own.size()));
+            TestEntity mob = own.get(random.nextInt(own.size()));
             AABB next = stepOf(mob, random);
             long start = System.nanoTime();
             mob.move(next);

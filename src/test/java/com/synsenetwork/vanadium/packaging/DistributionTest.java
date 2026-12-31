@@ -71,7 +71,8 @@ final class DistributionTest {
     void releaseContainsOnlyProductionCodeWithMatchingMetadata() throws IOException {
         try (ZipFile jar = release()) {
             List<String> names = jar.stream().map(ZipEntry::getName).toList();
-            for (String fixtures : List.of("integration", "featurebench", "live", "bench", "packaging")) {
+            for (String fixtures : List.of("integration", "featurebench", "mixedbench", "crowdbench", "coldexplosion",
+                    "live", "bench", "packaging")) {
                 assertTrue(names.stream().noneMatch(name -> name.startsWith(ROOT + fixtures + "/")),
                         "Test fixtures or their automatic server shutdown helper leaked into the release");
             }
