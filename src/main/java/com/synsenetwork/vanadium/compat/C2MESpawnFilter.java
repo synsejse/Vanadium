@@ -13,20 +13,20 @@ import java.util.function.Predicate;
  * @param entities all of them
  * @param predicate which of them count
  */
-public record C2MEFilter(Iterable<Entity> entities, Predicate<Entity> predicate) {
+public record C2MESpawnFilter(Iterable<Entity> entities, Predicate<Entity> predicate) {
     /** Null when the mod is absent or its class has changed: then its filter is an iterable like any other. */
     private static final @Nullable Field DELEGATE = find("delegate");
     private static final @Nullable Field PREDICATE = find("predicate");
 
     /** Null if {@code entities} is something else. */
     @SuppressWarnings("unchecked")
-    public static @Nullable C2MEFilter of(Iterable<Entity> entities) {
+    public static @Nullable C2MESpawnFilter of(Iterable<Entity> entities) {
         if (DELEGATE == null || PREDICATE == null || DELEGATE.getDeclaringClass() != entities.getClass()) {
             return null;
         }
 
         try {
-            return new C2MEFilter((Iterable<Entity>) DELEGATE.get(entities),
+            return new C2MESpawnFilter((Iterable<Entity>) DELEGATE.get(entities),
                     (Predicate<Entity>) PREDICATE.get(entities));
         } catch (IllegalAccessException e) {
             throw new IllegalStateException("C2ME's filter cannot be read", e);
@@ -36,7 +36,7 @@ public record C2MEFilter(Iterable<Entity> entities, Predicate<Entity> predicate)
     private static @Nullable Field find(String name) {
         try {
             Class<?> type = Class.forName("com.ishland.c2me.base.common.util.FilteringIterable", false,
-                    C2MEFilter.class.getClassLoader());
+                    C2MESpawnFilter.class.getClassLoader());
             Field field = type.getDeclaredField(name);
             field.setAccessible(true);
             return field;

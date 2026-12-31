@@ -2,7 +2,7 @@ package com.synsenetwork.vanadium.integration;
 
 import com.mojang.datafixers.util.Pair;
 import com.synsenetwork.vanadium.Vanadium;
-import com.synsenetwork.vanadium.compat.C2MEFilter;
+import com.synsenetwork.vanadium.compat.C2MESpawnFilter;
 import com.synsenetwork.vanadium.config.VanadiumConfig;
 import com.synsenetwork.vanadium.diagnostics.WaveWatchdog;
 import com.synsenetwork.vanadium.entity.EntityScan;
@@ -176,7 +176,7 @@ final class SpawnCountChecks {
 
         // The captured input is Lithium's sliceable section iteration inside C2ME's filter. The reference count went
         // through it, so each column's entity count (the next split's weights) is known.
-        C2MEFilter captured = simulated(ParallelSpawnCount.capture(CHUNK_COUNT, this.level, chunks, this.caps()));
+        C2MESpawnFilter captured = simulated(ParallelSpawnCount.capture(CHUNK_COUNT, this.level, chunks, this.caps()));
         check(captured.entities() instanceof EntityScan<?>, () -> "spawn count input "
                 + captured.entities().getClass().getName() + " is not the sliceable section iteration");
         long scanned = ((EntityScan<?>) captured.entities()).weight();
@@ -300,8 +300,9 @@ final class SpawnCountChecks {
     }
 
     /** C2ME's filter around the entities that count: only those in chunks that it simulates do. */
-    static C2MEFilter simulated(Iterable<Entity> captured) {
-        return Objects.requireNonNull(C2MEFilter.of(captured), () -> captured.getClass() + " is not C2ME's filter");
+    static C2MESpawnFilter simulated(Iterable<Entity> captured) {
+        return Objects.requireNonNull(C2MESpawnFilter.of(captured),
+                () -> captured.getClass() + " is not C2ME's filter");
     }
 
     private static void sameNearPlayers(NaturalSpawner.SpawnState expected, NaturalSpawner.SpawnState actual,

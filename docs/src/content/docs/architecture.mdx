@@ -24,7 +24,7 @@ tocHeading: 'Sections'
 | `io`                 | Player files, the user cache and maps, read and written in the background (`AsyncPlayerIo`, `MapFiles`).                                                                                                           |
 | `diagnostics`        | Tick profiles, JFR events, wave watchdog, crash-report section, benchmarks, summaries and result files.                                                                                                            |
 | `collections`        | Fastutil-compatible adapters over JDK/JCTools collections, and village storage by chunk column (`SectionColumns`).                                                                                                 |
-| `compat`             | What the mixins of Lithium's classes share, C2ME's filter for counted mobs (`C2MEFilter`), C2ME and Lithium mixin cancellation, and whether a mod's class overrides a vanilla method (`InheritedMethod`).          |
+| `compat`             | The lock around Lithium's movement tracking, C2ME's filter for counted mobs (`C2MESpawnFilter`), C2ME and Lithium mixin cancellation, and whether a mod's class overrides a vanilla method (`InheritedMethod`).    |
 | `commands`, `config` | Brigadier commands, TOML configuration, live options, serial-type rules and JVM properties.                                                                                                                        |
 | `mixin`              | Integration with vanilla, C2ME and Lithium, each mixin in its target class's official package (`mixin/server/level/ServerLevelMixin`); Lithium-class mixins in `mixin/compat/lithium`.                             |
 

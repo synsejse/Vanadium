@@ -2,7 +2,7 @@ package com.synsenetwork.vanadium.spawning;
 
 import com.google.common.collect.Iterables;
 import com.google.common.collect.Lists;
-import com.synsenetwork.vanadium.compat.C2MEFilter;
+import com.synsenetwork.vanadium.compat.C2MESpawnFilter;
 import com.synsenetwork.vanadium.entity.EntityScan;
 import com.synsenetwork.vanadium.tick.Stage;
 import com.synsenetwork.vanadium.tick.TickScheduler;
@@ -122,7 +122,7 @@ public final class ParallelSpawnCount {
     private static List<Iterable<Entity>> slice(Iterable<Entity> entities, int maxSlices) {
         // C2ME restricts counting to simulated chunks through an unsized filtering wrapper; unwrap it so the per-entity
         // chunk lookup runs inside the parallel slices instead of a serial copy.
-        C2MEFilter wrapper = C2MEFilter.of(entities);
+        C2MESpawnFilter wrapper = C2MESpawnFilter.of(entities);
         Iterable<Entity> source = wrapper == null ? entities : wrapper.entities();
         Predicate<Entity> filter = wrapper == null ? null : wrapper.predicate();
 
