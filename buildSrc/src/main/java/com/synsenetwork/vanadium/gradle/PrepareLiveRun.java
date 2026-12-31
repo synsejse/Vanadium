@@ -27,7 +27,7 @@ public final class PrepareLiveRun implements Action<Task> {
     private final Path fixture;
 
     /** Read only when the run starts (see {@link LiveLaunch}). */
-    private final Provider<LiveSettings> settings;
+    private final Provider<ServerSettings> settings;
 
     /**
      * @param run                a directory that doesn't exist yet
@@ -36,7 +36,7 @@ public final class PrepareLiveRun implements Action<Task> {
      * @param fixture            the jar of the test mod
      */
     public PrepareLiveRun(File run, boolean configurationCache, File eula, List<File> runtimeMods, File fixture,
-                          Provider<LiveSettings> settings) {
+                          Provider<ServerSettings> settings) {
         this.run = run.toPath();
         this.configurationCache = configurationCache;
         this.eula = eula.toPath();
@@ -70,7 +70,7 @@ public final class PrepareLiveRun implements Action<Task> {
             throw new IllegalStateException("Refusing to reuse a live-test world: " + this.run);
         }
 
-        LiveSettings settings = this.settings.get();
+        ServerSettings settings = this.settings.get();
         Path mods = Files.createDirectories(this.run.resolve("mods"));
         Path config = Files.createDirectories(this.run.resolve("config"));
         for (File mod : this.runtimeMods) {

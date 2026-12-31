@@ -31,7 +31,7 @@ final class FeatureBenchSettings {
         }
 
         // Cases run for minutes without ticking the server.
-        LiveSettings live = LiveSettings.small(Map.of("max-tick-time", "-1"));
-        return new FixtureSettings(20, FixtureSettings.jvmArgs("2g"), live, outputs);
+        ServerSettings server = ServerSettings.small(Map.of("max-tick-time", "-1"));
+        return new FixtureSettings(20, FixtureSettings.jvmArgs("2g"), server, outputs);
     }
 }

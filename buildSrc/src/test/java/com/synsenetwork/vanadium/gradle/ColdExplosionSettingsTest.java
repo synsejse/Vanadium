@@ -18,16 +18,16 @@ final class ColdExplosionSettingsTest {
     void defaultsDescribeAnEnabledRunWithoutClassLogging() {
         FixtureSettings settings = settings(Map.of());
         assertEquals(List.of("-Xms2g", "-Xmx2g", "-XX:+UseZGC"), settings.jvmArgs());
-        assertEquals(Map.of("enabled", "true", "workers", "0", "isolation", "2"), settings.liveSettings().vanadium());
+        assertEquals(Map.of("enabled", "true", "workers", "0", "isolation", "2"), settings.serverSettings().vanadium());
         assertFalse(settings.outputs().containsKey("class-load.log"));
-        assertEquals("false", settings(Map.of("cold.mode", "serial")).liveSettings().vanadium().get("enabled"));
+        assertEquals("false", settings(Map.of("cold.mode", "serial")).serverSettings().vanadium().get("enabled"));
     }
 
     @Test
     void armsStartAlikeAndDifferInTheWarmupBlastRow() {
         FixtureSettings sham = settings(Map.of("cold.blasts", "4"));
         FixtureSettings warmup = settings(Map.of("cold.blasts", "4", "cold.arm", "warmup"));
-        assertEquals(sham.liveSettings(), warmup.liveSettings());
+        assertEquals(sham.serverSettings(), warmup.serverSettings());
         assertEquals(sham.jvmArgs(), warmup.jvmArgs());
         assertEquals(5L, sham.outputs().get("cold-explosion/blasts.csv"));
         assertEquals(6L, warmup.outputs().get("cold-explosion/blasts.csv"));

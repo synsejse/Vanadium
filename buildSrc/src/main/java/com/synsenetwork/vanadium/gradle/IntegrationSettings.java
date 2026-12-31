@@ -15,11 +15,11 @@ final class IntegrationSettings {
         properties.flag("live.sprint", true);
 
         // Lets the clients of the login checks in.
-        LiveSettings live =
-                LiveSettings.small(Map.of("online-mode", "false", "white-list", "false", "max-players", "5"));
+        ServerSettings server =
+                ServerSettings.small(Map.of("online-mode", "false", "white-list", "false", "max-players", "5"));
         // The journey checks have a portal that leads nowhere and a player without a place to respawn.
         List<String> expectedErrors = List.of("cannot leave through the portal at",
                 "Failed to handle packet net.minecraft.network.protocol.game.ServerboundClientCommandPacket");
-        return new FixtureSettings(5, FixtureSettings.jvmArgs("2g"), live, Map.of(), expectedErrors);
+        return new FixtureSettings(5, FixtureSettings.jvmArgs("2g"), server, Map.of(), expectedErrors);
     }
 }

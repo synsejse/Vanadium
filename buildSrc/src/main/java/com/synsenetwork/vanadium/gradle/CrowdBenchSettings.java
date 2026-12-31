@@ -47,10 +47,10 @@ final class CrowdBenchSettings {
 
         // Joining takes up to two minutes.
         long timeoutMinutes = 8 + (warmupTicks + (long) windowTicks * windows) / SLOWEST_TICKS_PER_MINUTE;
-        return new FixtureSettings(timeoutMinutes, jvmArgs, liveSettings(properties, players), outputs);
+        return new FixtureSettings(timeoutMinutes, jvmArgs, serverSettings(properties, players), outputs);
     }
 
-    private static LiveSettings liveSettings(StrictProperties properties, int players) {
+    private static ServerSettings serverSettings(StrictProperties properties, int players) {
         Map<String, String> server = new LinkedHashMap<>();
         // Offline mode, so the bots can log in; everything after authentication is the normal protocol.
         server.put("online-mode", "false");
@@ -71,6 +71,6 @@ final class CrowdBenchSettings {
         vanadium.put("enabled", String.valueOf(properties.flag("crowd.enabled", true)));
         vanadium.put("workers", String.valueOf(properties.integer("crowd.workers", 0, 0, 1_024)));
         vanadium.putAll(properties.assignments("crowd.options"));
-        return new LiveSettings(server, vanadium, null);
+        return new ServerSettings(server, vanadium, null);
     }
 }

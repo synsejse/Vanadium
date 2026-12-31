@@ -16,15 +16,15 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
-final class PrepareRuntimeModTest {
+final class DownloadRuntimeModTest {
     @TempDir
     private Path directory;
 
     /** A task that downloads these bytes. */
-    private PrepareRuntimeMod task(byte... expected) throws Exception {
+    private DownloadRuntimeMod task(byte... expected) throws Exception {
         Path source = Files.write(this.directory.resolve("source.jar"), expected);
         Project project = ProjectBuilder.builder().withProjectDir(this.directory.toFile()).build();
-        PrepareRuntimeMod task = project.getTasks().register("prepareRuntimeMod", PrepareRuntimeMod.class).get();
+        DownloadRuntimeMod task = project.getTasks().register("downloadRuntimeMod", DownloadRuntimeMod.class).get();
         task.getDownloadUrl().set(source.toUri().toString());
         task.getSha512().set(HexFormat.of().formatHex(MessageDigest.getInstance("SHA-512").digest(expected)));
         task.getDestination().set(this.directory.resolve("mods/runtime.jar").toFile());
@@ -34,7 +34,7 @@ final class PrepareRuntimeModTest {
     @Test
     void onlyPublishesAVerifiedDownload() throws Exception {
         byte[] bytes = {1, 2, 3};
-        PrepareRuntimeMod task = this.task(bytes);
+        DownloadRuntimeMod task = this.task(bytes);
         task.prepare();
         assertArrayEquals(bytes, Files.readAllBytes(this.directory.resolve("mods/runtime.jar")));
         // A verified cached artifact does not need the download source.
@@ -44,7 +44,7 @@ final class PrepareRuntimeModTest {
 
     @Test
     void failedDownloadLeavesNoArtifactOrTemporaryFile() throws Exception {
-        PrepareRuntimeMod task = this.task((byte) 1, (byte) 2, (byte) 3);
+        DownloadRuntimeMod task = this.task((byte) 1, (byte) 2, (byte) 3);
         task.getSha512().set("wrong");
         assertThrows(IllegalStateException.class, task::prepare);
         assertFalse(Files.exists(this.directory.resolve("mods/runtime.jar")));
@@ -55,7 +55,7 @@ final class PrepareRuntimeModTest {
 
     @Test
     void tamperedCachedJarIsRejectedWithoutOverwritingIt() throws Exception {
-        PrepareRuntimeMod task = this.task((byte) 1, (byte) 2, (byte) 3);
+        DownloadRuntimeMod task = this.task((byte) 1, (byte) 2, (byte) 3);
         Path target = this.directory.resolve("mods/runtime.jar");
         Files.createDirectories(target.getParent());
         Files.write(target, new byte[]{9});

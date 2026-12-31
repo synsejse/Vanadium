@@ -52,10 +52,10 @@ final class MixedBenchSettings {
 
         // Setup and readiness take minutes.
         long timeoutMinutes = 15 + ticks / SLOWEST_TICKS_PER_MINUTE;
-        return new FixtureSettings(timeoutMinutes, jvmArgs, liveSettings(properties, players), outputs);
+        return new FixtureSettings(timeoutMinutes, jvmArgs, serverSettings(properties, players), outputs);
     }
 
-    private static LiveSettings liveSettings(StrictProperties properties, int players) {
+    private static ServerSettings serverSettings(StrictProperties properties, int players) {
         Map<String, String> server = new LinkedHashMap<>();
         server.put("level-type", "minecraft:normal");
         server.put("difficulty", "normal");
@@ -83,6 +83,6 @@ final class MixedBenchSettings {
         if (!parallelSpawning) {
             vanadium.put("parallelSpawning", "false");
         }
-        return new LiveSettings(server, vanadium, properties.optionalInteger("mixed.c2me", 1, 1_024));
+        return new ServerSettings(server, vanadium, properties.optionalInteger("mixed.c2me", 1, 1_024));
     }
 }

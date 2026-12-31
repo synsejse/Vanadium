@@ -96,7 +96,7 @@ final class LiveLaunchTest {
     private static LiveLaunch finished(String mode, boolean jfr, Map<String, Long> outputs,
                                        List<String> expectedErrors) {
         return new LiveLaunch(mode, jfr, Map.of(),
-                new FixtureSettings(10, List.of(), LiveSettings.small(Map.of()), outputs, expectedErrors));
+                new FixtureSettings(10, List.of(), ServerSettings.small(Map.of()), outputs, expectedErrors));
     }
 
     private Path runDirectory(String... children) throws IOException {
@@ -179,7 +179,7 @@ final class LiveLaunchTest {
         Path eula = Files.writeString(this.directory.resolve("eula.txt"), "eula=true\n");
         Path jar = Files.writeString(this.directory.resolve("fixture.jar"), "jar");
         return new PrepareLiveRun(run.toFile(), false, eula.toFile(), List.of(), jar.toFile(),
-                project.provider(() -> launch(fixture, properties).settings().liveSettings()));
+                project.provider(() -> launch(fixture, properties).settings().serverSettings()));
     }
 
     @Test

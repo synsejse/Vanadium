@@ -23,7 +23,7 @@ import java.util.HexFormat;
 
 /** Downloads a pinned release jar if it isn't there yet, and verifies it. */
 @UntrackedTask(because = "Every build verifies the jar anew, whoever has changed it meanwhile")
-public abstract class PrepareRuntimeMod extends DefaultTask {
+public abstract class DownloadRuntimeMod extends DefaultTask {
     private static final int TIMEOUT_MILLIS = 60_000;
 
     @Input

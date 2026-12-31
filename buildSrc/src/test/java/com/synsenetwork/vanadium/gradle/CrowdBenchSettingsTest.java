@@ -21,18 +21,18 @@ final class CrowdBenchSettingsTest {
         assertEquals(8L + (600 + 2 * 400) / 300, settings.timeoutMinutes());
         assertEquals(3L, settings.outputs().get("crowd-bench/windows.csv"));
 
-        LiveSettings live = settings.liveSettings();
-        assertEquals("false", live.serverProperties().get("online-mode"));
+        ServerSettings server = settings.serverSettings();
+        assertEquals("false", server.serverProperties().get("online-mode"));
         // Those who join during the stutters find room.
-        assertEquals("80", live.serverProperties().get("max-players"));
-        assertEquals(Map.of("enabled", "true", "workers", "0"), live.vanadium());
-        assertNull(live.c2meParallelism());
+        assertEquals("80", server.serverProperties().get("max-players"));
+        assertEquals(Map.of("enabled", "true", "workers", "0"), server.vanadium());
+        assertNull(server.c2meParallelism());
     }
 
     @Test
     void optionsOfOneArmReachTheConfiguration() {
         assertEquals(Map.of("enabled", "true", "workers", "0", "carryOver", "false", "idleWorkers", "\"hot\""),
-                settings(Map.of("crowd.options", "carryOver=false, idleWorkers=\"hot\"")).liveSettings().vanadium());
+                settings(Map.of("crowd.options", "carryOver=false, idleWorkers=\"hot\"")).serverSettings().vanadium());
     }
 
     /** The arms alternate in blocks of four windows, so that a drift during the run hits both alike. */

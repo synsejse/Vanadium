@@ -40,10 +40,10 @@ final class ColdExplosionSettings {
             outputs.put("class-load.log", 1L);
             outputs.put("cold-explosion/blast-classes.csv", 1L);
         }
-        return new FixtureSettings(10, jvmArgs, liveSettings(properties), outputs);
+        return new FixtureSettings(10, jvmArgs, serverSettings(properties), outputs);
     }
 
-    private static LiveSettings liveSettings(StrictProperties properties) {
+    private static ServerSettings serverSettings(StrictProperties properties) {
         Map<String, String> server = Map.of("difficulty", "normal", "view-distance", "8", "simulation-distance", "6");
 
         // Serial runs have the same blasts off the parallel entity wave; structural mixins stay.
@@ -52,6 +52,6 @@ final class ColdExplosionSettings {
         vanadium.put("enabled", String.valueOf(mode.equals("enabled")));
         vanadium.put("workers", String.valueOf(properties.integer("cold.workers", 0, 0, 1_024)));
         vanadium.put("isolation", "2");
-        return new LiveSettings(server, vanadium, null);
+        return new ServerSettings(server, vanadium, null);
     }
 }

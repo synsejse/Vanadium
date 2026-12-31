@@ -22,29 +22,30 @@ final class MixedBenchSettingsTest {
         assertEquals(List.of("-Xms4g", "-Xmx4g", "-XX:+UseZGC"), settings.jvmArgs());
         assertEquals(15L + 7600 / 600, settings.timeoutMinutes());
 
-        LiveSettings live = settings.liveSettings();
-        assertEquals("minecraft:normal", live.serverProperties().get("level-type"));
-        assertEquals("8", live.serverProperties().get("max-players"));
+        ServerSettings server = settings.serverSettings();
+        assertEquals("minecraft:normal", server.serverProperties().get("level-type"));
+        assertEquals("8", server.serverProperties().get("max-players"));
         // Without parallelSpawning, as in the runs that earlier results are from.
-        assertEquals(Map.of("enabled", "true", "workers", "0", "isolation", "2"), live.vanadium());
-        assertNull(live.c2meParallelism());
+        assertEquals(Map.of("enabled", "true", "workers", "0", "isolation", "2"), server.vanadium());
+        assertNull(server.c2meParallelism());
     }
 
     @Test
     void serialModeDisablesVanadiumAndKeepsEveryOtherSetting() {
         Map<String, String> properties = new HashMap<>(Map.of("mixed.workers", "24", "mixed.c2me", "8"));
-        LiveSettings enabled = settings(properties).liveSettings();
+        ServerSettings enabled = settings(properties).serverSettings();
         properties.put("mixed.mode", "serial");
 
         Map<String, String> vanadium = new HashMap<>(enabled.vanadium());
         vanadium.put("enabled", "false");
-        assertEquals(new LiveSettings(enabled.serverProperties(), vanadium, 8), settings(properties).liveSettings());
+        assertEquals(new ServerSettings(enabled.serverProperties(), vanadium, 8),
+                settings(properties).serverSettings());
     }
 
     @Test
     void serialSpawningNeedsAnEnabledRun() {
         assertEquals("false", settings(Map.of("mixed.parallelSpawning", "false"))
-                .liveSettings().vanadium().get("parallelSpawning"));
+                .serverSettings().vanadium().get("parallelSpawning"));
         assertThrows(IllegalArgumentException.class,
                 () -> settings(Map.of("mixed.mode", "serial", "mixed.parallelSpawning", "false")));
     }

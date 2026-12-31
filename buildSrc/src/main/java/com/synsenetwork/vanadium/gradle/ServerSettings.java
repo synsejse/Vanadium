@@ -13,14 +13,14 @@ import java.util.Map;
  * @param vanadium         the whole {@code vanadium.toml}
  * @param c2meParallelism  null leaves C2ME on its own default
  */
-public record LiveSettings(Map<String, String> serverProperties, Map<String, String> vanadium,
+public record ServerSettings(Map<String, String> serverProperties, Map<String, String> vanadium,
                            @Nullable Integer c2meParallelism) implements Serializable {
 
     /** For the fixtures that don't measure a whole server: four workers for Vanadium and for C2ME. */
-    static LiveSettings small(Map<String, String> serverProperties) {
+    static ServerSettings small(Map<String, String> serverProperties) {
         Map<String, String> vanadium = new LinkedHashMap<>();
         vanadium.put("workers", "4");
         vanadium.put("isolation", "2");
-        return new LiveSettings(serverProperties, vanadium, 4);
+        return new ServerSettings(serverProperties, vanadium, 4);
     }
 }
