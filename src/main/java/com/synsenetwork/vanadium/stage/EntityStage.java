@@ -121,7 +121,7 @@ public final class EntityStage implements PersistentTickTasks.TickList<Entity> {
 
         TickProfile profile = this.scheduler.profile();
         if (profile != null) {
-            this.tasks.recordLastWave(profile, Stage.ENTITY);
+            this.tasks.recordGroups(profile, Stage.ENTITY);
             profile.recordCarriedOver(Stage.ENTITY, this.tasks.waited() - waited);
         }
     }

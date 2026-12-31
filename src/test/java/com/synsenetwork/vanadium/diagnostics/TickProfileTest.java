@@ -25,7 +25,7 @@ final class TickProfileTest {
 
     /** The fields of a stage that has no wave to measure. */
     private static final List<String> COMMON_FIELDS = List.of("execution", "regionExecution", "callerTailWaitMs",
-            "waves", "regions", "tasks", "carriedOver", "maxTasksPerRegion");
+            "waves", "regions", "tasks", "carriedOver");
 
     @Test
     void timeSharesHandleEmptyCaptures() {
@@ -47,21 +47,19 @@ final class TickProfileTest {
     void stageFieldsKeepTheirNamesAndOrder() {
         TickProfile profile = new TickProfile();
         profile.recordStage(Stage.ENTITY, 1_000);
-        profile.recordFlatWave(Stage.ENTITY, 40);
+        profile.recordWave(Stage.ENTITY, 0, 40);
         profile.recordWaveCapacity(Stage.ENTITY, 1_000, 4);
-        profile.recordFlatGroups(Stage.ENTITY, 8, 400, 100, 2);
-        profile.recordFlatGroups(Stage.ENTITY, 6, 600, 0, 1);
+        profile.recordGroups(Stage.ENTITY, 8, 400);
+        profile.recordGroups(Stage.ENTITY, 6, 600);
         profile.recordStage(Stage.CHUNK, 2_000);
         profile.recordRegions(Stage.CHUNK, new long[]{500, 700}, 2);
         profile.recordWaveCapacity(Stage.CHUNK, 2_000, 2);
         JsonObject stages = profile.toJson().getAsJsonObject("stages");
         JsonObject entity = stages.getAsJsonObject("ENTITY");
-        assertEquals(commonFieldsAnd("utilization", "avgParticipants", "groups", "longestGroup", "longestGroupStart",
-                "groupsRunningAtTailStart"), List.copyOf(entity.keySet()));
+        assertEquals(commonFieldsAnd("utilization", "avgParticipants", "groups", "longestGroup"),
+                List.copyOf(entity.keySet()));
         assertEquals(14, entity.get("groups").getAsInt());
-        assertEquals(1.5, entity.get("groupsRunningAtTailStart").getAsDouble());
         assertEquals(0.0006, entity.getAsJsonObject("longestGroup").get("p99Ms").getAsDouble(), 1e-12);
-        assertEquals(0.0001, entity.getAsJsonObject("longestGroupStart").get("p99Ms").getAsDouble(), 1e-12);
         JsonObject chunk = stages.getAsJsonObject("CHUNK");
         assertEquals(commonFieldsAnd("utilization", "avgParticipants"), List.copyOf(chunk.keySet()));
         assertEquals(0.3, chunk.get("utilization").getAsDouble(), 1e-12);
@@ -111,7 +109,6 @@ final class TickProfileTest {
             assertEquals(3, blockEntities.get("tasks").getAsInt());
             assertEquals(2, blockEntities.get("regions").getAsInt());
             assertEquals(1, blockEntities.get("waves").getAsInt());
-            assertEquals(2, blockEntities.get("maxTasksPerRegion").getAsInt());
             assertEquals(2, blockEntities.getAsJsonObject("regionExecution").get("count").getAsInt());
 
             JsonObject flat = json.getAsJsonObject("stages").getAsJsonObject("ENTITY");

@@ -2,14 +2,12 @@ package com.synsenetwork.vanadium.stage;
 
 import com.google.gson.JsonObject;
 import com.synsenetwork.vanadium.diagnostics.TickProfile;
-import com.synsenetwork.vanadium.live.Threads;
 import com.synsenetwork.vanadium.tick.Stage;
 import com.synsenetwork.vanadium.tick.WaveHomes;
 import com.synsenetwork.vanadium.tick.WorkerPool;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -277,7 +275,7 @@ final class PersistentTickTasksTest {
         /** What a profile says about the last wave. */
         private JsonObject profileOfLastWave() {
             TickProfile profile = new TickProfile();
-            this.tasks.recordLastWave(profile, Stage.ENTITY);
+            this.tasks.recordGroups(profile, Stage.ENTITY);
             return profile.toJson().getAsJsonObject("stages").getAsJsonObject("ENTITY");
         }
     }
@@ -590,7 +588,7 @@ final class PersistentTickTasksTest {
     }
 
     @Test
-    void theLastWaveShapeIsProfiled() {
+    void theLastWavesGroupsAreProfiled() {
         Fixture fixture = new Fixture();
         for (int id = 0; id < 12; id++) {
             fixture.add(id == 3 ? new Item(id, "slow", 50_000) : new Item(id, "fast", 1_000));
@@ -601,10 +599,6 @@ final class PersistentTickTasksTest {
         JsonObject entity = fixture.profileOfLastWave();
         assertEquals(fixture.groups.size(), entity.get("groups").getAsInt());
         assertEquals(0.05, entity.getAsJsonObject("longestGroup").get("p99Ms").getAsDouble(), 1e-9);
-        // The fixture runs every group on the dispatching thread, so none is left when it finishes.
-        assertEquals(0.0, entity.get("groupsRunningAtTailStart").getAsDouble());
-        // The slow kind runs first, so its member starts with the wave.
-        assertEquals(0.0, entity.getAsJsonObject("longestGroupStart").get("p99Ms").getAsDouble());
     }
 
     @Test
@@ -656,47 +650,6 @@ final class PersistentTickTasksTest {
         // The costliest member is not known alone: its group's 2,800 ns over ten members.
         assertLearned(fixture, "c", 118, 280);
         assertEquals(2_800.0, fixture.tasks.longestNanos());
-    }
-
-    @Test
-    void theLongestGroupStartIsMeasuredFromTheWaveStart() {
-        Fixture fixture = new Fixture();
-        // One kind, its costliest member last: the longest group starts after the two before it.
-        Item serial = new Item(9, "a", 70_000);
-        serial.fixed = true;
-        fixture.addAll(List.of(new Item(0, "a", 1_000), new Item(1, "a", 1_000), new Item(2, "a", 5_000), serial));
-        fixture.tick(4);
-        JsonObject entity = fixture.profileOfLastWave();
-        assertEquals(List.of(List.of(0), List.of(1), List.of(2)), fixture.groups);
-        assertEquals(3, entity.get("groups").getAsInt());
-        assertEquals(0.005, entity.getAsJsonObject("longestGroup").get("p99Ms").getAsDouble(), 1e-12);
-        // Serial members ran first and are not part of the wave's time.
-        assertEquals(0.002, entity.getAsJsonObject("longestGroupStart").get("p99Ms").getAsDouble(), 1e-12);
-    }
-
-    @Test
-    void groupsStillRunningWhenTheCallerRunsOutAreCountedAtTheTail() {
-        Fixture fixture = new Fixture();
-        fixture.addAll(items(4));
-        fixture.tick();
-        assertEquals(0.0, runningAtTheTail(fixture, 4));
-        assertEquals(1.0, runningAtTheTail(fixture, 3));
-        assertEquals(3.0, runningAtTheTail(fixture, 1));
-        // A caller that ran no group waited from the wave's start: every group was still to finish.
-        assertEquals(4.0, runningAtTheTail(fixture, 0));
-    }
-
-    /** What the profile counts of a wave of four groups, of which the caller runs so many. */
-    private static double runningAtTheTail(Fixture fixture, int onCaller) {
-        fixture.dispatch((_, _) -> 4, fixture::spend, (groups, _, _, _) -> {
-            assertEquals(4, groups.size());
-            // The caller runs the first groups; another thread runs the rest after it, so they end after the
-            // caller's last.
-            groups.subList(0, onCaller).forEach(Runnable::run);
-            Threads.runTogether(1, Duration.ofSeconds(10),
-                    _ -> groups.subList(onCaller, groups.size()).forEach(Runnable::run));
-        });
-        return fixture.profileOfLastWave().get("groupsRunningAtTailStart").getAsDouble();
     }
 
     @Test

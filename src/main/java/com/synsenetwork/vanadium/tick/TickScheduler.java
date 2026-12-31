@@ -260,7 +260,7 @@ public final class TickScheduler {
         this.currentStage = stage;
         TickProfile recording = this.profile;
         if (recording != null) {
-            recording.recordFlatWave(stage, units);
+            recording.recordWave(stage, 0, units);
         }
 
         long start = System.nanoTime();
@@ -293,7 +293,7 @@ public final class TickScheduler {
         Stage stage = grid.stage();
         List<Region> regions = grid.plan(this.pool.workerCount() + 1, this.isolation);
         if (recording != null) {
-            recording.recordWave(stage, regions);
+            recording.recordWave(stage, regions.size(), grid.taskCount());
         }
         int participants = this.participants(
                 Math.min(regions.size(), Math.max(1, grid.maxConcurrency())), grid.estimatedNanos());

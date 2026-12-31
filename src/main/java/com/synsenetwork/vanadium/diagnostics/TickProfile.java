@@ -1,13 +1,11 @@
 package com.synsenetwork.vanadium.diagnostics;
 
 import com.google.gson.JsonObject;
-import com.synsenetwork.vanadium.tick.Region;
 import com.synsenetwork.vanadium.tick.Stage;
 
 import java.util.Arrays;
 import java.util.EnumMap;
 import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Map;
 
 /**
@@ -68,7 +66,9 @@ public final class TickProfile {
     private static final class StageStats {
         private final Samples durations = new Samples();
         private final Samples regionDurations = new Samples();
-        private final FlatGroupStats flatGroups = new FlatGroupStats();
+
+        /** The longest group of each wave whose tasks were claimed in {@link #groups}; only entities have any. */
+        private final Samples longestGroups = new Samples();
 
         /** How long the server thread waited at the end of its waves for the other threads. */
         private long waitNanos;
@@ -81,7 +81,7 @@ public final class TickProfile {
         private long regions;
         private long tasks;
         private long carriedOver;
-        private int maxTasksPerRegion;
+        private long groups;
 
         /** The waves whose threads were counted, and those threads together. */
         private long participantWaves;
@@ -96,39 +96,17 @@ public final class TickProfile {
             json.addProperty("regions", this.regions);
             json.addProperty("tasks", this.tasks);
             json.addProperty("carriedOver", this.carriedOver);
-            json.addProperty("maxTasksPerRegion", this.maxTasksPerRegion);
             if (this.capacityNanos > 0) {
                 json.addProperty("utilization", Math.min(1.0, (double) this.busyNanos / this.capacityNanos));
             }
             if (this.participantWaves > 0) {
                 json.addProperty("avgParticipants", (double) this.participants / this.participantWaves);
             }
-            this.flatGroups.addTo(json);
-            return json;
-        }
-    }
-
-    /** {@link #recordFlatGroups} per stage; only flat waves with groups (entities) have any. */
-    private static final class FlatGroupStats {
-        /** One sample per wave. */
-        private final Samples longestGroups = new Samples();
-        private final Samples longestGroupStarts = new Samples();
-
-        private long groups;
-
-        /** Those that other threads still ran when the caller's tail wait began. */
-        private long groupsRunningAtTail;
-
-        private void addTo(JsonObject stage) {
-            if (this.longestGroups.count == 0) {
-                return;
+            if (this.groups > 0) {
+                json.addProperty("groups", this.groups);
+                json.add("longestGroup", this.longestGroups.toJson());
             }
-
-            stage.addProperty("groups", this.groups);
-            stage.add("longestGroup", this.longestGroups.toJson());
-            stage.add("longestGroupStart", this.longestGroupStarts.toJson());
-            stage.addProperty("groupsRunningAtTailStart",
-                    (double) this.groupsRunningAtTail / this.longestGroups.count);
+            return json;
         }
     }
 
@@ -164,18 +142,12 @@ public final class TickProfile {
         this.stages.get(stage).durations.add(nanos);
     }
 
-    public void recordWave(Stage stage, List<Region> regions) {
-        if (regions.isEmpty()) {
-            return;
-        }
-
+    /** One wave; a flat one has no {@code regions} (0). */
+    public void recordWave(Stage stage, int regions, int tasks) {
         StageStats stats = this.stages.get(stage);
         stats.waves++;
-        stats.regions += regions.size();
-        for (Region region : regions) {
-            stats.tasks += region.taskCount();
-            stats.maxTasksPerRegion = Math.max(stats.maxTasksPerRegion, region.taskCount());
-        }
+        stats.regions += regions;
+        stats.tasks += tasks;
     }
 
     /** The first {@code count} of {@code durations} are how long a wave's regions took. */
@@ -187,25 +159,11 @@ public final class TickProfile {
         }
     }
 
-    /** A wave with no regions: every task ran on its own. */
-    public void recordFlatWave(Stage stage, int tasks) {
+    /** The groups that a flat wave's tasks were claimed in, and the longest one's time: no wave ends before it. */
+    public void recordGroups(Stage stage, int groups, long longestNanos) {
         StageStats stats = this.stages.get(stage);
-        stats.waves++;
-        stats.tasks += tasks;
-    }
-
-    /**
-     * The groups a flat wave's tasks were claimed in: how many, the longest one's time and how long after the wave's
-     * start it started, and how many had not finished when the dispatching thread ran out of groups to claim (it
-     * waited for those). Report data only ({@code PersistentTickTasks.recordLastWave}); nothing reads it back.
-     */
-    public void recordFlatGroups(Stage stage, int groups, long longestNanos, long longestStartNanos,
-                                 int runningAtTail) {
-        FlatGroupStats stats = this.stages.get(stage).flatGroups;
         stats.groups += groups;
         stats.longestGroups.add(longestNanos);
-        stats.longestGroupStarts.add(longestStartNanos);
-        stats.groupsRunningAtTail += runningAtTail;
     }
 
     /** What the threads of a flat wave spent on its tasks, together. */

@@ -41,8 +41,7 @@ import java.util.function.LongSupplier;
  * docs/src/content/docs/architecture.mdx ("Flat entity wave") explains why.
  *
  * <p>Each {@link #dispatch} runs in three steps: assembly ({@link #plan}: order and groups, from the learned costs),
- * the wave, and learning ({@link #learn}: kind costs and {@link #longestNanos}, from the groups' times). Profile-only
- * accounting ({@link #recordLastWave}) reads the same times afterwards and feeds nothing back.
+ * the wave, and learning ({@link #learn}: kind costs and {@link #longestNanos}, from the groups' times).
  *
  * <p>A dispatch may have a deadline. Members that {@link TickList#canWait} and whose turn comes after it do not tick;
  * the next dispatch begins with them, so under a lasting overload all of them tick equally often.
@@ -204,7 +203,7 @@ public final class PersistentTickTasks<E> {
      * One claim of the wave: members {@code start} until {@code end} of {@link #order}, all of one kind. Runs every
      * member even when one throws (as the pool does for separate tasks) and rethrows the first failure afterwards.
      * Begun after the deadline, it runs only the members that cannot wait. Its time is the wave's only measurement
-     * ({@link #timed}); the groups themselves are only read during a wave.
+     * ({@link #groupNanos}); the groups themselves are only read during a wave.
      */
     private final class Group implements Runnable {
         /** Its place in {@link #wave}. */
@@ -238,7 +237,8 @@ public final class PersistentTickTasks<E> {
                     }
                 }
             }
-            PersistentTickTasks.this.timed(this.index, began, PersistentTickTasks.this.clock.getAsLong(), waiting);
+            PersistentTickTasks.this.groupNanos[this.index] = PersistentTickTasks.this.clock.getAsLong() - began;
+            PersistentTickTasks.this.groupWaiting[this.index] = waiting;
 
             if (failure != null) {
                 Throwables.throwIfUnchecked(failure);
@@ -293,19 +293,13 @@ public final class PersistentTickTasks<E> {
     private int homeCount;
     private final WaveHomes homes = new WaveHomes(1);
 
-    // Measurement (timed): dense arrays by group index, which the server thread reads after the wave without touching
-    // group objects.
+    // Measurement: dense arrays by group index. Whichever thread runs a group writes its time and who waits, and the
+    // server thread reads them after the wave's barrier without touching group objects.
 
     private int[] groupMembers = new int[INITIAL_GROUPS];
-
-    /** Each group's time: the input of {@link #learn}, and the profile's. */
     private long[] groupNanos = new long[INITIAL_GROUPS];
 
-    /** Profile only ({@link #recordLastWave}): when each group began and ended. */
-    private long[] groupBegins = new long[INITIAL_GROUPS];
-    private long[] groupEnds = new long[INITIAL_GROUPS];
-
-    /** How many members of each group did not tick; the times of a group with any say nothing about its kind. */
+    /** How many members of each group did not tick; the time of a group with any says nothing about its kind. */
     private int[] groupWaiting = new int[INITIAL_GROUPS];
 
     /**
@@ -313,13 +307,6 @@ public final class PersistentTickTasks<E> {
      * recurring soon stops limiting the wave's participants. 0 until measured.
      */
     private double longestNanos;
-
-    /** Profile only ({@link #recordLastWave}): the dispatching thread and when its wave started. */
-    private @Nullable Thread caller;
-    private long waveStarted;
-
-    /** Profile only: the end of the last group the dispatching thread ran; written only by that thread. */
-    private long callerDone;
 
     /** The running dispatch's, in the clock's time. */
     private long deadline = NO_DEADLINE;
@@ -382,27 +369,20 @@ public final class PersistentTickTasks<E> {
         this.plan(participants, deadline == NO_DEADLINE ? Double.MAX_VALUE : Math.max(LEAST_NANOS, deadline - now));
 
         this.deadline = deadline;
-        try {
-            if (deadline == NO_DEADLINE) {
-                this.runSerial(NO_DEADLINE);
-            } else {
-                long half = (deadline - now) / 2;
-                this.runSerial(now + half);
-                this.deadline = Math.max(deadline, this.clock.getAsLong() + half);
-            }
-
-            List<Group> groups = this.inTurn();
-            this.caller = Thread.currentThread();
-            this.waveStarted = this.clock.getAsLong();
-            this.callerDone = this.waveStarted;
-            this.list.runWave(groups, this.waveSize, participants,
-                    this.homeCount > 0 && !groups.isEmpty() ? this.homes : null);
-
-            this.learn();
-            this.noteWaiting(groups);
-        } finally {
-            this.caller = null;
+        if (deadline == NO_DEADLINE) {
+            this.runSerial(NO_DEADLINE);
+        } else {
+            long half = (deadline - now) / 2;
+            this.runSerial(now + half);
+            this.deadline = Math.max(deadline, this.clock.getAsLong() + half);
         }
+
+        List<Group> groups = this.inTurn();
+        this.list.runWave(groups, this.waveSize, participants,
+                this.homeCount > 0 && !groups.isEmpty() ? this.homes : null);
+
+        this.learn();
+        this.noteWaiting(groups);
     }
 
     /** Drops all state, for a tick that visits the tick list directly. */
@@ -750,8 +730,6 @@ public final class PersistentTickTasks<E> {
             int capacity = Math.max(count, this.groupMembers.length + this.groupMembers.length / 2);
             this.groupMembers = Arrays.copyOf(this.groupMembers, capacity);
             this.groupNanos = new long[capacity];
-            this.groupBegins = new long[capacity];
-            this.groupEnds = new long[capacity];
             this.groupWaiting = new int[capacity];
         }
     }
@@ -790,21 +768,6 @@ public final class PersistentTickTasks<E> {
         this.turn.addAll(this.wave);
         Collections.rotate(this.turn, -first);
         return this.turn;
-    }
-
-    /**
-     * A group's measurement, on the thread that ran it: its time, how many members did not tick, and for the profile
-     * only, when it began and ended and, on the dispatching thread, how far that thread got. The wave's barrier
-     * publishes them to {@link #learn}.
-     */
-    private void timed(int index, long began, long ended, int waiting) {
-        this.groupNanos[index] = ended - began;
-        this.groupWaiting[index] = waiting;
-        this.groupBegins[index] = began;
-        this.groupEnds[index] = ended;
-        if (Thread.currentThread() == this.caller && ended > this.callerDone) {
-            this.callerDone = ended;
-        }
     }
 
     /**
@@ -883,25 +846,11 @@ public final class PersistentTickTasks<E> {
         return previous == 0 ? sample : previous + (sample - previous) * weight;
     }
 
-    /**
-     * Profile-only accounting of the last wave: its groups, the longest one and when it started after the wave did, and
-     * how many were still running when the dispatching thread finished its last group (the start of its tail wait).
-     * Reads the measurement and changes nothing. Server thread, after dispatch.
-     */
-    void recordLastWave(TickProfile profile, Stage stage) {
-        if (this.wave.isEmpty()) {
-            return;
+    /** The last dispatch's groups and the longest one's time. */
+    void recordGroups(TickProfile profile, Stage stage) {
+        if (!this.wave.isEmpty()) {
+            profile.recordGroups(stage, this.wave.size(), this.groupNanos[this.longestGroup()]);
         }
-
-        int longest = this.longestGroup();
-        int running = 0;
-        for (int group = 0; group < this.wave.size(); group++) {
-            if (this.groupEnds[group] > this.callerDone) {
-                running++;
-            }
-        }
-        profile.recordFlatGroups(stage, this.wave.size(), this.groupNanos[longest],
-                this.groupBegins[longest] - this.waveStarted, running);
     }
 
     private void clear() {
