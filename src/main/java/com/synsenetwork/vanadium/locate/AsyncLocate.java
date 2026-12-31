@@ -5,10 +5,8 @@ import com.synsenetwork.vanadium.tick.Attempt;
 
 import java.util.Locale;
 import java.util.concurrent.Callable;
-import java.util.concurrent.CancellationException;
 import java.util.concurrent.Executor;
 import java.util.concurrent.LinkedBlockingQueue;
-import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -40,9 +38,6 @@ public final class AsyncLocate {
     private final BooleanSupplier hasServerStopped;
     private final ThreadPoolExecutor pool;
     private final AtomicInteger threads = new AtomicInteger();
-
-    /** Searches that wait for a thread or run. */
-    private final AtomicInteger inFlight = new AtomicInteger();
     private volatile boolean stopped;
 
     /**
@@ -56,7 +51,8 @@ public final class AsyncLocate {
         this.hasServerStopped = hasServerStopped;
         this.pool = new ThreadPoolExecutor(size, size, KEEP_ALIVE_SECONDS, TimeUnit.SECONDS,
                 new LinkedBlockingQueue<>(),
-                task -> new SearchThread(task, "Vanadium-Async-" + this.threads.incrementAndGet()));
+                task -> new SearchThread(task, "Vanadium-Async-" + this.threads.incrementAndGet()),
+                new ThreadPoolExecutor.DiscardPolicy());
         this.pool.allowCoreThreadTimeOut(true);
     }
 
@@ -70,11 +66,6 @@ public final class AsyncLocate {
         return this.stopped || this.hasServerStopped.getAsBoolean();
     }
 
-    /** How many searches wait for a thread or run, for live checks. */
-    public int inFlight() {
-        return this.inFlight.get();
-    }
-
     /**
      * Runs {@code search} in the background and {@code arrive} with what it returned on the server thread. Nothing
      * comes of it if the server stops meanwhile, and one that fails is logged.
@@ -82,23 +73,32 @@ public final class AsyncLocate {
      * @param label what is searched, for the log
      */
     public <T> void locate(String label, Callable<T> search, Consumer<T> arrive) {
-        this.inFlight.incrementAndGet();
-        boolean submitted = this.submit(this::isStopped, () -> {
+        this.pool.execute(() -> {
+            if (this.isStopped()) {
+                return;
+            }
+
             long start = System.nanoTime();
-            T found = search.call();
+            T found;
+            try {
+                found = search.call();
+            } catch (Throwable failure) {
+                // One that is interrupted, or finds that the server stops, may throw anything.
+                if (!this.isStopped()) {
+                    Vanadium.LOGGER.warn("Async locate ({}) failed", label, failure);
+                }
+                return;
+            }
+
             Vanadium.LOGGER.info("Async locate ({}) took {} ms on {}", label,
                     String.format(Locale.ROOT, "%.1f", (System.nanoTime() - start) / 1e6),
                     Thread.currentThread().getName());
-            return found;
-        }, found -> this.serverThread.execute(() -> {
-            if (!this.isStopped()) {
-                arrive.accept(found);
-            }
-        }), failure -> Vanadium.LOGGER.warn("Async locate ({}) failed", label, failure),
-        this.inFlight::decrementAndGet);
-        if (!submitted) {
-            this.inFlight.decrementAndGet();
-        }
+            this.serverThread.execute(() -> {
+                if (!this.isStopped()) {
+                    arrive.accept(found);
+                }
+            });
+        });
     }
 
     /**
@@ -118,47 +118,6 @@ public final class AsyncLocate {
             }
         } catch (InterruptedException _) {
             Thread.currentThread().interrupt();
-        }
-        this.inFlight.set(0);
-    }
-
-    /**
-     * Runs {@code work} on one of the threads and passes on what it returned or threw, but neither once
-     * {@code isCancelled}. {@code last} runs in any case. Returns false if it is too late to begin. Apart from
-     * {@link #locate} so that this can be tested without a server.
-     */
-    <T> boolean submit(BooleanSupplier isCancelled, Callable<T> work, Consumer<T> onResult, Consumer<Throwable> onError,
-                       Runnable last) {
-        if (isCancelled.getAsBoolean()) {
-            return false;
-        }
-
-        try {
-            this.pool.execute(() -> {
-                try {
-                    if (isCancelled.getAsBoolean()) {
-                        return;
-                    }
-
-                    T result = work.call();
-                    if (!isCancelled.getAsBoolean() && !Thread.currentThread().isInterrupted()) {
-                        onResult.accept(result);
-                    }
-                } catch (CancellationException _) {
-                    // The server is stopping.
-                } catch (InterruptedException _) {
-                    Thread.currentThread().interrupt();
-                } catch (Throwable failure) {
-                    if (!isCancelled.getAsBoolean()) {
-                        onError.accept(failure);
-                    }
-                } finally {
-                    last.run();
-                }
-            });
-            return true;
-        } catch (RejectedExecutionException _) {
-            return false;
         }
     }
 }

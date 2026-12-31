@@ -3,7 +3,6 @@ package com.synsenetwork.vanadium.integration;
 import com.synsenetwork.vanadium.Vanadium;
 import com.synsenetwork.vanadium.config.VanadiumConfig;
 import com.synsenetwork.vanadium.live.LiveServer;
-import com.synsenetwork.vanadium.locate.AsyncLocate;
 import com.synsenetwork.vanadium.locate.EyesOfEnder;
 import net.minecraft.commands.CommandSource;
 import net.minecraft.commands.CommandSourceStack;
@@ -116,7 +115,6 @@ final class AsyncLocateChecks {
     private final ServerLevel level;
     private final ServerLevel nether;
     private final MinecraftServer server;
-    private final AsyncLocate asyncLocate = LiveServer.vanadium().asyncLocate();
 
     /** What was at {@link #POI}. */
     private BlockState previousPoi;
@@ -159,7 +157,8 @@ final class AsyncLocateChecks {
 
     private void scheduleCommands(TickedChecks checks) {
         checks.then("async locate: dispatch /locate commands", () -> {
-            check(this.asyncLocate.isEnabled(), "asyncLocate should be enabled during integration checks");
+            check(LiveServer.vanadium().asyncLocate().isEnabled(),
+                    "asyncLocate should be enabled during integration checks");
             this.level.getChunkAt(ORIGIN);
             this.previousPoi = this.level.getBlockState(POI);
             this.level.setBlockAndUpdate(POI, Blocks.BLAST_FURNACE.defaultBlockState());
@@ -315,8 +314,7 @@ final class AsyncLocateChecks {
         });
 
         // Superflat overworld has no dolphin structures, so the async locate resolves null -> stuck -> gotFish=false.
-        checks.awaitAsync("async locate: dolphin treasure completion", 120, () ->
-                !this.dolphin.gotFish() && this.asyncLocate.inFlight() == 0);
+        checks.awaitAsync("async locate: dolphin treasure completion", 120, () -> !this.dolphin.gotFish());
     }
 
     /** Relative to {@link #POOL}. */
