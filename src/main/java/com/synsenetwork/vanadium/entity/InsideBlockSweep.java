@@ -1,5 +1,6 @@
 package com.synsenetwork.vanadium.entity;
 
+import com.synsenetwork.vanadium.compat.InheritedMethod;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongSet;
 import net.minecraft.CrashReport;
@@ -51,6 +52,9 @@ final class InsideBlockSweep {
     /** So many visited blocks have room for good; what more of them take is given back. */
     private static final int VISITED_CAPACITY = 96;
 
+    private static final InheritedMethod DEFAULT_BOX =
+            new InheritedMethod(Entity.class, "makeBoundingBox", Vec3.class);
+
     private static final ThreadLocal<InsideBlockSweep> LOCAL = ThreadLocal.withInitial(InsideBlockSweep::new);
 
     /** Keeps the fields below off the cache line of whatever lies before this, which may be another thread's. */
@@ -67,7 +71,7 @@ final class InsideBlockSweep {
     private InsideBlockEffectApplier.@Nullable StepBasedCollector collector;
     private @Nullable LongSet touched;
 
-    /** Whether the entity's class leaves {@code makeBoundingBox(Vec3)} as {@code Entity} has it. */
+    /** Whether its box follows from its dimensions alone. */
     private boolean defaultBox;
 
     /** The level's. The blocks of a debug level are in no section. */
@@ -133,13 +137,12 @@ final class InsideBlockSweep {
         this.inUse = false;
     }
 
-    void begin(Entity entity, InsideBlockEffectApplier.StepBasedCollector collector, LongSet touched,
-               boolean defaultBox) {
+    void begin(Entity entity, InsideBlockEffectApplier.StepBasedCollector collector, LongSet touched) {
         this.entity = entity;
         this.level = entity.level();
         this.collector = collector;
         this.touched = touched;
-        this.defaultBox = defaultBox;
+        this.defaultBox = DEFAULT_BOX.get(entity.getClass());
         this.hasSections = !this.level.isDebug();
         this.bottomY = this.level.getMinY();
         this.topY = this.level.getMaxY();

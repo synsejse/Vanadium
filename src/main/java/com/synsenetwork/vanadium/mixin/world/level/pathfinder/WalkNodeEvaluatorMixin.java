@@ -3,6 +3,7 @@ package com.synsenetwork.vanadium.mixin.world.level.pathfinder;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.synsenetwork.vanadium.Vanadium;
+import com.synsenetwork.vanadium.compat.InheritedMethod;
 import com.synsenetwork.vanadium.navigation.PathTypeTable;
 import com.synsenetwork.vanadium.navigation.PathfindingFastPath;
 import net.minecraft.core.BlockPos;
@@ -46,19 +47,9 @@ public abstract class WalkNodeEvaluatorMixin extends NodeEvaluator {
     @Unique
     private static final long VANADIUM$UNPASSABLE_RAIL = 1L << PathType.UNPASSABLE_RAIL.ordinal();
 
-    /** Whether an evaluator's class leaves {@code getPathTypeWithinMobBB} as it is. */
     @Unique
-    private static final ClassValue<Boolean> VANADIUM$IS_COVERED = new ClassValue<>() {
-        @Override
-        protected Boolean computeValue(Class<?> type) {
-            try {
-                return type.getMethod("getPathTypeWithinMobBB", PathfindingContext.class, int.class, int.class,
-                        int.class).getDeclaringClass() == WalkNodeEvaluator.class;
-            } catch (NoSuchMethodException e) {
-                throw new IllegalStateException(type + " is no WalkNodeEvaluator", e);
-            }
-        }
-    };
+    private static final InheritedMethod VANADIUM$IS_COVERED = new InheritedMethod(WalkNodeEvaluator.class,
+            "getPathTypeWithinMobBB", PathfindingContext.class, int.class, int.class, int.class);
 
     /** Null unless this is a fast search. */
     @Unique

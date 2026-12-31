@@ -109,6 +109,8 @@ Paths below are relative to `com/synsenetwork/vanadium/` under `src/main/java/`.
   matches mixins by name.
 - `compat/C2ME.java`: MixinSquared cancellation of two C2ME thread-detection mixins; `compat/C2MEFilter.java`: its
   filter around the entities that count for spawning.
+- `compat/InheritedMethod.java`: whether a class, such as a mod's, leaves the vanilla method as it is that a fast path
+  answers for.
 - `compat/LithiumCompat.java` (what the mixins of Lithium's classes share), `compat/Lithium.java` (MixinSquared
   canceller), `mixin/compat/lithium/` (mixins of Lithium classes): Lithium support (required,
   compiled against the pinned jar); `lithium:options` in `fabric.mod.json` disables the Lithium options whose

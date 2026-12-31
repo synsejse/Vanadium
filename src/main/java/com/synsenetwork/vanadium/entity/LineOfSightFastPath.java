@@ -1,5 +1,6 @@
 package com.synsenetwork.vanadium.entity;
 
+import com.synsenetwork.vanadium.compat.InheritedMethod;
 import net.minecraft.core.BlockPos;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
@@ -37,21 +38,13 @@ public final class LineOfSightFastPath {
     /** {@code BlockGetter.traverseBlocks} begins and ends this share of the ray beyond its ends. */
     private static final double OVERSHOOT = -1.0E-7;
 
-    /** Whether a class of levels clips rays with {@code BlockGetter}'s own method. */
-    private static final ClassValue<Boolean> DEFAULT_CLIP = new ClassValue<>() {
-        @Override
-        protected Boolean computeValue(Class<?> type) {
-            try {
-                return type.getMethod("clip", ClipContext.class).getDeclaringClass() == BlockGetter.class;
-            } catch (NoSuchMethodException e) {
-                throw new IllegalStateException(type + " is no BlockGetter", e);
-            }
-        }
-    };
+    private static final InheritedMethod DEFAULT_CLIP =
+            new InheritedMethod(BlockGetter.class, "clip", ClipContext.class);
 
     private LineOfSightFastPath() {
     }
 
+    /** Whether {@code level} clips rays with {@code BlockGetter}'s own method. */
     public static boolean usesDefaultClip(Level level) {
         return DEFAULT_CLIP.get(level.getClass());
     }

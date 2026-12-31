@@ -18,16 +18,13 @@ public final class InsideBlockFastPath {
     private InsideBlockFastPath() {
     }
 
-    /**
-     * @param visitedBlocks the entity's own set, empty before and after
-     * @param defaultBox    whether the entity's class leaves {@code makeBoundingBox(Vec3)} as {@code Entity} has it
-     */
+    /** @param visitedBlocks the entity's own set, empty before and after */
     public static void checkInsideBlocks(Entity entity, List<Entity.Movement> movements,
-                                         InsideBlockEffectApplier.StepBasedCollector collector, LongSet visitedBlocks,
-                                         boolean defaultBox) {
+                                         InsideBlockEffectApplier.StepBasedCollector collector,
+                                         LongSet visitedBlocks) {
         InsideBlockSweep sweep = InsideBlockSweep.borrow();
         try {
-            sweep.begin(entity, collector, visitedBlocks, defaultBox);
+            sweep.begin(entity, collector, visitedBlocks);
             int count = movements.size();
             for (int i = 0; i < count; i++) {
                 sweep.check(movements.get(i));
