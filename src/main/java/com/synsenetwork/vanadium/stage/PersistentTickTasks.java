@@ -586,7 +586,7 @@ public final class PersistentTickTasks<E> {
      */
     private void plan(int participants, double available) {
         if (this.isOutOfOrder()) {
-            this.reorder();
+            this.orderWave();
         }
         if (this.waveSize == 0) {
             this.wave.clear();
@@ -610,20 +610,6 @@ public final class PersistentTickTasks<E> {
             }
         }
         return false;
-    }
-
-    /** Copies the kinds' segments of {@link #order} into their new order, without visiting members. */
-    private void reorder() {
-        @Nullable Task<E>[] reordered = newTasks(this.order.length);
-        this.ranked.sort(BY_LONGEST);
-        int start = 0;
-        for (Kind kind : this.ranked) {
-            System.arraycopy(this.order, kind.start, reordered, start, kind.count);
-            kind.start = start;
-            start += kind.count;
-        }
-        this.order = reordered;
-        this.planned = false;
     }
 
     /**

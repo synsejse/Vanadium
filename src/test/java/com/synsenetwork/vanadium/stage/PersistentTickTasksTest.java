@@ -492,7 +492,7 @@ final class PersistentTickTasksTest {
     }
 
     @Test
-    void aKindThatBecomesCostlierMovesAheadWithoutVisitingMembers() {
+    void aKindThatBecomesCostlierMovesAhead() {
         Fixture fixture = new Fixture();
         List<Item> first = items(0, 20, "first", 2_000);
         List<Item> second = items(20, 20, "second", 1_000);
