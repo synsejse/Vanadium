@@ -13,11 +13,11 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
- * Gives the block and sky light storages a section map whose {@code clone} shares structure, so publishing the
- * visible snapshot ({@code LayerLightSectionStorage.swapSectionMap}) does not copy every section. Both
- * {@code copy()} overrides build their snapshot from {@code map.clone()}, which already returns the shared map;
- * only the storages' initial empty maps are replaced. Sky light's {@code topSections} is still cloned in full: it
- * holds one entry per column and was under 1% of the snapshot allocation.
+ * Gives the block and sky light storages a section map whose {@code clone} shares structure, so publishing the visible
+ * snapshot ({@code LayerLightSectionStorage.swapSectionMap}) does not copy every section. Both {@code copy()} overrides
+ * build their snapshot from {@code map.clone()}, which already returns the shared map; only the storages' initial empty
+ * maps are replaced, and none that a mod has filled. Sky light's {@code topSections} is still cloned in full: it holds
+ * one entry per column and was under 1% of the snapshot allocation.
  */
 @Mixin(DataLayerStorageMap.class)
 public abstract class DataLayerStorageMapMixin {
@@ -28,7 +28,7 @@ public abstract class DataLayerStorageMapMixin {
 
     @Inject(method = "<init>", at = @At("RETURN"))
     private void vanadium$installSharedSnapshots(CallbackInfo ci) {
-        if (!(this.map instanceof CopyOnWriteLongObjectOpenHashMap)) {
+        if (!(this.map instanceof CopyOnWriteLongObjectOpenHashMap) && this.map.isEmpty()) {
             this.map = new CopyOnWriteLongObjectOpenHashMap<>();
         }
     }
