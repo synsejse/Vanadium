@@ -24,16 +24,20 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 public abstract class ExplosionObserver {
     @Inject(method = "explode", at = @At("HEAD"))
     private void coldExplosion$begin(Entity source, DamageSource damageSource, ExplosionDamageCalculator calculator,
-                                     double x, double y, double z, float radius, boolean fire, Level.ExplosionInteraction interaction,
-                                     ParticleOptions small, ParticleOptions large, WeightedList<ExplosionParticleInfo> blockParticles,
+                                     double x, double y, double z, float radius, boolean fire,
+                                     Level.ExplosionInteraction interaction,
+                                     ParticleOptions small, ParticleOptions large,
+                                     WeightedList<ExplosionParticleInfo> blockParticles,
                                      Holder<SoundEvent> sound, CallbackInfo ci) {
         ExplosionLog.begin();
     }
 
     @Inject(method = "explode", at = @At("RETURN"))
     private void coldExplosion$end(Entity source, DamageSource damageSource, ExplosionDamageCalculator calculator,
-                                   double x, double y, double z, float radius, boolean fire, Level.ExplosionInteraction interaction,
-                                   ParticleOptions small, ParticleOptions large, WeightedList<ExplosionParticleInfo> blockParticles,
+                                   double x, double y, double z, float radius, boolean fire,
+                                   Level.ExplosionInteraction interaction,
+                                   ParticleOptions small, ParticleOptions large,
+                                   WeightedList<ExplosionParticleInfo> blockParticles,
                                    Holder<SoundEvent> sound, CallbackInfo ci) {
         ExplosionLog.end((ServerLevel) (Object) this, source);
     }
