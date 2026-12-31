@@ -97,7 +97,7 @@ Paths below are relative to `com/synsenetwork/vanadium/` under `src/main/java/`.
   share none (`SyncAllMixin`, `RandValueMixin`). Class names stay as they are.
   - Stage hooks: `server/MinecraftServerMixin` (the frame, and the time between ticks), `server/level/`
     (`ServerLevelMixin`, `ServerChunkCacheMixin`, `SimulationChunkTrackerMixin`), `world/level/LevelMixin`,
-    `world/level/entity/EntityTickListMixin`, `world/entity/EntityTickRuleMixin`, `world/ticks/LevelTicksMixin`.
+    `world/level/entity/EntityTickListMixin`, `world/ticks/LevelTicksMixin`.
   - Synchronization: `SyncAllMixin` (its targets get synchronized methods from the plugin) and
     `RandValueMixin` at the root; the rest (`Interactions` scopes, locks, concurrent collection
     replacements) sits with its vanilla target.

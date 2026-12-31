@@ -16,22 +16,21 @@ import java.util.List;
 import java.util.Map;
 import java.util.Queue;
 import java.util.concurrent.ConcurrentLinkedQueue;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 import java.util.function.LongSupplier;
 
 /**
  * One persistent task per member of a tick list, kept across ticks, so that dispatching an unchanged list costs nothing
- * per member. The list ({@link TickList}) reports membership changes ({@link #changed}) and possible serial-rule
- * changes ({@link #reclassify}) from any thread; they take effect at the next {@link #dispatch}, which runs on the
- * server thread between waves. That matches vanilla's iteration over a snapshot: a member added during a tick first
- * ticks next tick, and one removed during a tick may still be visited by it (vanilla's body returns early for removed
- * entities).
+ * per member. The list ({@link TickList}) reports membership changes ({@link #changed}) from any thread; they take
+ * effect at the next {@link #dispatch}, which runs on the server thread between waves. That matches vanilla's iteration
+ * over a snapshot: a member added during a tick first ticks next tick, and one removed during a tick may still be
+ * visited by it (vanilla's body returns early for removed entities).
  *
- * <p>Classification is cached per task: the fixed part ({@link TickList#fixedSerial}) is recomputed when the
- * {@code rulesKey} passed to {@link #dispatch} changes; the changing part ({@link TickList#changingSerial}) for members
- * reported through {@link #reclassify} and their owners up the {@link TickList#owner} chain, and at every dispatch for
- * members that are serial only through it, so they return to the wave once it no longer holds.
+ * <p>Whether a member is serial is kept with its task. What it is itself ({@link TickList#fixedSerial}) is asked again
+ * when the {@code rulesKey} passed to {@link #dispatch} changes. What it carries ({@link TickList#carriesSerial}) is
+ * asked at every dispatch, but only where the answer can be yes: of whatever carries a serial member, up the
+ * {@link TickList#owner} chain, and of members that were serial for that alone, which return to the wave once they no
+ * longer are.
  *
  * <p>The wave is ordered by expected cost: kinds ({@link TickList#kind}) run costliest member first
  * ({@link Kind#longestNanos}), each in member order, cut into {@link Group}s of about equal expected cost, about
@@ -48,8 +47,7 @@ import java.util.function.LongSupplier;
  * <p>A dispatch may have a deadline. Members that {@link TickList#canWait} and whose turn comes after it do not tick;
  * the next dispatch begins with them, so under a lasting overload all of them tick equally often.
  *
- * <p>Not thread-safe apart from {@link #changed} and {@link #reclassify}; {@link #dispatch} and {@link #stop} belong to
- * the server thread.
+ * <p>Not thread-safe apart from {@link #changed}; {@link #dispatch} and {@link #stop} belong to the server thread.
  */
 public final class PersistentTickTasks<E> {
     /** A {@link #dispatch} without a deadline: every member ticks. */
@@ -57,10 +55,6 @@ public final class PersistentTickTasks<E> {
 
     private static final int INITIAL_CAPACITY = 256;
     private static final int INITIAL_GROUPS = 64;
-    private static final int MAX_OWNER_DEPTH = 64;
-
-    /** Queued reports beyond which a full rescan is cheaper, and an idle list never grows without bound. */
-    private static final int MAX_PENDING = 1 << 16;
 
     /** The time {@link #plan} cuts groups for at least, however late a dispatch begins. */
     private static final double LEAST_NANOS = 1_000_000;
@@ -106,10 +100,10 @@ public final class PersistentTickTasks<E> {
         /** Serial for reasons that change only with {@link #dispatch}'s rules key. */
         boolean fixedSerial(E item);
 
-        /** Serial for reasons that change only after a {@link #reclassify} report for the item or one it owns. */
-        boolean changingSerial(E item);
+        /** Serial because something that it carries is. */
+        boolean carriesSerial(E item);
 
-        /** The member whose classification depends on this one's (a vehicle), or null. */
+        /** What carries the item (its vehicle), or null. */
         @Nullable E owner(E item);
 
         /**
@@ -259,12 +253,8 @@ public final class PersistentTickTasks<E> {
     private final LongSupplier clock;
 
     private final Queue<E> changes = new ConcurrentLinkedQueue<>();
-    private final Queue<E> reclassifications = new ConcurrentLinkedQueue<>();
 
-    /** Reports in both queues. */
-    private final AtomicInteger pending = new AtomicInteger();
-
-    /** Hooks queue nothing until the first dispatch and after {@link #stop} or an overflow; dispatch then rescans. */
+    /** Nothing is queued before the first dispatch, nor after {@link #stop}; the next dispatch then rescans. */
     private volatile boolean tracking;
 
     private final Int2ObjectOpenHashMap<Task<E>> byId = new Int2ObjectOpenHashMap<>();
@@ -367,23 +357,8 @@ public final class PersistentTickTasks<E> {
 
     /** Membership of {@code item} may have changed. Any thread. */
     public void changed(E item) {
-        this.report(this.changes, item);
-    }
-
-    /** The serial rule of {@code item} or of an owner may have changed. Any thread. */
-    public void reclassify(E item) {
-        this.report(this.reclassifications, item);
-    }
-
-    private void report(Queue<E> queue, E item) {
-        if (!this.tracking) {
-            return;
-        }
-
-        queue.add(item);
-        if (this.pending.incrementAndGet() > MAX_PENDING) {
-            // The next dispatch rescans, and drops the backlog.
-            this.tracking = false;
+        if (this.tracking) {
+            this.changes.add(item);
         }
     }
 
@@ -437,7 +412,7 @@ public final class PersistentTickTasks<E> {
         }
     }
 
-    /** Drops all state: for the disabled path, where the tick list is iterated directly. */
+    /** Drops all state, for a tick that visits the tick list directly. */
     void stop() {
         if (this.tracking || this.size > 0) {
             this.tracking = false;
@@ -445,7 +420,7 @@ public final class PersistentTickTasks<E> {
         }
     }
 
-    /** Applies what was reported and the rules, and rebuilds the lists if that changed them. */
+    /** Applies the reported changes and the rules, and rebuilds the lists if that changed them. */
     private void update(Object rulesKey) {
         if (!this.tracking) {
             // Tracking first, so a change during the scan is queued and applied after it.
@@ -455,7 +430,6 @@ public final class PersistentTickTasks<E> {
         }
 
         for (E item = this.changes.poll(); item != null; item = this.changes.poll()) {
-            this.pending.decrementAndGet();
             this.sync(item);
         }
 
@@ -470,12 +444,14 @@ public final class PersistentTickTasks<E> {
             }
         }
 
-        for (E item = this.reclassifications.poll(); item != null; item = this.reclassifications.poll()) {
-            this.pending.decrementAndGet();
-            this.classifyWithOwners(item);
-        }
         for (Task<E> task : this.serialTasks) {
-            if (!task.fixed && task.slot >= 0) {
+            if (task.slot < 0) {
+                continue;
+            }
+
+            if (task.fixed) {
+                this.classifyOwners(task.item);
+            } else {
                 this.classify(task);
             }
         }
@@ -512,7 +488,7 @@ public final class PersistentTickTasks<E> {
     private void add(E item, int id) {
         Task<E> task = new Task<>(item, this.kinds.computeIfAbsent(this.list.kind(item), _ -> new Kind()));
         task.fixed = this.list.fixedSerial(item);
-        task.serial = task.fixed || this.list.changingSerial(item);
+        task.serial = task.fixed || this.list.carriesSerial(item);
         if (this.size == this.all.length) {
             this.all = Arrays.copyOf(this.all, this.size * 2);
         }
@@ -520,6 +496,10 @@ public final class PersistentTickTasks<E> {
         this.all[this.size++] = task;
         this.byId.put(id, task);
         this.rebuild = true;
+
+        if (task.fixed) {
+            this.classifyOwners(item);
+        }
     }
 
     private void remove(Task<E> task) {
@@ -530,21 +510,19 @@ public final class PersistentTickTasks<E> {
     }
 
     private void classify(Task<E> task) {
-        boolean serial = task.fixed || this.list.changingSerial(task.item);
+        boolean serial = task.fixed || this.list.carriesSerial(task.item);
         if (serial != task.serial) {
             task.serial = serial;
             this.rebuild = true;
         }
     }
 
-    private void classifyWithOwners(E item) {
-        E current = item;
-        for (int depth = 0; current != null && depth < MAX_OWNER_DEPTH; depth++) {
-            Task<E> task = this.byId.get(this.list.id(current));
-            if (task != null && task.item == current) {
+    private void classifyOwners(E item) {
+        for (E owner = this.list.owner(item); owner != null; owner = this.list.owner(owner)) {
+            Task<E> task = this.byId.get(this.list.id(owner));
+            if (task != null && task.item == owner) {
                 this.classify(task);
             }
-            current = this.list.owner(current);
         }
     }
 
@@ -935,8 +913,6 @@ public final class PersistentTickTasks<E> {
 
     private void clear() {
         this.changes.clear();
-        this.reclassifications.clear();
-        this.pending.set(0);
         this.byId.clear();
         Arrays.fill(this.all, 0, this.size, null);
         this.size = 0;

@@ -56,7 +56,6 @@ final class PersistentTickTasksTest {
         /** How long a tick of it takes, in nanoseconds. */
         private long cost;
         private boolean fixed;
-        private boolean changing;
         private boolean urgent;
         private @Nullable Item owner;
         private final List<Item> passengers = new ArrayList<>();
@@ -70,6 +69,16 @@ final class PersistentTickTasksTest {
             this.kind = kind;
             this.cost = cost;
         }
+
+        private void ride(Item vehicle) {
+            this.owner = vehicle;
+            vehicle.passengers.add(this);
+        }
+
+        private void dismount() {
+            this.owner.passengers.remove(this);
+            this.owner = null;
+        }
     }
 
     /** A tick list whose membership is a concurrent set, like vanilla's map after Vanadium's replacement. */
@@ -81,7 +90,7 @@ final class PersistentTickTasksTest {
         private final PersistentTickTasks<Item> tasks = new PersistentTickTasks<>(this, this.clock::get);
         private Object rulesKey = new Object();
         private int fixedChecks;
-        private int changingChecks;
+        private int passengerChecks;
 
         /** What the next dispatch's {@link #participants} returns; set by {@link #dispatch}. */
         private ParticipantChoice choice;
@@ -115,9 +124,9 @@ final class PersistentTickTasksTest {
         }
 
         @Override
-        public boolean changingSerial(Item item) {
-            this.changingChecks++;
-            return item.changing || item.passengers.stream().anyMatch(rider -> rider.fixed || rider.changing);
+        public boolean carriesSerial(Item item) {
+            this.passengerChecks++;
+            return item.passengers.stream().anyMatch(rider -> rider.fixed || this.carriesSerial(rider));
         }
 
         @Override
@@ -329,20 +338,20 @@ final class PersistentTickTasksTest {
         fixture.addAll(items(1000));
         fixture.tick();
         int fixedChecks = fixture.fixedChecks;
-        int changingChecks = fixture.changingChecks;
+        int passengerChecks = fixture.passengerChecks;
         List<?> tasks = fixture.tasks.waveTasks();
         List<?> groups = fixture.tasks.waveGroups();
         for (int i = 0; i < 5; i++) {
             assertEquals(1000, fixture.tick().wave.size());
         }
         assertEquals(fixedChecks, fixture.fixedChecks);
-        assertEquals(changingChecks, fixture.changingChecks);
+        assertEquals(passengerChecks, fixture.passengerChecks);
         assertEquals(tasks, fixture.tasks.waveTasks(), "tasks were recreated");
         assertEquals(groups, fixture.tasks.waveGroups(), "groups were recreated");
     }
 
     @Test
-    void serialRulesFollowRulesKeyReportsAndPassengers() {
+    void serialRulesFollowTheRulesKeyAndPassengers() {
         Fixture fixture = new Fixture();
         List<Item> items = items(5);
         fixture.addAll(items);
@@ -356,33 +365,23 @@ final class PersistentTickTasksTest {
         fixture.rulesKey = new Object();
         assertEquals(new Ticked(List.of(1), List.of(0, 2, 3, 4)), fixture.tick());
 
-        // Portal contact, reported: serial from the next dispatch until it no longer holds.
-        items.get(2).changing = true;
-        fixture.tasks.reclassify(items.get(2));
-        assertEquals(new Ticked(List.of(1, 2), List.of(0, 3, 4)), fixture.tick());
-        items.get(2).changing = false;
-        assertEquals(new Ticked(List.of(1), List.of(0, 2, 3, 4)), fixture.tick());
-
-        // A serial passenger mounting a vehicle that itself rides another: the whole chain is reclassified.
-        Item root = items.get(0);
+        // A serial passenger mounts a vehicle that itself rides another: the whole chain is serial from then on.
         Item vehicle = items.get(4);
         Item passenger = items.get(1);
-        vehicle.owner = root;
-        root.passengers.add(vehicle);
-        passenger.owner = vehicle;
-        vehicle.passengers.add(passenger);
-        root.changing = true; // The fixture's rule only looks one level down; the real one recurses.
-        fixture.tasks.reclassify(vehicle);
+        vehicle.ride(items.get(0));
+        passenger.ride(vehicle);
         assertEquals(new Ticked(List.of(0, 1, 4), List.of(2, 3)), fixture.tick());
-        assertEquals(true, fixture.tasks.isSerial(root));
 
-        // Dismounting releases both without a report.
-        vehicle.passengers.clear();
-        passenger.owner = null;
-        root.changing = false;
-        root.passengers.clear();
-        vehicle.owner = null;
+        // Dismounting releases it.
+        passenger.dismount();
         assertEquals(new Ticked(List.of(1), List.of(0, 2, 3, 4)), fixture.tick());
+
+        // A new member that is on a vehicle from the start.
+        Item rider = new Item(5);
+        rider.fixed = true;
+        rider.ride(items.get(2));
+        fixture.add(rider);
+        assertEquals(new Ticked(List.of(1, 2, 5), List.of(0, 3, 4)), fixture.tick());
     }
 
     @Test
@@ -507,7 +506,7 @@ final class PersistentTickTasksTest {
         // Clearly costlier: reordered from the estimates alone, with no membership change or rule check.
         setCost(second, 6_000);
         int fixedChecks = fixture.fixedChecks;
-        int changingChecks = fixture.changingChecks;
+        int passengerChecks = fixture.passengerChecks;
         List<Integer> wave = fixture.tick().wave;
         for (int i = 0; i < 30 && !kindsInOrder(items, wave).getFirst().equals("second"); i++) {
             wave = fixture.tick().wave;
@@ -515,7 +514,7 @@ final class PersistentTickTasksTest {
         assertEquals(List.of("second", "first"), kindsInOrder(items, wave));
         assertEquals(ids(joined(second, first)), wave);
         assertEquals(fixedChecks, fixture.fixedChecks);
-        assertEquals(changingChecks, fixture.changingChecks);
+        assertEquals(passengerChecks, fixture.passengerChecks);
     }
 
     private static void setCost(List<Item> items, long cost) {

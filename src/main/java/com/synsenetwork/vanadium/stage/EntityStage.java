@@ -46,9 +46,8 @@ import java.util.function.Consumer;
 /**
  * The ENTITY stage: every level's entities in one wave with no regions. Each task owns its entity
  * ({@link Interactions}) and runs what vanilla's {@code ServerLevel.tick} does for it. Tasks persist across ticks
- * ({@link PersistentTickTasks}): the levels' tick lists report adds and removes ({@code EntityTickListMixin}), and
- * mounting reports possible serial-rule changes ({@code EntityTickRuleMixin}), so an unchanged server dispatches
- * without visiting its entities.
+ * ({@link PersistentTickTasks}): the levels' tick lists report adds and removes ({@code EntityTickListMixin}), so an
+ * unchanged server dispatches without visiting its entities.
  */
 public final class EntityStage implements PersistentTickTasks.TickList<Entity> {
     /** Whether the entity wave has homes ({@link WaveHomes}); false claims it in list order. */
@@ -98,9 +97,8 @@ public final class EntityStage implements PersistentTickTasks.TickList<Entity> {
      *
      * <p>When the game does not run ({@code /tick freeze}, between {@code /tick step}s), only players and vehicles
      * carrying one tick ({@code TickRateManager.isEntityFrozen}), so a wave would wake workers only to check each
-     * entity. The tick lists are then visited on this thread, as vanilla does; the tasks keep collecting membership
-     * changes, and the next normal tick dispatches them. With parallel entities off the tasks drop their state as well
-     * ({@link PersistentTickTasks#stop}).
+     * entity. The tick lists are then visited on this thread, as vanilla does and as with parallel entities off, and
+     * the tasks drop their state until the next normal tick ({@link PersistentTickTasks#stop}).
      *
      * <p>After {@code nanos} ({@link Long#MAX_VALUE} for no limit) only what {@link #canWait} says no to still ticks.
      */
@@ -110,10 +108,8 @@ public final class EntityStage implements PersistentTickTasks.TickList<Entity> {
         }
 
         VanadiumConfig config = Vanadium.config();
-        if (!config.parallelEntities) {
-            this.tasks.stop();
-        }
         if (!config.parallelEntities || !this.server.tickRateManager().runsNormally()) {
+            this.tasks.stop();
             this.forEachMember(this.body);
             return;
         }
@@ -177,7 +173,7 @@ public final class EntityStage implements PersistentTickTasks.TickList<Entity> {
      * so the strictest member decides their thread.
      */
     public boolean requiresSerial(Entity entity) {
-        return this.fixedSerial(entity) || this.changingSerial(entity);
+        return this.fixedSerial(entity) || this.carriesSerial(entity);
     }
 
     /** Unsafe/modded projectiles, entities that change many others, and configured serial types. */
@@ -207,9 +203,8 @@ public final class EntityStage implements PersistentTickTasks.TickList<Entity> {
         };
     }
 
-    /** Serial passengers, which a hook on mounting reports ({@code EntityTickRuleMixin}). */
     @Override
-    public boolean changingSerial(Entity item) {
+    public boolean carriesSerial(Entity item) {
         for (Entity passenger : item.getPassengers()) {
             if (this.requiresSerial(passenger)) {
                 return true;
