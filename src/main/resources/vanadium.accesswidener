@@ -23,13 +23,11 @@ accessible field net/minecraft/world/level/PotentialCalculator charges Ljava/uti
 accessible class net/minecraft/world/level/PotentialCalculator$PointCharge
 accessible method net/minecraft/world/entity/item/ItemEntity isMergable ()Z
 accessible method net/minecraft/world/level/pathfinder/WalkNodeEvaluator getPathTypeFromState (Lnet/minecraft/world/level/BlockGetter;Lnet/minecraft/core/BlockPos;)Lnet/minecraft/world/level/pathfinder/PathType;
-accessible method net/minecraft/world/level/pathfinder/Path setDebug (Ljava/util/List;Ljava/util/List;Ljava/util/Set;)V
 accessible class net/minecraft/world/entity/ai/village/poi/PoiManager$DistanceTracker
 accessible method net/minecraft/world/entity/ai/village/poi/PoiManager$DistanceTracker getLevel (J)I
 accessible method net/minecraft/world/entity/ai/village/poi/PoiManager$DistanceTracker getLevelFromSource (J)I
 accessible field net/minecraft/world/level/entity/EntitySection storage Lnet/minecraft/util/ClassInstanceMultiMap;
 accessible field net/minecraft/world/level/chunk/ChunkAccess structureReferences Ljava/util/Map;
-accessible field net/minecraft/world/level/NaturalSpawner MAGIC_NUMBER I
 accessible field net/minecraft/server/commands/LocateCommand MAX_STRUCTURE_SEARCH_RADIUS I
 accessible field net/minecraft/server/commands/LocateCommand MAX_BIOME_SEARCH_RADIUS I
 accessible field net/minecraft/server/commands/LocateCommand BIOME_SAMPLE_RESOLUTION_HORIZONTAL I

@@ -32,9 +32,6 @@ public abstract class TickThread extends Thread {
     public @Nullable Object neighborUpdaterOwner;
     public @Nullable Object neighborUpdater;
 
-    /** One-entry spawn potential charge cache ({@code NaturalSpawnerSpawnStateMixin}). */
-    public @Nullable Object spawnChargeCache;
-
     /** Multi-cell candidate buffer of {@link CrowdGrid}. */
     public @Nullable Object crowdScratch;
 

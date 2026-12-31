@@ -190,7 +190,6 @@ public final class SpawnPreparation {
         for (Object2IntMap.Entry<MobCategory> entry : state.mobCategoryCounts.object2IntEntrySet()) {
             result.mobCategoryCounts.addTo(entry.getKey(), entry.getIntValue());
         }
-        ((SpawnStateAccess) result).vanadium$syncCategoryCounts();
         result.spawnPotential.charges.addAll(state.spawnPotential.charges);
 
         PlayerMobCaps caps = ((LocalMobCapAccess) result.localMobCapCalculator).vanadium$caps();

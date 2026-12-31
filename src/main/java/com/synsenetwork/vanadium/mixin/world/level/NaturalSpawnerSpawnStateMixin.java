@@ -1,6 +1,5 @@
 package com.synsenetwork.vanadium.mixin.world.level;
 
-import com.synsenetwork.vanadium.spawning.SpawnChargeCache;
 import com.synsenetwork.vanadium.spawning.SpawnStateAccess;
 import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
 import net.minecraft.core.BlockPos;
@@ -10,7 +9,6 @@ import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.MobCategory;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
-import net.minecraft.world.level.LocalMobCapCalculator;
 import net.minecraft.world.level.NaturalSpawner;
 import net.minecraft.world.level.PotentialCalculator;
 import net.minecraft.world.level.biome.MobSpawnSettings;
@@ -25,30 +23,12 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-import java.util.concurrent.atomic.AtomicIntegerArray;
-
-/**
- * Lock-free read path for {@link NaturalSpawner.SpawnState}, replacing whole-class synchronization in
- * {@code SyncAllMixin}. Parallel spawning workers read global/local caps and potential charges without taking
- * a shared monitor; a {@link SpawnChargeCache} per thread avoids racing on {@code lastCheckedPos/Type/Charge}, and
- * only the rare {@code afterSpawn} update synchronizes the fastutil {@code mobCategoryCounts} view.
- */
+/** Several chunks spawn mobs at a time, all with the same state. */
 @Mixin(NaturalSpawner.SpawnState.class)
 public abstract class NaturalSpawnerSpawnStateMixin implements SpawnStateAccess {
     @Shadow
     @Final
-    private Object2IntOpenHashMap<MobCategory> mobCategoryCounts;
-
-    @Shadow
-    @Final
     private PotentialCalculator spawnPotential;
-
-    @Shadow
-    @Final
-    private LocalMobCapCalculator localMobCapCalculator;
-
-    @Unique
-    private AtomicIntegerArray vanadium$categoryCounts;
 
     @Unique
     private NaturalSpawner.SpawnPredicate vanadium$canSpawnPredicate;
@@ -61,17 +41,15 @@ public abstract class NaturalSpawnerSpawnStateMixin implements SpawnStateAccess 
         throw new AssertionError();
     }
 
+    @Shadow
+    private void afterSpawn(Mob mob, ChunkAccess chunk) {
+        throw new AssertionError();
+    }
+
     @Inject(method = "<init>", at = @At("RETURN"))
-    private void vanadium$initCategoryCounts(
-            int spawnableChunkCount,
-            Object2IntOpenHashMap<MobCategory> mobCategoryCounts,
-            PotentialCalculator spawnPotential,
-            LocalMobCapCalculator localMobCapCalculator,
-            CallbackInfo ci) {
-        this.vanadium$categoryCounts = new AtomicIntegerArray(MobCategory.values().length);
+    private void vanadium$makeCallbacks(CallbackInfo ci) {
         this.vanadium$canSpawnPredicate = this::canSpawn;
         this.vanadium$afterSpawnCallback = this::afterSpawn;
-        this.vanadium$syncCategoryCounts();
     }
 
     @Override
@@ -89,67 +67,27 @@ public abstract class NaturalSpawnerSpawnStateMixin implements SpawnStateAccess 
         return this.vanadium$afterSpawnCallback;
     }
 
-    @Override
-    public void vanadium$syncCategoryCounts() {
-        for (MobCategory category : MobCategory.values()) {
-            this.vanadium$categoryCounts.set(category.ordinal(), this.mobCategoryCounts.getInt(category));
-        }
-    }
-
-    /** The global category cap check reads the atomic counter instead of the map {@code afterSpawn} writes. */
-    @Redirect(
-            method = "canSpawnForCategoryGlobal",
-            at = @At(value = "INVOKE",
-                    target = "Lit/unimi/dsi/fastutil/objects/Object2IntOpenHashMap;getInt(Ljava/lang/Object;)I",
-                    remap = false))
-    private int vanadium$globalCategoryCount(Object2IntOpenHashMap<MobCategory> counts, Object category) {
-        return this.vanadium$categoryCounts.get(((MobCategory) category).ordinal());
-    }
-
     /**
      * @author Vanadium
-     * @reason Lock-free spawn-potential check using a per-thread 1-entry charge cache.
+     * @reason Vanilla notes in the state what it checks and its charge, for {@code afterSpawn}: another worker's check
+     *         would replace that. Without a note {@code afterSpawn} looks the charge up again.
      */
     @Overwrite
     private boolean canSpawn(EntityType<?> type, Level level, BlockPos pos, ChunkAccess chunk) {
-        SpawnChargeCache cache = SpawnChargeCache.get();
         MobSpawnSettings.MobSpawnCost cost = level.environmentAttributes()
                 .getValue(EnvironmentAttributes.NATURAL_MOB_SPAWNS, pos)
                 .getMobSpawnCost(type);
-        if (cost == null) {
-            cache.set(type, pos, 0.0);
-            return true;
-        }
-
-        double charge = cost.charge();
-        cache.set(type, pos, charge);
-        return this.spawnPotential.getPotentialEnergyChange(pos, charge) <= cost.energyBudget();
+        return cost == null
+                || this.spawnPotential.getPotentialEnergyChange(pos, cost.charge()) <= cost.energyBudget();
     }
 
-    /**
-     * @author Vanadium
-     * @reason Updates lock-free counters, potential charges, and local caps without blocking concurrent readers.
-     */
-    @Overwrite
-    private void afterSpawn(Mob mob, ChunkAccess chunk) {
-        EntityType<?> type = mob.getType();
-        BlockPos pos = mob.blockPosition();
-        SpawnChargeCache cache = SpawnChargeCache.get();
-        double charge;
-        if (cache.isFor(type, pos)) {
-            charge = cache.charge();
-        } else {
-            MobSpawnSettings.MobSpawnCost cost = mob.level().environmentAttributes()
-                    .getValue(EnvironmentAttributes.NATURAL_MOB_SPAWNS, pos)
-                    .getMobSpawnCost(type);
-            charge = cost != null ? cost.charge() : 0.0;
+    /** Nobody reads these counts during the wave: the caps for all chunks together are checked before it. */
+    @Redirect(method = "afterSpawn", at = @At(value = "INVOKE",
+            target = "Lit/unimi/dsi/fastutil/objects/Object2IntOpenHashMap;addTo(Ljava/lang/Object;I)I",
+            remap = false))
+    private int vanadium$countSpawned(Object2IntOpenHashMap<MobCategory> counts, Object category, int spawned) {
+        synchronized (counts) {
+            return counts.addTo((MobCategory) category, spawned);
         }
-        this.spawnPotential.addCharge(pos, charge);
-        MobCategory category = type.getCategory();
-        this.vanadium$categoryCounts.incrementAndGet(category.ordinal());
-        synchronized (this.mobCategoryCounts) {
-            this.mobCategoryCounts.addTo(category, 1);
-        }
-        this.localMobCapCalculator.addMob(ChunkPos.containing(pos), category);
     }
 }
