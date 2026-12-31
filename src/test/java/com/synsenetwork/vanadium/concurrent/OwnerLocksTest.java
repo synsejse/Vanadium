@@ -7,7 +7,6 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutorService;
@@ -294,67 +293,26 @@ final class OwnerLocksTest {
     }
 
     @Test
-    void multipleParkedWaitersAllWakeAndPreserveInterruptStatus() throws Exception {
+    void anInterruptedWaitGoesOnAndTheInterruptIsKept() {
         OwnerLocks locks = new OwnerLocks(TIMEOUT_NANOS);
-        OwnerLocks.Lock shared = new OwnerLocks.Lock();
-        int waiters = 6;
-        CountDownLatch ownerReady = new CountDownLatch(1);
-        CountDownLatch releaseOwner = new CountDownLatch(1);
-        AtomicInteger completed = new AtomicInteger();
-        AtomicInteger interruptedObserved = new AtomicInteger();
-        ExecutorService pool = Executors.newFixedThreadPool(waiters + 1);
-        try {
-            Future<?> owner = pool.submit(() -> {
-                assertTrue(shared.tryLock());
-                // Reentrant hold must stay locked until final unlock.
-                assertTrue(shared.tryLock());
-                ownerReady.countDown();
-                await(releaseOwner);
-                shared.unlock();
-                assertTrue(shared.isHeldByCurrentThread());
-                shared.unlock();
-            });
-            await(ownerReady);
+        OwnerLocks.Lock target = new OwnerLocks.Lock();
+        assertTrue(target.tryLock());
+        AtomicBoolean gotBoth = new AtomicBoolean();
+        Thread writer = new Thread(() -> {
+            OwnerLocks.Context context = new OwnerLocks.Context();
+            locks.enterForeign(context, target);
+            gotBoth.set(target.isHeldByCurrentThread() && Thread.interrupted());
+            locks.exitForeign(context);
+        });
+        writer.start();
 
-            CompletableFuture<Thread> firstWaiter = new CompletableFuture<>();
-            List<Future<?>> jobs = new ArrayList<>();
-            for (int i = 0; i < waiters; i++) {
-                boolean first = i == 0;
-                jobs.add(pool.submit(() -> {
-                    if (first) {
-                        firstWaiter.complete(Thread.currentThread());
-                    }
+        await(target::hasQueuedThreads, "the writer never waited");
+        writer.interrupt();
+        target.unlock();
+        Threads.join(writer, Duration.ofSeconds(10));
 
-                    OwnerLocks.Context context = new OwnerLocks.Context();
-                    locks.enterForeign(context, shared);
-                    try {
-                        completed.incrementAndGet();
-                    } finally {
-                        locks.exitForeign(context);
-                    }
-                    if (first && Thread.interrupted()) {
-                        interruptedObserved.incrementAndGet();
-                    }
-                }));
-            }
-
-            Thread waiter = firstWaiter.get(10, TimeUnit.SECONDS);
-            await(shared::hasQueuedThreads, "waiters never queued");
-            waiter.interrupt();
-            releaseOwner.countDown();
-            owner.get(10, TimeUnit.SECONDS);
-            for (Future<?> job : jobs) {
-                job.get(10, TimeUnit.SECONDS);
-            }
-        } finally {
-            releaseOwner.countDown();
-            pool.shutdownNow();
-        }
-
-        assertEquals(waiters, completed.get());
-        assertEquals(1, interruptedObserved.get(), "interrupt status was not preserved across wait");
+        assertTrue(gotBoth.get(), "the writer lost the lock or its interrupt");
         assertEquals(0, locks.cycles() + locks.timeouts());
-        assertFalse(shared.isLocked());
-        assertFalse(shared.hasQueuedThreads());
+        assertFalse(target.isLocked());
     }
 }

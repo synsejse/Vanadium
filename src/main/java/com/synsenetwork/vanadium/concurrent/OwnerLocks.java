@@ -2,13 +2,11 @@ package com.synsenetwork.vanadium.concurrent;
 
 import org.jspecify.annotations.Nullable;
 
-import java.lang.invoke.MethodHandles;
-import java.lang.invoke.VarHandle;
 import java.util.Arrays;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
-import java.util.concurrent.locks.LockSupport;
+import java.util.concurrent.locks.ReentrantLock;
 
 /**
  * Lock protocol for tasks that each own one object and occasionally write to another task's object, with no spatial
@@ -40,132 +38,10 @@ public final class OwnerLocks {
     /** Holders that the look for a cycle follows at most. */
     private static final int MAX_CHAIN = 16;
 
-    /**
-     * A reentrant exclusive lock. Every entity has one, so it is one small object, without the second that a
-     * {@code ReentrantLock} brings along. Uncontended, taking it costs a compare-and-set and a plain hold count, and
-     * releasing it a volatile write and a look for waiters.
-     */
-    public static final class Lock {
-        private static final VarHandle OWNER;
-        private static final VarHandle WAITERS;
-
-        static {
-            try {
-                MethodHandles.Lookup lookup = MethodHandles.lookup();
-                OWNER = lookup.findVarHandle(Lock.class, "owner", Thread.class);
-                WAITERS = lookup.findVarHandle(Lock.class, "waiters", Waiter.class);
-            } catch (ReflectiveOperationException e) {
-                throw new ExceptionInInitializerError(e);
-            }
-        }
-
-        private volatile @Nullable Thread owner;
-
-        /** How often the owner has taken it; only the owner touches it. */
-        private int holds;
-
-        /** The last to join a stack of waiting threads, those that gave up included. */
-        private volatile @Nullable Waiter waiters;
-
-        /** For tests. */
-        boolean isLocked() {
-            return this.owner != null;
-        }
-
-        public boolean isHeldByCurrentThread() {
-            return this.owner == Thread.currentThread();
-        }
-
-        /** Whether some thread is waiting for it; for tests. */
-        public boolean hasQueuedThreads() {
-            for (Waiter waiter = this.waiters; waiter != null; waiter = waiter.next) {
-                if (waiter.active) {
-                    return true;
-                }
-            }
-            return false;
-        }
-
-        boolean tryLock() {
-            Thread current = Thread.currentThread();
-            Thread held = this.owner;
-            if (held == null) {
-                if (!OWNER.compareAndSet(this, (Thread) null, current)) {
-                    return false;
-                }
-
-                this.holds = 1;
-                return true;
-            }
-            if (held == current) {
-                this.holds++;
-                return true;
-            }
-            return false;
-        }
-
-        void unlock() {
-            int remaining = this.holds - 1;
-            if (remaining > 0) {
-                this.holds = remaining;
-                return;
-            }
-            if (remaining < 0 || this.owner != Thread.currentThread()) {
-                throw new IllegalStateException("unlock by non-owner");
-            }
-
-            this.holds = 0;
-            // Volatile, before the volatile read of the waiters: either this thread sees a waiter, or that one sees the
-            // lock free when it looks again after it has joined.
-            this.owner = null;
-            if (this.waiters != null) {
-                this.wakeAll();
-            }
-        }
-
-        /** Joins the waiting threads. The caller must look for the lock again before it parks. */
-        private Waiter pushWaiter(Thread thread) {
-            Waiter waiter = new Waiter(thread);
-            while (true) {
-                Waiter head = this.waiters;
-                waiter.next = head;
-                if (WAITERS.compareAndSet(this, head, waiter)) {
-                    return waiter;
-                }
-            }
-        }
-
-        private void deactivateWaiter(Waiter waiter) {
-            waiter.active = false;
-            // Only the top can go. None joins twice, so what is on top now was there all the time.
-            if (this.waiters == waiter) {
-                WAITERS.compareAndSet(this, waiter, waiter.next);
-            }
-        }
-
-        private void wakeAll() {
-            Waiter waiter = (Waiter) WAITERS.getAndSet(this, (Waiter) null);
-            while (waiter != null) {
-                waiter.unparked = true;
-                if (waiter.active) {
-                    LockSupport.unpark(waiter.thread);
-                }
-                waiter = waiter.next;
-            }
-        }
-    }
-
-    /** One wait of a thread for a {@link Lock}. */
-    private static final class Waiter {
-        private final Thread thread;
-        private @Nullable Waiter next;
-        private volatile boolean active = true;
-
-        /** It has left the stack: whoever still waits has to join again. */
-        private volatile boolean unparked;
-
-        private Waiter(Thread thread) {
-            this.thread = thread;
+    /** A lock that tells who holds it, which the look for a cycle follows. */
+    public static final class Lock extends ReentrantLock {
+        private @Nullable Thread holder() {
+            return this.getOwner();
         }
     }
 
@@ -302,7 +178,7 @@ public final class OwnerLocks {
         // Most waits are for the rest of one short task: spin through those without parking.
         for (int i = 0; i < SPINS; i++) {
             Thread.onSpinWait();
-            if (lock.owner == null && lock.tryLock()) {
+            if (!lock.isLocked() && lock.tryLock()) {
                 return true;
             }
         }
@@ -313,31 +189,17 @@ public final class OwnerLocks {
         Thread current = Thread.currentThread();
         this.waiting.put(current, lock);
 
-        Waiter waiter = null;
         boolean interrupted = false;
         try {
             long deadline = System.nanoTime() + this.timeoutNanos;
             long slice = FIRST_SLICE_NANOS;
             while (true) {
-                long sliceEnd = System.nanoTime() + slice;
-                while (true) {
-                    if (lock.tryLock()) {
+                try {
+                    if (lock.tryLock(slice, TimeUnit.NANOSECONDS)) {
                         return true;
                     }
-
-                    long sliceRemaining = sliceEnd - System.nanoTime();
-                    if (sliceRemaining <= 0) {
-                        break;
-                    }
-
-                    if (waiter == null || waiter.unparked) {
-                        waiter = lock.pushWaiter(current);
-                        if (lock.tryLock()) {
-                            return true;
-                        }
-                    }
-                    LockSupport.parkNanos(lock, sliceRemaining);
-                    interrupted |= Thread.interrupted();
+                } catch (InterruptedException _) {
+                    interrupted = true;
                 }
 
                 if (this.leadsBackTo(current, lock)) {
@@ -354,9 +216,6 @@ public final class OwnerLocks {
                 slice = Math.min(Math.min(slice * 2, MAX_SLICE_NANOS), remaining);
             }
         } finally {
-            if (waiter != null) {
-                lock.deactivateWaiter(waiter);
-            }
             this.waiting.remove(current);
             if (interrupted) {
                 current.interrupt();
@@ -368,7 +227,7 @@ public final class OwnerLocks {
      * Whether {@code lock}'s holder waits, directly or through others that wait, for a lock that {@code thread} holds.
      */
     private boolean leadsBackTo(Thread thread, Lock lock) {
-        Thread holder = lock.owner;
+        Thread holder = lock.holder();
         for (int i = 0; i < MAX_CHAIN && holder != null; i++) {
             if (holder == thread) {
                 return true;
@@ -380,7 +239,7 @@ public final class OwnerLocks {
                 return false;
             }
 
-            holder = waited.owner;
+            holder = waited.holder();
         }
         return false;
     }
