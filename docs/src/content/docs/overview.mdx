@@ -385,7 +385,7 @@ while (true) {
 
 - **`WalkScratch`:** Cache-line-padded scratch workspace holding generation-stamped spatial caches, a lazy malus table, and an open-addressed primitive `Node` table (initial 2,048 slots) backed by a reusable pool (capped at 4,096).
 - **Zero escaping pooled nodes:** Active only during `PathFinder.findPath` (vanilla's own search runs with debug capture or [`fastPaths`](configuration#fast-paths) off); clones only the ~5–25 winning path nodes before `done()` releases the pool.
-- **Fast block classification:** Reads Lithium section block flags directly from `PathNavigationRegion`, and keeps global path-type slots in lock-free atomic longs (`PathTypeSlots`).
+- **Fast block classification:** Reads each block's path type and each section's block flags, which Lithium keeps, directly from `PathNavigationRegion`, without the cache that all mobs of a level share.
 - **Block changes (`BlockChanges`):** a changed block is one write per section instead of a question to every walking mob; each mob looks in its own tick whether its path is affected.
 
 </Side>

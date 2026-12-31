@@ -24,9 +24,8 @@ import org.jspecify.annotations.Nullable;
  * What {@link WalkNodeEvaluator} finds out about a block, exactly as vanilla does but with less work. With Lithium's
  * {@code ai.pathing}, each block state knows its path type and what it makes of a block beside it, and each chunk
  * section knows whether one of its blocks is a danger to walk beside. Reading that straight from the region of the
- * search ({@link PathNavigationRegionAccess}) doesn't need the level's path type cache, which all workers share. It
- * also looks up a section only once for a block and the one below it. Only a block whose type a mod decides, by
- * Fabric's {@link LandPathTypeRegistry}, is left to Fabric and vanilla.
+ * search ({@link PathNavigationRegionAccess}) looks up a section only once for a block and the one below it. Only a
+ * block whose type a mod decides, by Fabric's {@link LandPathTypeRegistry}, is left to Fabric and vanilla.
  */
 public final class PathfindingFastPath {
     /** False if the server's owner has turned Lithium's {@code ai.pathing} off. */

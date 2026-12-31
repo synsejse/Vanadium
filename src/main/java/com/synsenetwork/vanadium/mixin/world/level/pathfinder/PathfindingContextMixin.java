@@ -13,9 +13,8 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 /**
- * Runs before Fabric API's default-priority {@code LandPathTypeRegistry} hook so that when Lithium's block-state cache
- * has the exact raw path type and no custom provider covers the block, lookups skip cross-socket writes to the shared
- * level {@code PathTypeCache}. Off with {@code fastPaths}.
+ * Runs before Fabric API's default-priority {@code LandPathTypeRegistry} hook: when Lithium's block-state cache has the
+ * exact raw path type and no custom provider covers the block, it is looked at only once. Off with {@code fastPaths}.
  */
 @Mixin(value = PathfindingContext.class, priority = 900)
 public abstract class PathfindingContextMixin {

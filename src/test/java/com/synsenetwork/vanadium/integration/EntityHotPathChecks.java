@@ -21,9 +21,6 @@ import net.minecraft.world.level.block.SlabBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.SlabType;
 import net.minecraft.world.level.material.Fluid;
-import net.minecraft.world.level.pathfinder.PathType;
-import net.minecraft.world.level.pathfinder.PathTypeCache;
-import net.minecraft.world.level.pathfinder.WalkNodeEvaluator;
 import net.minecraft.world.phys.Vec3;
 
 import java.lang.reflect.Field;
@@ -39,7 +36,7 @@ import static com.synsenetwork.vanadium.live.Checks.check;
 /**
  * Differential parity checks for entity hot-path mixins: {@code Entity.isInWall}, {@code Entity.checkInsideBlocks},
  * {@code EntityFluidInteraction.getFluidHeight} and {@code LivingEntity.hasLineOfSight} against vanilla's own methods
- * ({@link Fixtures#withVanillaPaths}), and the packed path-type cache against uncached lookups across a block change.
+ * ({@link Fixtures#withVanillaPaths}).
  */
 final class EntityHotPathChecks {
     private static final ChunkPos CHUNK = new ChunkPos(40, -40);
@@ -72,7 +69,6 @@ final class EntityHotPathChecks {
             int insideBlocks = this.checkInsideBlocks();
             int inFluid = this.checkFluidHeights();
             int losClear = this.checkLineOfSight();
-            this.checkPathTypeCache();
             System.out.println("ENTITY_HOT_PATH_CHECKS_PASSED inWall=" + inWall + " insideBlocks=" + insideBlocks
                     + " inFluid=" + inFluid + " losClear=" + losClear);
         } finally {
@@ -354,26 +350,5 @@ final class EntityHotPathChecks {
             default -> new Vec3(ORIGIN.getX() + random.nextDouble(-4.5, 5.5), ORIGIN.getY() + random.nextDouble(-2, 3),
                     ORIGIN.getZ() + random.nextDouble(-4.5, 5.5));
         };
-    }
-
-    private void checkPathTypeCache() {
-        PathTypeCache cache = this.level.getPathTypeCache();
-        List<BlockPos> positions = BlockPos.betweenClosedStream(ORIGIN.offset(-2, -2, -2), ORIGIN.offset(2, 2, 2))
-                .map(BlockPos::immutable).toList();
-        List<Block> blocks = List.of(Blocks.AIR, Blocks.STONE, Blocks.WATER, Blocks.LAVA, Blocks.OAK_FENCE,
-                Blocks.CACTUS, Blocks.OAK_LEAVES);
-        for (int round = 0; round < 3; round++) {
-            for (int i = 0; i < positions.size(); i++) {
-                Block block = blocks.get((i + round) % blocks.size());
-                this.level.setBlock(positions.get(i), block.defaultBlockState(), Block.UPDATE_CLIENTS);
-            }
-            for (BlockPos pos : positions) {
-                PathType expected = WalkNodeEvaluator.getPathTypeFromState(this.level, pos);
-                check(cache.getOrCompute(this.level, pos) == expected,
-                        "path type at " + pos + ": cache miss differs from " + expected);
-                check(cache.getOrCompute(this.level, pos) == expected,
-                        "path type at " + pos + ": cache hit differs from " + expected);
-            }
-        }
     }
 }
