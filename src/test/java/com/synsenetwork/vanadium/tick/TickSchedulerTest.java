@@ -247,7 +247,7 @@ final class TickSchedulerTest {
             checkMeasuredWaveRunsOnTheCaller(task ->
                     scheduler.runFlat(Stage.ENTITY, Collections.nCopies(5, task)));
             checkMeasuredWaveRunsOnTheCaller(task ->
-                    scheduler.prepare(PreparationKind.SPAWN_COUNTS, Collections.nCopies(5, task)));
+                    scheduler.runFlat(Stage.TRACKING, Collections.nCopies(5, task)));
         }
     }
 

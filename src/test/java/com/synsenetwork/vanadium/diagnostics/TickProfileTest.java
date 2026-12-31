@@ -2,7 +2,6 @@ package com.synsenetwork.vanadium.diagnostics;
 
 import com.google.gson.JsonObject;
 import com.synsenetwork.vanadium.concurrent.Interactions;
-import com.synsenetwork.vanadium.tick.PreparationKind;
 import com.synsenetwork.vanadium.tick.RegionGrid;
 import com.synsenetwork.vanadium.tick.Stage;
 import com.synsenetwork.vanadium.tick.TickScheduler;
@@ -23,14 +22,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 final class TickProfileTest {
     /** What the ticks' time divides into. */
-    private static final List<String> SHARES = List.of("stageWaves", "preparation", "serial");
+    private static final List<String> SHARES = List.of("stageWaves", "serial");
 
     /** The fields of a stage that has no wave to measure. */
     private static final List<String> COMMON_FIELDS = List.of("execution", "regionExecution", "callerTailWaitMs",
             "waves", "regions", "tasks", "carriedOver", "maxTasksPerRegion");
 
     @Test
-    void timeSharesHandleEmptyCapturesAndOverlappingTimings() {
+    void timeSharesHandleEmptyCaptures() {
         JsonObject empty = new TickProfile().toJson().getAsJsonObject("split");
         for (String name : SHARES) {
             assertEquals(0.0, empty.get(name).getAsDouble(), name);
@@ -38,13 +37,11 @@ final class TickProfileTest {
 
         TickProfile profile = new TickProfile();
         profile.recordTick(100);
-        profile.recordStage(Stage.ENTITY, 80);
-        profile.recordPreparation(PreparationKind.SPAWN_COUNTS, 1, 30);
+        profile.recordStage(Stage.SPAWN_COUNTS, 30);
+        profile.recordStage(Stage.ENTITY, 50);
         JsonObject split = profile.toJson().getAsJsonObject("split");
         assertEquals(0.8, split.get("stageWaves").getAsDouble());
-        assertEquals(0.3, split.get("preparation").getAsDouble());
-        assertEquals(0.0, split.get("serial").getAsDouble(),
-                "overlapping measurements cannot make the remainder negative");
+        assertEquals(0.2, split.get("serial").getAsDouble());
     }
 
     @Test
@@ -101,12 +98,9 @@ final class TickProfileTest {
             }
             scheduler.run(grid);
             assertEquals(3, calls.get());
-            scheduler.prepare(PreparationKind.SPAWN_COUNTS, Collections.nCopies(3, calls::incrementAndGet));
-            assertEquals(6, calls.get());
             // Entities: one flat wave, no regions.
-            scheduler.runFlat(Stage.ENTITY, Collections.nCopies(5, () -> calls.addAndGet(100)));
-            assertEquals(506, calls.get());
-            calls.addAndGet(-500);
+            scheduler.runFlat(Stage.ENTITY, Collections.nCopies(5, calls::incrementAndGet));
+            assertEquals(8, calls.get());
 
             profile.recordPhase("entities", 1_000_000);
             // Longer than any fixture wave, so the serial share is positive.
@@ -129,8 +123,6 @@ final class TickProfileTest {
 
             double utilization = blockEntities.get("utilization").getAsDouble();
             assertTrue(utilization >= 0 && utilization <= 1);
-            assertEquals(3,
-                    json.getAsJsonObject("preparations").getAsJsonObject("SPAWN_COUNTS").get("jobs").getAsInt());
 
             double shares = 0;
             for (String name : SHARES) {
@@ -142,8 +134,8 @@ final class TickProfileTest {
             scheduler.begin(grid);
             grid.enqueue(0, 0, calls::incrementAndGet);
             scheduler.run(grid);
-            scheduler.prepare(PreparationKind.SPAWN_COUNTS, Collections.nCopies(2, calls::incrementAndGet));
-            assertEquals(9, calls.get());
+            scheduler.runFlat(Stage.ENTITY, Collections.nCopies(2, calls::incrementAndGet));
+            assertEquals(11, calls.get());
             assertEquals(json, profile.toJson());
         }
     }

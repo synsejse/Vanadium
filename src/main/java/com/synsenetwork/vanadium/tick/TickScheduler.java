@@ -2,7 +2,6 @@ package com.synsenetwork.vanadium.tick;
 
 import com.synsenetwork.vanadium.concurrent.Interactions;
 import com.synsenetwork.vanadium.config.DeveloperProperties;
-import com.synsenetwork.vanadium.diagnostics.PreparationEvent;
 import com.synsenetwork.vanadium.diagnostics.TickProfile;
 import com.synsenetwork.vanadium.diagnostics.WaveDiagnostics;
 import com.synsenetwork.vanadium.diagnostics.WaveEvent;
@@ -18,7 +17,7 @@ import java.util.function.LongConsumer;
  * thread only.
  *
  * <p>Each wave involves only as many threads as its estimated work pays for ({@link #participants}); estimates come
- * from the grids for region stages and from measured busy time per task for flat and preparation waves. A flat wave
+ * from the grids for region stages and from measured busy time per task for flat ones. A flat wave
  * whose longest task is known also gets no more threads than finish the rest of its work while that task runs
  * ({@link #flatParticipants}).
  */
@@ -111,17 +110,16 @@ public final class TickScheduler {
      */
     private final double criticalPathShare;
 
-    /** Smoothed busy time per task of flat waves by stage, and per job of preparations by kind; 0 before any. */
+    /** Smoothed busy time per task of flat waves by stage; 0 before any. */
     private final double[] flatNanosPerTask = new double[Stage.values().length];
-    private final double[] preparationNanosPerJob = new double[PreparationKind.values().length];
 
     private int isolation;
     private @Nullable TickProfile profile;
     private @Nullable WaveDiagnostics diagnostics;
 
     /**
-     * The stage last begun, or null before the first. A plain write: the watchdog thread may read a stale value, which
-     * costs nothing until it fires.
+     * The stage last begun or run, or null before the first. A plain write: the watchdog thread may read a stale value,
+     * which costs nothing until it fires.
      */
     private @Nullable Stage currentStage;
 
@@ -227,38 +225,6 @@ public final class TickScheduler {
         return Math.min(threads, Math.max(1, 1 + others));
     }
 
-    /** Feeds a wave's busy time into a per-task estimate. */
-    private static void learn(double[] estimates, int slot, long busyNanos, int tasks) {
-        if (busyNanos <= 0 || tasks == 0) {
-            return;
-        }
-
-        double sample = (double) busyNanos / tasks;
-        double previous = estimates[slot];
-        estimates[slot] = previous == 0 ? sample : previous + (sample - previous) * COST_SMOOTHING;
-    }
-
-    /** Independent preparation jobs only: inputs stay stable and jobs must not enqueue into stage grids. */
-    public void prepare(PreparationKind kind, List<Runnable> jobs) {
-        PreparationEvent event = new PreparationEvent();
-        event.begin();
-        long start = System.nanoTime();
-        int participants = this.participants(
-                jobs.size(), this.preparationNanosPerJob[kind.ordinal()] * jobs.size());
-        try {
-            long busyNanos = this.pool.runWave(jobs, null, participants, null);
-            learn(this.preparationNanosPerJob, kind.ordinal(), busyNanos, jobs.size());
-        } finally {
-            if (this.profile != null) {
-                this.profile.recordPreparation(kind, jobs.size(), System.nanoTime() - start);
-            }
-            event.kind = kind.name();
-            event.jobs = jobs.size();
-            event.participants = participants;
-            event.commit();
-        }
-    }
-
     /** Starts a region stage's tick: ages {@code grid}'s idle chunks and drops what a failed wave left in it. */
     public void begin(RegionGrid grid) {
         this.currentStage = grid.stage();
@@ -267,6 +233,8 @@ public final class TickScheduler {
 
     /** Runs the work queued in {@code grid} as one wave, then clears it. */
     public void run(RegionGrid grid) {
+        // Again: between begin and this, another stage may have run (the count before the spawns).
+        this.currentStage = grid.stage();
         TickProfile recording = this.profile;
         long start = System.nanoTime();
         try {
@@ -324,7 +292,7 @@ public final class TickScheduler {
                 busyNanos = this.pool.runWave(watched, waitRecorder, participants, homes);
             }
 
-            learn(this.flatNanosPerTask, stage.ordinal(), busyNanos, units);
+            this.learn(stage, busyNanos, units);
             if (recording != null) {
                 recording.recordBusy(stage, busyNanos);
             }
@@ -333,6 +301,18 @@ public final class TickScheduler {
                 recording.recordStage(stage, System.nanoTime() - start);
             }
         }
+    }
+
+    /** Feeds a flat wave's busy time into its stage's estimate per unit. */
+    private void learn(Stage stage, long busyNanos, int units) {
+        if (busyNanos <= 0) {
+            return;
+        }
+
+        double sample = (double) busyNanos / units;
+        double previous = this.flatNanosPerTask[stage.ordinal()];
+        this.flatNanosPerTask[stage.ordinal()] =
+                previous == 0 ? sample : previous + (sample - previous) * COST_SMOOTHING;
     }
 
     private void runWave(RegionGrid grid, @Nullable TickProfile recording) {

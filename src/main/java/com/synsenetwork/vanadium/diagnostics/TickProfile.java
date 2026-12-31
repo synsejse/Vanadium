@@ -1,7 +1,6 @@
 package com.synsenetwork.vanadium.diagnostics;
 
 import com.google.gson.JsonObject;
-import com.synsenetwork.vanadium.tick.PreparationKind;
 import com.synsenetwork.vanadium.tick.Region;
 import com.synsenetwork.vanadium.tick.Stage;
 
@@ -133,17 +132,10 @@ public final class TickProfile {
         }
     }
 
-    /** What one kind of preparation took. */
-    private static final class PreparationStats {
-        private final Samples durations = new Samples();
-        private long jobs;
-    }
-
     private final Samples ticks = new Samples();
 
     /** Every stage has an entry. */
     private final Map<Stage, StageStats> stages = new EnumMap<>(Stage.class);
-    private final Map<PreparationKind, PreparationStats> preparations = new EnumMap<>(PreparationKind.class);
 
     /** In the order of the frame. */
     private final Map<String, Samples> phases = new LinkedHashMap<>();
@@ -165,12 +157,6 @@ public final class TickProfile {
     /** One step of the frame ({@code Frame.run}): its waves and what the server thread does around them. */
     public void recordPhase(String phase, long nanos) {
         this.phases.computeIfAbsent(phase, _ -> new Samples()).add(nanos);
-    }
-
-    public void recordPreparation(PreparationKind kind, int jobs, long nanos) {
-        PreparationStats stats = this.preparations.computeIfAbsent(kind, _ -> new PreparationStats());
-        stats.durations.add(nanos);
-        stats.jobs += jobs;
     }
 
     /** One run of a stage, with or without a wave. */
@@ -250,14 +236,6 @@ public final class TickProfile {
         JsonObject stages = new JsonObject();
         this.stages.forEach((stage, stats) -> stages.add(stage.name(), stats.toJson()));
 
-        JsonObject preparations = new JsonObject();
-        this.preparations.forEach((kind, stats) -> {
-            JsonObject preparation = new JsonObject();
-            preparation.add("duration", stats.durations.toJson());
-            preparation.addProperty("jobs", stats.jobs);
-            preparations.add(kind.name(), preparation);
-        });
-
         JsonObject phases = new JsonObject();
         this.phases.forEach((phase, samples) -> phases.add(phase, samples.toJson()));
 
@@ -265,28 +243,20 @@ public final class TickProfile {
         json.add("ticks", this.ticks.toJson());
         json.add("split", this.splitToJson());
         json.add("stages", stages);
-        json.add("preparations", preparations);
         json.add("phases", phases);
         return json;
     }
 
-    /** How the ticks' time divides into waves, preparations and the rest, which only the server thread ran. */
+    /** How the ticks' time divides into waves and the rest, which only the server thread ran. */
     private JsonObject splitToJson() {
         long stageNanos = 0;
         for (StageStats stats : this.stages.values()) {
             stageNanos += stats.durations.totalNanos;
         }
-        long preparationNanos = 0;
-        for (PreparationStats stats : this.preparations.values()) {
-            preparationNanos += stats.durations.totalNanos;
-        }
-        // What is measured can overlap.
-        long serialNanos = Math.max(0, this.ticks.totalNanos - stageNanos - preparationNanos);
 
         JsonObject split = new JsonObject();
         split.addProperty("stageWaves", this.shareOfTicks(stageNanos));
-        split.addProperty("preparation", this.shareOfTicks(preparationNanos));
-        split.addProperty("serial", this.shareOfTicks(serialNanos));
+        split.addProperty("serial", this.shareOfTicks(this.ticks.totalNanos - stageNanos));
         return split;
     }
 

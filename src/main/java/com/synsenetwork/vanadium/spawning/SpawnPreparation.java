@@ -4,7 +4,7 @@ import com.google.common.collect.Iterables;
 import com.google.common.collect.Lists;
 import com.synsenetwork.vanadium.compat.C2MEFilter;
 import com.synsenetwork.vanadium.entity.ColumnScan;
-import com.synsenetwork.vanadium.tick.PreparationKind;
+import com.synsenetwork.vanadium.tick.Stage;
 import com.synsenetwork.vanadium.tick.TickScheduler;
 import it.unimi.dsi.fastutil.objects.Object2IntMap;
 import net.minecraft.server.level.ServerLevel;
@@ -123,7 +123,7 @@ public final class SpawnPreparation {
             int job = i;
             jobs.add(() -> states[job] = createState(chunkCount, level, slices.get(job), chunks, jobCaps.get()));
         }
-        scheduler.prepare(PreparationKind.SPAWN_COUNTS, jobs);
+        scheduler.runFlat(Stage.SPAWN_COUNTS, jobs);
 
         // In the order of the entities, and with them their charges: it decides how a sum of doubles is rounded.
         for (int i = 1; i < states.length; i++) {
