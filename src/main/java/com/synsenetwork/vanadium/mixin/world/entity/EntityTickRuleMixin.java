@@ -24,7 +24,7 @@ public abstract class EntityTickRuleMixin {
     private void vanadium$reclassify(CallbackInfo ci) {
         VanadiumServer vanadium = VanadiumServer.instance();
         if (vanadium != null && this.level() instanceof ServerLevel) {
-            vanadium.frame().getEntities().getTasks().reclassify((Entity) (Object) this);
+            vanadium.frame().entities().tasks().reclassify((Entity) (Object) this);
         }
     }
 }

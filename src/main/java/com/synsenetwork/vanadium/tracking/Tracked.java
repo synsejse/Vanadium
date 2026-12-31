@@ -2,7 +2,7 @@ package com.synsenetwork.vanadium.tracking;
 
 import com.synsenetwork.vanadium.mixin.server.level.ServerEntityAccessor;
 import com.synsenetwork.vanadium.network.FrameEncoder;
-import com.synsenetwork.vanadium.stage.Frame;
+import com.synsenetwork.vanadium.stage.LevelCrash;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.ByteBufUtil;
 import io.netty.buffer.Unpooled;
@@ -293,6 +293,6 @@ public final class Tracked {
     private ReportedException failed(Throwable failure) {
         CrashReport report = CrashReport.forThrowable(failure, "Tracking entity");
         this.entity().fillCrashReportCategory(report.addCategory("Entity being tracked"));
-        return Frame.failed(this.level, new ReportedException(report));
+        return LevelCrash.of(this.level, new ReportedException(report));
     }
 }

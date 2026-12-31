@@ -110,7 +110,7 @@ internal object StageDispatchChecks {
                 config.serialBlockEntityTypes = options.third.toMutableList()
                 config.refreshSerialRules()
                 stage.begin()
-                val grid = vanadium.frame().blockEntities
+                val grid = vanadium.frame().blockEntities()
                 vanadium.scheduler().begin(grid)
                 val ran = record(grid) { stage.tick(ticker) }
                 check(ran == expected) {

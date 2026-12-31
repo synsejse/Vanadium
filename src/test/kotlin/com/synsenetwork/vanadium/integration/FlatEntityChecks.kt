@@ -48,7 +48,7 @@ internal object FlatEntityChecks {
         check(interactions.skippedTicks() == skipped + 3) { "failed ticks were not counted: ${interactions.skippedTicks() - skipped}" }
         check(!interactions.isActive) { "interaction hooks stayed active after the waves" }
         val tnt = EntityTypes.TNT.create(level, EntitySpawnReason.COMMAND)!!
-        val ticks = VanadiumServer.instance()!!.frame().entities
+        val ticks = VanadiumServer.instance()!!.frame().entities()
         check(ticks.requiresSerial(tnt) && !ticks.requiresSerial(zombie(level))) { "serial rules for flat ticking are wrong" }
         checkProjectileSerialRules(level, ticks)
         println("FLAT_ENTITY_CHECKS_PASSED")

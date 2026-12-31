@@ -39,7 +39,7 @@ internal object EntityCollectionChecks {
 
     fun schedule(level: ServerLevel, checks: TickedChecks) {
         val server = level.server
-        val tasks = VanadiumServer.instance()!!.frame().entities.tasks
+        val tasks = VanadiumServer.instance()!!.frame().entities().tasks()
         val center = BlockPos(CHUNK_X * 16 + 8, 0, CHUNK_Z * 16 + 8)
         val config = { Vanadium.config() }
         var spawner: Probe? = null
@@ -139,7 +139,7 @@ internal object EntityCollectionChecks {
         }
         checks.then("the disabled path ticks every entity once, outside the wave") {
             ticked(plain, false, "plain with parallel entities off")
-            check(tasks.memberCount == 0) { "the disabled path kept tasks" }
+            check(tasks.memberCount() == 0) { "the disabled path kept tasks" }
             config().parallelEntities = true
         }
         checks.then("re-enabling rescans the tick list") {

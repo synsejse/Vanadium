@@ -68,7 +68,8 @@ Paths below are relative to `com/synsenetwork/vanadium/` under `src/main/kotlin/
 - `stage/`: `Frame` replaces vanilla's loop over the levels: each step once, for all of them, within the frame's
   time. What each stage queues: `EntityStage`/`PersistentTickTasks` (entity wave) and `ScheduledTickStage`, one per
   frame; `ChunkStage` (spawning and chunk ticks) and `BlockEntityStage`, one per level, created at their vanilla
-  owner's `<init>` RETURN. Stage mixins are thin hooks that forward to them.
+  owner's `<init>` RETURN. Stage mixins are thin hooks that forward to them. `LevelCrash` is the crash report of what
+  fails in a level.
 - `entity/`: lock-free entity section index; `CrowdGrid` cell grids prefilter box queries in crowded
   sections (every write to an entity's box or section must keep them in step: see its invariant); adding, moving
   and removing an entity hold its section's lock (`EntitySectionIndex.LOCKS`);

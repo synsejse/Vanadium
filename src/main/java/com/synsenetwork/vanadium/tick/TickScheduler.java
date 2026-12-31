@@ -317,7 +317,7 @@ public final class TickScheduler {
      * {@link #runFlat(Stage, List, int, int, WaveHomes)} of tasks that are a unit each, on as many threads as they pay
      * for.
      */
-    public void runFlat(Stage stage, List<Runnable> tasks) {
+    public void runFlat(Stage stage, List<? extends Runnable> tasks) {
         int participants = this.participants(tasks.size(), this.flatNanosPerTask[stage.ordinal()] * tasks.size());
         this.runFlat(stage, tasks, tasks.size(), participants, null);
     }
@@ -331,7 +331,8 @@ public final class TickScheduler {
      * @param participants what the estimates pay for, at most ({@link #flatParticipants})
      * @param homes says which participant runs which tasks, or null
      */
-    public void runFlat(Stage stage, List<Runnable> tasks, int units, int participants, @Nullable WaveHomes homes) {
+    public void runFlat(Stage stage, List<? extends Runnable> tasks, int units, int participants,
+                        @Nullable WaveHomes homes) {
         if (tasks.isEmpty()) {
             return;
         }

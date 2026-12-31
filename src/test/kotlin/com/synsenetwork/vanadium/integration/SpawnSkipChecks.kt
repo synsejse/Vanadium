@@ -37,7 +37,7 @@ internal object SpawnSkipChecks {
         fun reference() = NaturalSpawner.createState(source.chunkMap.distanceManager.naturalSpawnChunkCount, level, chunks,
             LocalMobCapCalculator(source.chunkMap))
         fun stored() = LAST_SPAWN_STATE.get(source) as NaturalSpawner.SpawnState?
-        fun deferred() = DEFERRED.get((source as ChunkTickAccess).`vanadium$chunkStage`().spawnCounts) != null
+        fun deferred() = DEFERRED.get((source as ChunkTickAccess).`vanadium$chunkStage`().spawnCounts()) != null
 
         checks.then("spawn skip fixture") {
             for (chunk in chunkArea) level.setChunkForced(chunk.x(), chunk.z(), true)

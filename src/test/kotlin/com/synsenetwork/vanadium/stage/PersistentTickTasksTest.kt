@@ -139,7 +139,7 @@ class PersistentTickTasksTest {
         val (_, wave) = f.tick(during = { item -> if (item.id == 0) { f.add(items[3]); f.remove(items[1]) } })
         assertEquals(listOf(0, 1, 2), wave)
         assertEquals(emptyList<Int>() to listOf(0, 2, 3), f.tick())
-        assertEquals(3, f.tasks.memberCount)
+        assertEquals(3, f.tasks.memberCount())
         assertNull(f.tasks.isSerial(items[1]))
         // Removed then re-added before the next dispatch: the task stays, in place.
         f.remove(items[0])
@@ -159,13 +159,13 @@ class PersistentTickTasksTest {
         f.tick()
         val fixed = f.fixedChecks
         val changing = f.changingChecks
-        val first = f.tasks.waveTasks.toList()
-        val groups = f.tasks.waveGroups.toList()
+        val first = f.tasks.waveTasks().toList()
+        val groups = f.tasks.waveGroups().toList()
         repeat(5) { assertEquals(1000, f.tick().second.size) }
         assertEquals(fixed, f.fixedChecks)
         assertEquals(changing, f.changingChecks)
-        assertEquals(first, f.tasks.waveTasks, "tasks were recreated")
-        assertEquals(groups, f.tasks.waveGroups, "groups were recreated")
+        assertEquals(first, f.tasks.waveTasks(), "tasks were recreated")
+        assertEquals(groups, f.tasks.waveGroups(), "groups were recreated")
     }
 
     @Test
@@ -216,7 +216,7 @@ class PersistentTickTasksTest {
         items.take(2).forEach(f::add)
         f.tick()
         f.tasks.stop()
-        assertEquals(0, f.tasks.memberCount)
+        assertEquals(0, f.tasks.memberCount())
         // Disabled: changes are not queued, and the rescan finds the list as it is.
         f.members.remove(items[0])
         f.add(items[2])
@@ -240,7 +240,7 @@ class PersistentTickTasksTest {
             f.tick()
             assertEquals(false, f.tasks.isSerial(respawned))
             assertNull(f.tasks.isSerial(old))
-            assertEquals(2, f.tasks.memberCount)
+            assertEquals(2, f.tasks.memberCount())
         }
     }
 
@@ -252,7 +252,7 @@ class PersistentTickTasksTest {
         f.remove(item)
         f.add(item)
         assertEquals(emptyList<Int>() to listOf(7), f.tick())
-        assertEquals(1, f.tasks.memberCount)
+        assertEquals(1, f.tasks.memberCount())
     }
 
     @Test
@@ -271,7 +271,7 @@ class PersistentTickTasksTest {
         val (_, wave) = f.tick()
         val expected = (0 until 2000).filter { it >= 1000 || it % 2 == 1 }
         assertEquals(expected, wave.sorted())
-        assertEquals(expected.size, f.tasks.memberCount)
+        assertEquals(expected.size, f.tasks.memberCount())
     }
 
     /** Ids of a fixture's items in the order a wave ran them, grouped by kind. */
@@ -358,7 +358,7 @@ class PersistentTickTasksTest {
         val items = List(30) { Item(it, "a", 1_000) }
         items.forEach(f::add)
         f.tick(participants = 1) // One participant: a few large groups.
-        val group = f.tasks.waveGroups.first()
+        val group = f.tasks.waveGroups().first()
         val ticked = ArrayList<Int>()
         val failure = assertFailsWith<IllegalStateException> {
             f.dispatch({ _, _ -> 1 }, { item ->
@@ -367,7 +367,7 @@ class PersistentTickTasksTest {
             }) { list, _, _, _ -> list.first().run() }
         }
         assertEquals("member 0", failure.message)
-        assertSame(group, f.tasks.waveGroups.first())
+        assertSame(group, f.tasks.waveGroups().first())
         assertEquals(f.groups.first(), ticked)
         assertTrue(ticked.size > 2)
     }
@@ -397,30 +397,30 @@ class PersistentTickTasksTest {
         val a = listOf(Item(0, "a", 1_000), Item(1, "a", 2_000), Item(2, "a", 3_000), Item(3, "a", 10_000))
         val b = listOf(Item(4, "b", 500), Item(5, "b", 500))
         (a + b).forEach(f::add)
-        assertEquals(0.0, f.tasks.longestNanos, "nothing measured before the first wave")
+        assertEquals(0.0, f.tasks.longestNanos(), "nothing measured before the first wave")
         f.tick()
         assertTrue(f.groups.all { it.size == 1 }, "${f.groups}")
         // The first wave sets every estimate outright.
         fun assertLearned(kind: String, mean: Double, costliest: Double) {
             val learned = f.tasks.learnedKind(kind)!!
-            assertEquals(mean, learned.nanosPerTask, 1e-9, "$kind mean")
-            assertEquals(costliest, learned.longestNanos, 1e-9, "$kind costliest")
+            assertEquals(mean, learned.nanosPerTask(), 1e-9, "$kind mean")
+            assertEquals(costliest, learned.longestNanos(), 1e-9, "$kind costliest")
         }
         assertLearned("a", 4_000.0, 10_000.0)
         assertLearned("b", 500.0, 500.0)
-        assertEquals(10_000.0, f.tasks.longestNanos)
+        assertEquals(10_000.0, f.tasks.longestNanos())
         // Later waves move kind costs a tenth of the way; the wave's longest group rises a tenth of the way too.
         a[3].cost = 20_000
         f.tick()
         assertTrue(f.groups.all { it.size == 1 }, "${f.groups}")
         assertLearned("a", 4_250.0, 11_000.0)
         assertLearned("b", 500.0, 500.0)
-        assertEquals(11_000.0, f.tasks.longestNanos, 1e-9)
+        assertEquals(11_000.0, f.tasks.longestNanos(), 1e-9)
         // ... and falls half of the way.
         a[3].cost = 1_000
         f.tick()
         assertLearned("a", 4_000.0, 10_200.0)
-        assertEquals(7_000.0, f.tasks.longestNanos, 1e-9)
+        assertEquals(7_000.0, f.tasks.longestNanos(), 1e-9)
     }
 
     @Test
@@ -432,10 +432,10 @@ class PersistentTickTasksTest {
         f.tick(participants = 1)
         assertEquals(List(10) { 10 }, f.groups.map { it.size })
         val learned = f.tasks.learnedKind("c")!!
-        assertEquals(118.0, learned.nanosPerTask, 1e-9)
+        assertEquals(118.0, learned.nanosPerTask(), 1e-9)
         // The costliest member is not known alone: its group's 2,800 ns over ten members.
-        assertEquals(280.0, learned.longestNanos, 1e-9)
-        assertEquals(2_800.0, f.tasks.longestNanos)
+        assertEquals(280.0, learned.longestNanos(), 1e-9)
+        assertEquals(2_800.0, f.tasks.longestNanos())
     }
 
     @Test
@@ -592,9 +592,9 @@ class PersistentTickTasksTest {
         f.tick(participants = 3, homes = 3)
         assertEquals(List(27) { 5 } + List(4) { 4 }, f.groups.map { it.size })
         assertEquals(5_000.0, seen.last(), "the longest group's time")
-        val groups = f.tasks.waveGroups.toList()
+        val groups = f.tasks.waveGroups().toList()
         repeat(3) { f.tick(participants = 3, homes = 3) }
-        assertEquals(groups, f.tasks.waveGroups, "equal cost per member: no new cut")
+        assertEquals(groups, f.tasks.waveGroups(), "equal cost per member: no new cut")
     }
 
     /** Ten ticks' worth of work in every tick's time: the members take turns, each as often as the others. */
@@ -615,7 +615,7 @@ class PersistentTickTasksTest {
             for (id in wave) ticked[id]++
         }
         assertTrue(ticked.max() - ticked.min() <= 1, "${ticked.toList()}")
-        assertEquals(50L * items.size - ticked.sum(), f.tasks.waited)
+        assertEquals(50L * items.size - ticked.sum(), f.tasks.waited())
         // With time again: those that waited first, then the usual order.
         assertEquals(List(items.size) { (next + it) % items.size }, f.tick(participants = 1).second)
         assertEquals(items.map { it.id }, f.tick(participants = 1).second)
@@ -666,7 +666,7 @@ class PersistentTickTasksTest {
         repeat(3) { f.tick(participants = 2, homes = 2) }
         assertEquals(2, f.cells.size)
         repeat(5) { f.tick(participants = 2, homes = 2, nanos = 1_000_000) }
-        assertEquals(100_000.0, f.tasks.learnedKind("a")!!.nanosPerTask, 1e-6)
+        assertEquals(100_000.0, f.tasks.learnedKind("a")!!.nanosPerTask(), 1e-6)
         assertTrue(f.cells.isEmpty())
         f.tick(participants = 2, homes = 2, nanos = 100_000_000)
         assertTrue(f.cells.isEmpty(), "the first wave with time begins with those that waited")

@@ -89,7 +89,7 @@ public abstract class ServerChunkCacheMixin implements ChunkTickAccess {
     /** A count skipped while nothing used it is made when first read; see {@link SpawnCounts}. */
     @ModifyReturnValue(method = "getLastSpawnState", at = @At("RETURN"))
     private NaturalSpawner.SpawnState vanadium$countWhenAsked(NaturalSpawner.SpawnState stored) {
-        NaturalSpawner.SpawnState state = this.vanadium$chunkStage.getSpawnCounts().observe(stored);
+        NaturalSpawner.SpawnState state = this.vanadium$chunkStage.spawnCounts().observe(stored);
         if (state != stored && state != null) {
             this.lastSpawnState = state;
         }
@@ -113,7 +113,7 @@ public abstract class ServerChunkCacheMixin implements ChunkTickAccess {
                     + "Lnet/minecraft/world/level/NaturalSpawner$SpawnState;Ljava/util/List;)V"))
     private void vanadium$spawn(ServerLevel level, LevelChunk chunk, NaturalSpawner.SpawnState info,
                                   List<MobCategory> categories) {
-        this.vanadium$chunkStage.spawn(chunk, info, categories);
+        this.vanadium$chunkStage.spawn(chunk, categories, info);
     }
 
     /**

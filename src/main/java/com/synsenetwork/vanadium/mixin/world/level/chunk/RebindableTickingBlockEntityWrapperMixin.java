@@ -2,7 +2,7 @@ package com.synsenetwork.vanadium.mixin.world.level.chunk;
 
 import com.synsenetwork.vanadium.stage.BlockEntityStage;
 import com.synsenetwork.vanadium.stage.BlockEntityTaskAccess;
-import com.synsenetwork.vanadium.stage.Frame;
+import com.synsenetwork.vanadium.stage.LevelCrash;
 import com.synsenetwork.vanadium.tick.Attempt;
 import net.minecraft.world.level.block.entity.TickingBlockEntity;
 import net.minecraft.world.level.chunk.LevelChunk;
@@ -34,7 +34,7 @@ public abstract class RebindableTickingBlockEntityWrapperMixin implements BlockE
         try {
             Attempt.tick(BlockEntityStage.TICK, this.ticker);
         } catch (Throwable failure) {
-            throw Frame.failed(((LevelChunk.BoundTickingBlockEntity<?>) this.ticker).blockEntity.getLevel(), failure);
+            throw LevelCrash.of(((LevelChunk.BoundTickingBlockEntity<?>) this.ticker).blockEntity.getLevel(), failure);
         }
     }
 

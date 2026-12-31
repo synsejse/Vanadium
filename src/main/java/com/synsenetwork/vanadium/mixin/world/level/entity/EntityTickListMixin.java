@@ -39,7 +39,7 @@ public abstract class EntityTickListMixin {
     private void vanadium$changed(Entity entity, CallbackInfo ci) {
         VanadiumServer vanadium = VanadiumServer.instance();
         if (vanadium != null && entity.level() instanceof ServerLevel) {
-            vanadium.frame().getEntities().getTasks().changed(entity);
+            vanadium.frame().entities().tasks().changed(entity);
         }
     }
 }
