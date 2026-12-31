@@ -7,7 +7,6 @@ import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicIntegerArray;
 import java.util.concurrent.atomic.AtomicLong;
-import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.atomic.AtomicReferenceArray;
 import java.util.concurrent.locks.LockSupport;
 
@@ -19,7 +18,7 @@ import java.util.concurrent.locks.LockSupport;
  * avoiding shared queue polling. Cheap regions complete in tens of microseconds, so spinning on the slot avoids kernel
  * park/unpark latency across colour layers. One that takes much longer is mostly one whose thread the system has
  * suspended, because other work wants the processors too. Then the waiting participants park instead of spinning on the
- * processors that thread needs. Failed regions still release their successors.
+ * processors that thread needs. A failing region still releases its successors.
  *
  * <p>A {@link RegionGrid} keeps one for all its waves: {@link #plan} takes over a new plan, {@link #reset} starts a
  * wave of the current one, and neither allocates once the arrays are large enough.
@@ -56,7 +55,6 @@ final class DataflowWave implements RegionWave {
     private AtomicReferenceArray<@Nullable Thread> waiters = new AtomicReferenceArray<>(0);
     private final AtomicInteger published = new AtomicInteger();
     private final AtomicInteger taken = new AtomicInteger();
-    private final AtomicReference<@Nullable Throwable> firstFailure = new AtomicReference<>();
     private final AtomicLong busyNanos = new AtomicLong();
     private final Runnable participantLoop = this::participate;
 
@@ -118,7 +116,6 @@ final class DataflowWave implements RegionWave {
         }
         this.published.set(this.initialReadyCount);
         this.taken.set(0);
-        this.firstFailure.set(null);
         this.busyNanos.set(0);
     }
 
@@ -133,13 +130,9 @@ final class DataflowWave implements RegionWave {
         return this.busyNanos.get();
     }
 
-    @Override
-    public @Nullable Throwable failure() {
-        return this.firstFailure.get();
-    }
-
     private void participate() {
         long spent = 0;
+        Throwable failure = null;
         while (true) {
             int slot = this.taken.getAndIncrement();
             if (slot >= this.count) {
@@ -152,7 +145,9 @@ final class DataflowWave implements RegionWave {
             try {
                 this.work.get(region).run();
             } catch (Throwable t) {
-                this.firstFailure.compareAndSet(null, t);
+                if (failure == null) {
+                    failure = t;
+                }
             }
             long elapsed = System.nanoTime() - start;
             this.durations[region] = elapsed;
@@ -160,6 +155,9 @@ final class DataflowWave implements RegionWave {
             this.release(region);
         }
         this.busyNanos.addAndGet(spent);
+        if (failure != null) {
+            throw WorkerPool.unchecked(failure);
+        }
     }
 
     /** Waits for {@code slot} to be filled and returns its entry. */

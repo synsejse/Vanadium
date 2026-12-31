@@ -30,8 +30,7 @@ import java.util.concurrent.locks.LockSupport;
  * {@link #remaining} hits 0), avoiding thundering-herd rescans across 30+ threads.
  *
  * <p>Regions are tried in plan order (heaviest first); tasks within a region run in enqueue order. Conflicting regions
- * run in an order that varies between ticks. A failing region still completes, and the first failure is rethrown by the
- * caller after the wave.
+ * run in an order that varies between ticks. A failing region counts as done.
  */
 final class ClaimWave implements RegionWave {
     private static final int PENDING = 0;
@@ -96,11 +95,6 @@ final class ClaimWave implements RegionWave {
         return this.busyNanos.get();
     }
 
-    @Override
-    public @Nullable Throwable failure() {
-        return this.firstFailure.get();
-    }
-
     private void participate(int slot, AtomicReferenceArray<@Nullable Thread> waiters) {
         long spent = 0;
         boolean interrupted = false;
@@ -126,6 +120,12 @@ final class ClaimWave implements RegionWave {
             Thread.currentThread().interrupt();
         }
         this.busyNanos.addAndGet(spent);
+
+        // Whoever ran the failing region gets here after it, so at least that participant throws.
+        Throwable failure = this.firstFailure.get();
+        if (failure != null) {
+            throw WorkerPool.unchecked(failure);
+        }
     }
 
     /**

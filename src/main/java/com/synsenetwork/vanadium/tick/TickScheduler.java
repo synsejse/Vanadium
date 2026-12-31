@@ -22,8 +22,10 @@ import java.util.function.LongConsumer;
  */
 public final class TickScheduler {
     /**
-     * Average region work above which dynamic claiming beats dataflow ordering: measured on 26.3, heavy entity regions
-     * finished about 6% sooner when claimed, cheap random-tick regions about 2x sooner in dataflow order.
+     * Average region work above which dynamic claiming beats dataflow ordering. Claimed regions pack tighter: simulated
+     * on this planner's regions, a heavy wave in dataflow order takes 4-12% longer on 12 threads and 7-18% longer on 37
+     * to 72 (2026-12-31). Claiming costs more, though: cheap random-tick regions finished about 2x sooner in dataflow
+     * order, measured on 26.3.
      */
     private static final double CLAIM_MIN_REGION_NANOS = 100_000;
 
@@ -305,27 +307,13 @@ public final class TickScheduler {
 
         try (MeasuredWave wave =
                      new MeasuredWave(stage, grid.taskCount(), regions.size(), participants, this.isolation)) {
-            List<? extends Runnable> watched = wave.watched(regions);
             long[] durations = grid.durationBuffer(regions.size());
-            long start = System.nanoTime();
-            long busyNanos = -1;
-            try {
-                if (participants == 1) {
-                    runInline(watched, durations);
-                    return;
-                }
+            RegionWave regionWave = regionWave(grid, wave.watched(regions), durations);
+            this.pool.runWave(regionWave.participants(participants), wave.waitRecorder(), participants, null);
 
-                RegionWave regionWave = regionWave(grid, watched, durations);
-                this.pool.runWave(regionWave.participants(participants), wave.waitRecorder(), participants, null);
-                busyNanos = regionWave.busyNanos();
-                if (regionWave.failure() != null) {
-                    throw new RuntimeException("Vanadium worker task failed", regionWave.failure());
-                }
-            } finally {
-                grid.recordWave(busyNanos >= 0 ? busyNanos : System.nanoTime() - start, durations);
-                if (recording != null) {
-                    recording.recordRegions(stage, durations, regions.size());
-                }
+            grid.recordWave(regionWave.busyNanos(), durations);
+            if (recording != null) {
+                recording.recordRegions(stage, durations, regions.size());
             }
         }
     }
@@ -339,34 +327,5 @@ public final class TickScheduler {
         DataflowWave wave = grid.dataflow();
         wave.reset(regions, durations);
         return wave;
-    }
-
-    /** Runs the regions in plan order on the calling thread. A lone one's failure is thrown as it is. */
-    private static void runInline(List<? extends Runnable> regions, long[] durations) {
-        if (regions.size() == 1) {
-            long start = System.nanoTime();
-            try {
-                regions.getFirst().run();
-            } finally {
-                durations[0] = System.nanoTime() - start;
-            }
-            return;
-        }
-
-        Throwable failure = null;
-        for (int i = 0; i < regions.size(); i++) {
-            long start = System.nanoTime();
-            try {
-                regions.get(i).run();
-            } catch (Throwable t) {
-                if (failure == null) {
-                    failure = t;
-                }
-            }
-            durations[i] = System.nanoTime() - start;
-        }
-        if (failure != null) {
-            throw new RuntimeException("Vanadium worker task failed", failure);
-        }
     }
 }

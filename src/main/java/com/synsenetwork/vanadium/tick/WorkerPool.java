@@ -282,7 +282,7 @@ public final class WorkerPool implements AutoCloseable {
 
     /** To throw {@code failure} as it is: a task's checked exception gets this far although no signature names it. */
     @SuppressWarnings("unchecked")
-    private static <T extends Throwable> T unchecked(Throwable failure) throws T {
+    static <T extends Throwable> T unchecked(Throwable failure) throws T {
         throw (T) failure;
     }
 
