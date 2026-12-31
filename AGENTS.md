@@ -47,7 +47,7 @@ Paths below are relative to `com/synsenetwork/vanadium/` under `src/main/java/`.
 
 - **Duck interfaces:** what a mixin adds to a vanilla class for our own code. Their methods are prefixed `vanadium$`,
   and each `*Access.java` lies in the package of the logic that calls it.
-- **Mixin bootstrap:** `mixin/VanadiumMixinPlugin.java`, `compat/C2ME.java` and `compat/Lithium.java` run before the
+- **Mixin bootstrap:** `mixin/VanadiumMixinPlugin.java` and `compat/CancelledMixins.java` run before the
   game's classes may load, so they load none of them.
 - **Collection adapters:** an adapter for a field typed by a fastutil interface extends fastutil's
   `Abstract*` base. A field typed by a concrete fastutil class needs a subclass of that class
@@ -107,16 +107,15 @@ Paths below are relative to `com/synsenetwork/vanadium/` under `src/main/java/`.
 - `mixin/VanadiumMixinPlugin.java`: the Mixin config plugin: ASM synchronization of `SyncAllMixin` targets, the
   `randValue` rewrite (`RandValueMixin`) and the check of the optional hook into Lithium's `takeAt`; it
   matches mixins by name.
-- `compat/C2ME.java`: MixinSquared cancellation of two C2ME thread-detection mixins; `compat/C2MESpawnFilter.java`: its
-  filter around the entities that count for spawning.
+- `compat/CancelledMixins.java`: the mixins of C2ME and Lithium that MixinSquared cancels for Vanadium;
+  `compat/C2MESpawnFilter.java`: C2ME's filter around the entities that count for spawning.
 - `compat/InheritedMethod.java`: whether a class, such as a mod's, leaves the vanilla method as it is that a fast path
   answers for.
-- `compat/LithiumMovementTracking.java` (the lock around that part of Lithium), `compat/Lithium.java`
-  (MixinSquared canceller), `mixin/compat/lithium/` (mixins of Lithium classes): Lithium support (required, compiled
-  against the pinned jar); `lithium:options` in `fabric.mod.json` disables the Lithium options whose job Vanadium does
-  itself. Compatibility mixins of vanilla classes follow the vanilla package: `PoiTakeAtMixin` (Lithium's `takeAt`) and
-  `PoiUnloadMixin` (C2ME's POI-unload veto) in `mixin/world/entity/ai/village/poi/`,
-  `EntitySectionMovementTrackingMixin` in `mixin/world/level/entity/`.
+- `compat/LithiumMovementTracking.java` (the lock around that part of Lithium), `mixin/compat/lithium/` (mixins of
+  Lithium classes): Lithium support (required, compiled against the pinned jar); `lithium:options` in `fabric.mod.json`
+  disables the Lithium options whose job Vanadium does itself. Compatibility mixins of vanilla classes follow the
+  vanilla package: `PoiTakeAtMixin` (Lithium's `takeAt`) and `PoiUnloadMixin` (C2ME's POI-unload veto) in
+  `mixin/world/entity/ai/village/poi/`, `EntitySectionMovementTrackingMixin` in `mixin/world/level/entity/`.
 - `config/`, `commands/`: TOML config (`ConfigFile`: night-config read/write with per-option comments, retired-key warnings), live options, validated
   `-Dvanadium.*` properties (`DeveloperProperties`), and Brigadier command registration. Every option,
   property and command is documented once in [configuration.mdx](docs/src/content/docs/configuration.mdx).

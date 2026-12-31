@@ -37,7 +37,7 @@ import java.util.stream.Stream;
  * <p>Lithium mixins that read vanilla's storage are served from the index too: sections are still built
  * by {@code createSection}, where Lithium's {@code util.entity_section_position} records each section's key
  * (its movement trackers remove emptied sections by that key), and the chunk-aware spawn-count iteration of
- * {@code minimal_nonvanilla.spawning}, whose own storage mixin is cancelled in {@code compat/Lithium}, is
+ * {@code minimal_nonvanilla.spawning}, whose own storage mixin is cancelled ({@code CancelledMixins}), is
  * implemented here.
  *
  * <p>Each section is linked to this storage's {@link CrowdedSections}, which indexes crowded sections for box

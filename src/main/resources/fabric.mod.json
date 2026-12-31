@@ -19,8 +19,7 @@
       "com.synsenetwork.vanadium.VanadiumMod"
     ],
     "mixinsquared": [
-      "com.synsenetwork.vanadium.compat.C2ME",
-      "com.synsenetwork.vanadium.compat.Lithium"
+      "com.synsenetwork.vanadium.compat.CancelledMixins"
     ]
   },
   "accessWidener": "vanadium.accesswidener",

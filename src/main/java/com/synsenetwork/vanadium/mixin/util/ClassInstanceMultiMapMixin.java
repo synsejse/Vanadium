@@ -32,7 +32,7 @@ import java.util.function.Predicate;
  * miss an entity added concurrently.
  *
  * <p>Also provides Lithium's entity class groups (in place of Lithium's own single-threaded lists, whose
- * mixin {@code compat.Lithium} cancels) with the same copy-on-write rules. Lithium's entity collision,
+ * mixin {@code CancelledMixins} names) with the same copy-on-write rules. Lithium's entity collision,
  * cramming and projectile-collision shortcuts query them; without them those shortcuts stay off.
  */
 @Mixin(ClassInstanceMultiMap.class)
