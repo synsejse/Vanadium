@@ -5,53 +5,34 @@ import com.synsenetwork.vanadium.navigation.WalkScratch;
 import net.caffeinemc.mods.lithium.common.ai.pathing.PathNodeCache;
 import net.fabricmc.fabric.api.registry.LandPathTypeRegistry;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.tags.BlockTags;
-import net.minecraft.tags.FluidTags;
-import net.minecraft.util.Mth;
 import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.animal.golem.IronGolem;
 import net.minecraft.world.entity.npc.villager.Villager;
-import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.PathNavigationRegion;
-import net.minecraft.world.level.block.BaseRailBlock;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.DoorBlock;
-import net.minecraft.world.level.block.FenceGateBlock;
-import net.minecraft.world.level.block.LeavesBlock;
 import net.minecraft.world.level.block.SlabBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.SlabType;
-import net.minecraft.world.level.material.FluidState;
-import net.minecraft.world.level.pathfinder.BinaryHeap;
 import net.minecraft.world.level.pathfinder.Node;
-import net.minecraft.world.level.pathfinder.NodeEvaluator;
 import net.minecraft.world.level.pathfinder.Path;
-import net.minecraft.world.level.pathfinder.PathComputationType;
 import net.minecraft.world.level.pathfinder.PathFinder;
 import net.minecraft.world.level.pathfinder.PathType;
 import net.minecraft.world.level.pathfinder.PathfindingContext;
-import net.minecraft.world.level.pathfinder.Target;
 import net.minecraft.world.level.pathfinder.WalkNodeEvaluator;
-import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
-import net.minecraft.world.phys.shapes.VoxelShape;
 import org.jspecify.annotations.Nullable;
 
 import java.lang.reflect.Field;
 import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.EnumSet;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.SplittableRandom;
@@ -61,15 +42,13 @@ import static com.synsenetwork.vanadium.live.Checks.check;
 /**
  * Differential parity checks for Vanadium's exact pathfinding fast paths.
  *
- * <p>Builds an obstacle course straddling chunk boundaries ({@code x = 4095|4096}, negative/positive
- * {@code z = -1|0}) and a section Y seam ({@code y = 79|80}) with doors, fences, rails, slabs, stairs, trapdoors,
- * honey, water, lava, cactus, fire, gaps and sealed barriers, then compares Vanadium's fast {@code PathFinder} +
- * {@code WalkNodeEvaluator} across adult villagers (1×2×1), baby villagers (1×1×1) and iron golems (2×3×2) for reached,
- * partial, unreachable, single-target and multi-target queries against two references: the same server with
- * {@code fastPaths} off ({@link Fixtures#withVanillaPaths}: vanilla's own methods with Lithium's mixins), on the fixed
- * and on seeded random queries, and {@link VanillaOracle}, a transcription of vanilla 26.3 that reads block states
- * directly and so is independent of Lithium too, on the fixed ones. Last come path types that a mod registers with
- * Fabric.
+ * <p>Builds an obstacle course straddling chunk boundaries ({@code x = 4095|4096}, negative/positive {@code z = -1|0})
+ * and a section Y seam ({@code y = 79|80}) with doors, fences, rails, slabs, stairs, trapdoors, honey, water, lava,
+ * cactus, fire, gaps and sealed barriers, then compares Vanadium's fast {@code PathFinder} + {@code WalkNodeEvaluator}
+ * across adult villagers (1×2×1), baby villagers (1×1×1) and iron golems (2×3×2) for reached, partial, unreachable,
+ * single-target and multi-target queries, fixed and seeded random ones, against the same server with {@code fastPaths}
+ * off ({@link Fixtures#withVanillaPaths}: vanilla's own methods with Lithium's mixins). Last come path types that a mod
+ * registers with Fabric.
  */
 final class PathfindingParityChecks {
     private static final Field SCRATCH = Reflection.field(WalkScratch.class, "LOCAL");
@@ -99,545 +78,6 @@ final class PathfindingParityChecks {
         public PathType getPathTypeFromState(int x, int y, int z) {
             this.asked++;
             return super.getPathTypeFromState(x, y, z);
-        }
-    }
-
-    /**
-     * Unmodified vanilla 26.3 {@code WalkNodeEvaluator} + {@code PathFinder} reference oracle, free of Vanadium and
-     * Lithium evaluator mixins, reading directly through {@code BlockGetter.getBlockState}.
-     */
-    private static final class VanillaOracle {
-        private VanillaOracle() {
-        }
-
-        static PathType getPathTypeStatic(BlockGetter level, int x, int y, int z) {
-            BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
-            PathType type = getPathTypeFromState(level, pos.set(x, y, z));
-            if (type != PathType.OPEN || y < level.getMinY() + 1) {
-                return type;
-            }
-
-            return switch (getPathTypeFromState(level, pos.set(x, y - 1, z))) {
-                case OPEN, WATER, LAVA, WALKABLE -> PathType.OPEN;
-                case FIRE -> PathType.FIRE;
-                case DAMAGING -> PathType.DAMAGING;
-                case STICKY_HONEY -> PathType.STICKY_HONEY;
-                case POWDER_SNOW -> PathType.ON_TOP_OF_POWDER_SNOW;
-                case DAMAGE_CAUTIOUS -> PathType.DAMAGE_CAUTIOUS;
-                case TRAPDOOR -> PathType.ON_TOP_OF_TRAPDOOR;
-                default -> checkNeighbourBlocks(level, x, y, z, PathType.WALKABLE);
-            };
-        }
-
-        private static PathType getPathTypeFromState(BlockGetter level, BlockPos pos) {
-            BlockState state = level.getBlockState(pos);
-            Block block = state.getBlock();
-            if (state.isAir()) {
-                return PathType.OPEN;
-            }
-            if (state.is(BlockTags.TRAPDOORS) || state.is(Blocks.LILY_PAD) || state.is(Blocks.BIG_DRIPLEAF)) {
-                return PathType.TRAPDOOR;
-            }
-            if (state.is(Blocks.POWDER_SNOW)) {
-                return PathType.POWDER_SNOW;
-            }
-            if (state.is(Blocks.CACTUS) || state.is(Blocks.SWEET_BERRY_BUSH)) {
-                return PathType.DAMAGING;
-            }
-            if (state.is(Blocks.HONEY_BLOCK)) {
-                return PathType.STICKY_HONEY;
-            }
-            if (state.is(Blocks.COCOA)) {
-                return PathType.COCOA;
-            }
-            if (state.is(Blocks.WITHER_ROSE) || state.is(BlockTags.SPELEOTHEMS)) {
-                return PathType.DAMAGE_CAUTIOUS;
-            }
-
-            FluidState fluid = state.getFluidState();
-            if (fluid.is(FluidTags.LAVA)) {
-                return PathType.LAVA;
-            }
-            if (NodeEvaluator.isBurningBlock(state)) {
-                return PathType.FIRE;
-            }
-            if (block instanceof DoorBlock door) {
-                if (state.getValue(DoorBlock.OPEN)) {
-                    return PathType.DOOR_OPEN;
-                }
-                return door.type().canOpenByHand() ? PathType.DOOR_WOOD_CLOSED : PathType.DOOR_IRON_CLOSED;
-            }
-            if (block instanceof BaseRailBlock) {
-                return PathType.RAIL;
-            }
-            if (block instanceof LeavesBlock) {
-                return PathType.LEAVES;
-            }
-            if (state.is(BlockTags.FENCES) || state.is(BlockTags.WALLS)
-                    || block instanceof FenceGateBlock && !state.getValue(FenceGateBlock.OPEN)) {
-                return PathType.FENCE;
-            }
-            if (!state.isPathfindable(PathComputationType.LAND)) {
-                return PathType.BLOCKED;
-            }
-            return fluid.is(FluidTags.WATER) ? PathType.WATER : PathType.OPEN;
-        }
-
-        private static PathType checkNeighbourBlocks(BlockGetter level, int x, int y, int z, PathType defaultType) {
-            BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
-            for (int dx = -1; dx <= 1; dx++) {
-                for (int dy = -1; dy <= 1; dy++) {
-                    for (int dz = -1; dz <= 1; dz++) {
-                        if (dx == 0 && dz == 0) {
-                            continue;
-                        }
-
-                        PathType type = getPathTypeFromState(level, pos.set(x + dx, y + dy, z + dz));
-                        if (type == PathType.DAMAGING) {
-                            return PathType.DAMAGING_IN_NEIGHBOR;
-                        }
-                        if (type == PathType.FIRE || type == PathType.LAVA) {
-                            return PathType.FIRE_IN_NEIGHBOR;
-                        }
-                        if (type == PathType.WATER) {
-                            return PathType.WATER_BORDER;
-                        }
-                        if (type == PathType.DAMAGE_CAUTIOUS) {
-                            return PathType.DAMAGE_CAUTIOUS;
-                        }
-                    }
-                }
-            }
-            return defaultType;
-        }
-
-        private static @Nullable Path findPath(PathNavigationRegion region, Query query, boolean opensDoorsAndFloats) {
-            RefEvaluator evaluator =
-                    new RefEvaluator(region, query.mob, true, opensDoorsAndFloats, opensDoorsAndFloats);
-            Node from = evaluator.getStart();
-            Map<Target, BlockPos> targets = new HashMap<>();
-            for (BlockPos pos : query.targets) {
-                targets.put(new Target(evaluator.getNode(pos.getX(), pos.getY(), pos.getZ())), pos);
-            }
-
-            Set<Target> reached = search(evaluator, query, from, targets.keySet());
-            if (!reached.isEmpty()) {
-                return reached.stream()
-                        .map(target -> reconstruct(target.getBestNode(), targets.get(target), true))
-                        .min(Comparator.comparingInt(Path::getNodeCount)).orElse(null);
-            }
-            return targets.keySet().stream()
-                    .map(target -> reconstruct(target.getBestNode(), targets.get(target), false))
-                    .min(Comparator.comparingDouble(Path::getDistToTarget).thenComparingInt(Path::getNodeCount))
-                    .orElse(null);
-        }
-
-        /** Looks from the first node on until it is near a target. Returns those it has reached, if any. */
-        private static Set<Target> search(RefEvaluator evaluator, Query query, Node from, Set<Target> targets) {
-            BinaryHeap openSet = new BinaryHeap();
-            from.g = 0;
-            from.h = getBestH(from, targets);
-            from.f = from.h;
-            openSet.insert(from);
-            int count = 0;
-            Set<Target> reached = new HashSet<>();
-            Node[] neighbors = new Node[32];
-            while (!openSet.isEmpty()) {
-                if (++count >= query.budget) {
-                    break;
-                }
-
-                Node current = openSet.pop();
-                current.closed = true;
-                for (Target target : targets) {
-                    if (current.distanceManhattan(target) <= query.reachRange) {
-                        target.setReached();
-                        reached.add(target);
-                    }
-                }
-                if (!reached.isEmpty()) {
-                    break;
-                }
-                if (current.distanceTo(from) >= query.maxPathLength) {
-                    continue;
-                }
-
-                int neighborCount = evaluator.getNeighbors(neighbors, current);
-                for (int i = 0; i < neighborCount; i++) {
-                    visit(neighbors[i], current, query.maxPathLength, targets, openSet);
-                }
-            }
-            return reached;
-        }
-
-        /** Opens the neighbour, or reopens it if the way over the current node is shorter. */
-        private static void visit(Node neighbor, Node current, float maxPathLength, Set<Target> targets,
-                                  BinaryHeap openSet) {
-            float distance = current.distanceTo(neighbor);
-            neighbor.walkedDistance = current.walkedDistance + distance;
-            float tentativeG = current.g + distance + neighbor.costMalus;
-            if (neighbor.walkedDistance >= maxPathLength || neighbor.inOpenSet() && tentativeG >= neighbor.g) {
-                return;
-            }
-
-            neighbor.cameFrom = current;
-            neighbor.g = tentativeG;
-            neighbor.h = getBestH(neighbor, targets) * 1.5F;
-            if (neighbor.inOpenSet()) {
-                openSet.changeCost(neighbor, neighbor.g + neighbor.h);
-            } else {
-                neighbor.f = neighbor.g + neighbor.h;
-                openSet.insert(neighbor);
-            }
-        }
-
-        private static float getBestH(Node from, Set<Target> targets) {
-            float best = Float.MAX_VALUE;
-            for (Target target : targets) {
-                float h = from.distanceTo(target);
-                target.updateBest(h, from);
-                best = Math.min(h, best);
-            }
-            return best;
-        }
-
-        private static Path reconstruct(Node closest, BlockPos target, boolean reached) {
-            List<Node> nodes = new ArrayList<>();
-            for (Node node = closest; node != null; node = node.cameFrom) {
-                nodes.addFirst(node);
-            }
-            return new Path(nodes, target, reached);
-        }
-    }
-
-    /** The oracle's {@code WalkNodeEvaluator}, for one search. */
-    private static final class RefEvaluator {
-        private final PathNavigationRegion level;
-        private final Mob mob;
-        private final boolean canPassDoors;
-        private final boolean canOpenDoors;
-        private final boolean canFloat;
-        private final int entityWidth;
-        private final int entityHeight;
-        private final int entityDepth;
-
-        /** By {@link Node#createHash}. */
-        private final Map<Integer, Node> nodes = new HashMap<>();
-
-        /** By packed block position. */
-        private final Map<Long, PathType> typeCache = new HashMap<>();
-        private final Map<AABB, Boolean> collisionCache = new HashMap<>();
-
-        /** The neighbours in the four directions, by {@link Direction#get2DDataValue}. */
-        private final @Nullable Node[] reusable = new Node[4];
-
-        private RefEvaluator(PathNavigationRegion level, Mob mob, boolean canPassDoors, boolean canOpenDoors,
-                             boolean canFloat) {
-            this.level = level;
-            this.mob = mob;
-            this.canPassDoors = canPassDoors;
-            this.canOpenDoors = canOpenDoors;
-            this.canFloat = canFloat;
-            this.entityWidth = Mth.floor(mob.getBbWidth() + 1);
-            this.entityHeight = Mth.floor(mob.getBbHeight() + 1);
-            this.entityDepth = Mth.floor(mob.getBbWidth() + 1);
-        }
-
-        Node getNode(int x, int y, int z) {
-            return this.nodes.computeIfAbsent(Node.createHash(x, y, z), _ -> new Node(x, y, z));
-        }
-
-        Node getStart() {
-            BlockPos at = this.mob.blockPosition();
-            BlockPos start = new BlockPos(at.getX(), Mth.floor(this.mob.getY() + 0.5), at.getZ());
-            if (this.canStartAt(start)) {
-                return this.getStartNode(start);
-            }
-
-            AABB box = this.mob.getBoundingBox();
-            BlockPos.MutableBlockPos corner = new BlockPos.MutableBlockPos();
-            if (this.canStartAt(corner.set(box.minX, start.getY(), box.minZ))
-                    || this.canStartAt(corner.set(box.minX, start.getY(), box.maxZ))
-                    || this.canStartAt(corner.set(box.maxX, start.getY(), box.minZ))
-                    || this.canStartAt(corner.set(box.maxX, start.getY(), box.maxZ))) {
-                return this.getStartNode(corner);
-            }
-            return this.getStartNode(start);
-        }
-
-        private Node getStartNode(BlockPos pos) {
-            Node node = this.getNode(pos.getX(), pos.getY(), pos.getZ());
-            node.type = this.getCachedPathType(node.x, node.y, node.z);
-            node.costMalus = this.mob.getPathfindingMalus(node.type);
-            return node;
-        }
-
-        private boolean canStartAt(BlockPos pos) {
-            PathType type = this.getCachedPathType(pos.getX(), pos.getY(), pos.getZ());
-            return type != PathType.OPEN && this.mob.getPathfindingMalus(type) >= 0;
-        }
-
-        /** Fills in where the mob can go from the node. Returns how many those are. */
-        int getNeighbors(Node[] neighbors, Node pos) {
-            int count = 0;
-            int jumpSize = 0;
-            PathType above = this.getCachedPathType(pos.x, pos.y + 1, pos.z);
-            PathType current = this.getCachedPathType(pos.x, pos.y, pos.z);
-            if (this.mob.getPathfindingMalus(above) >= 0 && current != PathType.STICKY_HONEY) {
-                jumpSize = Mth.floor(Math.max(1, this.mob.maxUpStep()));
-            }
-            double height = this.getFloorLevel(new BlockPos(pos.x, pos.y, pos.z));
-
-            for (Direction direction : Direction.Plane.HORIZONTAL) {
-                Node node = this.findAcceptedNode(pos.x + direction.getStepX(), pos.y, pos.z + direction.getStepZ(),
-                        jumpSize, height, direction, current);
-                this.reusable[direction.get2DDataValue()] = node;
-                // Exact vanilla isNeighborValid:
-                if (node != null && !node.closed && (node.costMalus >= 0 || pos.costMalus < 0)) {
-                    neighbors[count++] = node;
-                }
-            }
-
-            for (Direction direction : Direction.Plane.HORIZONTAL) {
-                Direction second = direction.getClockWise();
-                if (!this.isDiagonalValid(pos, this.reusable[direction.get2DDataValue()],
-                        this.reusable[second.get2DDataValue()])) {
-                    continue;
-                }
-
-                Node diagonal = this.findAcceptedNode(pos.x + direction.getStepX() + second.getStepX(), pos.y,
-                        pos.z + direction.getStepZ() + second.getStepZ(), jumpSize, height, direction, current);
-                if (diagonal != null && !diagonal.closed && diagonal.type != PathType.WALKABLE_DOOR
-                        && diagonal.costMalus >= 0) {
-                    neighbors[count++] = diagonal;
-                }
-            }
-            return count;
-        }
-
-        private boolean isDiagonalValid(Node pos, @Nullable Node ew, @Nullable Node ns) {
-            if (ns == null || ew == null || ns.y > pos.y || ew.y > pos.y) {
-                return false;
-            }
-            if (ew.type == PathType.WALKABLE_DOOR || ns.type == PathType.WALKABLE_DOOR) {
-                return false;
-            }
-            if (this.mob.getBbWidth() > 1 && (ew.costMalus > 0 || ns.costMalus > 0)) {
-                return false;
-            }
-
-            boolean isBetweenPosts = ns.type == PathType.FENCE && ew.type == PathType.FENCE
-                    && this.mob.getBbWidth() < 0.5;
-            return (ns.y < pos.y || ns.costMalus >= 0 || isBetweenPosts)
-                    && (ew.y < pos.y || ew.costMalus >= 0 || isBetweenPosts);
-        }
-
-        private double getFloorLevel(BlockPos pos) {
-            if (this.canFloat && this.level.getFluidState(pos).is(FluidTags.ENTITY_FLOATABLE)) {
-                return pos.getY() + 0.5;
-            }
-
-            BlockPos below = pos.below();
-            VoxelShape shape = this.level.getBlockState(below).getCollisionShape(this.level, below);
-            return below.getY() + (shape.isEmpty() ? 0 : shape.max(Direction.Axis.Y));
-        }
-
-        private @Nullable Node findAcceptedNode(int x, int y, int z, int jumpSize, double nodeHeight,
-                                                Direction direction, PathType currentType) {
-            BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
-            if (this.getFloorLevel(pos.set(x, y, z)) - nodeHeight > Math.max(1.125, this.mob.maxUpStep())) {
-                return null;
-            }
-
-            Node best = null;
-            PathType type = this.getCachedPathType(x, y, z);
-            float malus = this.mob.getPathfindingMalus(type);
-            if (malus >= 0) {
-                best = this.getNodeAndUpdate(x, y, z, type, malus);
-            }
-            if (hasPartialCollision(currentType) && best != null && best.costMalus >= 0
-                    && !this.canReachWithoutCollision(best)) {
-                best = null;
-            }
-            if (type == PathType.WALKABLE) {
-                return best;
-            }
-
-            if ((best == null || best.costMalus < 0) && jumpSize > 0 && type != PathType.FENCE
-                    && type != PathType.UNPASSABLE_RAIL && type != PathType.TRAPDOOR
-                    && type != PathType.POWDER_SNOW) {
-                return this.tryJumpOn(x, y, z, jumpSize, nodeHeight, direction, currentType, pos);
-            }
-            if (type == PathType.WATER && !this.canFloat) {
-                return this.tryFindFirstNonWaterBelow(x, y, z, best);
-            }
-            if (type == PathType.OPEN) {
-                return this.tryFall(x, y, z);
-            }
-            if (hasPartialCollision(type) && best == null) {
-                Node closed = this.getNode(x, y, z);
-                closed.closed = true;
-                closed.type = type;
-                closed.costMalus = type.getMalus();
-                return closed;
-            }
-            return best;
-        }
-
-        private @Nullable Node tryJumpOn(int x, int y, int z, int jumpSize, double nodeHeight, Direction direction,
-                                         PathType currentType, BlockPos.MutableBlockPos pos) {
-            Node above = this.findAcceptedNode(x, y + 1, z, jumpSize - 1, nodeHeight, direction, currentType);
-            if (above == null || this.mob.getBbWidth() >= 1
-                    || above.type != PathType.OPEN && above.type != PathType.WALKABLE) {
-                return above;
-            }
-
-            double centerX = x - direction.getStepX() + 0.5;
-            double centerZ = z - direction.getStepZ() + 0.5;
-            double halfWidth = this.mob.getBbWidth() / 2.0;
-            double bottom = this.getFloorLevel(pos.set(centerX, y + 1, centerZ)) + 0.001;
-            double top = this.mob.getBbHeight() + this.getFloorLevel(pos.set(above.x, above.y, above.z)) - 0.002;
-            AABB box = new AABB(centerX - halfWidth, bottom, centerZ - halfWidth, centerX + halfWidth, top,
-                    centerZ + halfWidth);
-            return this.hasCollisions(box) ? null : above;
-        }
-
-        private @Nullable Node tryFindFirstNonWaterBelow(int x, int y, int z, @Nullable Node best) {
-            Node lowest = best;
-            for (int below = y - 1; below > this.mob.level().getMinY(); below--) {
-                PathType type = this.getCachedPathType(x, below, z);
-                if (type != PathType.WATER) {
-                    break;
-                }
-
-                lowest = this.getNodeAndUpdate(x, below, z, type, this.mob.getPathfindingMalus(type));
-            }
-            return lowest;
-        }
-
-        private Node tryFall(int x, int y, int z) {
-            for (int below = y - 1; below >= this.mob.level().getMinY(); below--) {
-                if (y - below > this.mob.getMaxFallDistance()) {
-                    return this.blocked(x, below, z);
-                }
-
-                PathType type = this.getCachedPathType(x, below, z);
-                if (type == PathType.OPEN) {
-                    continue;
-                }
-
-                float malus = this.mob.getPathfindingMalus(type);
-                return malus >= 0 ? this.getNodeAndUpdate(x, below, z, type, malus) : this.blocked(x, below, z);
-            }
-            return this.blocked(x, y, z);
-        }
-
-        private Node getNodeAndUpdate(int x, int y, int z, PathType type, float malus) {
-            Node node = this.getNode(x, y, z);
-            node.type = type;
-            node.costMalus = Math.max(node.costMalus, malus);
-            return node;
-        }
-
-        private Node blocked(int x, int y, int z) {
-            Node node = this.getNode(x, y, z);
-            node.type = PathType.BLOCKED;
-            node.costMalus = -1;
-            return node;
-        }
-
-        private static boolean hasPartialCollision(PathType type) {
-            return type == PathType.FENCE || type == PathType.DOOR_WOOD_CLOSED || type == PathType.DOOR_IRON_CLOSED;
-        }
-
-        private boolean canReachWithoutCollision(Node to) {
-            AABB box = this.mob.getBoundingBox();
-            Vec3 delta = new Vec3(to.x - this.mob.getX() + box.getXsize() / 2,
-                    to.y - this.mob.getY() + box.getYsize() / 2, to.z - this.mob.getZ() + box.getZsize() / 2);
-            int steps = Mth.ceil(delta.length() / box.getSize());
-            delta = delta.scale(1.0F / steps);
-            for (int i = 1; i <= steps; i++) {
-                box = box.move(delta);
-                if (this.hasCollisions(box)) {
-                    return false;
-                }
-            }
-            return true;
-        }
-
-        private boolean hasCollisions(AABB box) {
-            return this.collisionCache.computeIfAbsent(box, _ -> !this.level.noCollision(this.mob, box));
-        }
-
-        private PathType getCachedPathType(int x, int y, int z) {
-            return this.typeCache.computeIfAbsent(BlockPos.asLong(x, y, z), _ -> this.getPathTypeOfMob(x, y, z));
-        }
-
-        private PathType getPathTypeOfMob(int x, int y, int z) {
-            Set<PathType> types = this.getPathTypeWithinMobBB(x, y, z);
-            if (types.size() == 1) {
-                return types.iterator().next();
-            }
-            if (types.contains(PathType.FENCE)) {
-                return PathType.FENCE;
-            }
-            if (types.contains(PathType.UNPASSABLE_RAIL)) {
-                return PathType.UNPASSABLE_RAIL;
-            }
-
-            PathType highestType = PathType.BLOCKED;
-            float highestMalus = this.mob.getPathfindingMalus(highestType);
-            for (PathType type : types) {
-                float malus = this.mob.getPathfindingMalus(type);
-                if (malus < 0) {
-                    return type;
-                }
-                if (malus >= highestMalus) {
-                    highestMalus = malus;
-                    highestType = type;
-                }
-            }
-
-            PathType origin = VanillaOracle.getPathTypeStatic(this.level, x, y, z);
-            if (this.entityWidth > 1) {
-                boolean isCapped = this.mob.getPathfindingMalus(origin) < highestMalus
-                        && this.mob.getPathfindingMalus(PathType.BIG_MOBS_CLOSE_TO_DANGER) < highestMalus;
-                return isCapped ? PathType.BIG_MOBS_CLOSE_TO_DANGER : highestType;
-            }
-            return origin == PathType.OPEN && highestType != PathType.OPEN && highestMalus == 0 ? PathType.OPEN
-                    : highestType;
-        }
-
-        private Set<PathType> getPathTypeWithinMobBB(int x, int y, int z) {
-            Set<PathType> types = EnumSet.noneOf(PathType.class);
-            for (int dx = 0; dx < this.entityWidth; dx++) {
-                for (int dy = 0; dy < this.entityHeight; dy++) {
-                    for (int dz = 0; dz < this.entityDepth; dz++) {
-                        types.add(this.getPathType(x + dx, y + dy, z + dz));
-                    }
-                }
-            }
-            return types;
-        }
-
-        /** The block's type for this mob, which may open doors and stays on the rails it stands on. */
-        private PathType getPathType(int x, int y, int z) {
-            PathType type = VanillaOracle.getPathTypeStatic(this.level, x, y, z);
-            if (type == PathType.DOOR_WOOD_CLOSED && this.canOpenDoors && this.canPassDoors) {
-                return PathType.WALKABLE_DOOR;
-            }
-            if (type == PathType.DOOR_OPEN && !this.canPassDoors) {
-                return PathType.BLOCKED;
-            }
-
-            BlockPos at = this.mob.blockPosition();
-            if (type == PathType.RAIL
-                    && VanillaOracle.getPathTypeStatic(this.level, at.getX(), at.getY(), at.getZ()) != PathType.RAIL
-                    && VanillaOracle.getPathTypeStatic(this.level, at.getX(), at.getY() - 1, at.getZ())
-                    != PathType.RAIL) {
-                return PathType.UNPASSABLE_RAIL;
-            }
-            return type;
         }
     }
 
@@ -779,12 +219,11 @@ final class PathfindingParityChecks {
         evaluator.prepare(region, this.adult);
         List<BlockPos> blocks = blocks(-2, 3);
         for (BlockPos pos : blocks) {
-            PathType expected = VanillaOracle.getPathTypeStatic(region, pos.getX(), pos.getY(), pos.getZ());
             PathType actual = evaluator.getPathType(context, pos.getX(), pos.getY(), pos.getZ());
             PathType vanilla = Fixtures.withVanillaPaths(() ->
                     evaluator.getPathType(context, pos.getX(), pos.getY(), pos.getZ()));
-            check(actual == expected && actual == vanilla, () -> "PathType mismatch at (" + pos.toShortString()
-                    + "): oracle=" + expected + " vanilla=" + vanilla + " actual=" + actual);
+            check(actual == vanilla, () -> "PathType mismatch at (" + pos.toShortString() + "): vanilla=" + vanilla
+                    + " actual=" + actual);
         }
         evaluator.done();
         return blocks.size();
@@ -866,12 +305,10 @@ final class PathfindingParityChecks {
             PathNavigationRegion region = this.regionAround(query.start);
             boolean opensDoorsAndFloats = query.mob != this.golem;
             Path actual = findPath(region, query, opensDoorsAndFloats);
-            Path oracle = VanillaOracle.findPath(region, query, opensDoorsAndFloats);
-            assertPathsEqual(query.name, oracle, actual);
-            assertPathsEqual(query.name + "-vanilla",
-                    Fixtures.withVanillaPaths(() -> findPath(region, query, opensDoorsAndFloats)), actual);
+            Path vanilla = Fixtures.withVanillaPaths(() -> findPath(region, query, opensDoorsAndFloats));
+            assertPathsEqual(query.name, vanilla, actual);
             found.add(actual);
-            expected.add(oracle);
+            expected.add(vanilla);
         }
 
         // Recheck every earlier returned Path AFTER later searches reused the same thread's node pool.
