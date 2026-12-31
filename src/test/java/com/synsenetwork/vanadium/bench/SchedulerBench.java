@@ -35,7 +35,7 @@ public final class SchedulerBench {
     public static void main(String[] args) {
         int threads = Runtime.getRuntime().availableProcessors();
         try (WorkerPool pool = new WorkerPool(threads)) {
-            TickScheduler scheduler = new TickScheduler(pool, new Interactions(pool), ISOLATION, null);
+            TickScheduler scheduler = new TickScheduler(pool, new Interactions(pool), ISOLATION);
             RegionGrid grid = new RegionGrid(Stage.CHUNK);
             // Measures the scheduler's overhead, not a task's cost.
             Runnable noop = () -> {

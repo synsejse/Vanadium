@@ -48,7 +48,7 @@ public final class FeatureBench implements ModInitializer {
         int workers = FixtureProperties.integer("vanadium.bench.workers");
         try (WorkerPool pool = new WorkerPool(workers);
              Measurements measurements = new Measurements(OUTPUT, Measurements.Settings.ofRun())) {
-            TickScheduler scheduler = new TickScheduler(pool, LiveServer.vanadium().interactions(), ISOLATION, null);
+            TickScheduler scheduler = new TickScheduler(pool, LiveServer.vanadium().interactions(), ISOLATION);
             Vanadium.config().enabled = true;
             writeEnvironment(workers);
 

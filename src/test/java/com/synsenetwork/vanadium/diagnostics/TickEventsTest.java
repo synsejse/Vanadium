@@ -53,7 +53,7 @@ final class TickEventsTest {
             recording.start();
             ServerTickEvent tick = new ServerTickEvent();
             tick.begin();
-            TickScheduler scheduler = new TickScheduler(pool, new Interactions(pool), 2, null);
+            TickScheduler scheduler = new TickScheduler(pool, new Interactions(pool), 2);
             RegionGrid grid = new RegionGrid(Stage.BLOCK_ENTITY);
             scheduler.begin(grid);
             Runnable nothing = () -> {

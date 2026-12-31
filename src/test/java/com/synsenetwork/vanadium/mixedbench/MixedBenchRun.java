@@ -153,7 +153,7 @@ final class MixedBenchRun {
         long setupStart = System.nanoTime();
         this.world = new MixedWorld(this.server.overworld(), this.settings.bases(), this.settings.players());
         System.out.println("MIXED_BENCH_SETUP bases=" + this.settings.bases() + " players=" + this.settings.players()
-                + " spawnArm=" + spawnArm() + " elapsedMs=" + (System.nanoTime() - setupStart) / 1_000_000);
+                + " elapsedMs=" + (System.nanoTime() - setupStart) / 1_000_000);
         Files.createDirectories(OUTPUT);
         this.windowsCsv = Files.newBufferedWriter(OUTPUT.resolve("windows.csv"));
         this.timeline.open(OUTPUT);
@@ -198,21 +198,6 @@ final class MixedBenchRun {
         GameRules rules = this.server.getGameRules();
         check(!rules.get(GameRules.ADVANCE_WEATHER) && !rules.get(GameRules.MOB_GRIEFING)
                 && !this.server.overworld().isRaining(), "fixed weather and mob griefing rules were not applied");
-    }
-
-    /**
-     * The resolved spawning arm: {@code off} (Vanadium disabled), {@code serial-spawning}
-     * ({@code parallelSpawning = false}), or {@code participants-<auto|N>} ({@code -Dvanadium.spawnParticipants}). See
-     * docs/src/content/docs/profiling.mdx.
-     */
-    private static String spawnArm() {
-        if (!Vanadium.config().enabled) {
-            return "off";
-        }
-        if (!Vanadium.config().parallelSpawning) {
-            return "serial-spawning";
-        }
-        return "participants-" + LiveServer.vanadium().scheduler().spawnParticipantsLabel();
     }
 
     private void endTick() throws IOException {
@@ -404,9 +389,7 @@ final class MixedBenchRun {
     private JsonObject result() {
         JsonObject result = new JsonObject();
         result.addProperty("mode", this.settings.mode());
-        result.addProperty("spawnArm", spawnArm());
         result.addProperty("parallelSpawning", Vanadium.config().parallelSpawning);
-        result.addProperty("spawnParticipants", LiveServer.vanadium().scheduler().spawnParticipantsLabel());
         result.addProperty("players", this.settings.players());
         result.addProperty("bases", this.settings.bases());
         result.addProperty("warmupTicks", this.settings.warmupTicks());

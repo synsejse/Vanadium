@@ -306,10 +306,6 @@ The slices of Lithium's section iteration are ranges of the entity section index
 
 Vanilla counts every tick even with `spawn_mobs` false, though only `getLastSpawnState` (debug screen, `/perf` report, mods) can then see the result. `SpawnCounts` skips that count on dedicated servers until something reads the state: the tick stores an empty placeholder with vanilla's spawnable chunk count, and the first read on the server thread outside a wave counts then (from the entities as they are at that point), stores it, and makes every later tick count; a read elsewhere returns null (as before the first tick) and turns counting on from the next tick. Integrated servers, `enabled = false` and `parallelSpawning = false` always count.
 
-### Spawning participants
-
-`-Dvanadium.spawnParticipants=N` (experimental, default `auto`; [JVM properties](configuration#jvm-properties)) bounds spawning waves at N threads including the server thread, for measuring the shared spawn-state behaviour against fewer threads. It is an upper bound, not an occupancy: a wave is offered the smaller of the scheduler's estimate and N (what JFR `WaveEvent` and tick profiles record), a one-region wave still runs inline, and offered workers that find no claimable region stay idle. With parallel spawning the spawning wave also carries the thunder of ticking chunks, which the bound covers too. `1` runs the regions inline on the server thread in plan order. Learned estimates, the region plan, the spawn count (`SPAWN_COUNTS`) and every other stage are unchanged.
-
 ### Tracking
 
 Tracking tells players what changed about the entities they see. It is the last thing a tick does, for all levels at once (`TrackingStage`): after entities, block entities and sending chunks. Vanilla tracks a level before its entities tick, so its players hear of every movement a tick later.

@@ -90,7 +90,7 @@ final class TickProfileTest {
     @Test
     void captureCountsRegionsTasksAndWaitWithoutChangingDispatch() {
         try (WorkerPool pool = new WorkerPool(2)) {
-            TickScheduler scheduler = new TickScheduler(pool, new Interactions(pool), 2, null);
+            TickScheduler scheduler = new TickScheduler(pool, new Interactions(pool), 2);
             TickProfile profile = new TickProfile();
             AtomicInteger calls = new AtomicInteger();
             scheduler.setProfile(profile);

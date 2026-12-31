@@ -3,7 +3,6 @@ package com.synsenetwork.vanadium;
 import com.synsenetwork.vanadium.chunk.Arrivals;
 import com.synsenetwork.vanadium.concurrent.Interactions;
 import com.synsenetwork.vanadium.concurrent.PerThreadRandValue;
-import com.synsenetwork.vanadium.config.DeveloperProperties;
 import com.synsenetwork.vanadium.config.VanadiumConfig;
 import com.synsenetwork.vanadium.config.WorkerCount;
 import com.synsenetwork.vanadium.diagnostics.ServerTickEvent;
@@ -54,9 +53,6 @@ public final class VanadiumServer {
     private @Nullable ServerTickEvent tickEvent;
 
     private VanadiumServer(MinecraftServer server) {
-        // Before any thread starts: a mistyped experiment fails the launch instead of measuring `auto`.
-        Integer spawnParticipants = DeveloperProperties.participantLimit(TickScheduler.SPAWN_PARTICIPANTS_PROPERTY);
-
         VanadiumConfig config = Vanadium.config();
         int workers = WorkerCount.resolve(config.workers);
         if (config.workers <= 0) {
@@ -65,16 +61,12 @@ public final class VanadiumServer {
         } else {
             Vanadium.LOGGER.info("Will use {} threads, isolation {} chunks", workers, config.isolation);
         }
-        if (spawnParticipants != null) {
-            Vanadium.LOGGER.warn("Experimental: natural spawn attempts use at most {} of {} threads (-D{})",
-                    spawnParticipants, workers + 1, TickScheduler.SPAWN_PARTICIPANTS_PROPERTY);
-        }
         ZgcCheck.warnIfNotZgc(ZgcCheck.collectors(), Vanadium.LOGGER::warn);
 
         this.server = server;
         this.pool = new WorkerPool(workers);
         this.interactions = new Interactions(this.pool);
-        this.scheduler = new TickScheduler(this.pool, this.interactions, config.isolation, spawnParticipants);
+        this.scheduler = new TickScheduler(this.pool, this.interactions, config.isolation);
         this.scheduler.setDiagnostics(this.diagnostics);
         this.frame = new Frame(server, this.scheduler, this.interactions);
         this.tracking = new TrackingStage(server, this.scheduler);

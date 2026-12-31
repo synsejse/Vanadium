@@ -194,7 +194,7 @@ final class SpawnCountChecks {
 
         for (int workers : new int[]{1, 3, 8}) {
             try (WorkerPool pool = new WorkerPool(workers)) {
-                TickScheduler scheduler = new TickScheduler(pool, LiveServer.vanadium().interactions(), 1, null);
+                TickScheduler scheduler = new TickScheduler(pool, LiveServer.vanadium().interactions(), 1);
                 NaturalSpawner.SpawnState parallel = SpawnPreparation.count(scheduler, CHUNK_COUNT, this.level,
                         SpawnPreparation.capture(CHUNK_COUNT, this.level, chunks, this.caps()), chunks, this.caps(),
                         this::caps);

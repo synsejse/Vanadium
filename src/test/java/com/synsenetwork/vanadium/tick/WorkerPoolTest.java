@@ -808,9 +808,14 @@ final class WorkerPoolTest {
     void cappedWaveRunsInlineOrOnTheLowestWorkers() {
         try (WorkerPool pool = steadyPool(4)) {
             Set<Thread> ran = ConcurrentHashMap.newKeySet();
-            pool.runWave(Collections.nCopies(50, () -> ran.add(Thread.currentThread())), null, 1, null);
+            AtomicBoolean parallel = new AtomicBoolean();
+            pool.runWave(Collections.nCopies(50, () -> {
+                ran.add(Thread.currentThread());
+                parallel.compareAndSet(false, CurrentWave.isParallelWaveCaller());
+            }), null, 1, null);
             assertEquals(Set.of(Thread.currentThread()), ran, "a one-participant wave left the caller");
-            assertFalse(CurrentWave.isParallelWaveCaller());
+            assertFalse(parallel.get(),
+                    "tasks run inline as on the server thread: nothing is queued for after the wave");
 
             CountDownLatch started = new CountDownLatch(2);
             Set<String> names = ConcurrentHashMap.newKeySet();

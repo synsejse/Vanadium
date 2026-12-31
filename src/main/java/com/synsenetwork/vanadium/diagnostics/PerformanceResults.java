@@ -177,7 +177,6 @@ public final class PerformanceResults {
 
         environment.addProperty("activeWorkers", scheduler.workerCount());
         environment.addProperty("isolation", scheduler.isolation());
-        environment.addProperty("spawnParticipants", scheduler.spawnParticipantsLabel());
         environment.add("config", COMPACT.toJsonTree(Vanadium.config()));
         return environment;
     }

@@ -72,7 +72,7 @@ Windows are fixed numbers of ticks, so both modes advance the world equally. Wit
 | `mixed.warmup` / `mixed.window` / `mixed.windows` | `1600` / `1200` / `5` | Ticks before measuring, ticks per window, window count.                                                                 |
 | `mixed.sprint`                                    | `false`               | Uncapped ticking during warmup and windows.                                                                             |
 | `mixed.workers` / `mixed.isolation`               | `0` / `2`             | `vanadium.toml` values (0 = automatic worker count).                                                                    |
-| `mixed.parallelSpawning`                          | `true`                | `false` writes `parallelSpawning = false` (serial spawning arm; needs `mixed.mode=enabled`).                            |
+| `mixed.parallelSpawning`                          | `true`                | `false` writes `parallelSpawning = false` (vanilla's serial spawning; needs `mixed.mode=enabled`).                      |
 | `mixed.c2me`                                      | C2ME default          | `globalExecutorParallelism`.                                                                                            |
 | `mixed.viewDistance` / `mixed.simulationDistance` | `8` / `6`             | Server view and simulation distance.                                                                                    |
 | `mixed.heap` / `mixed.jvmArgs`                    | `4g` / none           | `-Xms`/`-Xmx` and extra JVM flags (space-separated; collector flags rejected: every run uses ZGC).                      |
@@ -107,28 +107,6 @@ Columns appended to `windows.csv` after the health columns, and the clocks behin
 - **`rolling_tps_min_20t` / `rolling_tps_min_100t`:** lowest `k / (t(j) - t(j-k))` over every complete run of `k` consecutive completions inside the window.
 
 For attribution, `live.jfr` also contains `vanadium.MixedBenchTick` and `vanadium.MixedBenchBoundary` instant events alongside `vanadium.ServerTick`. Startup and first-use effects (class loading, mixin transforms) are not excluded; [Cold first-use explosion](#cold-first-use-explosion) isolates the first explosion.
-
-### Spawn contention arms
-
-These arms measure how spawning time and whole-tick time move with fewer spawning participants. Every arm is a fresh `runMixedBench` with identical properties; the result JSON records `spawnArm`, `parallelSpawning`, `spawnParticipants` and JVM arguments.
-
-| `spawnArm`                     | Flags                                                   | Spawn count                  | Spawn attempts                                                                  |
-| ------------------------------ | ------------------------------------------------------- | ---------------------------- | ------------------------------------------------------------------------------- |
-| `participants-auto`            | none (default)                                          | parallel `SPAWN_COUNTS`      | scheduler estimate                                                              |
-| `participants-8` / `-4` / `-2` | `-Pmixed.jvmArgs=-Dvanadium.spawnParticipants=8` (4, 2) | parallel                     | waves offered at most 8 (4, 2) threads, server thread included                  |
-| `participants-1`               | `-Pmixed.jvmArgs=-Dvanadium.spawnParticipants=1`        | parallel                     | spawning wave inline on server thread, region plan order, thunder in its region |
-| `serial-spawning`              | `-Pmixed.parallelSpawning=false`                        | vanilla serial `createState` | vanilla `tickSpawningChunk` inline in shuffled order                            |
-
-See [Architecture](architecture#spawning-participants) for what the cap bounds. `participants-1` keeps parallel counting and the deferral wrapper (never deferring inline), while `serial-spawning` uses vanilla's `createState` and shuffled chunk loop with no deferral path.
-
-```sh title="Spawn contention arm commands (alternate fresh JVMs, ≥4 runs per arm)"
-./gradlew runMixedBench --no-configuration-cache                                   # participants-auto
-./gradlew runMixedBench --no-configuration-cache -Pmixed.jvmArgs=-Dvanadium.spawnParticipants=8
-./gradlew runMixedBench --no-configuration-cache -Pmixed.jvmArgs=-Dvanadium.spawnParticipants=4
-./gradlew runMixedBench --no-configuration-cache -Pmixed.jvmArgs=-Dvanadium.spawnParticipants=2
-./gradlew runMixedBench --no-configuration-cache -Pmixed.jvmArgs=-Dvanadium.spawnParticipants=1
-./gradlew runMixedBench --no-configuration-cache -Pmixed.parallelSpawning=false    # serial-spawning
-```
 
 ## Crowd benchmark
 

@@ -48,7 +48,7 @@ final class WatchdogReportTest {
         try (WaveDiagnostics diagnostics = new WaveDiagnostics(nobody, System::nanoTime)) {
             diagnostics.setThreshold(60_000);
             diagnostics.setDetailed(true);
-            TickScheduler scheduler = new TickScheduler(this.pool, new Interactions(this.pool), 2, null);
+            TickScheduler scheduler = new TickScheduler(this.pool, new Interactions(this.pool), 2);
             scheduler.setDiagnostics(diagnostics);
             RegionGrid grid = new RegionGrid(Stage.BLOCK_ENTITY);
             grid.selectWorld("test:hung");
@@ -86,7 +86,7 @@ final class WatchdogReportTest {
     @Test
     void unwatchedWaveReportsStageProgressAndStacks() throws Exception {
         this.pool = new WorkerPool(1);
-        TickScheduler scheduler = new TickScheduler(this.pool, new Interactions(this.pool), 2, null);
+        TickScheduler scheduler = new TickScheduler(this.pool, new Interactions(this.pool), 2);
         Map<String, String> before = WatchdogReport.details(scheduler, Thread.getAllStackTraces());
         assertEquals("no stage begun yet", before.get("Wave"));
         scheduler.begin(new RegionGrid(Stage.CHUNK));

@@ -108,7 +108,7 @@ final class WaveDiagnosticsTest {
         try (WorkerPool pool = new WorkerPool(1);
              WaveDiagnostics diagnostics = new WaveDiagnostics(this.reports::add, this.clock::get)) {
             diagnostics.setThreshold(1);
-            TickScheduler scheduler = new TickScheduler(pool, new Interactions(pool), 2, null);
+            TickScheduler scheduler = new TickScheduler(pool, new Interactions(pool), 2);
             scheduler.setDiagnostics(diagnostics);
             RegionGrid grid = new RegionGrid(Stage.BLOCK_ENTITY);
             scheduler.begin(grid);

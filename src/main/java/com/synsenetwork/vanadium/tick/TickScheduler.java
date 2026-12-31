@@ -21,18 +21,8 @@ import java.util.function.LongConsumer;
  * from the grids for region stages and from measured busy time per task for flat and preparation waves. A flat wave
  * whose longest task is known also gets no more threads than finish the rest of its work while that task runs
  * ({@link #flatParticipants}).
- *
- * <p>Natural spawning waves ({@link Stage#SPAWNING}) may also be bounded by an experimental {@link #spawnParticipants}
- * ceiling ({@code -Dvanadium.spawnParticipants}, default {@code auto}: no bound). The bound lowers the participants the
- * wave is offered and records, never raises them, and does not guarantee that many threads find work; the learned
- * estimates, region plan, spawn-count preparation and every other stage are unchanged.
  */
 public final class TickScheduler {
-    /**
-     * JVM property for {@link #spawnParticipants}, read at server start ({@link DeveloperProperties#participantLimit}).
-     */
-    public static final String SPAWN_PARTICIPANTS_PROPERTY = "vanadium.spawnParticipants";
-
     /**
      * Average region work above which dynamic claiming beats dataflow ordering: measured on 26.3, heavy entity regions
      * finished about 6% sooner when claimed, cheap random-tick regions about 2x sooner in dataflow order.
@@ -121,12 +111,6 @@ public final class TickScheduler {
      */
     private final double criticalPathShare;
 
-    /**
-     * Most participants of a spawning wave, the caller included, on top of {@link #participants}; null adds no bound.
-     * Experimental: 1 runs the spawning regions inline on the caller, in plan order.
-     */
-    private final @Nullable Integer spawnParticipants;
-
     /** Smoothed busy time per task of flat waves by stage, and per job of preparations by kind; 0 before any. */
     private final double[] flatNanosPerTask = new double[Stage.values().length];
     private final double[] preparationNanosPerJob = new double[PreparationKind.values().length];
@@ -141,29 +125,22 @@ public final class TickScheduler {
      */
     private @Nullable Stage currentStage;
 
-    public TickScheduler(WorkerPool pool, Interactions interactions, int isolation,
-                         @Nullable Integer spawnParticipants) {
-        this(pool, interactions, isolation, PARTICIPANT_COST_NANOS, CRITICAL_PATH_SHARE, spawnParticipants);
+    public TickScheduler(WorkerPool pool, Interactions interactions, int isolation) {
+        this(pool, interactions, isolation, PARTICIPANT_COST_NANOS, CRITICAL_PATH_SHARE);
     }
 
     TickScheduler(WorkerPool pool, Interactions interactions, int isolation, double participantCostNanos,
-                  double criticalPathShare, @Nullable Integer spawnParticipants) {
-        if (spawnParticipants != null && spawnParticipants < 1) {
-            throw new IllegalArgumentException(
-                    "a spawning wave has at least 1 participant (the caller), not " + spawnParticipants);
-        }
-
+                  double criticalPathShare) {
         this.pool = pool;
         this.interactions = interactions;
         this.participantCostNanos = participantCostNanos;
         this.criticalPathShare = criticalPathShare;
-        this.spawnParticipants = spawnParticipants;
         this.setIsolation(isolation);
     }
 
     /** For checks that want every worker in a wave, however little work it has. */
     public static TickScheduler usingEveryWorker(WorkerPool pool, Interactions interactions, int isolation) {
-        return new TickScheduler(pool, interactions, isolation, 0, CRITICAL_PATH_SHARE, null);
+        return new TickScheduler(pool, interactions, isolation, 0, CRITICAL_PATH_SHARE);
     }
 
     public int workerCount() {
@@ -209,15 +186,6 @@ public final class TickScheduler {
     /** {@link WorkerPool#latestWaveProgress}, for the watchdog crash report. */
     public String latestWaveProgress() {
         return this.pool.latestWaveProgress();
-    }
-
-    @Nullable Integer spawnParticipants() {
-        return this.spawnParticipants;
-    }
-
-    /** {@link #spawnParticipants} as results and benchmark arms record it: the limit, or {@code auto}. */
-    public String spawnParticipantsLabel() {
-        return this.spawnParticipants != null ? this.spawnParticipants.toString() : "auto";
     }
 
     /**
@@ -375,9 +343,6 @@ public final class TickScheduler {
         }
         int participants = this.participants(
                 Math.min(regions.size(), Math.max(1, grid.maxConcurrency())), grid.estimatedNanos());
-        if (stage == Stage.SPAWNING && this.spawnParticipants != null) {
-            participants = Math.min(participants, this.spawnParticipants);
-        }
 
         try (MeasuredWave wave =
                      new MeasuredWave(stage, grid.taskCount(), regions.size(), participants, this.isolation)) {
