@@ -163,16 +163,16 @@ final class TickSafetyChecks {
             check(middle.startRiding(root, true, false), "fixture could not mount vehicle");
             check(passenger.startRiding(middle, true, false), "fixture could not mount nested passenger");
             this.config.serialEntityTypes = List.of();
-            this.config.refreshSerialRules();
+            this.config.validate();
             check(!stage.requiresSerial(root), "ordinary tree unexpectedly serial");
             this.config.serialEntityTypes = List.of("minecraft:armor_stand");
-            this.config.refreshSerialRules();
+            this.config.validate();
             check(stage.requiresSerial(root), "restricted passenger did not serialize root");
             middle.stopRiding();
             check(!stage.requiresSerial(root), "dismount did not release root");
         } finally {
             this.config.serialEntityTypes = previous;
-            this.config.refreshSerialRules();
+            this.config.validate();
         }
     }
 

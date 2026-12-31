@@ -12,6 +12,7 @@ import com.synsenetwork.vanadium.tick.Stage;
 import com.synsenetwork.vanadium.tick.TickScheduler;
 import com.synsenetwork.vanadium.tick.WaveHomes;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.DistanceManager;
 import net.minecraft.server.level.ServerLevel;
@@ -116,7 +117,7 @@ public final class EntityStage implements PersistentTickTasks.TickList<Entity> {
 
         int homes = HOMES ? this.scheduler.workerCount() + 1 : 0;
         long deadline = nanos == Long.MAX_VALUE ? PersistentTickTasks.NO_DEADLINE : System.nanoTime() + nanos;
-        this.tasks.dispatch(config.serialEntityRulesKey(), homes, deadline);
+        this.tasks.dispatch(config.serialEntities(), homes, deadline);
 
         this.scheduler.recordCarriedOver(Stage.ENTITY, this.tasks.waiting());
         TickProfile profile = this.scheduler.profile();
@@ -182,9 +183,8 @@ public final class EntityStage implements PersistentTickTasks.TickList<Entity> {
             return true;
         }
 
-        VanadiumConfig config = Vanadium.config();
-        return config.hasSerialEntityRules()
-                && config.isSerialEntity(BuiltInRegistries.ENTITY_TYPE.getKey(item.getType()));
+        Set<Identifier> serialTypes = Vanadium.config().serialEntities();
+        return !serialTypes.isEmpty() && serialTypes.contains(BuiltInRegistries.ENTITY_TYPE.getKey(item.getType()));
     }
 
     /**

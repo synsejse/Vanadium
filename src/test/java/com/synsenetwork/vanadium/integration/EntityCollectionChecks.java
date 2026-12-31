@@ -177,13 +177,18 @@ final class EntityCollectionChecks {
         check(seen.equals(List.of(false)), what + ": expected one serial tick, got " + seen);
     }
 
+    private static void setSerialTypes(String... types) {
+        Vanadium.config().serialEntityTypes = List.of(types);
+        Vanadium.config().validate();
+    }
+
     /** The configuration is asked for anew in each step: a reload replaces it. */
     private void scheduleSerialRules(TickedChecks checks) {
         checks.then("a removed entity stops ticking and loses its task", () -> {
             Probe removed = this.spawner.child();
             check(removed.at(this.server.getTickCount()).isEmpty(), "removed child still ticked");
             check(this.tasks.isSerial(removed) == null, "removed child kept its task");
-            Vanadium.config().serialEntityTypes = List.of("minecraft:pig"); // Applies from the next tick's start.
+            setSerialTypes("minecraft:pig"); // Applies from the next tick on.
         });
 
         checks.then("a serial type rule moves pigs to the serial path", () -> {
@@ -196,7 +201,7 @@ final class EntityCollectionChecks {
 
         checks.then("reload restores the wave", () -> {
             this.checkInWave(this.plain, "plain after reload");
-            Vanadium.config().serialEntityTypes = List.of("minecraft:armor_stand");
+            setSerialTypes("minecraft:armor_stand");
         });
 
         checks.then("an armor stand rule leaves pigs in the wave", () -> {
@@ -213,7 +218,7 @@ final class EntityCollectionChecks {
 
         checks.then("dismounting returns the vehicle to the wave", () -> {
             this.checkInWave(this.plain, "plain after the dismount");
-            Vanadium.config().serialEntityTypes = List.of();
+            setSerialTypes();
             Vanadium.config().parallelEntities = false;
         });
 

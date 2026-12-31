@@ -157,7 +157,6 @@ public final class VanadiumServer {
         this.tickEvent.begin();
 
         VanadiumConfig config = Vanadium.config();
-        config.refreshSerialRules();
         this.pool.configureIdle(config.idleWorkersMode());
         this.pool.tickStarted();
         this.profiler.beginTick();

@@ -104,7 +104,8 @@ final class ConfigFileTest {
         for (Field field : VanadiumConfig.class.getFields()) {
             assertEquals(field.get(config), field.get(loaded), field.getName());
         }
-        assertTrue(loaded.isSerialEntity(Identifier.parse("example:machine")), "rules compile on load");
+        assertTrue(loaded.serialEntities().contains(Identifier.parse("example:machine")),
+                "the types are not in effect once loaded");
     }
 
     @Test

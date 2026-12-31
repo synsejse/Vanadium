@@ -358,7 +358,7 @@ public final class PersistentTickTasks<E> {
      * <p>After {@code deadline}, in the clock's time, only members that cannot wait tick. Serial ones that can get at
      * most half of the time there is, and the wave gets the other half even if those that cannot wait took longer.
      *
-     * @param rulesKey another object whenever {@link TickList#fixedSerial} may answer differently
+     * @param rulesKey equal to the last one unless {@link TickList#fixedSerial} may answer differently
      */
     void dispatch(Object rulesKey, int homes, long deadline) {
         this.update(rulesKey);
@@ -408,7 +408,7 @@ public final class PersistentTickTasks<E> {
             this.sync(item);
         }
 
-        if (rulesKey != this.rulesKey) {
+        if (!rulesKey.equals(this.rulesKey)) {
             this.rulesKey = rulesKey;
             for (int i = 0; i < this.size; i++) {
                 Task<E> task = this.all[i];

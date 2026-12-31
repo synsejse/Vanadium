@@ -9,7 +9,6 @@ import java.util.List;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -91,42 +90,30 @@ final class VanadiumConfigTest {
     }
 
     @Test
-    void exactIdsAreDeduplicated() {
-        Set<Identifier> rules = TypeRules.parse(List.of("minecraft:pig", "example:machine", "minecraft:pig"));
-        assertEquals(2, rules.size());
-        assertTrue(rules.contains(Identifier.parse("example:machine")));
-        assertFalse(rules.contains(Identifier.parse("example:other")));
-    }
-
-    @Test
-    void malformedRulesAreRejected() {
-        for (String invalid : List.of("pig", "minecraft:*", "Minecraft:pig", "minecraft:pig,", ":pig", "minecraft:")) {
-            assertThrows(IllegalArgumentException.class, () -> TypeRules.parse(List.of(invalid)), invalid);
-        }
-    }
-
-    @Test
-    void ruleListChangesRecompile() {
-        TypeRules rules = new TypeRules();
+    void typesAreInEffectOnceValidated() {
         Identifier pig = Identifier.parse("minecraft:pig");
-        for (int i = 0; i < 2; i++) {
-            rules.update(List.of("minecraft:pig"));
-            assertTrue(rules.contains(pig));
-            rules.update(List.of());
-            assertFalse(rules.contains(pig));
-        }
-
         VanadiumConfig config = new VanadiumConfig();
-        config.serialEntityTypes.add("minecraft:pig");
-        config.refreshSerialRules();
-        assertTrue(config.isSerialEntity(pig));
-        assertFalse(config.isSerialBlockEntity(pig));
+        config.serialEntityTypes.addAll(List.of("minecraft:pig", "example:machine", "minecraft:pig"));
+        assertEquals(Set.of(), config.serialEntities());
+        config.validate();
+        assertEquals(Set.of(pig, Identifier.parse("example:machine")), config.serialEntities());
+        assertEquals(Set.of(), config.serialBlockEntities());
+
         config.serialEntityTypes.clear();
-        config.refreshSerialRules();
-        assertFalse(config.isSerialEntity(pig));
-        assertFalse(config.hasSerialEntityRules());
         config.serialBlockEntityTypes.add("minecraft:pig");
-        config.refreshSerialRules();
-        assertTrue(config.isSerialBlockEntity(pig));
+        config.validate();
+        assertEquals(Set.of(), config.serialEntities());
+        assertEquals(Set.of(pig), config.serialBlockEntities());
+    }
+
+    @Test
+    void malformedTypesAreRejected() {
+        for (String invalid : List.of("pig", "minecraft:*", "Minecraft:pig", "minecraft:pig,", ":pig", "minecraft:")) {
+            VanadiumConfig config = new VanadiumConfig();
+            config.serialBlockEntityTypes.add(invalid);
+            IllegalArgumentException failure =
+                    assertThrows(IllegalArgumentException.class, config::validate, invalid);
+            assertTrue(failure.getMessage().contains("serialBlockEntityTypes"), failure.getMessage());
+        }
     }
 }

@@ -24,6 +24,7 @@ import org.jspecify.annotations.Nullable;
 
 import java.util.List;
 import java.util.Queue;
+import java.util.Set;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.function.Consumer;
 
@@ -103,18 +104,12 @@ public final class BlockEntityStage {
             turns.added();
         }
 
-        if (!config.parallelBlockEntities || blockEntity == null) {
+        if (!config.parallelBlockEntities || blockEntity == null || isSerial(config, blockEntity)) {
             Attempt.tick(TICK, ticker);
             return;
         }
 
-        BlockEntityTaskAccess task = (BlockEntityTaskAccess) ticker;
-        if (config.hasSerialBlockEntityRules() && isSerial(config, task, blockEntity)) {
-            Attempt.tick(TICK, ticker);
-            return;
-        }
-
-        this.frame.blockEntities().enqueue(chunkX, chunkZ, task);
+        this.frame.blockEntities().enqueue(chunkX, chunkZ, (Runnable) ticker);
     }
 
     /** What {@code ticker} ticks directly, or null. */
@@ -126,18 +121,15 @@ public final class BlockEntityStage {
         return null;
     }
 
-    /** Whether a rule names the type of {@code blockEntity}; {@code task} keeps the answer until the rules change. */
-    private static boolean isSerial(VanadiumConfig config, BlockEntityTaskAccess task, BlockEntity blockEntity) {
-        Object rulesKey = config.serialBlockEntityRulesKey();
-        if (task.vanadium$serialRulesKey() == rulesKey) {
-            return task.vanadium$isSerial();
+    private static boolean isSerial(VanadiumConfig config, BlockEntity blockEntity) {
+        Set<Identifier> serialTypes = config.serialBlockEntities();
+        if (serialTypes.isEmpty()) {
+            return false;
         }
 
         // No rule can name an unregistered type.
-        Identifier id = BuiltInRegistries.BLOCK_ENTITY_TYPE.getKey(blockEntity.getType());
-        boolean serial = id != null && config.isSerialBlockEntity(id);
-        task.vanadium$setSerial(rulesKey, serial);
-        return serial;
+        Identifier type = BuiltInRegistries.BLOCK_ENTITY_TYPE.getKey(blockEntity.getType());
+        return type != null && serialTypes.contains(type);
     }
 
     /**

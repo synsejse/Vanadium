@@ -5,7 +5,9 @@ import com.synsenetwork.vanadium.tick.RegionGrid;
 import net.minecraft.resources.Identifier;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 /**
  * The options of {@code config/vanadium.toml} ({@link ConfigFile}): each public field is one key ({@link Option}).
@@ -114,33 +116,18 @@ public final class VanadiumConfig {
     @Comment("Warn about waves exceeding this many milliseconds. 0 disables diagnostics; live next tick.")
     public int slowWaveMillis = 0;
 
-    private final transient TypeRules entityRules = new TypeRules();
-    private final transient TypeRules blockEntityRules = new TypeRules();
+    /** What the options of nearly the same name list, as of the last {@link #validate}. */
+    private Set<Identifier> serialEntities = Set.of();
+    private Set<Identifier> serialBlockEntities = Set.of();
 
-    public boolean isSerialEntity(Identifier id) {
-        return this.entityRules.contains(id);
+    /** The types of the entities that tick on the server thread, besides those that always do. */
+    public Set<Identifier> serialEntities() {
+        return this.serialEntities;
     }
 
-    public boolean isSerialBlockEntity(Identifier id) {
-        return this.blockEntityRules.contains(id);
-    }
-
-    public boolean hasSerialEntityRules() {
-        return !this.entityRules.isEmpty();
-    }
-
-    public boolean hasSerialBlockEntityRules() {
-        return !this.blockEntityRules.isEmpty();
-    }
-
-    /** Identity changes whenever the entity rules do, including across config reloads. */
-    public Object serialEntityRulesKey() {
-        return this.entityRules.key();
-    }
-
-    /** Identity changes whenever the block-entity rules do, including across config reloads. */
-    public Object serialBlockEntityRulesKey() {
-        return this.blockEntityRules.key();
+    /** The types of the block entities that tick on the server thread. */
+    public Set<Identifier> serialBlockEntities() {
+        return this.serialBlockEntities;
     }
 
     /** {@link #idleWorkers} as a mode. Parsed once per tick; the field is validated on load and by {@code set}. */
@@ -153,14 +140,11 @@ public final class VanadiumConfig {
         return mode;
     }
 
-    /** Refresh once per tick so in-place list edits never add scans to individual ticker lookups. */
-    public void refreshSerialRules() {
-        this.entityRules.update(this.serialEntityTypes);
-        this.blockEntityRules.update(this.serialBlockEntityTypes);
-    }
-
-    /** Throws {@link IllegalArgumentException} naming the first invalid option; compiles the serial type rules. */
-    void validate() {
+    /**
+     * For whoever changed an option: throws {@link IllegalArgumentException} naming the first invalid one, and puts the
+     * lists of types into effect.
+     */
+    public void validate() {
         if (this.isolation < 1 || this.isolation > RegionGrid.MAX_ISOLATION) {
             throw new IllegalArgumentException("isolation must be within 1.." + RegionGrid.MAX_ISOLATION + " (got "
                     + this.isolation + ").");
@@ -170,6 +154,21 @@ public final class VanadiumConfig {
         }
 
         this.idleWorkersMode();
-        this.refreshSerialRules();
+        this.serialEntities = types("serialEntityTypes", this.serialEntityTypes);
+        this.serialBlockEntities = types("serialBlockEntityTypes", this.serialBlockEntityTypes);
+    }
+
+    private static Set<Identifier> types(String option, List<String> names) {
+        Set<Identifier> types = new HashSet<>();
+        for (String name : names) {
+            // Vanilla adds a namespace that is missing, and accepts an empty type.
+            Identifier type = Identifier.tryParse(name);
+            if (type == null || name.indexOf(':') <= 0 || name.endsWith(":")) {
+                throw new IllegalArgumentException(option + " must list namespace:type IDs (got '" + name + "').");
+            }
+
+            types.add(type);
+        }
+        return types;
     }
 }

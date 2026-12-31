@@ -241,7 +241,7 @@ final class StageDispatchChecks {
                 config.enabled = tested.enabled;
                 config.parallelBlockEntities = tested.parallelBlockEntities;
                 config.serialBlockEntityTypes = tested.serial;
-                config.refreshSerialRules();
+                config.validate();
                 stage.begin();
                 Dispatch ran = this.dispatch(this.vanadium.frame().blockEntities(), () -> stage.tick(ticker));
                 check(ran.equals(tested.expected), "enabled=" + tested.enabled + " parallelBlockEntities="
@@ -252,7 +252,7 @@ final class StageDispatchChecks {
             config.enabled = true;
             config.parallelBlockEntities = previousParallel;
             config.serialBlockEntityTypes = previousRules;
-            config.refreshSerialRules();
+            config.validate();
             this.level.setBlock(block, Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL);
         }
 
