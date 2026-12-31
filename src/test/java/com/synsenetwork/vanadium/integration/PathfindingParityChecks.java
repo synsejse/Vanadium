@@ -3,6 +3,7 @@ package com.synsenetwork.vanadium.integration;
 import com.synsenetwork.vanadium.live.Reflection;
 import com.synsenetwork.vanadium.navigation.WalkScratch;
 import net.caffeinemc.mods.lithium.common.ai.pathing.PathNodeCache;
+import net.fabricmc.fabric.api.registry.LandPathTypeRegistry;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
@@ -67,7 +68,8 @@ import static com.synsenetwork.vanadium.live.Checks.check;
  * partial, unreachable, single-target and multi-target queries against two references: the same server with
  * {@code fastPaths} off ({@link Fixtures#withVanillaPaths}: vanilla's own methods with Lithium's mixins), on the fixed
  * and on seeded random queries, and {@link VanillaOracle}, a transcription of vanilla 26.3 that reads block states
- * directly and so is independent of Lithium too, on the fixed ones.
+ * directly and so is independent of Lithium too, on the fixed ones. Last come path types that a mod registers with
+ * Fabric.
  */
 final class PathfindingParityChecks {
     private static final Field SCRATCH = Reflection.field(WalkScratch.class, "LOCAL");
@@ -83,6 +85,21 @@ final class PathfindingParityChecks {
     /** One search for a path. */
     private record Query(String name, Mob mob, BlockPos start, Set<BlockPos> targets, float maxPathLength,
                          int reachRange, int budget) {
+    }
+
+    /** Counts the path types that the fast path leaves to Fabric and vanilla. */
+    private static final class CountingContext extends PathfindingContext {
+        private int asked;
+
+        private CountingContext(PathNavigationRegion level, Mob mob) {
+            super(level, mob);
+        }
+
+        @Override
+        public PathType getPathTypeFromState(int x, int y, int z) {
+            this.asked++;
+            return super.getPathTypeFromState(x, y, z);
+        }
     }
 
     /**
@@ -665,6 +682,7 @@ final class PathfindingParityChecks {
         int reached = this.checkRandomQueries();
         this.checkOption(region, queries.getFirst());
         this.checkDebugCapture(region);
+        this.checkPathTypesOfMods(region);
 
         boolean isFlatSafe = PathNodeCache.isSectionSafeAsNeighbor(this.level.getChunk(0, 0).getSection(0));
         check(isFlatSafe, "flat spawn section was falsely marked unsafe as a pathfinding neighbor");
@@ -981,5 +999,40 @@ final class PathfindingParityChecks {
         finder.setCaptureDebug(() -> true);
         Path path = finder.findPath(region, this.adult, Set.of(at(4, 0, 4)), 48, 0, 1);
         check(path != null && path.debugData() != null, "debug path missing debug data");
+    }
+
+    /**
+     * A block's type from another mod counts, also one that Lithium's cache can't know because it depends on the place,
+     * and no other block loses the fast path for it.
+     */
+    private void checkPathTypesOfMods(PathNavigationRegion region) {
+        LandPathTypeRegistry.registerDynamic(Blocks.DEAD_BUSH,
+                (_, _, pos, _) -> (pos.getX() & 1) == 0 ? PathType.DAMAGING : PathType.FENCE);
+        this.set(-11, 0, 11, Blocks.DEAD_BUSH);
+        this.set(-10, 0, 11, Blocks.DEAD_BUSH);
+
+        WalkNodeEvaluator evaluator = evaluator(true);
+        evaluator.prepare(region, this.adult);
+        CountingContext context = new CountingContext(region, this.adult);
+        check(evaluator.getPathType(context, ORIGIN.getX() - 11, ORIGIN.getY(), ORIGIN.getZ() + 11) == PathType.FENCE
+                        && evaluator.getPathType(context, ORIGIN.getX() - 10, ORIGIN.getY(), ORIGIN.getZ() + 11)
+                        == PathType.DAMAGING, "a mod's path types were ignored");
+
+        context.asked = 0;
+        for (BlockPos pos : BlockPos.betweenClosed(at(-13, -1, 9), at(-8, 2, 13))) {
+            PathType actual = evaluator.getPathType(context, pos.getX(), pos.getY(), pos.getZ());
+            PathType vanilla = Fixtures.withVanillaPaths(() -> evaluator.getPathType(
+                    new PathfindingContext(region, this.adult), pos.getX(), pos.getY(), pos.getZ()));
+            check(actual == vanilla, () -> "PathType beside a mod's block mismatch at (" + pos.toShortString()
+                    + "): vanilla=" + vanilla + " actual=" + actual);
+        }
+        evaluator.done();
+        // Each of the two blocks, and the one over it.
+        check(context.asked == 4, "a mod's two blocks sent " + context.asked + " path types to Fabric and vanilla");
+
+        Query around = new Query("adult-around-mod", this.adult, at(-13, 0, 11), targets(at(-8, 0, 11)), 48, 0, 768);
+        this.adult.setPos(Vec3.atBottomCenterOf(around.start));
+        assertPathsEqual(around.name, Fixtures.withVanillaPaths(() -> findPath(region, around, true)),
+                findPath(region, around, true));
     }
 }

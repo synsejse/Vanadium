@@ -1,6 +1,5 @@
 package com.synsenetwork.vanadium.navigation;
 
-import com.synsenetwork.vanadium.Vanadium;
 import net.caffeinemc.mods.lithium.common.ai.pathing.BlockStatePathingCache;
 import net.caffeinemc.mods.lithium.common.ai.pathing.PathNodeCache;
 import net.fabricmc.fabric.api.registry.LandPathTypeRegistry;
@@ -21,42 +20,26 @@ import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
 import org.jspecify.annotations.Nullable;
 
-import java.lang.reflect.Field;
-import java.util.Map;
-
 /**
  * What {@link WalkNodeEvaluator} finds out about a block, exactly as vanilla does but with less work. With Lithium's
  * {@code ai.pathing}, each block state knows its path type and what it makes of a block beside it, and each chunk
  * section knows whether one of its blocks is a danger to walk beside. Reading that straight from the region of the
- * search ({@link PathNavigationRegionAccess}) needs neither Fabric's registry of path types, as long as no mod uses it,
- * nor the level's path type cache, which all workers share. It also looks up a section only once for a block and the
- * one below it.
+ * search ({@link PathNavigationRegionAccess}) doesn't need the level's path type cache, which all workers share. It
+ * also looks up a section only once for a block and the one below it. Only a block whose type a mod decides, by
+ * Fabric's {@link LandPathTypeRegistry}, is left to Fabric and vanilla.
  */
 public final class PathfindingFastPath {
     /** False if the server's owner has turned Lithium's {@code ai.pathing} off. */
     private static final boolean LITHIUM_PATHING =
             BlockStatePathingCache.class.isAssignableFrom(BlockBehaviour.BlockStateBase.class);
 
-    /**
-     * The blocks whose path type a mod decides, as Fabric's {@link LandPathTypeRegistry} keeps them. Null if this
-     * version of it keeps them elsewhere: then every block may be one of them.
-     */
-    private static final @Nullable Map<?, ?> PATH_TYPES_OF_MODS = pathTypesOfMods();
-
     private PathfindingFastPath() {
     }
 
     /** {@code WalkNodeEvaluator.getPathTypeStatic}. */
     public static PathType getPathTypeStatic(PathfindingContext context, int x, int y, int z) {
-        CollisionGetter level = context.level();
-        if (!LITHIUM_PATHING || mayModsDecide() || !(level instanceof PathNavigationRegionAccess region)) {
-            PathType type = context.getPathTypeFromState(x, y, z);
-            if (type != PathType.OPEN || y < level.getMinY() + 1) {
-                return type;
-            }
-
-            PathType above = typeAbove(context.getPathTypeFromState(x, y - 1, z));
-            return above != null ? above : WalkNodeEvaluator.checkNeighbourBlocks(context, x, y, z, PathType.WALKABLE);
+        if (!LITHIUM_PATHING || !(context.level() instanceof PathNavigationRegionAccess region)) {
+            return WalkNodeEvaluator.getPathTypeStatic(context, new BlockPos.MutableBlockPos(x, y, z));
         }
 
         ChunkAccess chunk = region.vanadium$getChunkOrNull(x >> 4, z >> 4);
@@ -71,8 +54,14 @@ public final class PathfindingFastPath {
         }
 
         LevelChunkSection sectionBelow = (y & 15) > 0 ? section : sectionAt(region, chunk, y - 1);
-        PathType above = typeAbove(typeIn(sectionBelow, context, x, y - 1, z));
-        return above != null ? above : typeBesideNeighbours(context, region, section, x, y, z);
+        PathType below = typeIn(sectionBelow, context, x, y - 1, z);
+        return switch (below) {
+            case OPEN, WATER, LAVA, WALKABLE -> PathType.OPEN;
+            case FIRE, DAMAGING, STICKY_HONEY, DAMAGE_CAUTIOUS -> below;
+            case POWDER_SNOW -> PathType.ON_TOP_OF_POWDER_SNOW;
+            case TRAPDOOR -> PathType.ON_TOP_OF_TRAPDOOR;
+            default -> typeBesideNeighbours(context, region, section, x, y, z);
+        };
     }
 
     /**
@@ -83,12 +72,7 @@ public final class PathfindingFastPath {
         if (!LITHIUM_PATHING || !(level instanceof PathNavigationRegionAccess region)) {
             return null;
         }
-
-        BlockState state = stateAt(region, x, y, z);
-        if (mayModsDecide() && LandPathTypeRegistry.getPathTypeProvider(state.getBlock()) != null) {
-            return null;
-        }
-        return ((BlockStatePathingCache) state).lithium$getPathNodeType();
+        return typeOf(stateAt(region, x, y, z));
     }
 
     /**
@@ -126,22 +110,6 @@ public final class PathfindingFastPath {
         return y - 1 + (shape.isEmpty() ? 0.0 : shape.max(Direction.Axis.Y));
     }
 
-    private static @Nullable Map<?, ?> pathTypesOfMods() {
-        try {
-            Field field = LandPathTypeRegistry.class.getDeclaredField("PATH_TYPES");
-            field.setAccessible(true);
-            return (Map<?, ?>) field.get(null);
-        } catch (ReflectiveOperationException | ClassCastException e) {
-            Vanadium.LOGGER.warn("Mobs look for their paths more slowly with this version of Fabric API, because "
-                    + "Vanadium cannot see in it whether another mod changes path types", e);
-            return null;
-        }
-    }
-
-    private static boolean mayModsDecide() {
-        return PATH_TYPES_OF_MODS == null || !PATH_TYPES_OF_MODS.isEmpty();
-    }
-
     /** The section of a block, or null if the block is above or below the level. */
     private static @Nullable LevelChunkSection sectionAt(PathNavigationRegionAccess region, ChunkAccess chunk, int y) {
         if (y < region.vanadium$minY() || y > region.vanadium$maxY()) {
@@ -165,19 +133,16 @@ public final class PathfindingFastPath {
 
     private static PathType typeIn(@Nullable LevelChunkSection section, PathfindingContext context,
                                    int x, int y, int z) {
-        PathType type = ((BlockStatePathingCache) stateIn(section, x, y, z)).lithium$getPathNodeType();
+        PathType type = typeOf(stateIn(section, x, y, z));
         return type != null ? type : context.getPathTypeFromState(x, y, z);
     }
 
-    /** The path type of an open block by the type of the one below it, or null if its neighbours decide. */
-    private static @Nullable PathType typeAbove(PathType below) {
-        return switch (below) {
-            case OPEN, WATER, LAVA, WALKABLE -> PathType.OPEN;
-            case FIRE, DAMAGING, STICKY_HONEY, DAMAGE_CAUTIOUS -> below;
-            case POWDER_SNOW -> PathType.ON_TOP_OF_POWDER_SNOW;
-            case TRAPDOOR -> PathType.ON_TOP_OF_TRAPDOOR;
-            default -> null;
-        };
+    /** Null if a mod decides the type of this block, or if Lithium can't tell it by the state alone. */
+    private static @Nullable PathType typeOf(BlockState state) {
+        if (LandPathTypeRegistry.getPathTypeProvider(state.getBlock()) != null) {
+            return null;
+        }
+        return ((BlockStatePathingCache) state).lithium$getPathNodeType();
     }
 
     /**
