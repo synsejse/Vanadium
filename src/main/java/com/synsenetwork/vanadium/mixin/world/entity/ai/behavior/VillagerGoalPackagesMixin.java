@@ -16,8 +16,10 @@ import org.spongepowered.asm.mixin.Mixin;
 @Mixin(VillagerGoalPackages.class)
 public abstract class VillagerGoalPackagesMixin {
     @WrapMethod(method = "validateBedPoi")
-    private static boolean skipUnloadedBedPoi(ServerLevel level, BlockPos pos, Operation<Boolean> original) {
-        if (level.getChunkSource().getChunkNow(pos.getX() >> 4, pos.getZ() >> 4) == null) return false;
+    private static boolean vanadium$skipUnloadedBedPoi(ServerLevel level, BlockPos pos, Operation<Boolean> original) {
+        if (level.getChunkSource().getChunkNow(pos.getX() >> 4, pos.getZ() >> 4) == null) {
+            return false;
+        }
         return original.call(level, pos);
     }
 }

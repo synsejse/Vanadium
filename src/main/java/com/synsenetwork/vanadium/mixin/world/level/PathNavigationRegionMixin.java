@@ -8,7 +8,7 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.chunk.LevelChunkSection;
-import org.jetbrains.annotations.Nullable;
+import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -17,20 +17,39 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** Direct primitive-coordinate chunk and block reads on {@link PathNavigationRegion} without {@code EmptyLevelChunk} or {@code BlockPos} allocation. */
+/**
+ * Direct primitive-coordinate chunk and block reads on {@link PathNavigationRegion} without {@code EmptyLevelChunk} or
+ * {@code BlockPos} allocation.
+ */
 @Mixin(PathNavigationRegion.class)
 public abstract class PathNavigationRegionMixin implements PathNavigationRegionAccess {
-    @Shadow @Final protected int centerX;
-    @Shadow @Final protected int centerZ;
-    @Shadow @Final protected ChunkAccess[][] chunks;
-    @Shadow @Final protected Level level;
+    @Shadow
+    @Final
+    protected int centerX;
 
-    @Unique private int vanadium$minY;
-    @Unique private int vanadium$maxY;
-    @Unique private int vanadium$minSectionY;
+    @Shadow
+    @Final
+    protected int centerZ;
+
+    @Shadow
+    @Final
+    protected ChunkAccess[][] chunks;
+
+    @Shadow
+    @Final
+    protected Level level;
+
+    @Unique
+    private int vanadium$minY;
+
+    @Unique
+    private int vanadium$maxY;
+
+    @Unique
+    private int vanadium$minSectionY;
 
     @Inject(method = "<init>", at = @At("RETURN"))
-    private void initBounds(Level level, BlockPos start, BlockPos end, CallbackInfo ci) {
+    private void vanadium$initBounds(Level level, BlockPos start, BlockPos end, CallbackInfo ci) {
         this.vanadium$minY = level.getMinY();
         this.vanadium$maxY = level.getMaxY();
         this.vanadium$minSectionY = level.getMinSectionY();
@@ -42,6 +61,7 @@ public abstract class PathNavigationRegionMixin implements PathNavigationRegionA
         if (xc < 0 || xc >= this.chunks.length) {
             return null;
         }
+
         ChunkAccess[] row = this.chunks[xc];
         int zc = chunkZ - this.centerZ;
         if (zc < 0 || zc >= row.length) {
@@ -55,24 +75,29 @@ public abstract class PathNavigationRegionMixin implements PathNavigationRegionA
         if (y < this.vanadium$minY || y > this.vanadium$maxY) {
             return Blocks.AIR.defaultBlockState();
         }
+
         int xc = (x >> 4) - this.centerX;
         if (xc < 0 || xc >= this.chunks.length) {
             return Blocks.AIR.defaultBlockState();
         }
+
         ChunkAccess[] row = this.chunks[xc];
         int zc = (z >> 4) - this.centerZ;
         if (zc < 0 || zc >= row.length) {
             return Blocks.AIR.defaultBlockState();
         }
+
         ChunkAccess chunk = row[zc];
         if (chunk == null) {
             return Blocks.AIR.defaultBlockState();
         }
+
         LevelChunkSection[] sections = chunk.getSections();
         int sy = (y >> 4) - this.vanadium$minSectionY;
         if (sy < 0 || sy >= sections.length) {
             return Blocks.AIR.defaultBlockState();
         }
+
         LevelChunkSection section = sections[sy];
         if (section == null || section.hasOnlyAir()) {
             return Blocks.AIR.defaultBlockState();

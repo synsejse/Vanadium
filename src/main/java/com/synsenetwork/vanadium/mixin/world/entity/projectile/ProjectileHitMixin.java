@@ -9,9 +9,9 @@ import net.minecraft.world.phys.EntityHitResult;
 import org.spongepowered.asm.mixin.Mixin;
 
 /**
- * A burning projectile ignites its target before it hurts it, and puts back how long the target burned before when that does
- * nothing, which is so for the second of two hits. In the same instant both read that the target did not burn, and the second
- * put out the fire of the first.
+ * A burning projectile ignites its target before it hurts it, and puts back how long the target burned before when that
+ * does nothing, which is so for the second of two hits. In the same instant both read that the target did not burn, and
+ * the second put out the fire of the first.
  */
 @Mixin({AbstractArrow.class, SmallFireball.class})
 public abstract class ProjectileHitMixin {
@@ -21,7 +21,9 @@ public abstract class ProjectileHitMixin {
         try {
             original.call(hit);
         } finally {
-            if (scoped) Interactions.exit();
+            if (scoped) {
+                Interactions.exit();
+            }
         }
     }
 }

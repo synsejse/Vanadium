@@ -16,7 +16,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(SnowGolem.class)
 public abstract class SnowGolemMixin {
     @WrapOperation(method = "aiStep", at = @At(value = "INVOKE",
-            target = "Lnet/minecraft/world/level/Level;setBlockAndUpdate(Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;)Z"))
+            target = "Lnet/minecraft/world/level/Level;setBlockAndUpdate("
+                    + "Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;)Z"))
     private boolean vanadium$snowOnFreeSpot(Level level, BlockPos pos, BlockState snow, Operation<Boolean> original,
             @Cancellable CallbackInfo ci) {
         boolean scoped = Interactions.active && Interactions.enterShared(Interactions.Write.BLOCK);
@@ -27,7 +28,9 @@ public abstract class SnowGolemMixin {
             }
             return original.call(level, pos, snow);
         } finally {
-            if (scoped) Interactions.exit();
+            if (scoped) {
+                Interactions.exit();
+            }
         }
     }
 }

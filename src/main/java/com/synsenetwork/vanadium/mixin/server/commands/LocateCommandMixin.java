@@ -7,7 +7,6 @@ import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.brigadier.exceptions.DynamicCommandExceptionType;
 import com.mojang.datafixers.util.Pair;
 import com.synsenetwork.vanadium.chunk.AsyncTasks;
-import java.util.Optional;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.arguments.ResourceOrTagArgument;
 import net.minecraft.commands.arguments.ResourceOrTagKeyArgument;
@@ -29,6 +28,12 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 
+import java.util.Optional;
+
+/**
+ * Searches for {@code /locate} in the background ({@link AsyncTasks}). Vanilla searches on the server thread, and
+ * everybody waits for it.
+ */
 @Mixin(LocateCommand.class)
 public abstract class LocateCommandMixin {
     @Shadow
@@ -57,7 +62,10 @@ public abstract class LocateCommandMixin {
     private static int vanadium$locateStructureAsync(CommandSourceStack source,
             ResourceOrTagKeyArgument.Result<Structure> structure, Operation<Integer> original)
             throws CommandSyntaxException {
-        if (!AsyncTasks.isLocateEnabled()) return original.call(source, structure);
+        if (!AsyncTasks.isLocateEnabled()) {
+            return original.call(source, structure);
+        }
+
         ServerLevel level = source.getLevel();
         Registry<Structure> registry = level.registryAccess().lookupOrThrow(Registries.STRUCTURE);
         HolderSet<Structure> holderSet = getHolders(structure, registry)
@@ -87,7 +95,10 @@ public abstract class LocateCommandMixin {
     @WrapMethod(method = "locateBiome")
     private static int vanadium$locateBiomeAsync(CommandSourceStack source,
             ResourceOrTagArgument.Result<Biome> biome, Operation<Integer> original) throws CommandSyntaxException {
-        if (!AsyncTasks.isLocateEnabled()) return original.call(source, biome);
+        if (!AsyncTasks.isLocateEnabled()) {
+            return original.call(source, biome);
+        }
+
         ServerLevel level = source.getLevel();
         BlockPos origin = BlockPos.containing(source.getPosition());
         Stopwatch stopwatch = Stopwatch.createStarted(Util.TICKER);
@@ -113,7 +124,10 @@ public abstract class LocateCommandMixin {
     @WrapMethod(method = "locatePoi")
     private static int vanadium$locatePoiAsync(CommandSourceStack source,
             ResourceOrTagArgument.Result<PoiType> poi, Operation<Integer> original) throws CommandSyntaxException {
-        if (!AsyncTasks.isLocateEnabled()) return original.call(source, poi);
+        if (!AsyncTasks.isLocateEnabled()) {
+            return original.call(source, poi);
+        }
+
         ServerLevel level = source.getLevel();
         BlockPos origin = BlockPos.containing(source.getPosition());
         Stopwatch stopwatch = Stopwatch.createStarted(Util.TICKER);

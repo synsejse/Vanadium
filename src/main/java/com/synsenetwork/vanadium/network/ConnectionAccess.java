@@ -1,6 +1,6 @@
 package com.synsenetwork.vanadium.network;
 
-import org.jetbrains.annotations.Nullable;
+import org.jspecify.annotations.Nullable;
 
 /** Implemented by {@code Connection}. */
 public interface ConnectionAccess {

@@ -15,9 +15,12 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 /** Farmers planting one spot in the same flat wave: the first plants it, the others keep their seed. */
 @Mixin(HarvestFarmland.class)
 public abstract class HarvestFarmlandMixin {
-    @WrapOperation(method = "tick(Lnet/minecraft/server/level/ServerLevel;Lnet/minecraft/world/entity/npc/villager/Villager;J)V", at = @At(value = "INVOKE", target = "Lnet/minecraft/server/level/ServerLevel;setBlockAndUpdate(Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;)Z"))
-    private boolean vanadium$plantInFreeSpot(ServerLevel level, BlockPos pos, BlockState crop, Operation<Boolean> original,
-            @Cancellable CallbackInfo ci) {
+    @WrapOperation(method = "tick(Lnet/minecraft/server/level/ServerLevel;"
+            + "Lnet/minecraft/world/entity/npc/villager/Villager;J)V", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/server/level/ServerLevel;setBlockAndUpdate("
+                    + "Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;)Z"))
+    private boolean vanadium$plantInFreeSpot(ServerLevel level, BlockPos pos, BlockState crop,
+                                             Operation<Boolean> original, @Cancellable CallbackInfo ci) {
         boolean scoped = Interactions.active && Interactions.enterShared(Interactions.Write.BLOCK);
         try {
             if (scoped && !level.getBlockState(pos).isAir()) {
@@ -26,7 +29,9 @@ public abstract class HarvestFarmlandMixin {
             }
             return original.call(level, pos, crop);
         } finally {
-            if (scoped) Interactions.exit();
+            if (scoped) {
+                Interactions.exit();
+            }
         }
     }
 }

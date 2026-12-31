@@ -40,22 +40,22 @@ public abstract class RebindableTickingBlockEntityWrapperMixin implements BlockE
 
     @Override
     public Object vanadium$serialRulesKey() {
-        return vanadium$serialRulesKey;
+        return this.vanadium$serialRulesKey;
     }
 
     @Override
     public boolean vanadium$isSerial() {
-        return vanadium$serial;
+        return this.vanadium$serial;
     }
 
     @Override
     public void vanadium$setSerial(Object rulesKey, boolean serial) {
-        vanadium$serialRulesKey = rulesKey;
-        vanadium$serial = serial;
+        this.vanadium$serialRulesKey = rulesKey;
+        this.vanadium$serial = serial;
     }
 
     @Inject(method = "rebind", at = @At("RETURN"))
     private void vanadium$clearSerialCache(TickingBlockEntity ticker, CallbackInfo ci) {
-        vanadium$serialRulesKey = null;
+        this.vanadium$serialRulesKey = null;
     }
 }

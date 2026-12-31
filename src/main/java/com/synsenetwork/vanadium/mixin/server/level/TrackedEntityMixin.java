@@ -15,6 +15,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
+/** Has {@link Tracked} decide what the players who see an entity are sent of it. */
 @Mixin(ChunkMap.TrackedEntity.class)
 public abstract class TrackedEntityMixin implements TrackedAccess {
     @Shadow
@@ -36,6 +37,8 @@ public abstract class TrackedEntityMixin implements TrackedAccess {
 
     @Inject(method = "sendToTrackingPlayers", at = @At("HEAD"), cancellable = true)
     private void vanadium$capture(Packet<? super ClientGamePacketListener> packet, CallbackInfo ci) {
-        if (this.vanadium$tracked.capture(packet)) ci.cancel();
+        if (this.vanadium$tracked.capture(packet)) {
+            ci.cancel();
+        }
     }
 }

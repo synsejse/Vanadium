@@ -76,7 +76,9 @@ public abstract class EntityPortalMixin implements TravellerAccess {
     /** They still stand in the portal for the rest of that tick, and it must not send them back when they arrive. */
     @Inject(method = "setAsInsidePortal", at = @At("HEAD"), cancellable = true)
     private void vanadium$enterOnce(Portal portal, BlockPos pos, CallbackInfo ci) {
-        if (this.vanadium$travelling) ci.cancel();
+        if (this.vanadium$travelling) {
+            ci.cancel();
+        }
     }
 
     /** Who rides along stands still as well. */
@@ -87,55 +89,76 @@ public abstract class EntityPortalMixin implements TravellerAccess {
 
     /** Who has to wait in the portal first finds the other side loaded when they leave. */
     @WrapOperation(method = "handlePortal", at = @At(value = "INVOKE",
-            target = "Lnet/minecraft/world/entity/PortalProcessor;processPortalTeleportation(Lnet/minecraft/server/level/ServerLevel;Lnet/minecraft/world/entity/Entity;Z)Z"))
-    private boolean vanadium$prepareJourney(PortalProcessor process, ServerLevel level, Entity self, boolean allowed, Operation<Boolean> original) {
+            target = "Lnet/minecraft/world/entity/PortalProcessor;processPortalTeleportation("
+                    + "Lnet/minecraft/server/level/ServerLevel;Lnet/minecraft/world/entity/Entity;Z)Z"))
+    private boolean vanadium$prepareJourney(PortalProcessor process, ServerLevel level, Entity self, boolean allowed,
+                                            Operation<Boolean> original) {
         boolean enters = allowed && process.isInsidePortalThisTick() && process.getPortalTime() == 0;
         boolean leaves = original.call(process, level, self, allowed);
         if (enters && !leaves) {
-            WorkerPool.runAfterParallelWave(() -> Arrivals.prepare(level.getServer(), () -> process.getPortalDestination(level, self)));
+            WorkerPool.runAfterParallelWave(() -> Arrivals.prepare(level.getServer(),
+                    () -> process.getPortalDestination(level, self)));
         }
         return leaves;
     }
 
     /**
-     * The search for the destination and the teleport change other levels, which are ticking in the same wave. The portal's
-     * cooldown begins with the arrival: a traveller who is saved while they wait must still travel when they are loaded again.
+     * The search for the destination and the teleport change other levels, which are ticking in the same wave. The
+     * portal's cooldown begins with the arrival: a traveller who is saved while they wait must still travel when they
+     * are loaded again.
      */
     @WrapOperation(method = "handlePortal", at = @At(value = "INVOKE",
-            target = "Lnet/minecraft/world/entity/PortalProcessor;getPortalDestination(Lnet/minecraft/server/level/ServerLevel;Lnet/minecraft/world/entity/Entity;)Lnet/minecraft/world/level/portal/TeleportTransition;"))
+            target = "Lnet/minecraft/world/entity/PortalProcessor;"
+                    + "getPortalDestination(Lnet/minecraft/server/level/ServerLevel;"
+                    + "Lnet/minecraft/world/entity/Entity;)Lnet/minecraft/world/level/portal/TeleportTransition;"))
     private @Nullable TeleportTransition vanadium$depart(PortalProcessor process, ServerLevel level, Entity self,
             Operation<@Nullable TeleportTransition> original) {
         this.vanadium$travelling = true;
         this.vanadium$departure = null;
         this.portalCooldown = 0;
         WorkerPool.runAfterParallelWave(() -> Arrivals.search(level.getServer(), () -> {
-            if (!this.vanadium$canLeave(level, process)) return null;
+            if (!this.vanadium$canLeave(level, process)) {
+                return null;
+            }
+
             // An ender pearl keeps its chunk loaded only while it ticks.
             level.getChunkSource().addTicketWithRadius(TicketType.PORTAL, self.chunkPosition(), 0);
             return original.call(process, level, self);
         }, transition -> {
             this.vanadium$travelling = false;
-            if (!this.vanadium$canLeave(level, process)) return;
+            if (!this.vanadium$canLeave(level, process)) {
+                return;
+            }
+
             this.setPortalCooldown();
-            if (transition == null) return;
-            if (this.isRemoved()) this.unsetRemoved();
+            if (transition == null) {
+                return;
+            }
+            if (this.isRemoved()) {
+                this.unsetRemoved();
+            }
             this.teleportToPortalDestination(level, transition);
         }, failure -> {
             this.vanadium$travelling = false;
             this.setPortalCooldown();
-            Vanadium.LOGGER.error("{} cannot leave through the portal at {}", self, process.getEntryPosition(), failure);
+            Vanadium.LOGGER.error("{} cannot leave through the portal at {}", self, process.getEntryPosition(),
+                    failure);
         }));
         return null;
     }
 
     /**
-     * Not once somebody has moved them away: where they arrive depends on where they are. Vanilla lets a falling block that lands
-     * inside an End portal travel as well, on purpose: it becomes two.
+     * Not once somebody has moved them away: where they arrive depends on where they are. Vanilla lets a falling block
+     * that lands inside an End portal travel as well, on purpose: it becomes two.
      */
     @Unique
     private boolean vanadium$canLeave(ServerLevel level, PortalProcessor process) {
-        if (this.level() != level) return false;
-        if (this.vanadium$departure != null && !this.position().equals(this.vanadium$departure)) return false;
+        if (this.level() != level) {
+            return false;
+        }
+        if (this.vanadium$departure != null && !this.position().equals(this.vanadium$departure)) {
+            return false;
+        }
         return !this.isRemoved() || this.getRemovalReason() == Entity.RemovalReason.DISCARDED
                 && process.portal instanceof EndPortalBlock && (Object) this instanceof FallingBlockEntity;
     }

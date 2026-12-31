@@ -14,13 +14,15 @@ import org.spongepowered.asm.mixin.Mixin;
 @Mixin(BrushableBlockEntity.class)
 public abstract class BrushableBlockEntityMixin {
     @WrapMethod(method = "brush")
-    private boolean vanadium$brushOneAtATime(long gameTime, ServerLevel level, LivingEntity user, Direction direction, ItemStack brush,
-            Operation<Boolean> original) {
+    private boolean vanadium$brushOneAtATime(long gameTime, ServerLevel level, LivingEntity user, Direction direction,
+                                             ItemStack brush, Operation<Boolean> original) {
         boolean scoped = Interactions.active && Interactions.enterShared(Interactions.Write.BLOCK);
         try {
             return original.call(gameTime, level, user, direction, brush);
         } finally {
-            if (scoped) Interactions.exit();
+            if (scoped) {
+                Interactions.exit();
+            }
         }
     }
 }

@@ -27,14 +27,16 @@ import org.spongepowered.asm.mixin.Unique;
  */
 @Mixin(EntitySection.class)
 public abstract class EntitySectionMixin<T extends EntityAccess> implements CrowdSlotAccess<T> {
-    @Shadow @Final private ClassInstanceMultiMap<T> storage;
+    @Shadow
+    @Final
+    private ClassInstanceMultiMap<T> storage;
 
     @Unique
     private @Nullable CrowdSlot<T> vanadium$crowdSlot;
 
     @Override
     public @Nullable CrowdSlot<T> vanadium$crowdSlot() {
-        return vanadium$crowdSlot;
+        return this.vanadium$crowdSlot;
     }
 
     @Override
@@ -44,13 +46,16 @@ public abstract class EntitySectionMixin<T extends EntityAccess> implements Crow
 
     @WrapMethod(method = "add")
     private void vanadium$add(T entity, Operation<Void> original) {
-        CrowdSlot<T> slot = vanadium$crowdSlot;
+        CrowdSlot<T> slot = this.vanadium$crowdSlot;
         CrowdGrid<T> grid = slot == null ? null : slot.grid;
         if (grid == null) {
             original.call(entity);
-            if (slot != null) slot.offer();
+            if (slot != null) {
+                slot.offer();
+            }
             return;
         }
+
         synchronized (grid) {
             original.call(entity);
             grid.addLocked(entity);
@@ -59,9 +64,12 @@ public abstract class EntitySectionMixin<T extends EntityAccess> implements Crow
 
     @WrapMethod(method = "remove")
     private boolean vanadium$remove(T entity, Operation<Boolean> original) {
-        CrowdSlot<T> slot = vanadium$crowdSlot;
+        CrowdSlot<T> slot = this.vanadium$crowdSlot;
         CrowdGrid<T> grid = slot == null ? null : slot.grid;
-        if (grid == null) return original.call(entity);
+        if (grid == null) {
+            return original.call(entity);
+        }
+
         synchronized (grid) {
             boolean removed = original.call(entity);
             grid.removeLocked(entity);
@@ -70,30 +78,39 @@ public abstract class EntitySectionMixin<T extends EntityAccess> implements Crow
         }
     }
 
-    @WrapMethod(method = "getEntities(Lnet/minecraft/world/phys/AABB;Lnet/minecraft/util/AbortableIterationConsumer;)Lnet/minecraft/util/Continuation;")
-    private Continuation vanadium$getEntities(AABB bb, AbortableIterationConsumer<T> entities, Operation<Continuation> original) {
-        CrowdSlot<T> slot = vanadium$crowdSlot;
+    @WrapMethod(method = "getEntities(Lnet/minecraft/world/phys/AABB;Lnet/minecraft/util/AbortableIterationConsumer;)"
+            + "Lnet/minecraft/util/Continuation;")
+    private Continuation vanadium$getEntities(AABB bb, AbortableIterationConsumer<T> entities,
+                                              Operation<Continuation> original) {
+        CrowdSlot<T> slot = this.vanadium$crowdSlot;
         CrowdGrid<T> grid = slot == null ? null : slot.grid;
         if (grid != null && Vanadium.config.crowdedSectionIndex) {
             Continuation result = grid.query(bb, entities);
-            if (result != null) return result;
+            if (result != null) {
+                return result;
+            }
         }
         return original.call(bb, entities);
     }
 
-    @WrapMethod(method = "getEntities(Lnet/minecraft/world/level/entity/EntityTypeTest;Lnet/minecraft/world/phys/AABB;Lnet/minecraft/util/AbortableIterationConsumer;)Lnet/minecraft/util/Continuation;")
-    private <U extends T> Continuation vanadium$getEntitiesOfType(EntityTypeTest<T, U> type, AABB bb, AbortableIterationConsumer<? super U> consumer,
-                                                                 Operation<Continuation> original) {
-        CrowdSlot<T> slot = vanadium$crowdSlot;
+    @WrapMethod(method = "getEntities(Lnet/minecraft/world/level/entity/EntityTypeTest;Lnet/minecraft/world/phys/AABB;"
+            + "Lnet/minecraft/util/AbortableIterationConsumer;)Lnet/minecraft/util/Continuation;")
+    private <U extends T> Continuation vanadium$getEntitiesOfType(EntityTypeTest<T, U> type, AABB bb,
+                                                                  AbortableIterationConsumer<? super U> consumer,
+                                                                  Operation<Continuation> original) {
+        CrowdSlot<T> slot = this.vanadium$crowdSlot;
         CrowdGrid<T> grid = slot == null ? null : slot.grid;
         // Vanilla's empty-class shortcut is cheaper than any prefilter; sparse classes are cheap to scan anyway.
-        if (grid != null && Vanadium.config.crowdedSectionIndex && storage.find(type.getBaseClass()).size() >= MIN_TYPED) {
+        if (grid != null && Vanadium.config.crowdedSectionIndex
+                && this.storage.find(type.getBaseClass()).size() >= VANADIUM$MIN_TYPED) {
             Continuation result = grid.query(type, bb, consumer);
-            if (result != null) return result;
+            if (result != null) {
+                return result;
+            }
         }
         return original.call(type, bb, consumer);
     }
 
     @Unique
-    private static final int MIN_TYPED = 8;
+    private static final int VANADIUM$MIN_TYPED = 8;
 }

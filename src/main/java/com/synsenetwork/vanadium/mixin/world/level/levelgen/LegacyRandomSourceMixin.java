@@ -2,13 +2,14 @@ package com.synsenetwork.vanadium.mixin.world.level.levelgen;
 
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
-import java.util.concurrent.atomic.AtomicLong;
 import net.minecraft.world.level.levelgen.LegacyRandomSource;
 import net.minecraft.world.level.levelgen.MarsagliaPolarGaussian;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Overwrite;
 import org.spongepowered.asm.mixin.Shadow;
+
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * Replaces blanket synchronization on {@link LegacyRandomSource} (every entity's {@code random} and any
@@ -17,8 +18,13 @@ import org.spongepowered.asm.mixin.Shadow;
  */
 @Mixin(LegacyRandomSource.class)
 public abstract class LegacyRandomSourceMixin {
-    @Shadow @Final private AtomicLong seed;
-    @Shadow @Final private MarsagliaPolarGaussian gaussianSource;
+    @Shadow
+    @Final
+    private AtomicLong seed;
+
+    @Shadow
+    @Final
+    private MarsagliaPolarGaussian gaussianSource;
 
     /**
      * @author Vanadium

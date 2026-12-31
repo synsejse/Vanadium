@@ -17,7 +17,7 @@ import net.minecraft.world.level.pathfinder.PathType;
 import net.minecraft.world.level.pathfinder.PathfindingContext;
 import net.minecraft.world.level.pathfinder.WalkNodeEvaluator;
 import net.minecraft.world.phys.AABB;
-import org.jetbrains.annotations.Nullable;
+import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -34,7 +34,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  *   {@code AmphibiousNodeEvaluator} that adjust maluses in {@code prepare} are reflected) and cached {@code maxUpStep}.
  * - Allocation-free {@code getPathTypeOfMob} (1x1x1, 1x2x1 and ordinal bitmask paths) that reuses the already-evaluated
  *   origin cell instead of calling {@code getPathType(context, x, y, z)} a second time on every walkable cell.
- * - Subclass overrides of {@code getPathType}, {@code getPathTypeWithinMobBB} and {@code getFloorLevel} keep virtual dispatch.
+ * - Subclass overrides of {@code getPathType}, {@code getPathTypeWithinMobBB} and {@code getFloorLevel} keep virtual
+ *   dispatch.
  *
  * <p>Every replacement wraps vanilla's method and calls it when the fast path does not apply. {@code prepare} decides
  * for the whole search: it borrows the scratch only while {@code fastPaths} is on, and the search-state methods
@@ -51,7 +52,8 @@ public abstract class WalkNodeEvaluatorMixin extends NodeEvaluator {
         @Override
         protected Boolean computeValue(Class<?> type) {
             try {
-                return type.getMethod("getPathTypeWithinMobBB", PathfindingContext.class, int.class, int.class, int.class)
+                return type.getMethod("getPathTypeWithinMobBB", PathfindingContext.class, int.class, int.class,
+                        int.class)
                         .getDeclaringClass() == WalkNodeEvaluator.class;
             } catch (NoSuchMethodException e) {
                 return false;
@@ -76,47 +78,114 @@ public abstract class WalkNodeEvaluatorMixin extends NodeEvaluator {
         }
     };
 
-    @Shadow @Final private Object2BooleanMap<AABB> collisionCache;
-    @Shadow @Final private Node[] reusableNeighbors;
+    @Shadow
+    @Final
+    private Object2BooleanMap<AABB> collisionCache;
 
-    @Shadow protected abstract boolean isAmphibious();
-    @Shadow protected abstract double getFloorLevel(BlockPos pos);
-    @Shadow protected abstract PathType getCachedPathType(int x, int y, int z);
-    @Shadow protected abstract @Nullable Node findAcceptedNode(int x, int y, int z, int jumpSize, double nodeHeight, Direction travelDirection, PathType blockPathTypeCurrent);
-    @Shadow protected abstract boolean isNeighborValid(@Nullable Node neighbor, Node current);
-    @Shadow protected abstract boolean isDiagonalValid(Node pos, @Nullable Node ew, @Nullable Node ns);
-    @Shadow protected abstract boolean isDiagonalValid(@Nullable Node diagonal);
+    @Shadow
+    @Final
+    private Node[] reusableNeighbors;
 
-    @Shadow private static boolean doesBlockHavePartialCollision(PathType type) { throw new AssertionError(); }
-    @Shadow private boolean canReachWithoutCollision(Node posTo) { throw new AssertionError(); }
-    @Shadow private Node getNodeAndUpdateCostToMax(int x, int y, int z, PathType pathType, float cost) { throw new AssertionError(); }
-    @Shadow private Node getClosedNode(int x, int y, int z, PathType pathType) { throw new AssertionError(); }
-    @Shadow private @Nullable Node tryJumpOn(int x, int y, int z, int jumpSize, double nodeHeight, Direction travelDirection, PathType blockPathTypeCurrent, BlockPos.MutableBlockPos reusablePos) { throw new AssertionError(); }
-    @Shadow private @Nullable Node tryFindFirstNonWaterBelow(int x, int y, int z, @Nullable Node best) { throw new AssertionError(); }
-    @Shadow private Node tryFindFirstGroundNodeBelow(int x, int y, int z) { throw new AssertionError(); }
+    @Shadow
+    protected abstract boolean isAmphibious();
 
-    @Unique private final float[] vanadium$malus = new float[PathfindingFastPath.PATH_TYPES.length];
-    @Unique private final BlockPos.MutableBlockPos vanadium$pos = new BlockPos.MutableBlockPos();
+    @Shadow
+    protected abstract double getFloorLevel(BlockPos pos);
+
+    @Shadow
+    protected abstract PathType getCachedPathType(int x, int y, int z);
+
+    @Shadow
+    protected abstract @Nullable Node findAcceptedNode(int x, int y, int z, int jumpSize, double nodeHeight,
+            Direction travelDirection, PathType blockPathTypeCurrent);
+
+    @Shadow
+    protected abstract boolean isNeighborValid(@Nullable Node neighbor, Node current);
+
+    @Shadow
+    protected abstract boolean isDiagonalValid(Node pos, @Nullable Node ew, @Nullable Node ns);
+
+    @Shadow
+    protected abstract boolean isDiagonalValid(@Nullable Node diagonal);
+
+    @Shadow
+    private static boolean doesBlockHavePartialCollision(PathType type) {
+        throw new AssertionError();
+    }
+
+    @Shadow
+    private boolean canReachWithoutCollision(Node posTo) {
+        throw new AssertionError();
+    }
+
+    @Shadow
+    private Node getNodeAndUpdateCostToMax(int x, int y, int z, PathType pathType, float cost) {
+        throw new AssertionError();
+    }
+
+    @Shadow
+    private Node getClosedNode(int x, int y, int z, PathType pathType) {
+        throw new AssertionError();
+    }
+
+    @Shadow
+    private @Nullable Node tryJumpOn(int x, int y, int z, int jumpSize, double nodeHeight, Direction travelDirection,
+                                     PathType blockPathTypeCurrent, BlockPos.MutableBlockPos reusablePos) {
+        throw new AssertionError();
+    }
+
+    @Shadow
+    private @Nullable Node tryFindFirstNonWaterBelow(int x, int y, int z, @Nullable Node best) {
+        throw new AssertionError();
+    }
+
+    @Shadow
+    private Node tryFindFirstGroundNodeBelow(int x, int y, int z) {
+        throw new AssertionError();
+    }
+
+    @Unique
+    private final float[] vanadium$malus = new float[PathfindingFastPath.PATH_TYPES.length];
+
+    @Unique
+    private final BlockPos.MutableBlockPos vanadium$pos = new BlockPos.MutableBlockPos();
+
     /** Non-null from {@code prepare} to {@code done} of a search that started with {@code fastPaths} on. */
-    @Unique private @Nullable PathfindingFastPath.WalkScratch vanadium$scratch;
-    @Unique private boolean vanadium$ownsScratch;
-    @Unique private double vanadium$mobJumpHeight = 1.125;
-    @Unique private int vanadium$jumpSize = 1;
-    @Unique private boolean vanadium$malusLoaded;
-    @Unique private boolean vanadium$exactWalkClass;
-    @Unique private boolean vanadium$usesDefaultMobBB;
-    @Unique private boolean vanadium$usesDefaultFloorLevel;
+    @Unique
+    private PathfindingFastPath.@Nullable WalkScratch vanadium$scratch;
+
+    @Unique
+    private boolean vanadium$ownsScratch;
+
+    @Unique
+    private double vanadium$mobJumpHeight = 1.125;
+
+    @Unique
+    private int vanadium$jumpSize = 1;
+
+    @Unique
+    private boolean vanadium$malusLoaded;
+
+    @Unique
+    private boolean vanadium$exactWalkClass;
+
+    @Unique
+    private boolean vanadium$usesDefaultMobBB;
+
+    @Unique
+    private boolean vanadium$usesDefaultFloorLevel;
 
     @Inject(method = "<init>", at = @At("RETURN"))
-    private void initVanadiumState(CallbackInfo ci) {
+    private void vanadium$install(CallbackInfo ci) {
         Class<?> selfClass = this.getClass();
         this.vanadium$exactWalkClass = selfClass == WalkNodeEvaluator.class;
         this.vanadium$usesDefaultMobBB = this.vanadium$exactWalkClass || VANADIUM$DEFAULT_MOB_BB.get(selfClass);
-        this.vanadium$usesDefaultFloorLevel = this.vanadium$exactWalkClass || VANADIUM$DEFAULT_FLOOR_LEVEL.get(selfClass);
+        this.vanadium$usesDefaultFloorLevel = this.vanadium$exactWalkClass
+                || VANADIUM$DEFAULT_FLOOR_LEVEL.get(selfClass);
     }
 
     @Inject(method = "prepare", at = @At("TAIL"))
-    private void prepareVanadiumState(PathNavigationRegion level, Mob entity, CallbackInfo ci) {
+    private void vanadium$prepare(PathNavigationRegion level, Mob entity, CallbackInfo ci) {
         if (this.vanadium$ownsScratch) {
             PathfindingFastPath.releaseWalkScratch(this.vanadium$scratch);
             this.vanadium$ownsScratch = false;
@@ -125,6 +194,7 @@ public abstract class WalkNodeEvaluatorMixin extends NodeEvaluator {
         if (!Vanadium.config.fastPaths) {
             return;
         }
+
         PathfindingFastPath.WalkScratch shared = ((NodePoolAccess) (Object) this).vanadium$nodeScratch();
         if (shared != null) {
             this.vanadium$scratch = shared;
@@ -140,7 +210,7 @@ public abstract class WalkNodeEvaluatorMixin extends NodeEvaluator {
     }
 
     @Inject(method = "done", at = @At("HEAD"))
-    private void clearVanadiumState(CallbackInfo ci) {
+    private void vanadium$done(CallbackInfo ci) {
         if (this.vanadium$ownsScratch) {
             PathfindingFastPath.releaseWalkScratch(this.vanadium$scratch);
             this.vanadium$ownsScratch = false;
@@ -169,7 +239,10 @@ public abstract class WalkNodeEvaluatorMixin extends NodeEvaluator {
                 : mob.getPathfindingMalus(type);
     }
 
-    /** Avoids iterator and {@code BlockPos} allocations and reuses the cached {@code maxUpStep}, maluses and floor level. */
+    /**
+     * Avoids iterator and {@code BlockPos} allocations and reuses the cached {@code maxUpStep}, maluses and floor
+     * level.
+     */
     @WrapMethod(method = "getNeighbors")
     private int vanadium$getNeighbors(Node[] neighbors, Node pos, Operation<Integer> original) {
         if (this.vanadium$scratch == null) {
@@ -184,7 +257,8 @@ public abstract class WalkNodeEvaluatorMixin extends NodeEvaluator {
         int jumpSize = 0;
         PathType blockPathTypeAbove = this.getCachedPathType(pos.x, pos.y + 1, pos.z);
         PathType blockPathTypeCurrent = this.getCachedPathType(pos.x, pos.y, pos.z);
-        if (this.vanadium$malusOf(this.mob, blockPathTypeAbove) >= 0.0F && blockPathTypeCurrent != PathType.STICKY_HONEY) {
+        if (this.vanadium$malusOf(this.mob, blockPathTypeAbove) >= 0.0F
+                && blockPathTypeCurrent != PathType.STICKY_HONEY) {
             jumpSize = this.vanadium$jumpSize;
         }
 
@@ -207,7 +281,8 @@ public abstract class WalkNodeEvaluatorMixin extends NodeEvaluator {
         for (int i = 0; i < 4; i++) {
             Direction direction = horizontals[i];
             Direction secondDirection = direction.getClockWise();
-            if (this.isDiagonalValid(pos, this.reusableNeighbors[direction.get2DDataValue()], this.reusableNeighbors[secondDirection.get2DDataValue()])) {
+            if (this.isDiagonalValid(pos, this.reusableNeighbors[direction.get2DDataValue()],
+                    this.reusableNeighbors[secondDirection.get2DDataValue()])) {
                 Node diagonalNode = this.findAcceptedNode(
                         pos.x + direction.getStepX() + secondDirection.getStepX(),
                         pos.y,
@@ -244,6 +319,7 @@ public abstract class WalkNodeEvaluatorMixin extends NodeEvaluator {
         if (scratch.floorGen[idx] == gen && scratch.floorKey[idx] == key) {
             return scratch.floorVal[idx];
         }
+
         double computed = PathfindingFastPath.computeFloorLevel(
                 this.currentContext.level(), x, y, z, this.canFloat() || this.isAmphibious(), this.vanadium$pos);
         scratch.floorGen[idx] = gen;
@@ -252,7 +328,10 @@ public abstract class WalkNodeEvaluatorMixin extends NodeEvaluator {
         return computed;
     }
 
-    /** Avoids the per-call {@code MutableBlockPos} allocation and uses the cached floor level, jump height and malus table. */
+    /**
+     * Avoids the per-call {@code MutableBlockPos} allocation and uses the cached floor level, jump height and malus
+     * table.
+     */
     @WrapMethod(method = "findAcceptedNode")
     private @Nullable Node vanadium$findAcceptedNode(
             int x,
@@ -271,7 +350,8 @@ public abstract class WalkNodeEvaluatorMixin extends NodeEvaluator {
 
     @Unique
     private @Nullable Node vanadium$acceptedNode(
-            int x, int y, int z, int jumpSize, double nodeHeight, Direction travelDirection, PathType blockPathTypeCurrent) {
+            int x, int y, int z, int jumpSize, double nodeHeight, Direction travelDirection,
+            PathType blockPathTypeCurrent) {
         Node best = null;
         double maxYTarget = this.vanadium$usesDefaultFloorLevel
                 ? this.vanadium$floorLevel(x, y, z)
@@ -286,7 +366,8 @@ public abstract class WalkNodeEvaluatorMixin extends NodeEvaluator {
             best = this.getNodeAndUpdateCostToMax(x, y, z, pathType, pathCost);
         }
 
-        if (doesBlockHavePartialCollision(blockPathTypeCurrent) && best != null && best.costMalus >= 0.0F && !this.canReachWithoutCollision(best)) {
+        if (doesBlockHavePartialCollision(blockPathTypeCurrent) && best != null && best.costMalus >= 0.0F
+                && !this.canReachWithoutCollision(best)) {
             best = null;
         }
 
@@ -297,7 +378,8 @@ public abstract class WalkNodeEvaluatorMixin extends NodeEvaluator {
                     && pathType != PathType.UNPASSABLE_RAIL
                     && pathType != PathType.TRAPDOOR
                     && pathType != PathType.POWDER_SNOW) {
-                best = this.tryJumpOn(x, y, z, jumpSize, nodeHeight, travelDirection, blockPathTypeCurrent, this.vanadium$pos);
+                best = this.tryJumpOn(x, y, z, jumpSize, nodeHeight, travelDirection, blockPathTypeCurrent,
+                        this.vanadium$pos);
             } else if (!this.isAmphibious() && pathType == PathType.WATER && !this.canFloat()) {
                 best = this.tryFindFirstNonWaterBelow(x, y, z, best);
             } else if (pathType == PathType.OPEN) {
@@ -321,6 +403,7 @@ public abstract class WalkNodeEvaluatorMixin extends NodeEvaluator {
         if (this.collisionCache.containsKey(aabb)) {
             return this.collisionCache.getBoolean(aabb);
         }
+
         boolean collided = !this.currentContext.level().noCollision(this.mob, aabb);
         this.collisionCache.put(aabb, collided);
         return collided;
@@ -333,7 +416,9 @@ public abstract class WalkNodeEvaluatorMixin extends NodeEvaluator {
         if (scratch == null) {
             return original.call(x, y, z);
         }
-        int idx = (((x & 31) | ((z & 31) << 5) | ((y & 1) << 10)) ^ (((y >> 1) & 7) << 7)) & PathfindingFastPath.WalkScratch.TYPE_CACHE_MASK;
+
+        int idx = (((x & 31) | ((z & 31) << 5)
+                | ((y & 1) << 10)) ^ (((y >> 1) & 7) << 7)) & PathfindingFastPath.WalkScratch.TYPE_CACHE_MASK;
         long key = BlockPos.asLong(x, y, z);
         int gen = scratch.gen;
         if (scratch.typeGen[idx] == gen && scratch.typeKey[idx] == key) {
@@ -350,9 +435,10 @@ public abstract class WalkNodeEvaluatorMixin extends NodeEvaluator {
     }
 
     /**
-     * Eliminates the {@code EnumSet} allocation and the redundant second {@code getPathType(context, x, y, z)} evaluation
-     * on every multi-type cell while preserving exact vanilla precedence, ordinal tie-breaking and subclass dispatch.
-     * Vanilla's method serves a subclass that overrides {@code getPathTypeWithinMobBB} and an evaluator without a size.
+     * Eliminates the {@code EnumSet} allocation and the redundant second {@code getPathType(context, x, y, z)}
+     * evaluation on every multi-type cell while preserving exact vanilla precedence, ordinal tie-breaking and subclass
+     * dispatch. Vanilla's method serves a subclass that overrides {@code getPathTypeWithinMobBB} and an evaluator
+     * without a size.
      */
     @WrapMethod(method = "getPathTypeOfMob")
     private PathType vanadium$getPathTypeOfMob(
@@ -387,6 +473,7 @@ public abstract class WalkNodeEvaluatorMixin extends NodeEvaluator {
             if (t0 == PathType.UNPASSABLE_RAIL || t1 == PathType.UNPASSABLE_RAIL) {
                 return PathType.UNPASSABLE_RAIL;
             }
+
             PathType first;
             PathType second;
             if (t0.ordinal() < t1.ordinal()) {
@@ -479,7 +566,8 @@ public abstract class WalkNodeEvaluatorMixin extends NodeEvaluator {
 
         if (this.entityWidth > 1) {
             boolean isCurrentNodeCheaper = this.vanadium$malusOf(mob, rawOrigin) < highestMalus;
-            boolean capMalusDueToCheapNode = isCurrentNodeCheaper && this.vanadium$malusOf(mob, PathType.BIG_MOBS_CLOSE_TO_DANGER) < highestMalus;
+            boolean capMalusDueToCheapNode = isCurrentNodeCheaper
+                    && this.vanadium$malusOf(mob, PathType.BIG_MOBS_CLOSE_TO_DANGER) < highestMalus;
             return capMalusDueToCheapNode ? PathType.BIG_MOBS_CLOSE_TO_DANGER : highestType;
         } else {
             return rawOrigin == PathType.OPEN && highestType != PathType.OPEN && highestMalus == 0.0F
@@ -496,7 +584,8 @@ public abstract class WalkNodeEvaluatorMixin extends NodeEvaluator {
     }
 
     @Unique
-    private PathType vanadium$adjustCellType(PathfindingContext context, PathType blockType, boolean canPassDoors, boolean canOpenDoors) {
+    private PathType vanadium$adjustCellType(PathfindingContext context, PathType blockType, boolean canPassDoors,
+                                             boolean canOpenDoors) {
         if (blockType == PathType.DOOR_WOOD_CLOSED && canOpenDoors && canPassDoors) {
             return PathType.WALKABLE_DOOR;
         }
@@ -505,8 +594,11 @@ public abstract class WalkNodeEvaluatorMixin extends NodeEvaluator {
         }
         if (blockType == PathType.RAIL) {
             BlockPos mobPosition = this.mob.blockPosition();
-            if (this.vanadium$evalCellPathType(context, mobPosition.getX(), mobPosition.getY(), mobPosition.getZ()) != PathType.RAIL
-                    && this.vanadium$evalCellPathType(context, mobPosition.getX(), mobPosition.getY() - 1, mobPosition.getZ()) != PathType.RAIL) {
+            int x = mobPosition.getX();
+            int y = mobPosition.getY();
+            int z = mobPosition.getZ();
+            if (this.vanadium$evalCellPathType(context, x, y, z) != PathType.RAIL
+                    && this.vanadium$evalCellPathType(context, x, y - 1, z) != PathType.RAIL) {
                 return PathType.UNPASSABLE_RAIL;
             }
         }
@@ -515,7 +607,8 @@ public abstract class WalkNodeEvaluatorMixin extends NodeEvaluator {
 
     /** Avoids the per-call {@code MutableBlockPos} allocation and uses cross-section safe neighbor checks. */
     @WrapMethod(method = "getPathType")
-    private PathType vanadium$getPathType(PathfindingContext context, int x, int y, int z, Operation<PathType> original) {
+    private PathType vanadium$getPathType(PathfindingContext context, int x, int y, int z,
+                                          Operation<PathType> original) {
         if (!Vanadium.config.fastPaths) {
             return original.call(context, x, y, z);
         }

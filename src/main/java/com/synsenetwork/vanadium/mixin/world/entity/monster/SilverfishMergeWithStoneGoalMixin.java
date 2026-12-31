@@ -15,9 +15,12 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 /** Silverfish merging into one block in the same flat wave: the first infests it, the others stay alive. */
 @Mixin(targets = "net.minecraft.world.entity.monster.Silverfish$SilverfishMergeWithStoneGoal")
 public abstract class SilverfishMergeWithStoneGoalMixin {
-    @WrapOperation(method = "start", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/level/LevelAccessor;setBlockAndUpdate(Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;)Z"))
-    private boolean vanadium$infestOnce(LevelAccessor level, BlockPos pos, BlockState infested, Operation<Boolean> original,
-            @Local BlockState seen, @Cancellable CallbackInfo ci) {
+    @WrapOperation(method = "start", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/world/level/LevelAccessor;setBlockAndUpdate("
+                    + "Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;)Z"))
+    private boolean vanadium$infestOnce(LevelAccessor level, BlockPos pos, BlockState infested,
+                                        Operation<Boolean> original, @Local BlockState seen,
+                                        @Cancellable CallbackInfo ci) {
         boolean scoped = Interactions.active && Interactions.enterShared(Interactions.Write.BLOCK);
         try {
             if (scoped && level.getBlockState(pos) != seen) {
@@ -26,7 +29,9 @@ public abstract class SilverfishMergeWithStoneGoalMixin {
             }
             return original.call(level, pos, infested);
         } finally {
-            if (scoped) Interactions.exit();
+            if (scoped) {
+                Interactions.exit();
+            }
         }
     }
 }

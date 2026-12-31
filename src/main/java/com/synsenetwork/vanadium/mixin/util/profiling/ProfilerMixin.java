@@ -27,7 +27,9 @@ public abstract class ProfilerMixin {
      */
     @WrapMethod(method = "get")
     private static ProfilerFiller vanadium$get(Operation<ProfilerFiller> original) {
-        if (WorkerPool.isWorkerThread()) return getDefaultFiller();
+        if (WorkerPool.isWorkerThread()) {
+            return getDefaultFiller();
+        }
         return original.call();
     }
 }

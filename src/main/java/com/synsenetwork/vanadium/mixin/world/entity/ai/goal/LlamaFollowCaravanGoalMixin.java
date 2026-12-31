@@ -11,12 +11,18 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
+/** Caravans form and break up while other llamas tick. */
 @Mixin(LlamaFollowCaravanGoal.class)
 public abstract class LlamaFollowCaravanGoalMixin {
-    /** Two llamas that reach the end of a caravan in the same tick: one follows it, and the other can follow that one next. */
+    /**
+     * Two llamas that reach the end of a caravan in the same tick: one follows it, and the other can follow that one
+     * next.
+     */
     @WrapOperation(method = "canUse", at = @At(value = "INVOKE",
-            target = "Lnet/minecraft/world/entity/animal/equine/Llama;joinCaravan(Lnet/minecraft/world/entity/animal/equine/Llama;)V"))
-    private void vanadium$joinFreeEnd(Llama llama, Llama end, Operation<Void> original, @Cancellable CallbackInfoReturnable<Boolean> cir) {
+            target = "Lnet/minecraft/world/entity/animal/equine/Llama;joinCaravan("
+                    + "Lnet/minecraft/world/entity/animal/equine/Llama;)V"))
+    private void vanadium$joinFreeEnd(Llama llama, Llama end, Operation<Void> original,
+                                      @Cancellable CallbackInfoReturnable<Boolean> cir) {
         boolean scoped = Interactions.active && Interactions.enterPair(end, Interactions.Write.PAIR);
         try {
             if (scoped && end.hasCaravanTail()) {
@@ -25,17 +31,25 @@ public abstract class LlamaFollowCaravanGoalMixin {
                 original.call(llama, end);
             }
         } finally {
-            if (scoped) Interactions.exitPair();
+            if (scoped) {
+                Interactions.exitPair();
+            }
         }
     }
 
     /** Vanilla reads each llama's head twice and fails when that llama leaves the caravan in between. */
     @WrapMethod(method = "firstIsLeashed")
     private boolean vanadium$firstIsLeashed(Llama llama, int counter, Operation<Boolean> original) {
-        if (!Interactions.active) return original.call(llama, counter);
+        if (!Interactions.active) {
+            return original.call(llama, counter);
+        }
+
         Llama head = llama.getCaravanHead();
         while (head != null && counter <= 8) {
-            if (head.isLeashed()) return true;
+            if (head.isLeashed()) {
+                return true;
+            }
+
             head = head.getCaravanHead();
             counter++;
         }

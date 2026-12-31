@@ -10,9 +10,6 @@ import com.synsenetwork.vanadium.entity.EntitySectionIndex;
 import it.unimi.dsi.fastutil.longs.LongConsumer;
 import it.unimi.dsi.fastutil.longs.LongIterator;
 import it.unimi.dsi.fastutil.longs.LongSet;
-import java.util.Set;
-import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
 import net.minecraft.core.SectionPos;
 import net.minecraft.world.level.chunk.storage.EntityStorage;
 import net.minecraft.world.level.entity.EntityAccess;
@@ -29,15 +26,28 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+
 /**
  * Crowded sections get their box-query grids here: on the server thread after the level's entity and block
  * entity ticks, when no entity box is being written (see {@code CrowdGrids}).
  */
 @Mixin(PersistentEntitySectionManager.class)
 public abstract class PersistentEntitySectionManagerMixin<T extends EntityAccess> {
-    @Shadow @Final private EntitySectionStorage<T> sectionStorage;
-    @Shadow @Final @Mutable private Set<UUID> knownUuids;
-    @Shadow @Final private EntityPersistentStorage<T> permanentStorage;
+    @Shadow
+    @Final
+    private EntitySectionStorage<T> sectionStorage;
+
+    @Shadow
+    @Final
+    @Mutable
+    private Set<UUID> knownUuids;
+
+    @Shadow
+    @Final
+    private EntityPersistentStorage<T> permanentStorage;
 
     /** Drops, orbs and projectiles are spawned and removed on every worker. */
     @Inject(method = "<init>", at = @At("RETURN"))
@@ -46,8 +56,8 @@ public abstract class PersistentEntitySectionManagerMixin<T extends EntityAccess
     }
 
     /**
-     * Drops, orbs and projectiles are added while others tick, and those find an entity as soon as it is in its section: an orb
-     * was picked up before it was completely added, and then stayed with the clients for good.
+     * Drops, orbs and projectiles are added while others tick, and those find an entity as soon as it is in its
+     * section: an orb was picked up before it was completely added, and then stayed with the clients for good.
      */
     @WrapMethod(method = "addEntity")
     private boolean vanadium$addWhole(T entity, boolean loaded, Operation<Boolean> original) {
@@ -62,14 +72,16 @@ public abstract class PersistentEntitySectionManagerMixin<T extends EntityAccess
 
     /** Only when it can be removed again, by the callback that waits for the lock above. */
     @WrapOperation(method = "addEntity", at = @At(value = "INVOKE",
-            target = "Lnet/minecraft/world/level/entity/EntitySection;add(Lnet/minecraft/world/level/entity/EntityAccess;)V"))
+            target = "Lnet/minecraft/world/level/entity/EntitySection;add("
+                    + "Lnet/minecraft/world/level/entity/EntityAccess;)V"))
     private void vanadium$findableLater(EntitySection<T> section, EntityAccess entity, Operation<Void> original) {
     }
 
     @WrapOperation(method = "addEntity", at = @At(value = "INVOKE",
-            target = "Lnet/minecraft/world/level/entity/EntityAccess;setLevelCallback(Lnet/minecraft/world/level/entity/EntityInLevelCallback;)V"))
-    private void vanadium$findableNow(EntityAccess entity, EntityInLevelCallback callback, Operation<Void> original, @Local(argsOnly = true) T added,
-            @Local EntitySection<T> section) {
+            target = "Lnet/minecraft/world/level/entity/EntityAccess;setLevelCallback("
+                    + "Lnet/minecraft/world/level/entity/EntityInLevelCallback;)V"))
+    private void vanadium$findableNow(EntityAccess entity, EntityInLevelCallback callback, Operation<Void> original,
+                                      @Local(argsOnly = true) T added, @Local EntitySection<T> section) {
         original.call(entity, callback);
         section.add(added);
     }
@@ -82,9 +94,13 @@ public abstract class PersistentEntitySectionManagerMixin<T extends EntityAccess
             original.call(chunks, save);
             return;
         }
+
         LongIterator rest = chunks.iterator();
         Vanadium.spareTime.add(() -> {
-            if (!rest.hasNext() || this.permanentStorage instanceof EntityStorage storage && storage.level.noSave) return false;
+            if (!rest.hasNext() || this.permanentStorage instanceof EntityStorage storage && storage.level.noSave) {
+                return false;
+            }
+
             save.accept(rest.nextLong());
             return true;
         });
@@ -92,6 +108,6 @@ public abstract class PersistentEntitySectionManagerMixin<T extends EntityAccess
 
     @Inject(method = "tick", at = @At("TAIL"))
     private void vanadium$refreshCrowdGrids(CallbackInfo ci) {
-        ((CrowdGridsAccess) sectionStorage).vanadium$refreshCrowds(Vanadium.config.crowdedSectionIndex);
+        ((CrowdGridsAccess) this.sectionStorage).vanadium$refreshCrowds(Vanadium.config.crowdedSectionIndex);
     }
 }

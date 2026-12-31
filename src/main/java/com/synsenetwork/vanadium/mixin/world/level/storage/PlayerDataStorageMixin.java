@@ -3,8 +3,6 @@ package com.synsenetwork.vanadium.mixin.world.level.storage;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.synsenetwork.vanadium.io.AsyncPlayerIo;
-import java.io.File;
-import java.util.Optional;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.players.NameAndId;
 import net.minecraft.util.ProblemReporter;
@@ -16,6 +14,10 @@ import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 
+import java.io.File;
+import java.util.Optional;
+
+/** Reads and writes players' {@code .dat} files in the background ({@link AsyncPlayerIo}). */
 @Mixin(PlayerDataStorage.class)
 public abstract class PlayerDataStorageMixin {
     @Shadow
@@ -32,8 +34,10 @@ public abstract class PlayerDataStorageMixin {
             AsyncPlayerIo.savePlayerDataNow(this.playerDir.toPath(), player.getUUID(), () -> original.call(player));
             return;
         }
+
         CompoundTag tag;
-        try (ProblemReporter.ScopedCollector collector = new ProblemReporter.ScopedCollector(player.problemPath(), LOGGER)) {
+        try (ProblemReporter.ScopedCollector collector = new ProblemReporter.ScopedCollector(player.problemPath(),
+                LOGGER)) {
             TagValueOutput output = TagValueOutput.createWithContext(collector, player.registryAccess());
             player.saveWithoutId(output);
             tag = output.buildResult();

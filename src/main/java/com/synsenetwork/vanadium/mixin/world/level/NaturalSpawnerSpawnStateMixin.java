@@ -3,7 +3,6 @@ package com.synsenetwork.vanadium.mixin.world.level;
 import com.synsenetwork.vanadium.spawning.ConcurrentMobCategoryCounts;
 import com.synsenetwork.vanadium.spawning.SpawnStateAccess;
 import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
-import java.util.concurrent.atomic.AtomicIntegerArray;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.attribute.EnvironmentAttributes;
 import net.minecraft.world.entity.EntityType;
@@ -26,6 +25,8 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
+import java.util.concurrent.atomic.AtomicIntegerArray;
+
 /**
  * Lock-free read path for {@link NaturalSpawner.SpawnState}, replacing whole-class synchronization in
  * {@code SyncAllMixin}. Parallel spawning workers read global/local caps and potential charges without taking
@@ -34,11 +35,20 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  */
 @Mixin(NaturalSpawner.SpawnState.class)
 public abstract class NaturalSpawnerSpawnStateMixin implements SpawnStateAccess {
-    @Shadow @Final private Object2IntOpenHashMap<MobCategory> mobCategoryCounts;
-    @Shadow @Final private PotentialCalculator spawnPotential;
-    @Shadow @Final private LocalMobCapCalculator localMobCapCalculator;
+    @Shadow
+    @Final
+    private Object2IntOpenHashMap<MobCategory> mobCategoryCounts;
 
-    @Shadow private boolean canSpawnForCategoryLocal(MobCategory category, ChunkPos pos) {
+    @Shadow
+    @Final
+    private PotentialCalculator spawnPotential;
+
+    @Shadow
+    @Final
+    private LocalMobCapCalculator localMobCapCalculator;
+
+    @Shadow
+    private boolean canSpawnForCategoryLocal(MobCategory category, ChunkPos pos) {
         throw new AssertionError();
     }
 
@@ -61,7 +71,7 @@ public abstract class NaturalSpawnerSpawnStateMixin implements SpawnStateAccess 
         this.vanadium$categoryCounts = new AtomicIntegerArray(MobCategory.values().length);
         this.vanadium$canSpawnPredicate = this::canSpawn;
         this.vanadium$afterSpawnCallback = this::afterSpawn;
-        vanadium$syncCategoryCounts();
+        this.vanadium$syncCategoryCounts();
     }
 
     @Override
@@ -89,7 +99,9 @@ public abstract class NaturalSpawnerSpawnStateMixin implements SpawnStateAccess 
     /** The global category cap check reads the atomic counter instead of the map {@code afterSpawn} writes. */
     @Redirect(
             method = "canSpawnForCategoryGlobal",
-            at = @At(value = "INVOKE", target = "Lit/unimi/dsi/fastutil/objects/Object2IntOpenHashMap;getInt(Ljava/lang/Object;)I", remap = false))
+            at = @At(value = "INVOKE",
+                    target = "Lit/unimi/dsi/fastutil/objects/Object2IntOpenHashMap;getInt(Ljava/lang/Object;)I",
+                    remap = false))
     private int vanadium$globalCategoryCount(Object2IntOpenHashMap<MobCategory> counts, Object category) {
         return this.vanadium$categoryCounts.get(((MobCategory) category).ordinal());
     }
@@ -110,6 +122,7 @@ public abstract class NaturalSpawnerSpawnStateMixin implements SpawnStateAccess 
             cache.charge = 0.0;
             return true;
         }
+
         double charge = cost.charge();
         cache.charge = charge;
         return this.spawnPotential.getPotentialEnergyChange(pos, charge) <= cost.energyBudget();

@@ -12,6 +12,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 public abstract class CrashReportMixin {
     @Inject(method = "forThrowable", at = @At("HEAD"))
     private static void vanadium$endAttempt(Throwable cause, String title, CallbackInfoReturnable<CrashReport> cir) {
-        if (cause instanceof NotThere missing) throw missing;
+        if (cause instanceof NotThere missing) {
+            throw missing;
+        }
     }
 }

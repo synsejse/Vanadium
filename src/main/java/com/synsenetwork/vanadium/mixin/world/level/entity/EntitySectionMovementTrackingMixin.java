@@ -35,6 +35,7 @@ public abstract class EntitySectionMovementTrackingMixin {
             original.call(notificationMask, time);
             return;
         }
+
         synchronized (LithiumCompat.MOVEMENT_TRACKING) {
             original.call(notificationMask, time);
         }
@@ -49,14 +50,16 @@ public abstract class EntitySectionMovementTrackingMixin {
     }
 
     @WrapMethod(method = "lithium$removeListener", require = 0)
-    private void vanadium$removeListener(EntitySectionStorage<?> storage, SectionedEntityMovementTracker<?> listener, Operation<Void> original) {
+    private void vanadium$removeListener(EntitySectionStorage<?> storage, SectionedEntityMovementTracker<?> listener,
+                                         Operation<Void> original) {
         synchronized (LithiumCompat.MOVEMENT_TRACKING) {
             original.call(storage, listener);
         }
     }
 
     @WrapMethod(method = "lithium$listenToMovementOnce", require = 0)
-    private void vanadium$listenToMovementOnce(SectionedEntityMovementTracker<?> listener, int trackedClass, Operation<Void> original) {
+    private void vanadium$listenToMovementOnce(SectionedEntityMovementTracker<?> listener, int trackedClass,
+                                               Operation<Void> original) {
         synchronized (LithiumCompat.MOVEMENT_TRACKING) {
             this.vanadium$tracked = true;
             original.call(listener, trackedClass);
@@ -64,7 +67,8 @@ public abstract class EntitySectionMovementTrackingMixin {
     }
 
     @WrapMethod(method = "lithium$removeListenToMovementOnce", require = 0)
-    private void vanadium$removeListenToMovementOnce(SectionedEntityMovementTracker<?> listener, int trackedClass, Operation<Void> original) {
+    private void vanadium$removeListenToMovementOnce(SectionedEntityMovementTracker<?> listener, int trackedClass,
+                                                     Operation<Void> original) {
         synchronized (LithiumCompat.MOVEMENT_TRACKING) {
             original.call(listener, trackedClass);
         }
@@ -73,7 +77,10 @@ public abstract class EntitySectionMovementTrackingMixin {
     /** A status change tells this section's trackers it entered or left range (Lithium's HEAD injection). */
     @WrapMethod(method = "updateChunkStatus")
     private Visibility vanadium$updateChunkStatus(Visibility status, Operation<Visibility> original) {
-        if (!this.vanadium$tracked) return original.call(status);
+        if (!this.vanadium$tracked) {
+            return original.call(status);
+        }
+
         synchronized (LithiumCompat.MOVEMENT_TRACKING) {
             return original.call(status);
         }

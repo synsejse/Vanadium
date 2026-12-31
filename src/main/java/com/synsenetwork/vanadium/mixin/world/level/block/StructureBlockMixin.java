@@ -12,7 +12,8 @@ import org.spongepowered.asm.mixin.Mixin;
 @Mixin(StructureBlock.class)
 public abstract class StructureBlockMixin {
     @WrapMethod(method = "trigger")
-    private void vanadium$triggerAfterWave(ServerLevel level, StructureBlockEntity structureBlock, Operation<Void> original) {
+    private void vanadium$triggerAfterWave(ServerLevel level, StructureBlockEntity structureBlock,
+                                           Operation<Void> original) {
         WorkerPool.runAfterParallelWave(() -> original.call(level, structureBlock));
     }
 }

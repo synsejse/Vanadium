@@ -6,7 +6,6 @@ import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.synsenetwork.vanadium.Vanadium;
 import com.synsenetwork.vanadium.spawning.SpawnPreparation;
 import com.synsenetwork.vanadium.spawning.SpawnStateAccess;
-import java.util.List;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.profiling.Profiler;
 import net.minecraft.util.profiling.ProfilerFiller;
@@ -19,11 +18,14 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 
+import java.util.List;
+
+/** Counts mobs in slices ({@link SpawnPreparation}) and spawns without allocating per chunk. */
 @Mixin(NaturalSpawner.class)
 public abstract class NaturalSpawnerMixin {
     @ModifyExpressionValue(method = "createState", at = @At(value = "INVOKE",
             target = "Lnet/minecraft/server/level/ServerLevel;getAllEntities()Ljava/lang/Iterable;"))
-    private static Iterable<Entity> countSlice(Iterable<Entity> original) {
+    private static Iterable<Entity> vanadium$countSlice(Iterable<Entity> original) {
         return SpawnPreparation.entitiesForCount(original);
     }
 
@@ -39,6 +41,7 @@ public abstract class NaturalSpawnerMixin {
             original.call(level, chunk, state, categories);
             return;
         }
+
         vanadium$spawnForChunkFast(level, chunk, state, categories);
     }
 

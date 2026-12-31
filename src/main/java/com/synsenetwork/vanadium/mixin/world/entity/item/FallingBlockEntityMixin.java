@@ -17,7 +17,9 @@ import org.spongepowered.asm.mixin.injection.At;
  */
 @Mixin(FallingBlockEntity.class)
 public abstract class FallingBlockEntityMixin {
-    @WrapOperation(method = "tick", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/level/Level;setBlockAndUpdate(Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;)Z"))
+    @WrapOperation(method = "tick", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/world/level/Level;setBlockAndUpdate("
+                    + "Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;)Z"))
     private boolean vanadium$landInFreeSpot(Level level, BlockPos pos, BlockState landing, Operation<Boolean> original,
             @Local BlockState replaced) {
         boolean scoped = Interactions.active && Interactions.enterShared(Interactions.Write.BLOCK);
@@ -27,7 +29,9 @@ public abstract class FallingBlockEntityMixin {
             }
             return original.call(level, pos, landing);
         } finally {
-            if (scoped) Interactions.exit();
+            if (scoped) {
+                Interactions.exit();
+            }
         }
     }
 }

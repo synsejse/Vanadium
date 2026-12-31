@@ -2,9 +2,6 @@ package com.synsenetwork.vanadium.mixin.world.entity.ai.village.poi;
 
 import com.llamalad7.mixinextras.sugar.Local;
 import com.synsenetwork.vanadium.concurrent.PoiClaims;
-import java.util.Optional;
-import java.util.function.BiPredicate;
-import java.util.function.Predicate;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
 import net.minecraft.world.entity.ai.village.poi.PoiManager;
@@ -14,6 +11,10 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+
+import java.util.Optional;
+import java.util.function.BiPredicate;
+import java.util.function.Predicate;
 
 /**
  * Lithium's exact-position claim ({@code ai.poi}; its {@code ai.poi.tasks} job-site search calls it in place of
@@ -32,6 +33,7 @@ public abstract class PoiTakeAtMixin {
             target = "Lnet/minecraft/world/entity/ai/village/poi/PoiRecord;acquireTicket()Z"))
     private void vanadium$claimOrEmpty(Predicate<Holder<PoiType>> type, BiPredicate<Holder<PoiType>, BlockPos> filter,
             BlockPos pos, CallbackInfoReturnable<Optional<BlockPos>> cir, @Local PoiRecord record) {
-        cir.setReturnValue(PoiClaims.claim((PoiManager) (Object) this, record) ? Optional.of(record.getPos()) : Optional.empty());
+        cir.setReturnValue(PoiClaims.claim((PoiManager) (Object) this, record)
+                ? Optional.of(record.getPos()) : Optional.empty());
     }
 }

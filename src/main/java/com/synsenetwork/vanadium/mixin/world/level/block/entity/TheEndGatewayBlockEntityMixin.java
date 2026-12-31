@@ -13,7 +13,10 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 
-/** A gateway's first use walks through chunks nobody has seen to find its exit ({@link Arrivals}), then builds one there. */
+/**
+ * A gateway's first use walks through chunks nobody has seen to find its exit ({@link Arrivals}), then builds one
+ * there.
+ */
 @Mixin(TheEndGatewayBlockEntity.class)
 public abstract class TheEndGatewayBlockEntityMixin {
     /** The island and the gateway it builds next reach at most this far from the place it has found. */

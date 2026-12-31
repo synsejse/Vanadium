@@ -21,10 +21,15 @@ public abstract class FoxEatBerriesGoalMixin extends MoveToBlockGoal {
     private void vanadium$pickOnce(Operation<Void> original) {
         boolean scoped = Interactions.active && Interactions.enterShared(Interactions.Write.BLOCK);
         try {
-            if (scoped && !isValidTarget(mob.level(), blockPos)) return;
+            if (scoped && !this.isValidTarget(this.mob.level(), this.blockPos)) {
+                return;
+            }
+
             original.call();
         } finally {
-            if (scoped) Interactions.exit();
+            if (scoped) {
+                Interactions.exit();
+            }
         }
     }
 }

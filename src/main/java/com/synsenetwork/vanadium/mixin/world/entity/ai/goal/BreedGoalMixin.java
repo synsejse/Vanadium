@@ -24,12 +24,15 @@ public abstract class BreedGoalMixin {
     protected Animal partner;
 
     /** The call, not the method: turtles and foxes have their own. */
-    @WrapOperation(method = "tick", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/ai/goal/BreedGoal;breed()V"))
+    @WrapOperation(method = "tick", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/world/entity/ai/goal/BreedGoal;breed()V"))
     private void vanadium$breedOnce(BreedGoal goal, Operation<Void> original) {
-        Animal other = partner;
+        Animal other = this.partner;
         if (Interactions.active && other != null && Interactions.enterPair(other, Interactions.Write.PAIR)) {
             try {
-                if (animal.isInLove() && other.isInLove()) original.call(goal);
+                if (this.animal.isInLove() && other.isInLove()) {
+                    original.call(goal);
+                }
             } finally {
                 Interactions.exitPair();
             }

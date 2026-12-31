@@ -7,6 +7,7 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import org.spongepowered.asm.mixin.Mixin;
 
+/** A riptide attack owns both sides. */
 @Mixin(Player.class)
 public abstract class PlayerMixin {
     /** A riptide trident's hit reads and changes both sides. */
@@ -16,7 +17,9 @@ public abstract class PlayerMixin {
         try {
             original.call(target);
         } finally {
-            if (scoped) Interactions.exitPair();
+            if (scoped) {
+                Interactions.exitPair();
+            }
         }
     }
 }

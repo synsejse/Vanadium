@@ -13,8 +13,6 @@ import com.synsenetwork.vanadium.concurrent.Interactions;
 import com.synsenetwork.vanadium.concurrent.OwnerLocks;
 import com.synsenetwork.vanadium.entity.CrowdAccess;
 import com.synsenetwork.vanadium.entity.CrowdGrid;
-import java.util.Optional;
-import java.util.Set;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
@@ -34,6 +32,14 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
+import java.util.Optional;
+import java.util.Set;
+
+/**
+ * What every entity carries for the entity wave ({@link Interactions}): the lock of its vehicle tree, its inbox of
+ * pushes, and scopes around what other ticks change about it. Keeps the cells of crowded sections in step with its box
+ * ({@link CrowdGrid}).
+ */
 @Mixin(Entity.class)
 public abstract class EntityMixin implements InteractionAccess, CrowdAccess {
     @Shadow
@@ -69,14 +75,18 @@ public abstract class EntityMixin implements InteractionAccess, CrowdAccess {
     /** A chunk that is still loading counts as unloaded here: whoever asks would wait for it next. */
     @WrapMethod(method = "touchingUnloadedChunk")
     private boolean vanadium$touchingUnloadedChunk(Operation<Boolean> original) {
-        if (this.level().getChunkSource() instanceof ParallelChunkCache chunks) return !chunks.isLoaded(this.getBoundingBox());
+        if (this.level().getChunkSource() instanceof ParallelChunkCache chunks) {
+            return !chunks.isLoaded(this.getBoundingBox());
+        }
         return original.call();
     }
 
     /** Vanilla keeps the block it stood on, and the next tick loads that block's chunk to read how slippery it was. */
-    @Inject(method = "teleportSetPosition(Lnet/minecraft/world/entity/PositionMoveRotation;Lnet/minecraft/world/entity/PositionMoveRotation;Ljava/util/Set;)V",
+    @Inject(method = "teleportSetPosition(Lnet/minecraft/world/entity/PositionMoveRotation;"
+            + "Lnet/minecraft/world/entity/PositionMoveRotation;Ljava/util/Set;)V",
             at = @At("TAIL"))
-    private void vanadium$leaveSupportingBlock(PositionMoveRotation from, PositionMoveRotation to, Set<Relative> relatives, CallbackInfo ci) {
+    private void vanadium$leaveSupportingBlock(PositionMoveRotation from, PositionMoveRotation to,
+                                               Set<Relative> relatives, CallbackInfo ci) {
         this.mainSupportingBlockPos = Optional.empty();
     }
 
@@ -88,12 +98,12 @@ public abstract class EntityMixin implements InteractionAccess, CrowdAccess {
 
     @Override
     public OwnerLocks.Lock vanadium$tickLock() {
-        return vanadium$tickLock;
+        return this.vanadium$tickLock;
     }
 
     @Override
     public ImpulseSlot vanadium$impulse() {
-        return vanadium$impulse;
+        return this.vanadium$impulse;
     }
 
     @Unique
@@ -101,12 +111,12 @@ public abstract class EntityMixin implements InteractionAccess, CrowdAccess {
 
     @Override
     public int vanadium$failedTicks() {
-        return vanadium$failedTicks;
+        return this.vanadium$failedTicks;
     }
 
     @Override
     public void vanadium$setFailedTicks(int ticks) {
-        vanadium$failedTicks = ticks;
+        this.vanadium$failedTicks = ticks;
     }
 
     @Unique
@@ -114,20 +124,21 @@ public abstract class EntityMixin implements InteractionAccess, CrowdAccess {
 
     @Override
     public @Nullable Entity vanadium$creator() {
-        return vanadium$creator;
+        return this.vanadium$creator;
     }
 
     /** Before the constructor's first write, which would open a scope. */
-    @WrapOperation(method = "<init>", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/Entity;setPos(DDD)V"))
+    @WrapOperation(method = "<init>", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/world/entity/Entity;setPos(DDD)V"))
     private void vanadium$rememberCreator(Entity self, double x, double y, double z, Operation<Void> original) {
-        vanadium$creator = Interactions.ticking();
+        this.vanadium$creator = Interactions.ticking();
         original.call(self, x, y, z);
     }
 
     /** Called before anybody can find it in its section. */
     @Inject(method = "setLevelCallback", at = @At("HEAD"))
     private void vanadium$enterLevel(EntityInLevelCallback callback, CallbackInfo ci) {
-        vanadium$creator = null;
+        this.vanadium$creator = null;
     }
 
     @Unique
@@ -135,12 +146,12 @@ public abstract class EntityMixin implements InteractionAccess, CrowdAccess {
 
     @Override
     public boolean vanadium$isTicking() {
-        return vanadium$ticking;
+        return this.vanadium$ticking;
     }
 
     @Override
     public void vanadium$setTicking(boolean ticking) {
-        vanadium$ticking = ticking;
+        this.vanadium$ticking = ticking;
     }
 
     @Unique
@@ -148,12 +159,12 @@ public abstract class EntityMixin implements InteractionAccess, CrowdAccess {
 
     @Override
     public CrowdGrid.@Nullable Member<?> vanadium$crowd() {
-        return vanadium$crowd;
+        return this.vanadium$crowd;
     }
 
     @Override
     public void vanadium$setCrowd(CrowdGrid.@Nullable Member<?> member) {
-        vanadium$crowd = member;
+        this.vanadium$crowd = member;
     }
 
     /**
@@ -163,32 +174,37 @@ public abstract class EntityMixin implements InteractionAccess, CrowdAccess {
      */
     @WrapMethod(method = "setBoundingBox")
     private void vanadium$setBoundingBox(AABB bb, Operation<Void> original) {
-        if (vanadium$crowd == null) {
+        if (this.vanadium$crowd == null) {
             original.call(bb);
             return;
         }
+
         boolean scoped = Interactions.active && Interactions.enter((Entity) (Object) this, Interactions.Write.POSITION);
         try {
-            vanadium$moveInCells(bb, original);
+            this.vanadium$moveInCells(bb, original);
         } finally {
-            if (scoped) Interactions.exit();
+            if (scoped) {
+                Interactions.exit();
+            }
         }
     }
 
     @Unique
     @SuppressWarnings({"unchecked", "rawtypes"})
     private void vanadium$moveInCells(AABB bb, Operation<Void> original) {
-        CrowdGrid.Member member = vanadium$crowd;
+        CrowdGrid.Member member = this.vanadium$crowd;
         if (member == null) {
             original.call(bb);
             return;
         }
+
         CrowdGrid grid = member.grid;
         int range = grid.rangeOf(bb);
         if (range == member.range || !grid.beginMove(member, range)) {
             original.call(bb);
             return;
         }
+
         try {
             original.call(bb);
         } finally {
@@ -206,6 +222,7 @@ public abstract class EntityMixin implements InteractionAccess, CrowdAccess {
                 && Interactions.deferPush((Entity) (Object) this, x, y, z, true)) {
             return;
         }
+
         original.call(x, y, z);
     }
 
@@ -219,13 +236,17 @@ public abstract class EntityMixin implements InteractionAccess, CrowdAccess {
         }
     }
 
-    /** What another entity's tick adds, a player to a sulfur cube they walk into, is a push. Clients hear of it as they would. */
+    /**
+     * What another entity's tick adds, a player to a sulfur cube they walk into, is a push. Clients hear of it as they
+     * would.
+     */
     @WrapMethod(method = "addDeltaMovement")
     private void vanadium$addDeltaMovement(Vec3 momentum, Operation<Void> original) {
         if (Interactions.active && momentum.isFinite()
                 && Interactions.deferPush((Entity) (Object) this, momentum.x, momentum.y, momentum.z, false)) {
             return;
         }
+
         original.call(momentum);
     }
 
@@ -236,7 +257,9 @@ public abstract class EntityMixin implements InteractionAccess, CrowdAccess {
         try {
             original.call(movement);
         } finally {
-            if (scoped) Interactions.exit();
+            if (scoped) {
+                Interactions.exit();
+            }
         }
     }
 
@@ -246,7 +269,9 @@ public abstract class EntityMixin implements InteractionAccess, CrowdAccess {
         try {
             original.call(x, y, z);
         } finally {
-            if (scoped) Interactions.exit();
+            if (scoped) {
+                Interactions.exit();
+            }
         }
     }
 
@@ -256,21 +281,27 @@ public abstract class EntityMixin implements InteractionAccess, CrowdAccess {
         try {
             original.call(reason);
         } finally {
-            if (scoped) Interactions.exit();
+            if (scoped) {
+                Interactions.exit();
+            }
         }
     }
 
     /**
-     * Damage waits for the target's own tick and is not dealt if that was its last: some targets, such as items, do not look
-     * themselves. What calls {@code hurtServer} directly waits in {@link HurtServerMixin}.
+     * Damage waits for the target's own tick and is not dealt if that was its last: some targets, such as items, do not
+     * look themselves. What calls {@code hurtServer} directly waits in {@link HurtServerMixin}.
      */
     @WrapMethod(method = "hurt")
     private void vanadium$hurt(DamageSource source, float amount, Operation<Void> original) {
         boolean scoped = Interactions.active && Interactions.enter((Entity) (Object) this, Interactions.Write.HURT);
         try {
-            if (!scoped || !this.isRemoved()) original.call(source, amount);
+            if (!scoped || !this.isRemoved()) {
+                original.call(source, amount);
+            }
         } finally {
-            if (scoped) Interactions.exit();
+            if (scoped) {
+                Interactions.exit();
+            }
         }
     }
 
@@ -280,7 +311,9 @@ public abstract class EntityMixin implements InteractionAccess, CrowdAccess {
         try {
             return (!scoped || !this.isRemoved()) && original.call(source, amount);
         } finally {
-            if (scoped) Interactions.exit();
+            if (scoped) {
+                Interactions.exit();
+            }
         }
     }
 
@@ -291,7 +324,9 @@ public abstract class EntityMixin implements InteractionAccess, CrowdAccess {
         try {
             original.call(ticks);
         } finally {
-            if (scoped) Interactions.exit();
+            if (scoped) {
+                Interactions.exit();
+            }
         }
     }
 
@@ -299,7 +334,8 @@ public abstract class EntityMixin implements InteractionAccess, CrowdAccess {
      * What follows the first-tick check only updates the locator bar, which looks for moved players once per tick
      * ({@link com.synsenetwork.vanadium.tracking.LocatorBar}).
      */
-    @ModifyExpressionValue(method = "setPosRaw", at = @At(value = "FIELD", target = "Lnet/minecraft/world/entity/Entity;firstTick:Z"))
+    @ModifyExpressionValue(method = "setPosRaw", at = @At(value = "FIELD",
+            target = "Lnet/minecraft/world/entity/Entity;firstTick:Z"))
     private boolean vanadium$skipWaypointUpdates(boolean firstTick) {
         return true;
     }
@@ -308,22 +344,31 @@ public abstract class EntityMixin implements InteractionAccess, CrowdAccess {
     @Overwrite
     public Entity getRootVehicle() {
         Entity root = (Entity) (Object) this;
-        for (Entity above = this.vehicle; above != null; above = above.getVehicle()) root = above;
+        for (Entity above = this.vehicle; above != null; above = above.getVehicle()) {
+            root = above;
+        }
         return root;
     }
 
     /** Mounting joins two vehicle trees, so it owns both; one of them is usually the caller's. */
     @WrapMethod(method = "startRiding(Lnet/minecraft/world/entity/Entity;ZZ)Z")
     private boolean vanadium$startRiding(Entity vehicle, boolean force, boolean events, Operation<Boolean> original) {
-        if (!Interactions.active) return original.call(vehicle, force, events);
+        if (!Interactions.active) {
+            return original.call(vehicle, force, events);
+        }
+
         boolean rider = Interactions.enterPair((Entity) (Object) this, Interactions.Write.OTHER);
         boolean ridden = false;
         try {
             ridden = Interactions.enterPair(vehicle, Interactions.Write.OTHER);
             return original.call(vehicle, force, events);
         } finally {
-            if (ridden) Interactions.exitPair();
-            if (rider) Interactions.exitPair();
+            if (ridden) {
+                Interactions.exitPair();
+            }
+            if (rider) {
+                Interactions.exitPair();
+            }
             Interactions.followVehicle();
         }
     }
@@ -335,7 +380,9 @@ public abstract class EntityMixin implements InteractionAccess, CrowdAccess {
         try {
             original.call();
         } finally {
-            if (scoped) Interactions.exit();
+            if (scoped) {
+                Interactions.exit();
+            }
             Interactions.followVehicle();
         }
     }

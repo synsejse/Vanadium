@@ -38,6 +38,7 @@ public abstract class DolphinSwimToTreasureGoalMixin {
             original.call();
             return;
         }
+
         this.stuck = false;
         this.dolphin.getNavigation().stop();
         // Clear any stale treasure position so tick() waits until the new async search finishes.
@@ -50,9 +51,14 @@ public abstract class DolphinSwimToTreasureGoalMixin {
                 "dolphin treasure",
                 () -> level.findNearestMapStructure(StructureTags.DOLPHIN_LOCATED, origin, 50, false),
                 found -> {
-                    if (this.vanadium$generation != gen || !this.vanadium$locating) return;
+                    if (this.vanadium$generation != gen || !this.vanadium$locating) {
+                        return;
+                    }
+
                     this.vanadium$locating = false;
-                    if (this.dolphin.isRemoved() || this.dolphin.level() != level) return;
+                    if (this.dolphin.isRemoved() || this.dolphin.level() != level) {
+                        return;
+                    }
                     if (found != null) {
                         this.dolphin.treasurePos = found;
                         level.broadcastEntityEvent(this.dolphin, (byte) 38);
@@ -76,9 +82,12 @@ public abstract class DolphinSwimToTreasureGoalMixin {
             this.vanadium$generation++;
             this.vanadium$locating = false;
             // Preserve gotFish when stopped solely to surface for air, matching vanilla.
-            if (this.stuck) this.dolphin.setGotFish(false);
+            if (this.stuck) {
+                this.dolphin.setGotFish(false);
+            }
             return;
         }
+
         original.call();
     }
 }

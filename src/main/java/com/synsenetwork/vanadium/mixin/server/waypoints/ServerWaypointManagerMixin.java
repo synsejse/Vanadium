@@ -2,7 +2,6 @@ package com.synsenetwork.vanadium.mixin.server.waypoints;
 
 import com.synsenetwork.vanadium.tracking.LocatorBar;
 import com.synsenetwork.vanadium.tracking.LocatorBarAccess;
-import java.util.Set;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.waypoints.ServerWaypointManager;
 import net.minecraft.world.waypoints.WaypointTransmitter;
@@ -10,9 +9,11 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Overwrite;
 import org.spongepowered.asm.mixin.Unique;
 
+import java.util.Set;
+
 /**
- * {@link LocatorBar} replaces the table of connections. It finds out by itself, once per tick, who moved and whether the
- * bar is on, so that only transmitters that start and stop are left to report here.
+ * {@link LocatorBar} replaces the table of connections. It finds out by itself, once per tick, who moved and whether
+ * the bar is on, so that only transmitters that start and stop are left to report here.
  */
 @Mixin(ServerWaypointManager.class)
 public abstract class ServerWaypointManagerMixin implements LocatorBarAccess {
@@ -56,7 +57,9 @@ public abstract class ServerWaypointManagerMixin implements LocatorBarAccess {
      */
     @Overwrite
     public void addPlayer(ServerPlayer player) {
-        if (player.isTransmittingWaypoint()) this.vanadium$locatorBar.track(player);
+        if (player.isTransmittingWaypoint()) {
+            this.vanadium$locatorBar.track(player);
+        }
     }
 
     /**
@@ -90,7 +93,9 @@ public abstract class ServerWaypointManagerMixin implements LocatorBarAccess {
      */
     @Overwrite
     public void remakeConnections(WaypointTransmitter waypoint) {
-        if (this.vanadium$locatorBar.getTransmitters().contains(waypoint)) this.vanadium$locatorBar.track(waypoint);
+        if (this.vanadium$locatorBar.getTransmitters().contains(waypoint)) {
+            this.vanadium$locatorBar.track(waypoint);
+        }
     }
 
     /**

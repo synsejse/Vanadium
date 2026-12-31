@@ -2,13 +2,6 @@ package com.synsenetwork.vanadium.mixin.util;
 
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
-import java.util.ArrayList;
-import java.util.Collection;
-import java.util.Collections;
-import java.util.List;
-import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.CopyOnWriteArrayList;
 import net.caffeinemc.mods.lithium.common.entity.EntityClassGroup;
 import net.caffeinemc.mods.lithium.common.world.chunk.ClassGroupFilterableList;
 import net.minecraft.util.ClassInstanceMultiMap;
@@ -22,6 +15,14 @@ import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 /**
  * Entity sections are read by every AI query on every worker while entities move between them.
@@ -47,7 +48,9 @@ public abstract class ClassInstanceMultiMapMixin<T> implements ClassGroupFiltera
     @Mutable
     private List<T> allInstances;
 
-    @Shadow @Final private Class<T> baseClass;
+    @Shadow
+    @Final
+    private Class<T> baseClass;
 
     @Unique
     private Map<Class<?>, Collection<?>> vanadium$views;
@@ -74,9 +77,11 @@ public abstract class ClassInstanceMultiMapMixin<T> implements ClassGroupFiltera
     private boolean vanadium$add(T instance, Operation<Boolean> original) {
         synchronized (this) {
             boolean success = original.call(instance);
-            if (!vanadium$groups.isEmpty()) {
-                for (Map.Entry<EntityClassGroup, List<T>> entry : vanadium$groups.entrySet()) {
-                    if (entry.getKey().contains((Entity) instance)) entry.getValue().add(instance);
+            if (!this.vanadium$groups.isEmpty()) {
+                for (Map.Entry<EntityClassGroup, List<T>> entry : this.vanadium$groups.entrySet()) {
+                    if (entry.getKey().contains((Entity) instance)) {
+                        entry.getValue().add(instance);
+                    }
                 }
             }
             return success;
@@ -88,8 +93,10 @@ public abstract class ClassInstanceMultiMapMixin<T> implements ClassGroupFiltera
     private boolean vanadium$remove(Object object, Operation<Boolean> original) {
         synchronized (this) {
             boolean success = original.call(object);
-            if (!vanadium$groups.isEmpty()) {
-                for (List<T> members : vanadium$groups.values()) members.remove(object);
+            if (!this.vanadium$groups.isEmpty()) {
+                for (List<T> members : this.vanadium$groups.values()) {
+                    members.remove(object);
+                }
             }
             return success;
         }
@@ -102,25 +109,30 @@ public abstract class ClassInstanceMultiMapMixin<T> implements ClassGroupFiltera
     @SuppressWarnings("unchecked")
     @Overwrite
     public <S> Collection<S> find(Class<S> index) {
-        Collection<?> view = vanadium$views.get(index);
-        if (view != null) return (Collection<S>) view;
-        if (!baseClass.isAssignableFrom(index)) {
+        Collection<?> view = this.vanadium$views.get(index);
+        if (view != null) {
+            return (Collection<S>) view;
+        }
+        if (!this.baseClass.isAssignableFrom(index)) {
             throw new IllegalArgumentException("Don't know how to search for " + index);
         }
+
         synchronized (this) {
-            view = vanadium$views.get(index);
+            view = this.vanadium$views.get(index);
             if (view == null) {
-                List<T> instances = byClass.get(index);
+                List<T> instances = this.byClass.get(index);
                 if (instances == null) {
                     List<T> matching = new ArrayList<>();
-                    for (T instance : allInstances) {
-                        if (index.isInstance(instance)) matching.add(instance);
+                    for (T instance : this.allInstances) {
+                        if (index.isInstance(instance)) {
+                            matching.add(instance);
+                        }
                     }
                     instances = new CopyOnWriteArrayList<>(matching);
-                    byClass.put(index, instances);
+                    this.byClass.put(index, instances);
                 }
                 view = Collections.unmodifiableCollection(instances);
-                vanadium$views.put(index, view);
+                this.vanadium$views.put(index, view);
             }
             return (Collection<S>) view;
         }
@@ -129,19 +141,24 @@ public abstract class ClassInstanceMultiMapMixin<T> implements ClassGroupFiltera
     /** Lithium's class-group lookup; same lock-free hits and serialized creation as {@link #find}. */
     @Override
     public Collection<T> lithium$getAllOfGroupType(EntityClassGroup group) {
-        Collection<T> view = vanadium$groupViews.get(group);
-        if (view != null) return view;
+        Collection<T> view = this.vanadium$groupViews.get(group);
+        if (view != null) {
+            return view;
+        }
+
         synchronized (this) {
-            view = vanadium$groupViews.get(group);
+            view = this.vanadium$groupViews.get(group);
             if (view == null) {
                 List<T> matching = new ArrayList<>();
-                for (T instance : allInstances) {
-                    if (group.contains((Entity) instance)) matching.add(instance);
+                for (T instance : this.allInstances) {
+                    if (group.contains((Entity) instance)) {
+                        matching.add(instance);
+                    }
                 }
                 List<T> members = new CopyOnWriteArrayList<>(matching);
-                vanadium$groups.put(group, members);
+                this.vanadium$groups.put(group, members);
                 view = Collections.unmodifiableCollection(members);
-                vanadium$groupViews.put(group, view);
+                this.vanadium$groupViews.put(group, view);
             }
             return view;
         }

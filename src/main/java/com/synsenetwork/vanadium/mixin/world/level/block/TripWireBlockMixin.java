@@ -16,8 +16,9 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 
 /**
- * A wire that is stepped on tells its hook, up to 41 blocks away, before it plans when to look again whether somebody still stands
- * there. If the way to the hook is not loaded, only the hook waits: a wire whose tick ended here would stay pressed for good.
+ * A wire that is stepped on tells its hook, up to 41 blocks away, before it plans when to look again whether somebody
+ * still stands there. If the way to the hook is not loaded, only the hook waits: a wire whose tick ended here would
+ * stay pressed for good.
  */
 @Mixin(TripWireBlock.class)
 public abstract class TripWireBlockMixin {
@@ -33,9 +34,14 @@ public abstract class TripWireBlockMixin {
     @Unique
     private static void vanadium$tellHook(ServerLevel level, Runnable tell) {
         NotThere missing = Attempt.run(Runnable::run, tell);
-        if (missing == null) return;
+        if (missing == null) {
+            return;
+        }
+
         WorkerPool.runAfterParallelWave(() -> Arrivals.load(level.getServer(), missing, failure -> {
-            if (failure == null) vanadium$tellHook(level, tell);
+            if (failure == null) {
+                vanadium$tellHook(level, tell);
+            }
         }));
     }
 }

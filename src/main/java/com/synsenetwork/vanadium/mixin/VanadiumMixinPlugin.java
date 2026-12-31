@@ -1,7 +1,5 @@
 package com.synsenetwork.vanadium.mixin;
 
-import java.util.List;
-import java.util.Set;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.objectweb.asm.Opcodes;
@@ -13,6 +11,9 @@ import org.objectweb.asm.tree.MethodNode;
 import org.spongepowered.asm.mixin.extensibility.IMixinConfigPlugin;
 import org.spongepowered.asm.mixin.extensibility.IMixinInfo;
 
+import java.util.List;
+import java.util.Set;
+
 /**
  * Vanadium's Mixin config plugin. After every mixin has been applied to a target (so other mods' merged code is
  * covered too), it stamps ACC_SYNCHRONIZED on every instance method of the {@code SyncAllMixin} targets
@@ -23,12 +24,15 @@ import org.spongepowered.asm.mixin.extensibility.IMixinInfo;
  * <p>Mixins are matched by class name: {@code VanadiumMixinPluginTest} checks the constants below against
  * {@code vanadium.mixins.json}.
  */
-public class VanadiumMixinPlugin implements IMixinConfigPlugin {
+public final class VanadiumMixinPlugin implements IMixinConfigPlugin {
     private static final Logger LOGGER = LogManager.getLogger();
 
     static final String SYNC_ALL = "com.synsenetwork.vanadium.mixin.SyncAllMixin";
     static final String RAND_VALUE = "com.synsenetwork.vanadium.mixin.RandValueMixin";
-    private static final Set<String> RAND_VALUE_OWNERS = Set.of("net/minecraft/world/level/Level", "net/minecraft/server/level/ServerLevel");
+
+    private static final Set<String> RAND_VALUE_OWNERS = Set.of("net/minecraft/world/level/Level",
+            "net/minecraft/server/level/ServerLevel");
+
     static final String RAND_VALUE_STATE = "com/synsenetwork/vanadium/concurrent/PerThreadRandValue";
     static final String RAND_VALUE_GET = "(Lnet/minecraft/world/level/Level;)I";
     static final String RAND_VALUE_SET = "(Lnet/minecraft/world/level/Level;I)V";
@@ -38,6 +42,7 @@ public class VanadiumMixinPlugin implements IMixinConfigPlugin {
     static final String POI_UNLOAD = "com.synsenetwork.vanadium.mixin.world.entity.ai.village.poi.PoiUnloadMixin";
     private static final String SHOULD_UNLOAD_POI = "c2me$shouldUnloadPoi";
     static final String SHOULD_UNLOAD_POI_HOOK = "vanadium$keepResident";
+
     /**
      * Methods that only read volatile or concurrent state; locking them would serialize hot read paths.
      * {@code PoiSection.getRecords} builds a lazy stream over the concurrent per-type sets, consumed after the
@@ -79,17 +84,21 @@ public class VanadiumMixinPlugin implements IMixinConfigPlugin {
         switch (mixinClassName) {
             case SYNC_ALL -> synchronizeAll(targetClassName, targetClass);
             case RAND_VALUE -> perThreadRandValue(targetClassName, targetClass);
-            case POI_TAKE_AT -> checkOptionalHook(targetClassName, targetClass, TAKE_AT, TAKE_AT_HOOK, "Lithium ai.poi disabled",
+            case POI_TAKE_AT -> checkOptionalHook(targetClassName, targetClass, TAKE_AT, TAKE_AT_HOOK,
+                    "Lithium ai.poi disabled",
                     "a claim without a ticket would return the position (Lithium changed the method?)");
-            case POI_UNLOAD -> checkOptionalHook(targetClassName, targetClass, SHOULD_UNLOAD_POI, SHOULD_UNLOAD_POI_HOOK,
-                    "no C2ME chunk-system POI unloading", "C2ME could unload POI mid-wave or drop village centres (C2ME changed the method?)");
+            case POI_UNLOAD -> checkOptionalHook(targetClassName, targetClass, SHOULD_UNLOAD_POI,
+                    SHOULD_UNLOAD_POI_HOOK,
+                    "no C2ME chunk-system POI unloading",
+                    "C2ME could unload POI mid-wave or drop village centres (C2ME changed the method?)");
             default -> {
             }
         }
     }
 
     private static void synchronizeAll(String targetClassName, ClassNode targetClass) {
-        int excludedMethodFlags = Opcodes.ACC_STATIC | Opcodes.ACC_SYNTHETIC | Opcodes.ACC_NATIVE | Opcodes.ACC_ABSTRACT | Opcodes.ACC_BRIDGE;
+        int excludedMethodFlags = Opcodes.ACC_STATIC | Opcodes.ACC_SYNTHETIC | Opcodes.ACC_NATIVE | Opcodes.ACC_ABSTRACT
+                | Opcodes.ACC_BRIDGE;
         for (MethodNode method : targetClass.methods) {
             if ((method.access & excludedMethodFlags) == 0 && !method.name.equals("<init>")
                     && !method.name.startsWith("vanadium$")
@@ -112,7 +121,10 @@ public class VanadiumMixinPlugin implements IMixinConfigPlugin {
         MethodNode target = null;
         for (MethodNode method : targetClass.methods) {
             if (method.name.equals(methodName)) {
-                if (target != null) throw new IllegalStateException("Several " + methodName + " methods in " + targetClassName);
+                if (target != null) {
+                    throw new IllegalStateException("Several " + methodName + " methods in " + targetClassName);
+                }
+
                 target = method;
             }
         }
@@ -120,14 +132,17 @@ public class VanadiumMixinPlugin implements IMixinConfigPlugin {
             LOGGER.info("No {} in {} ({}); its hook is not applied.", methodName, targetClassName, absentReason);
             return;
         }
+
         boolean called = false;
         for (AbstractInsnNode insn = target.instructions.getFirst(); insn != null && !called; insn = insn.getNext()) {
             called = insn instanceof MethodInsnNode call && call.owner.equals(targetClass.name)
                     && (call.name.equals(hook) || call.name.endsWith("$" + hook));
         }
         if (!called) {
-            throw new IllegalStateException(methodName + " in " + targetClassName + " does not call " + hook + ": " + unboundConsequence);
+            throw new IllegalStateException(methodName + " in " + targetClassName + " does not call " + hook + ": "
+                    + unboundConsequence);
         }
+
         LOGGER.info("Bound {} in {}#{}.", hook, targetClassName, methodName);
     }
 
@@ -135,7 +150,10 @@ public class VanadiumMixinPlugin implements IMixinConfigPlugin {
     private static void perThreadRandValue(String targetClassName, ClassNode targetClass) {
         int rewritten = 0;
         for (MethodNode method : targetClass.methods) {
-            if (method.name.equals("<init>")) continue;
+            if (method.name.equals("<init>")) {
+                continue;
+            }
+
             for (AbstractInsnNode insn = method.instructions.getFirst(); insn != null; ) {
                 AbstractInsnNode next = insn.getNext();
                 if (insn instanceof FieldInsnNode field && field.name.equals("randValue") && field.desc.equals("I")

@@ -14,11 +14,15 @@ import org.spongepowered.asm.mixin.Shadow;
  */
 @Mixin(WorldBorder.class)
 public abstract class WorldBorderMixin {
-    @Shadow private boolean initialized;
+    @Shadow
+    private boolean initialized;
 
     @WrapMethod(method = "applyInitialSettings")
-    private void initializeOnce(long gameTime, Operation<Void> original) {
-        if (initialized) return;
+    private void vanadium$initializeOnce(long gameTime, Operation<Void> original) {
+        if (this.initialized) {
+            return;
+        }
+
         synchronized (this) {
             original.call(gameTime);
         }

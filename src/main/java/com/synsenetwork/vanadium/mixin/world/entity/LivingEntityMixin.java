@@ -7,10 +7,9 @@ import com.synsenetwork.vanadium.Vanadium;
 import com.synsenetwork.vanadium.concurrent.Interactions;
 import com.synsenetwork.vanadium.entity.LineOfSightFastPath;
 import com.synsenetwork.vanadium.tick.WorkerPool;
-import java.util.function.Supplier;
+import net.minecraft.core.Holder;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.core.Holder;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.effect.MobEffect;
 import net.minecraft.world.effect.MobEffectInstance;
@@ -24,73 +23,89 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 
+import java.util.function.Supplier;
+
+/**
+ * Scopes around what other ticks do to a living entity ({@link Interactions}), and a line of sight that allocates
+ * nothing ({@link LineOfSightFastPath}).
+ */
 @Mixin(LivingEntity.class)
 public abstract class LivingEntityMixin extends Entity {
-
     public LivingEntityMixin(EntityType<?> type, Level world) {
         super(type, world);
     }
 
     /** Deaths are serialized per entity: two damage sources must not both run the death sequence. */
     @WrapMethod(method = "die")
-    private synchronized void onDeath(DamageSource damageSource, Operation<Void> original) {
+    private synchronized void vanadium$die(DamageSource damageSource, Operation<Void> original) {
         original.call(damageSource);
     }
 
     /** Who stays on the death screen leaves the level after a second. A level's players do not change during a wave. */
     @WrapOperation(method = "tickDeath", at = @At(value = "INVOKE",
-            target = "Lnet/minecraft/world/entity/LivingEntity;remove(Lnet/minecraft/world/entity/Entity$RemovalReason;)V"))
+            target = "Lnet/minecraft/world/entity/LivingEntity;remove("
+                    + "Lnet/minecraft/world/entity/Entity$RemovalReason;)V"))
     private void vanadium$leaveAfterWave(LivingEntity dead, Entity.RemovalReason reason, Operation<Void> original) {
         if (!(dead instanceof ServerPlayer)) {
             original.call(dead, reason);
             return;
         }
+
         WorkerPool.runAfterParallelWave(() -> {
-            if (!dead.isRemoved()) original.call(dead, reason);
+            if (!dead.isRemoved()) {
+                original.call(dead, reason);
+            }
         });
     }
 
     /** Damage from another entity's tick waits for this entity's own tick, then runs whole. */
     @WrapMethod(method = "hurtServer")
-    private boolean vanadium$hurtServer(ServerLevel level, DamageSource source, float damage, Operation<Boolean> original) {
+    private boolean vanadium$hurtServer(ServerLevel level, DamageSource source, float damage,
+                                        Operation<Boolean> original) {
         boolean scoped = Interactions.active && Interactions.enter(this, Interactions.Write.HURT);
         try {
             return original.call(level, source, damage);
         } finally {
-            if (scoped) Interactions.exit();
+            if (scoped) {
+                Interactions.exit();
+            }
         }
     }
 
     /** Works out the new velocity from the old one. */
     @WrapMethod(method = "knockback(DDDLnet/minecraft/world/damagesource/DamageSource;FZ)V")
-    private void vanadium$knockback(double power, double x, double z, DamageSource source, float damage, boolean comesFromEffect,
-            Operation<Void> original) {
+    private void vanadium$knockback(double power, double x, double z, DamageSource source, float damage,
+                                    boolean comesFromEffect, Operation<Void> original) {
         boolean scoped = Interactions.active && Interactions.enter(this, Interactions.Write.VELOCITY);
         try {
             original.call(power, x, z, source, damage, comesFromEffect);
         } finally {
-            if (scoped) Interactions.exit();
+            if (scoped) {
+                Interactions.exit();
+            }
         }
     }
 
-    @WrapMethod(method = "addEffect(Lnet/minecraft/world/effect/MobEffectInstance;Lnet/minecraft/world/entity/Entity;)Z")
+    @WrapMethod(method = "addEffect("
+            + "Lnet/minecraft/world/effect/MobEffectInstance;Lnet/minecraft/world/entity/Entity;)Z")
     private boolean vanadium$addEffect(MobEffectInstance effect, Entity source, Operation<Boolean> original) {
-        return vanadium$changeEffects(() -> original.call(effect, source));
+        return this.vanadium$changeEffects(() -> original.call(effect, source));
     }
 
     @WrapMethod(method = "forceAddEffect")
     private void vanadium$forceAddEffect(MobEffectInstance effect, Entity source, Operation<Void> original) {
-        vanadium$changeEffects(() -> original.call(effect, source));
+        this.vanadium$changeEffects(() -> original.call(effect, source));
     }
 
     @WrapMethod(method = "removeEffect")
     private boolean vanadium$removeEffect(Holder<MobEffect> effect, Operation<Boolean> original) {
-        return vanadium$changeEffects(() -> original.call(effect));
+        return this.vanadium$changeEffects(() -> original.call(effect));
     }
 
     /**
-     * Effects given by another entity's tick (stings, auras) wait for this one's. Block entities reach further than their
-     * regions are apart: all beacons of a level give their effects in the same tick, to players up to 50 blocks away.
+     * Effects given by another entity's tick (stings, auras) wait for this one's. Block entities reach further than
+     * their regions are apart: all beacons of a level give their effects in the same tick, to players up to 50 blocks
+     * away.
      */
     @Unique
     private <T> T vanadium$changeEffects(Supplier<T> change) {
@@ -103,18 +118,23 @@ public abstract class LivingEntityMixin extends Entity {
         try {
             return change.get();
         } finally {
-            if (scoped) Interactions.exit();
+            if (scoped) {
+                Interactions.exit();
+            }
         }
     }
 
     /** Two of the wither's victims dying on one block: the first plants the rose, the second drops its own. */
     @WrapMethod(method = "createWitherRose")
     private void vanadium$createWitherRose(LivingEntity killer, Operation<Void> original) {
-        boolean scoped = Interactions.active && killer instanceof WitherBoss && Interactions.enterShared(Interactions.Write.BLOCK);
+        boolean scoped = Interactions.active && killer instanceof WitherBoss
+                && Interactions.enterShared(Interactions.Write.BLOCK);
         try {
             original.call(killer);
         } finally {
-            if (scoped) Interactions.exit();
+            if (scoped) {
+                Interactions.exit();
+            }
         }
     }
 
@@ -125,7 +145,9 @@ public abstract class LivingEntityMixin extends Entity {
         try {
             original.call(target);
         } finally {
-            if (scoped) Interactions.exit();
+            if (scoped) {
+                Interactions.exit();
+            }
         }
     }
 
@@ -133,7 +155,8 @@ public abstract class LivingEntityMixin extends Entity {
      * Allocation-free exact DDA raycast for line-of-sight checks. Runs vanilla's method instead while
      * {@code fastPaths} is off or a custom Level overrides {@code clip}.
      */
-    @WrapMethod(method = "hasLineOfSight(Lnet/minecraft/world/entity/Entity;Lnet/minecraft/world/level/ClipContext$Block;Lnet/minecraft/world/level/ClipContext$Fluid;D)Z")
+    @WrapMethod(method = "hasLineOfSight(Lnet/minecraft/world/entity/Entity;"
+            + "Lnet/minecraft/world/level/ClipContext$Block;Lnet/minecraft/world/level/ClipContext$Fluid;D)Z")
     private boolean vanadium$hasLineOfSight(
             Entity target,
             ClipContext.Block block,

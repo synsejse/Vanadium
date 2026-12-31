@@ -18,11 +18,6 @@ import com.synsenetwork.vanadium.tick.Attempt;
 import com.synsenetwork.vanadium.tick.WorkerPool;
 import com.synsenetwork.vanadium.tracking.EntityTrackerAccess;
 import it.unimi.dsi.fastutil.objects.ObjectLinkedOpenHashSet;
-import java.util.Collections;
-import java.util.Iterator;
-import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.Executor;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
 import net.minecraft.core.QuartPos;
@@ -60,9 +55,18 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
+import java.util.Collections;
+import java.util.Iterator;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Executor;
+
+/**
+ * Holds what the stages keep per level (block changes, players' positions), and makes the level's own collections,
+ * border and block events fit for parallel ticks.
+ */
 @Mixin(ServerLevel.class)
 public abstract class ServerLevelMixin implements BlockChangesAccess, PlayerPositionsAccess {
-
     @Shadow
     @Final
     @Mutable
@@ -102,7 +106,10 @@ public abstract class ServerLevelMixin implements BlockChangesAccess, PlayerPosi
     @WrapMethod(method = "getWorldBorder")
     private WorldBorder vanadium$getWorldBorder(Operation<WorldBorder> original) {
         WorldBorder cached = this.vanadium$worldBorder;
-        if (cached != null) return cached;
+        if (cached != null) {
+            return cached;
+        }
+
         WorldBorder border = original.call();
         this.vanadium$worldBorder = border;
         return border;
@@ -123,22 +130,43 @@ public abstract class ServerLevelMixin implements BlockChangesAccess, PlayerPosi
         this.vanadium$playerPositions = positions;
     }
 
-    /** Vanilla asks every mob here whether the changed block is near its path; {@link BlockChanges} has the mobs look instead. */
-    @Redirect(method = "sendBlockUpdated", at = @At(value = "INVOKE", target = "Ljava/util/Set;iterator()Ljava/util/Iterator;"))
+    /**
+     * Vanilla asks every mob here whether the changed block is near its path; {@link BlockChanges} has the mobs look
+     * instead.
+     */
+    @Redirect(method = "sendBlockUpdated", at = @At(value = "INVOKE",
+            target = "Ljava/util/Set;iterator()Ljava/util/Iterator;"))
     private Iterator<Mob> vanadium$noteBlockChange(Set<Mob> mobs, BlockPos pos) {
-        if (!Vanadium.config.enabled) return mobs.iterator();
+        if (!Vanadium.config.enabled) {
+            return mobs.iterator();
+        }
+
         this.vanadium$blockChanges.note(pos);
         return Collections.emptyIterator();
     }
 
-    @Redirect(method = "<init>", at = @At(value = "NEW", target = "(Lnet/minecraft/server/level/ServerLevel;Lnet/minecraft/world/level/storage/LevelStorageSource$LevelStorageAccess;Lcom/mojang/datafixers/DataFixer;Lnet/minecraft/world/level/levelgen/structure/templatesystem/StructureTemplateManager;Ljava/util/concurrent/Executor;Lnet/minecraft/world/level/chunk/ChunkGenerator;IIZLnet/minecraft/world/level/entity/ChunkStatusUpdateListener;)Lnet/minecraft/server/level/ServerChunkCache;"))
-    private ServerChunkCache createChunkCache(ServerLevel world, LevelStorageSource.LevelStorageAccess session, DataFixer dataFixer, StructureTemplateManager structureTemplateManager, Executor workerExecutor, ChunkGenerator chunkGenerator, int viewDistance, int simulationDistance, boolean dsync, ChunkStatusUpdateListener chunkStatusChangeListener) {
-        return new ParallelChunkCache(world, session, dataFixer, structureTemplateManager, workerExecutor, chunkGenerator, viewDistance, simulationDistance, dsync, chunkStatusChangeListener);
+    @Redirect(method = "<init>", at = @At(value = "NEW",
+            target = "(Lnet/minecraft/server/level/ServerLevel;"
+                    + "Lnet/minecraft/world/level/storage/LevelStorageSource$LevelStorageAccess;"
+                    + "Lcom/mojang/datafixers/DataFixer;"
+                    + "Lnet/minecraft/world/level/levelgen/structure/templatesystem/StructureTemplateManager;"
+                    + "Ljava/util/concurrent/Executor;Lnet/minecraft/world/level/chunk/ChunkGenerator;"
+                    + "IIZLnet/minecraft/world/level/entity/ChunkStatusUpdateListener;)"
+                    + "Lnet/minecraft/server/level/ServerChunkCache;"))
+    private ServerChunkCache vanadium$createChunkCache(ServerLevel world, LevelStorageSource.LevelStorageAccess session,
+                                              DataFixer dataFixer, StructureTemplateManager structureTemplateManager,
+                                              Executor workerExecutor, ChunkGenerator chunkGenerator, int viewDistance,
+                                              int simulationDistance, boolean dsync,
+                                              ChunkStatusUpdateListener chunkStatusChangeListener) {
+        return new ParallelChunkCache(world, session, dataFixer, structureTemplateManager, workerExecutor,
+                chunkGenerator, viewDistance, simulationDistance, dsync, chunkStatusChangeListener);
     }
 
     @Inject(method = "tickNonPassenger", at = @At("HEAD"), cancellable = true)
     private void vanadium$awaitChunks(Entity entity, CallbackInfo ci) {
-        if (entity instanceof ServerPlayer player && HeldInput.lacksChunks(player)) ci.cancel();
+        if (entity instanceof ServerPlayer player && HeldInput.lacksChunks(player)) {
+            ci.cancel();
+        }
     }
 
     /** Who gets off its vehicle, or is pulled off, in the middle of this tick is no longer its vehicle's. */
@@ -148,7 +176,10 @@ public abstract class ServerLevelMixin implements BlockChangesAccess, PlayerPosi
             original.call(vehicle, entity);
             return;
         }
-        if (!Interactions.beginPassenger(vehicle, entity)) return;
+        if (!Interactions.beginPassenger(vehicle, entity)) {
+            return;
+        }
+
         try {
             original.call(vehicle, entity);
         } finally {
@@ -156,17 +187,27 @@ public abstract class ServerLevelMixin implements BlockChangesAccess, PlayerPosi
         }
     }
 
-    /** The rest of a player's tick, which vanilla runs from the server's connection list ({@code ServerGamePacketListenerImplMixin}). */
+    /**
+     * The rest of a player's tick, which vanilla runs from the server's connection list
+     * ({@code ServerGamePacketListenerImplMixin}).
+     */
     @Inject(method = "tickNonPassenger", at = @At("RETURN"))
     private void vanadium$tickPlayers(Entity entity, CallbackInfo ci) {
-        if (Interactions.active) vanadium$tickPlayersOf(entity);
+        if (Interactions.active) {
+            vanadium$tickPlayersOf(entity);
+        }
     }
 
     @Unique
     private static void vanadium$tickPlayersOf(Entity entity) {
-        if (entity instanceof ServerPlayer player && player.connection instanceof PlayerConnectionAccess connection) connection.vanadium$tickInWave();
+        if (entity instanceof ServerPlayer player && player.connection instanceof PlayerConnectionAccess connection) {
+            connection.vanadium$tickInWave();
+        }
         for (Entity passenger : entity.getPassengers()) {
-            if (!Interactions.beginPassenger(entity, passenger)) continue;
+            if (!Interactions.beginPassenger(entity, passenger)) {
+                continue;
+            }
+
             try {
                 vanadium$tickPlayersOf(passenger);
             } finally {
@@ -176,26 +217,32 @@ public abstract class ServerLevelMixin implements BlockChangesAccess, PlayerPosi
     }
 
     /** The clients get a new entity when the tick ends. Until then they would not play its sounds. */
-    @Inject(method = "playSeededSound(Lnet/minecraft/world/entity/Entity;Lnet/minecraft/world/entity/Entity;Lnet/minecraft/core/Holder;Lnet/minecraft/sounds/SoundSource;FFJ)V",
+    @Inject(method = "playSeededSound(Lnet/minecraft/world/entity/Entity;Lnet/minecraft/world/entity/Entity;"
+            + "Lnet/minecraft/core/Holder;Lnet/minecraft/sounds/SoundSource;FFJ)V",
             at = @At("HEAD"), cancellable = true)
-    private void vanadium$playWhereItIs(@Nullable Entity except, Entity sourceEntity, Holder<SoundEvent> sound, SoundSource source,
-            float volume, float pitch, long seed, CallbackInfo ci) {
-        if (!((EntityTrackerAccess) this.chunkSource.chunkMap).vanadium$tracker().isNew(sourceEntity)) return;
-        ((ServerLevel) (Object) this).playSeededSound(except, sourceEntity.getX(), sourceEntity.getY(), sourceEntity.getZ(),
-                sound, source, volume, pitch, seed);
+    private void vanadium$playWhereItIs(@Nullable Entity except, Entity sourceEntity, Holder<SoundEvent> sound,
+                                        SoundSource source, float volume, float pitch, long seed, CallbackInfo ci) {
+        if (!((EntityTrackerAccess) this.chunkSource.chunkMap).vanadium$tracker().isNew(sourceEntity)) {
+            return;
+        }
+
+        ((ServerLevel) (Object) this).playSeededSound(except, sourceEntity.getX(), sourceEntity.getY(),
+                sourceEntity.getZ(), sound, source, volume, pitch, seed);
         ci.cancel();
     }
 
     /** Who sees a villager being killed remembers it, and may be in the middle of telling others what it remembers. */
     @WrapMethod(method = "onReputationEvent")
-    private void vanadium$rememberAfterWave(ReputationEventType type, Entity source, ReputationEventHandler target, Operation<Void> original) {
+    private void vanadium$rememberAfterWave(ReputationEventType type, Entity source, ReputationEventHandler target,
+                                            Operation<Void> original) {
         WorkerPool.runAfterParallelWave(() -> original.call(type, source, target));
     }
 
     /** Phantoms, patrols, cats, sieges and traders look for a place up to 96 blocks from a player. */
     @WrapOperation(method = "tickCustomSpawners", at = @At(value = "INVOKE",
             target = "Lnet/minecraft/world/level/CustomSpawner;tick(Lnet/minecraft/server/level/ServerLevel;Z)V"))
-    private void vanadium$spawnWithoutWaiting(CustomSpawner spawner, ServerLevel level, boolean spawnEnemies, Operation<Void> original) {
+    private void vanadium$spawnWithoutWaiting(CustomSpawner spawner, ServerLevel level, boolean spawnEnemies,
+                                              Operation<Void> original) {
         if (Vanadium.config.enabled) {
             Attempt.tick(it -> original.call(it, level, spawnEnemies), spawner);
         } else {
@@ -211,44 +258,48 @@ public abstract class ServerLevelMixin implements BlockChangesAccess, PlayerPosi
     }
 
     @WrapMethod(method = "blockEvent")
-    private void queueBlockEvent(BlockPos pos, Block block, int type, int data, Operation<Void> original) {
-        synchronized (blockEvents) {
+    private void vanadium$queueBlockEvent(BlockPos pos, Block block, int type, int data, Operation<Void> original) {
+        synchronized (this.blockEvents) {
             original.call(pos, block, type, data);
         }
     }
 
     @WrapMethod(method = "clearBlockEvents")
-    private void clearBlockEvents(BoundingBox area, Operation<Void> original) {
-        synchronized (blockEvents) {
+    private void vanadium$clearBlockEvents(BoundingBox area, Operation<Void> original) {
+        synchronized (this.blockEvents) {
             original.call(area);
         }
     }
 
     @WrapMethod(method = "runBlockEvents")
-    private void runBlockEvents(Operation<Void> original) {
+    private void vanadium$runBlockEvents(Operation<Void> original) {
         // One serial consumer; callbacks can reentrantly enqueue into the same ordered set.
-        synchronized (blockEvents) {
+        synchronized (this.blockEvents) {
             original.call();
         }
     }
 
-    @Redirect(method = "sendBlockUpdated", at = @At(value = "FIELD", target = "Lnet/minecraft/server/level/ServerLevel;isUpdatingNavigations:Z", opcode = Opcodes.PUTFIELD))
-    private void skipSendBlockUpdatedCheck(ServerLevel instance, boolean value) {
+    @Redirect(method = "sendBlockUpdated", at = @At(value = "FIELD",
+            target = "Lnet/minecraft/server/level/ServerLevel;isUpdatingNavigations:Z", opcode = Opcodes.PUTFIELD))
+    private void vanadium$skipUpdatingFlag(ServerLevel instance, boolean value) {
 
     }
 
     /**
-     * Biome reads (mob AI, weather, spawning) ask for {@code BIOMES} status, which vanilla serves through
-     * the chunk-load path. For a loaded full chunk vanilla returns its
-     * {@code ImposterProtoChunk}, which delegates biome reads to the full chunk, so the lock-free
-     * full-chunk lookup gives the same answer.
+     * Overrides the interface's default method, so it keeps its name. Biome reads (mob AI, weather, spawning) ask for
+     * {@code BIOMES} status, which vanilla serves through the chunk-load path. For a loaded full chunk vanilla returns
+     * its {@code ImposterProtoChunk}, which delegates biome reads to the full chunk, so the lock-free full-chunk
+     * lookup gives the same answer.
      */
     public Holder<Biome> getNoiseBiome(int quartX, int quartY, int quartZ) {
         ServerChunkCache source = ((ServerLevel) (Object) this).getChunkSource();
         int chunkX = QuartPos.toSection(quartX);
         int chunkZ = QuartPos.toSection(quartZ);
         LevelChunk loaded = source.getChunkNow(chunkX, chunkZ);
-        if (loaded != null) return loaded.getNoiseBiome(quartX, quartY, quartZ);
+        if (loaded != null) {
+            return loaded.getNoiseBiome(quartX, quartY, quartZ);
+        }
+
         ChunkAccess chunk = source.getChunk(chunkX, chunkZ, ChunkStatus.BIOMES, false);
         return chunk != null ? chunk.getNoiseBiome(quartX, quartY, quartZ)
                 : ((ServerLevel) (Object) this).getUncachedNoiseBiome(quartX, quartY, quartZ);

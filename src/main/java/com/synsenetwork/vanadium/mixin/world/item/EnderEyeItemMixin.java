@@ -19,6 +19,7 @@ import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import org.spongepowered.asm.mixin.Mixin;
 
+/** An Eye of Ender's stronghold is searched in the background ({@link AsyncTasks}). */
 @Mixin(EnderEyeItem.class)
 public abstract class EnderEyeItemMixin extends Item {
     private EnderEyeItemMixin(Properties properties) {
@@ -31,15 +32,19 @@ public abstract class EnderEyeItemMixin extends Item {
         if (!AsyncTasks.isLocateEnabled() || !(level instanceof ServerLevel serverLevel)) {
             return original.call(level, player, hand);
         }
+
         ItemStack stack = player.getItemInHand(hand);
         BlockHitResult hit = getPlayerPOVHitResult(level, player, ClipContext.Fluid.NONE);
-        if (hit.getType() == HitResult.Type.BLOCK && level.getBlockState(hit.getBlockPos()).is(Blocks.END_PORTAL_FRAME)) {
+        if (hit.getType() == HitResult.Type.BLOCK
+                && level.getBlockState(hit.getBlockPos()).is(Blocks.END_PORTAL_FRAME)) {
             return InteractionResult.PASS;
         }
+
         player.startUsingItem(hand);
         if (!AsyncTasks.hasEyeOfEnderPlacements(serverLevel)) {
             return InteractionResult.CONSUME;
         }
+
         BlockPos origin = player.blockPosition();
         AsyncTasks.locate(
                 serverLevel.getServer(),

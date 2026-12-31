@@ -21,11 +21,17 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  */
 @Mixin(DataLayerStorageMap.class)
 public abstract class DataLayerStorageMapMixin {
-    @Shadow @Final @Mutable protected Long2ObjectOpenHashMap<DataLayer> map;
+    @Shadow
+    @Final
+    @Mutable
+    protected Long2ObjectOpenHashMap<DataLayer> map;
 
     @Inject(method = "<init>", at = @At("RETURN"))
     private void vanadium$installSharedSnapshots(CallbackInfo ci) {
-        if (this.map instanceof CopyOnWriteLongObjectOpenHashMap) return;
+        if (this.map instanceof CopyOnWriteLongObjectOpenHashMap) {
+            return;
+        }
+
         CopyOnWriteLongObjectOpenHashMap<DataLayer> shared = new CopyOnWriteLongObjectOpenHashMap<>();
         shared.defaultReturnValue(this.map.defaultReturnValue());
         shared.putAll(this.map);

@@ -20,7 +20,10 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  */
 @Mixin(LocalMobCapCalculator.MobCounts.class)
 public abstract class LocalMobCapCalculatorMobCountsMixin {
-    @Shadow @Final @Mutable private Object2IntMap<MobCategory> counts;
+    @Shadow
+    @Final
+    @Mutable
+    private Object2IntMap<MobCategory> counts;
 
     @Inject(method = "<init>", at = @At("RETURN"))
     private void vanadium$installAtomicCounts(CallbackInfo ci) {

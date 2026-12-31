@@ -4,10 +4,6 @@ import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.synsenetwork.vanadium.concurrent.PoiSectionAccess;
 import it.unimi.dsi.fastutil.shorts.Short2ObjectMap;
-import java.util.Map;
-import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.function.Function;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
 import net.minecraft.core.SectionPos;
@@ -22,6 +18,11 @@ import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Redirect;
+
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Function;
 
 /**
  * Section methods are synchronized ({@code SyncAllMixin}), but vanilla's record stream and Lithium's iterators
@@ -41,19 +42,22 @@ public abstract class PoiSectionMixin implements PoiSectionAccess {
     private Map<Holder<PoiType>, Set<PoiRecord>> byType;
 
     @Unique
-    private static final Function<Holder<PoiType>, Set<PoiRecord>> vanadium$newTypeSet = type -> ConcurrentHashMap.newKeySet();
+    private static final Function<Holder<PoiType>, Set<PoiRecord>> vanadium$newTypeSet = type ->
+            ConcurrentHashMap.newKeySet();
 
     /** Replaces the initializer's map before the constructor adds any records. */
     @Redirect(method = "<init>(Ljava/lang/Runnable;ZLjava/util/List;)V", at = @At(value = "FIELD",
-            target = "Lnet/minecraft/world/entity/ai/village/poi/PoiSection;byType:Ljava/util/Map;", opcode = Opcodes.PUTFIELD))
+            target = "Lnet/minecraft/world/entity/ai/village/poi/PoiSection;byType:Ljava/util/Map;",
+            opcode = Opcodes.PUTFIELD))
     private void vanadium$concurrentByType(PoiSection section, Map<Holder<PoiType>, Set<PoiRecord>> vanilla) {
         this.byType = new ConcurrentHashMap<>();
     }
 
     @WrapOperation(method = "add(Lnet/minecraft/world/entity/ai/village/poi/PoiRecord;)Z", at = @At(value = "INVOKE",
-            target = "Ljava/util/Map;computeIfAbsent(Ljava/lang/Object;Ljava/util/function/Function;)Ljava/lang/Object;"))
-    private Object vanadium$concurrentTypeSet(Map<Holder<PoiType>, Set<PoiRecord>> byType, Object type, Function<?, ?> vanilla,
-            Operation<Object> original) {
+            target = "Ljava/util/Map;computeIfAbsent(Ljava/lang/Object;Ljava/util/function/Function;)"
+                    + "Ljava/lang/Object;"))
+    private Object vanadium$concurrentTypeSet(Map<Holder<PoiType>, Set<PoiRecord>> byType, Object type,
+                                              Function<?, ?> vanilla, Operation<Object> original) {
         return original.call(byType, type, vanadium$newTypeSet);
     }
 

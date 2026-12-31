@@ -55,10 +55,18 @@ public abstract class ExplorationMapFunctionMixin {
 
     @WrapMethod(method = "run")
     private ItemStack vanadium$runAsync(ItemStack stack, LootContext context, Operation<ItemStack> original) {
-        if (!AsyncTasks.isLocateEnabled()) return original.call(stack, context);
-        if (stack.isEmpty()) return stack;
+        if (!AsyncTasks.isLocateEnabled()) {
+            return original.call(stack, context);
+        }
+        if (stack.isEmpty()) {
+            return stack;
+        }
+
         Vec3 origin = context.getOptional(LootContextParams.ORIGIN);
-        if (origin == null) return stack;
+        if (origin == null) {
+            return stack;
+        }
+
         ServerLevel level = context.getLevel();
         BlockPos originPos = BlockPos.containing(origin);
         if (this.skipKnownStructures) {
@@ -66,13 +74,17 @@ public abstract class ExplorationMapFunctionMixin {
         }
         MapItem.applyNewSavedData(level, stack, originPos.getX(), originPos.getZ(), this.zoom, true, true);
         MapId mapId = stack.get(DataComponents.MAP_ID);
-        if (mapId == null) return stack;
+        if (mapId == null) {
+            return stack;
+        }
+
         AsyncTasks.locate(
                 level.getServer(),
                 "explorer map",
                 () -> AsyncTasks.prepareExplorationMap(
                         level,
-                        level.findNearestMapStructure(this.destination, originPos, this.searchRadius, this.skipKnownStructures),
+                        level.findNearestMapStructure(this.destination, originPos, this.searchRadius,
+                                this.skipKnownStructures),
                         this.zoom),
                 prepared -> AsyncTasks.completeExplorationMap(level, stack, mapId, prepared, this.mapDecoration));
         return stack;

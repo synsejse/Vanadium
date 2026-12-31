@@ -31,22 +31,22 @@ public abstract class PoiDistanceTrackerMixin extends SectionTracker implements 
     @Inject(method = "<init>", at = @At("RETURN"))
     private void vanadium$install(CallbackInfo ci) {
         ConcurrentLongByteMap replacement = new ConcurrentLongByteMap();
-        replacement.defaultReturnValue(levels.defaultReturnValue());
-        levels = replacement;
+        replacement.defaultReturnValue(this.levels.defaultReturnValue());
+        this.levels = replacement;
     }
 
     @Override
     public boolean vanadium$hasPendingUpdates() {
-        return hasWork();
+        return this.hasWork();
     }
 
     @Override
     public int vanadium$storedLevel(long sectionPos) {
-        return levels.get(sectionPos);
+        return this.levels.get(sectionPos);
     }
 
     @Override
     public int vanadium$levelFromSource(long sectionPos) {
-        return getLevelFromSource(sectionPos);
+        return this.getLevelFromSource(sectionPos);
     }
 }

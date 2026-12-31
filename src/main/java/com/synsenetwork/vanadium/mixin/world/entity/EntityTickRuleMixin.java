@@ -22,6 +22,8 @@ public abstract class EntityTickRuleMixin {
 
     @Inject(method = "addPassenger", at = @At("RETURN"))
     private void vanadium$reclassify(CallbackInfo ci) {
-        if (level() instanceof ServerLevel) Vanadium.frame.getEntities().getTasks().reclassify((Entity) (Object) this);
+        if (this.level() instanceof ServerLevel) {
+            Vanadium.frame.getEntities().getTasks().reclassify((Entity) (Object) this);
+        }
     }
 }

@@ -4,14 +4,6 @@ import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.synsenetwork.vanadium.Vanadium;
 import com.synsenetwork.vanadium.navigation.NodePoolAccess;
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
-import java.util.function.BooleanSupplier;
 import net.minecraft.core.BlockPos;
 import net.minecraft.util.profiling.Profiler;
 import net.minecraft.util.profiling.ProfilerFiller;
@@ -24,30 +16,53 @@ import net.minecraft.world.level.pathfinder.NodeEvaluator;
 import net.minecraft.world.level.pathfinder.Path;
 import net.minecraft.world.level.pathfinder.PathFinder;
 import net.minecraft.world.level.pathfinder.Target;
-import org.jetbrains.annotations.Nullable;
+import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.BooleanSupplier;
+
 /**
- * Synchronizes {@link PathFinder#findPath} per finder instance (a villager uses its neighbour's: {@code YieldJobSiteMixin})
- * and eliminates per-search stream pipelines,
- * per-pop/per-neighbor {@code HashMap$KeyIterator} allocations, and O(N²) path reconstruction while preserving
- * exact target order, tie-breaking and float arithmetic. Vanilla's search runs instead, still synchronized, while
- * {@code fastPaths} is off or the finder captures debug data.
+ * Synchronizes {@link PathFinder#findPath} per finder instance (a villager uses its neighbour's:
+ * {@code YieldJobSiteMixin}) and eliminates per-search stream pipelines, per-pop/per-neighbor
+ * {@code HashMap$KeyIterator} allocations, and O(N²) path reconstruction while preserving exact target order,
+ * tie-breaking and float arithmetic. Vanilla's search runs instead, still synchronized, while {@code fastPaths} is off
+ * or the finder captures debug data.
  */
 @Mixin(PathFinder.class)
 public abstract class PathFinderMixin {
-    @Shadow @Final private Node[] neighbors;
-    @Shadow private int maxVisitedNodes;
-    @Shadow @Final private NodeEvaluator nodeEvaluator;
-    @Shadow @Final private BinaryHeap openSet;
-    @Shadow private BooleanSupplier captureDebug;
+    @Shadow
+    @Final
+    private Node[] neighbors;
 
-    @Shadow protected abstract float distance(Node from, Node to);
+    @Shadow
+    private int maxVisitedNodes;
 
-    @WrapMethod(method = "findPath(Lnet/minecraft/world/level/PathNavigationRegion;Lnet/minecraft/world/entity/Mob;Ljava/util/Set;FIF)Lnet/minecraft/world/level/pathfinder/Path;")
+    @Shadow
+    @Final
+    private NodeEvaluator nodeEvaluator;
+
+    @Shadow
+    @Final
+    private BinaryHeap openSet;
+
+    @Shadow
+    private BooleanSupplier captureDebug;
+
+    @Shadow
+    protected abstract float distance(Node from, Node to);
+
+    @WrapMethod(method = "findPath(Lnet/minecraft/world/level/PathNavigationRegion;Lnet/minecraft/world/entity/Mob;"
+            + "Ljava/util/Set;FIF)Lnet/minecraft/world/level/pathfinder/Path;")
     private @Nullable Path vanadium$findPath(
             PathNavigationRegion level,
             Mob entity,
@@ -60,14 +75,19 @@ public abstract class PathFinderMixin {
             if (!Vanadium.config.fastPaths || this.captureDebug.getAsBoolean()) {
                 return original.call(level, entity, targets, maxPathLength, reachRange, maxVisitedNodesMultiplier);
             }
-            return this.vanadium$findPathPooled(level, entity, targets, maxPathLength, reachRange, maxVisitedNodesMultiplier);
+            return this.vanadium$findPathPooled(level, entity, targets, maxPathLength, reachRange,
+                    maxVisitedNodesMultiplier);
         }
     }
 
-    /** The search on this thread's pooled nodes: every returned path holds copies, the pool is reused by the next search. */
+    /**
+     * The search on this thread's pooled nodes: every returned path holds copies, the pool is reused by the next
+     * search.
+     */
     @Unique
     private @Nullable Path vanadium$findPathPooled(
-            PathNavigationRegion level, Mob entity, Set<BlockPos> targets, float maxPathLength, int reachRange, float maxVisitedNodesMultiplier) {
+            PathNavigationRegion level, Mob entity, Set<BlockPos> targets, float maxPathLength, int reachRange,
+            float maxVisitedNodesMultiplier) {
         NodePoolAccess poolAccess = (NodePoolAccess) (Object) this.nodeEvaluator;
         poolAccess.vanadium$beginNodePool();
         boolean prepared = false;
@@ -83,8 +103,10 @@ public abstract class PathFinderMixin {
             if (targets.size() == 1) {
                 BlockPos targetPos = targets.iterator().next();
                 Target target = this.nodeEvaluator.getTarget(targetPos.getX(), targetPos.getY(), targetPos.getZ());
-                return this.vanadium$findSingleTarget(from, target, targetPos, maxPathLength, reachRange, maxVisitedNodesMultiplier);
+                return this.vanadium$findSingleTarget(from, target, targetPos, maxPathLength, reachRange,
+                        maxVisitedNodesMultiplier);
             }
+
             Map<Target, BlockPos> targetMap = new HashMap<>();
             for (BlockPos pos : targets) {
                 Target target = this.nodeEvaluator.getTarget(pos.getX(), pos.getY(), pos.getZ());
@@ -106,7 +128,8 @@ public abstract class PathFinderMixin {
 
     @Unique
     private Path vanadium$findSingleTarget(
-            Node from, Target target, BlockPos targetPos, float maxPathLength, int reachRange, float maxVisitedNodesMultiplier) {
+            Node from, Target target, BlockPos targetPos, float maxPathLength, int reachRange,
+            float maxVisitedNodesMultiplier) {
         ProfilerFiller profiler = Profiler.get();
         profiler.push("find_path");
         profiler.markForCharting(MetricCategory.PATH_FINDING);
@@ -144,7 +167,8 @@ public abstract class PathFinderMixin {
                     float distance = this.distance(current, neighbor);
                     neighbor.walkedDistance = current.walkedDistance + distance;
                     float tentativeGScore = current.g + distance + neighbor.costMalus;
-                    if (neighbor.walkedDistance < maxPathLength && (!neighbor.inOpenSet() || tentativeGScore < neighbor.g)) {
+                    if (neighbor.walkedDistance < maxPathLength
+                            && (!neighbor.inOpenSet() || tentativeGScore < neighbor.g)) {
                         neighbor.cameFrom = current;
                         neighbor.g = tentativeGScore;
                         float h = neighbor.distanceTo(target);
@@ -168,7 +192,8 @@ public abstract class PathFinderMixin {
 
     @Unique
     private @Nullable Path vanadium$findMultiTarget(
-            Node from, Map<Target, BlockPos> targetMap, float maxPathLength, int reachRange, float maxVisitedNodesMultiplier) {
+            Node from, Map<Target, BlockPos> targetMap, float maxPathLength, int reachRange,
+            float maxVisitedNodesMultiplier) {
         ProfilerFiller profiler = Profiler.get();
         profiler.push("find_path");
         profiler.markForCharting(MetricCategory.PATH_FINDING);
@@ -215,7 +240,8 @@ public abstract class PathFinderMixin {
                     float distance = this.distance(current, neighbor);
                     neighbor.walkedDistance = current.walkedDistance + distance;
                     float tentativeGScore = current.g + distance + neighbor.costMalus;
-                    if (neighbor.walkedDistance < maxPathLength && (!neighbor.inOpenSet() || tentativeGScore < neighbor.g)) {
+                    if (neighbor.walkedDistance < maxPathLength
+                            && (!neighbor.inOpenSet() || tentativeGScore < neighbor.g)) {
                         neighbor.cameFrom = current;
                         neighbor.g = tentativeGScore;
                         neighbor.h = vanadium$getBestH(neighbor, targetArray, targetCount) * 1.5F;

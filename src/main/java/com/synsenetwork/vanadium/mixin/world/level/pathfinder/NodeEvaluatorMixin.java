@@ -6,14 +6,15 @@ import com.synsenetwork.vanadium.navigation.NodePoolAccess;
 import com.synsenetwork.vanadium.navigation.PathfindingFastPath;
 import net.minecraft.world.level.pathfinder.Node;
 import net.minecraft.world.level.pathfinder.NodeEvaluator;
-import org.jetbrains.annotations.Nullable;
+import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 
+/** Nodes of a fast search come from a pool ({@link PathfindingFastPath}). */
 @Mixin(NodeEvaluator.class)
 public abstract class NodeEvaluatorMixin implements NodePoolAccess {
     @Unique
-    private @Nullable PathfindingFastPath.WalkScratch vanadium$nodeScratch;
+    private PathfindingFastPath.@Nullable WalkScratch vanadium$nodeScratch;
 
     @Override
     public void vanadium$beginNodePool() {

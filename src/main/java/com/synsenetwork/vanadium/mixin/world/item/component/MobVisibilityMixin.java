@@ -13,7 +13,10 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(MobVisibility.class)
 public abstract class MobVisibilityMixin {
     @Inject(method = "<init>", at = @At("RETURN"))
-    private void vanadium$noteLongerRange(HolderSet<EntityType<?>> targetingEntityTypes, float visibility, CallbackInfo ci) {
-        if (visibility > 1) PlayerPositions.rangesVary = true;
+    private void vanadium$noteLongerRange(HolderSet<EntityType<?>> targetingEntityTypes, float visibility,
+                                          CallbackInfo ci) {
+        if (visibility > 1) {
+            PlayerPositions.rangesVary = true;
+        }
     }
 }

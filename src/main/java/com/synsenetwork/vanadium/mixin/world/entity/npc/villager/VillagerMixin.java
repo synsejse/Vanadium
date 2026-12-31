@@ -8,6 +8,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.npc.villager.Villager;
 import org.spongepowered.asm.mixin.Mixin;
 
+/** What villagers do with each other in the same tick: gossip, and asking for a golem. */
 @Mixin(Villager.class)
 public abstract class VillagerMixin {
     /**
@@ -21,16 +22,23 @@ public abstract class VillagerMixin {
         try {
             original.call(level, target, time);
         } finally {
-            if (scoped) Interactions.exitPair();
+            if (scoped) {
+                Interactions.exitPair();
+            }
         }
     }
 
-    /** All who panic ask for a golem in the same tick, and only who gets one tells the others. So they ask one after the other. */
+    /**
+     * All who panic ask for a golem in the same tick, and only who gets one tells the others. So they ask one after the
+     * other.
+     */
     @WrapMethod(method = "spawnGolemIfNeeded")
     private void vanadium$askInTurn(ServerLevel level, long time, int villagersNeeded, Operation<Void> original) {
         Villager self = (Villager) (Object) this;
         WorkerPool.runAfterParallelWave(() -> {
-            if (self.isAlive()) original.call(level, time, villagersNeeded);
+            if (self.isAlive()) {
+                original.call(level, time, villagersNeeded);
+            }
         });
     }
 }

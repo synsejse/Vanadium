@@ -9,16 +9,22 @@ import net.minecraft.world.level.block.entity.SculkShriekerBlockEntity;
 import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 
+/** One shriek warns every player near. */
 @Mixin(SculkShriekerBlockEntity.class)
 public abstract class SculkShriekerBlockEntityMixin {
-    /** Two shriekers, or two who step on one, in the same tick: the first warns every player near, the second finds them warned. */
+    /**
+     * Two shriekers, or two who step on one, in the same tick: the first warns every player near, the second finds them
+     * warned.
+     */
     @WrapMethod(method = "tryShriek")
     private void vanadium$warnOneAtATime(ServerLevel level, @Nullable ServerPlayer player, Operation<Void> original) {
         boolean scoped = Interactions.active && Interactions.enterShared(Interactions.Write.EVENT);
         try {
             original.call(level, player);
         } finally {
-            if (scoped) Interactions.exit();
+            if (scoped) {
+                Interactions.exit();
+            }
         }
     }
 }

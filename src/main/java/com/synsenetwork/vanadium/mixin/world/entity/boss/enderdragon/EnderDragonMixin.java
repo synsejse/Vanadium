@@ -10,17 +10,22 @@ import net.minecraft.world.entity.boss.enderdragon.EnderDragon;
 import net.minecraft.world.entity.boss.enderdragon.EnderDragonPart;
 import org.spongepowered.asm.mixin.Mixin;
 
+/** The dragon's parts share its health. */
 @Mixin(EnderDragon.class)
 public abstract class EnderDragonMixin {
     /** Arrows hit the dragon's parts, and what they do adds up in the dragon. */
-    @WrapMethod(method = "hurt(Lnet/minecraft/server/level/ServerLevel;Lnet/minecraft/world/entity/boss/enderdragon/EnderDragonPart;Lnet/minecraft/world/damagesource/DamageSource;F)Z")
+    @WrapMethod(method = "hurt(Lnet/minecraft/server/level/ServerLevel;"
+            + "Lnet/minecraft/world/entity/boss/enderdragon/EnderDragonPart;"
+            + "Lnet/minecraft/world/damagesource/DamageSource;F)Z")
     private boolean vanadium$hurtOneAtATime(ServerLevel level, EnderDragonPart part, DamageSource source, float damage,
             Operation<Boolean> original) {
         boolean scoped = Interactions.active && Interactions.enter((Entity) (Object) this, Interactions.Write.HURT);
         try {
             return original.call(level, part, source, damage);
         } finally {
-            if (scoped) Interactions.exit();
+            if (scoped) {
+                Interactions.exit();
+            }
         }
     }
 }

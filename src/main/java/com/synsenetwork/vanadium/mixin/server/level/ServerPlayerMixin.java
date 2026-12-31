@@ -26,16 +26,18 @@ import org.spongepowered.asm.mixin.injection.At;
 /** A player's tick runs in the entity wave. What it changes beyond the player, and rarely, waits for the wave's end. */
 @Mixin(ServerPlayer.class)
 public abstract class ServerPlayerMixin {
-
     /** A player's maps are looked at in every tick. Their files must not hold up the wave when the player joins. */
     @WrapOperation(method = "synchronizeSpecialItemUpdates", at = @At(value = "INVOKE",
-            target = "Lnet/minecraft/world/item/MapItem;getSavedData(Lnet/minecraft/world/level/saveddata/maps/MapId;Lnet/minecraft/world/level/Level;)Lnet/minecraft/world/level/saveddata/maps/MapItemSavedData;"))
-    private @Nullable MapItemSavedData vanadium$readMapInBackground(@Nullable MapId id, Level level, Operation<MapItemSavedData> original) {
-        return Vanadium.config.enabled ? MapFiles.getOrRead(id, ((ServerPlayer) (Object) this).level()) : original.call(id, level);
+            target = "Lnet/minecraft/world/item/MapItem;getSavedData(Lnet/minecraft/world/level/saveddata/maps/MapId;"
+                    + "Lnet/minecraft/world/level/Level;)Lnet/minecraft/world/level/saveddata/maps/MapItemSavedData;"))
+    private @Nullable MapItemSavedData vanadium$readMapInBackground(@Nullable MapId id, Level level,
+                                                                    Operation<MapItemSavedData> original) {
+        return Vanadium.config.enabled
+                ? MapFiles.getOrRead(id, ((ServerPlayer) (Object) this).level()) : original.call(id, level);
     }
 
     @WrapMethod(method = "die")
-    private synchronized void onDead(DamageSource damageSource, Operation<Void> original) {
+    private synchronized void vanadium$die(DamageSource damageSource, Operation<Void> original) {
         original.call(damageSource);
         // The client shows its respawn button after a second. By then the place is loaded.
         ServerPlayer self = (ServerPlayer) (Object) this;
@@ -45,12 +47,20 @@ public abstract class ServerPlayerMixin {
 
     /** Closing a menu counts a viewer off its container, frees its villager, and may drop items. */
     @WrapOperation(method = {"tick", "doTick"}, at = @At(value = "INVOKE",
-            target = "Lnet/minecraft/world/inventory/AbstractContainerMenu;stillValid(Lnet/minecraft/world/entity/player/Player;)Z"))
+            target = "Lnet/minecraft/world/inventory/AbstractContainerMenu;stillValid("
+                    + "Lnet/minecraft/world/entity/player/Player;)Z"))
     private boolean vanadium$closeAfterWave(AbstractContainerMenu menu, Player player, Operation<Boolean> original) {
-        if (original.call(menu, player)) return true;
-        if (!Interactions.active) return false;
+        if (original.call(menu, player)) {
+            return true;
+        }
+        if (!Interactions.active) {
+            return false;
+        }
+
         WorkerPool.runAfterParallelWave(() -> {
-            if (player.containerMenu == menu && !menu.stillValid(player)) ((ServerPlayer) player).closeContainer();
+            if (player.containerMenu == menu && !menu.stillValid(player)) {
+                ((ServerPlayer) player).closeContainer();
+            }
         });
         return true;
     }
@@ -72,7 +82,9 @@ public abstract class ServerPlayerMixin {
     @WrapMethod(method = "showEndCredits")
     private void vanadium$showCreditsAfterWave(Operation<Void> original) {
         WorkerPool.runAfterParallelWave(() -> {
-            if (!((ServerPlayer) (Object) this).isRemoved()) original.call();
+            if (!((ServerPlayer) (Object) this).isRemoved()) {
+                original.call();
+            }
         });
     }
 

@@ -5,8 +5,6 @@ import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.synsenetwork.vanadium.Vanadium;
 import com.synsenetwork.vanadium.io.AsyncPlayerIo;
-import java.util.Optional;
-import java.util.UUID;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.players.NameAndId;
@@ -16,6 +14,10 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 
+import java.util.Optional;
+import java.util.UUID;
+
+/** Saves players one at a time, and joins them with the data read ahead ({@link AsyncPlayerIo}). */
 @Mixin(PlayerList.class)
 public abstract class PlayerListMixin {
     @Shadow
@@ -29,11 +31,14 @@ public abstract class PlayerListMixin {
             original.call(players, player);
             return;
         }
+
         UUID uuid = player.getUUID();
         Vanadium.spareTime.add(() -> {
             // Not the captured player: a respawn replaces it.
             ServerPlayer current = this.getPlayer(uuid);
-            if (current != null) original.call(players, current);
+            if (current != null) {
+                original.call(players, current);
+            }
             return false;
         });
     }
@@ -42,7 +47,9 @@ public abstract class PlayerListMixin {
     private Optional<CompoundTag> vanadium$usePreloadedPlayerData(NameAndId nameAndId,
             Operation<Optional<CompoundTag>> original) {
         Optional<CompoundTag> cached = AsyncPlayerIo.getPreloadedPlayerData(nameAndId.id());
-        if (cached != null) return cached;
+        if (cached != null) {
+            return cached;
+        }
         return original.call(nameAndId);
     }
 }

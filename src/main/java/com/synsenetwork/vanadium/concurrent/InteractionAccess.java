@@ -19,7 +19,10 @@ public interface InteractionAccess {
     /** The entity whose tick created this one, which nobody else knows then, until it is in the level. */
     @Nullable Entity vanadium$creator();
 
-    /** Whether a thread of a flat entity wave is in the middle of this entity's tick. Guarded by its vehicle tree's lock. */
+    /**
+     * Whether a thread of a flat entity wave is in the middle of this entity's tick. Guarded by its vehicle tree's
+     * lock.
+     */
     boolean vanadium$isTicking();
 
     void vanadium$setTicking(boolean ticking);

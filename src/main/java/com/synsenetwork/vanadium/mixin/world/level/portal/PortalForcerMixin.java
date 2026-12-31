@@ -1,7 +1,6 @@
 package com.synsenetwork.vanadium.mixin.world.level.portal;
 
 import com.synsenetwork.vanadium.chunk.Arrivals;
-import java.util.Optional;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
@@ -18,13 +17,18 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
+import java.util.Optional;
+
 /**
- * A search for a Nether portal's counterpart names what it needs before it starts ({@link Arrivals}): it would otherwise find
- * out chunk by chunk. Priority above Lithium's default: {@code ai.poi.fast_portals} replaces the search.
+ * A search for a Nether portal's counterpart names what it needs before it starts ({@link Arrivals}): it would
+ * otherwise find out chunk by chunk. Priority above Lithium's default: {@code ai.poi.fast_portals} replaces the search.
  */
 @Mixin(value = PortalForcer.class, priority = 1100)
 public abstract class PortalForcerMixin {
-    /** Most portals are near the exit position; and a new one is built up to 16 blocks away from it, with a frame around. */
+    /**
+     * Most portals are near the exit position; and a new one is built up to 16 blocks away from it, with a frame
+     * around.
+     */
     @Unique
     private static final Arrivals.Area VANADIUM$SURROUNDINGS = new Arrivals.Area(2, ChunkStatus.FULL);
 
@@ -41,13 +45,16 @@ public abstract class PortalForcerMixin {
     private ServerLevel level;
 
     @Inject(method = "findClosestPortalPosition", at = @At("HEAD"))
-    private void vanadium$requireReach(BlockPos exit, boolean toNether, WorldBorder border, CallbackInfoReturnable<Optional<BlockPos>> cir) {
-        Arrivals.require(this.level, ChunkPos.containing(exit), VANADIUM$SURROUNDINGS, toNether ? VANADIUM$NETHER_REACH : VANADIUM$REACH);
+    private void vanadium$requireReach(BlockPos exit, boolean toNether, WorldBorder border,
+                                       CallbackInfoReturnable<Optional<BlockPos>> cir) {
+        Arrivals.require(this.level, ChunkPos.containing(exit), VANADIUM$SURROUNDINGS,
+                toNether ? VANADIUM$NETHER_REACH : VANADIUM$REACH);
     }
 
     /** Before it scans the surroundings for the best place, which a mere preparation has no use for. */
     @Inject(method = "createPortal", at = @At("HEAD"))
-    private void vanadium$beforeCreation(BlockPos origin, Direction.Axis axis, CallbackInfoReturnable<Optional<BlockUtil.FoundRectangle>> cir) {
+    private void vanadium$beforeCreation(BlockPos origin, Direction.Axis axis,
+                                         CallbackInfoReturnable<Optional<BlockUtil.FoundRectangle>> cir) {
         Arrivals.beforeChange();
     }
 }

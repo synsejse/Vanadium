@@ -23,7 +23,10 @@ public abstract class SectionedEntityMovementTrackerMixin {
         }
     }
 
-    /** Takes sections that are empty now out of the level: not while entities move into them, for whoever does would be lost. */
+    /**
+     * Takes sections that are empty now out of the level: not while entities move into them, for whoever does would be
+     * lost.
+     */
     @WrapMethod(method = "unRegister")
     private void vanadium$unRegisterAfterWave(ServerLevel level, Operation<Void> original) {
         WorkerPool.runAfterParallelWave(() -> {

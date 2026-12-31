@@ -18,7 +18,9 @@ import org.spongepowered.asm.mixin.Mixin;
  */
 @Mixin(Projectile.class)
 public abstract class ProjectileMixin {
-    @WrapMethod(method = "deflect(Lnet/minecraft/world/entity/projectile/ProjectileDeflection;Lnet/minecraft/world/entity/Entity;Lnet/minecraft/world/entity/EntityReference;ZLnet/minecraft/world/phys/Vec3;)Z")
+    @WrapMethod(method = "deflect(Lnet/minecraft/world/entity/projectile/ProjectileDeflection;"
+            + "Lnet/minecraft/world/entity/Entity;Lnet/minecraft/world/entity/EntityReference;"
+            + "ZLnet/minecraft/world/phys/Vec3;)Z")
     private boolean vanadium$deflect(
             ProjectileDeflection deflection,
             Entity entity,
@@ -30,7 +32,9 @@ public abstract class ProjectileMixin {
         try {
             return original.call(deflection, entity, newOwner, byAttack, scale);
         } finally {
-            if (scoped) Interactions.exit();
+            if (scoped) {
+                Interactions.exit();
+            }
         }
     }
 
@@ -40,7 +44,9 @@ public abstract class ProjectileMixin {
         try {
             original.call(hitResult);
         } finally {
-            if (scoped) Interactions.exit();
+            if (scoped) {
+                Interactions.exit();
+            }
         }
     }
 }

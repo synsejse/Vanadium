@@ -24,39 +24,47 @@ public abstract class BrainMixin<E extends LivingEntity> {
 
     @Inject(method = "tick", at = @At("HEAD"))
     private void vanadium$rememberOwner(ServerLevel level, E body, CallbackInfo ci) {
-        vanadium$owner = body;
+        this.vanadium$owner = body;
     }
 
-    @WrapMethod(method = "setMemoryInternal(Lnet/minecraft/world/entity/ai/memory/MemoryModuleType;Ljava/lang/Object;)V")
+    @WrapMethod(method = "setMemoryInternal("
+            + "Lnet/minecraft/world/entity/ai/memory/MemoryModuleType;Ljava/lang/Object;)V")
     private <U> void vanadium$setMemory(MemoryModuleType<U> type, U value, Operation<Void> original) {
-        LivingEntity owner = vanadium$owner;
+        LivingEntity owner = this.vanadium$owner;
         boolean scoped = Interactions.active && owner != null && Interactions.enter(owner, Interactions.Write.MEMORY);
         try {
             original.call(type, value);
         } finally {
-            if (scoped) Interactions.exit();
+            if (scoped) {
+                Interactions.exit();
+            }
         }
     }
 
-    @WrapMethod(method = "setMemoryInternal(Lnet/minecraft/world/entity/ai/memory/MemoryModuleType;Ljava/lang/Object;J)V")
+    @WrapMethod(method = "setMemoryInternal("
+            + "Lnet/minecraft/world/entity/ai/memory/MemoryModuleType;Ljava/lang/Object;J)V")
     private <U> void vanadium$setMemory(MemoryModuleType<U> type, U value, long timeToLive, Operation<Void> original) {
-        LivingEntity owner = vanadium$owner;
+        LivingEntity owner = this.vanadium$owner;
         boolean scoped = Interactions.active && owner != null && Interactions.enter(owner, Interactions.Write.MEMORY);
         try {
             original.call(type, value, timeToLive);
         } finally {
-            if (scoped) Interactions.exit();
+            if (scoped) {
+                Interactions.exit();
+            }
         }
     }
 
     @WrapMethod(method = "eraseMemory")
     private <U> void vanadium$eraseMemory(MemoryModuleType<U> type, Operation<Void> original) {
-        LivingEntity owner = vanadium$owner;
+        LivingEntity owner = this.vanadium$owner;
         boolean scoped = Interactions.active && owner != null && Interactions.enter(owner, Interactions.Write.MEMORY);
         try {
             original.call(type);
         } finally {
-            if (scoped) Interactions.exit();
+            if (scoped) {
+                Interactions.exit();
+            }
         }
     }
 }

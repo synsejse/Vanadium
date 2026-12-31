@@ -17,7 +17,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(value = LevelChunkSection.class, priority = 900)
 public abstract class LevelChunkSectionMixin {
     @Inject(method = "<init>(Lnet/minecraft/world/level/chunk/PalettedContainerFactory;)V", at = @At("RETURN"))
-    private void ensureLithiumBlockFlagsInitialized(PalettedContainerFactory factory, CallbackInfo ci) {
+    private void vanadium$ensureLithiumBlockFlagsInitialized(PalettedContainerFactory factory, CallbackInfo ci) {
         PathfindingFastPath.ensureLithiumBlockFlagsInitialized();
     }
 }

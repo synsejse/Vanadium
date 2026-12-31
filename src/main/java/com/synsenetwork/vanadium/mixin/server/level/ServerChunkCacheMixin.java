@@ -9,11 +9,6 @@ import com.synsenetwork.vanadium.chunk.ParallelChunkCache;
 import com.synsenetwork.vanadium.spawning.SpawnCounts;
 import com.synsenetwork.vanadium.stage.ChunkStage;
 import com.synsenetwork.vanadium.stage.ChunkTickAccess;
-import java.util.Collections;
-import java.util.List;
-import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.function.Consumer;
 import net.minecraft.server.level.ChunkHolder;
 import net.minecraft.server.level.ChunkMap;
 import net.minecraft.server.level.ServerChunkCache;
@@ -36,11 +31,21 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
+import java.util.Collections;
+import java.util.List;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Consumer;
+
 /** Hooks of the level's SPAWNING and CHUNK stages ({@link ChunkStage}) and the chunk cache's thread rules. */
 @Mixin(ServerChunkCache.class)
 public abstract class ServerChunkCacheMixin implements ChunkTickAccess {
-    @Shadow @Final ServerLevel level;
-    @Shadow private NaturalSpawner.SpawnState lastSpawnState;
+    @Shadow
+    @Final
+    ServerLevel level;
+
+    @Shadow
+    private NaturalSpawner.SpawnState lastSpawnState;
 
     @Shadow
     @Final
@@ -53,32 +58,37 @@ public abstract class ServerChunkCacheMixin implements ChunkTickAccess {
     /** Installed explicitly: Mixin may drop shadow-field initializers once the class adds fields of its own. */
     @Inject(method = "<init>", at = @At("RETURN"))
     private void vanadium$install(CallbackInfo ci) {
-        chunkHoldersToBroadcast = Collections.newSetFromMap(new ConcurrentHashMap<>());
-        vanadium$chunkStage = new ChunkStage((ServerChunkCache) (Object) this, level);
+        this.chunkHoldersToBroadcast = Collections.newSetFromMap(new ConcurrentHashMap<>());
+        this.vanadium$chunkStage = new ChunkStage((ServerChunkCache) (Object) this, this.level);
     }
 
     @Override
     public ChunkStage vanadium$chunkStage() {
-        return vanadium$chunkStage;
+        return this.vanadium$chunkStage;
     }
 
     @Inject(method = "tickChunks(Lnet/minecraft/util/profiling/ProfilerFiller;)V", at = @At("HEAD"))
-    private void beginChunkTicks(ProfilerFiller profiler, CallbackInfo ci) {
-        vanadium$chunkStage.beginTick();
+    private void vanadium$beginChunkTicks(ProfilerFiller profiler, CallbackInfo ci) {
+        this.vanadium$chunkStage.beginTick();
     }
 
     @Redirect(method = "tickChunks(Lnet/minecraft/util/profiling/ProfilerFiller;)V", at = @At(value = "INVOKE",
-            target = "Lnet/minecraft/world/level/NaturalSpawner;createState(ILnet/minecraft/server/level/ServerLevel;Lnet/minecraft/world/level/NaturalSpawner$ChunkGetter;Lnet/minecraft/world/level/LocalMobCapCalculator;)Lnet/minecraft/world/level/NaturalSpawner$SpawnState;"))
-    private NaturalSpawner.SpawnState prepareSpawning(int count, ServerLevel level,
+            target = "Lnet/minecraft/world/level/NaturalSpawner;createState(ILnet/minecraft/server/level/ServerLevel;"
+                    + "Lnet/minecraft/world/level/NaturalSpawner$ChunkGetter;"
+                    + "Lnet/minecraft/world/level/LocalMobCapCalculator;)"
+                    + "Lnet/minecraft/world/level/NaturalSpawner$SpawnState;"))
+    private NaturalSpawner.SpawnState vanadium$countMobs(int count, ServerLevel level,
             NaturalSpawner.ChunkGetter chunks, LocalMobCapCalculator caps) {
-        return vanadium$chunkStage.countMobs(count, chunks, caps);
+        return this.vanadium$chunkStage.countMobs(count, chunks, caps);
     }
 
     /** A count skipped while nothing used it is made when first read; see {@link SpawnCounts}. */
     @ModifyReturnValue(method = "getLastSpawnState", at = @At("RETURN"))
-    private NaturalSpawner.SpawnState countSkippedSpawnState(NaturalSpawner.SpawnState stored) {
-        NaturalSpawner.SpawnState state = vanadium$chunkStage.getSpawnCounts().observe(stored);
-        if (state != stored && state != null) lastSpawnState = state;
+    private NaturalSpawner.SpawnState vanadium$countWhenAsked(NaturalSpawner.SpawnState stored) {
+        NaturalSpawner.SpawnState state = this.vanadium$chunkStage.getSpawnCounts().observe(stored);
+        if (state != stored && state != null) {
+            this.lastSpawnState = state;
+        }
         return state;
     }
 
@@ -86,16 +96,20 @@ public abstract class ServerChunkCacheMixin implements ChunkTickAccess {
     private void vanadium$tickSpawningChunk(
             LevelChunk chunk, List<MobCategory> categories, NaturalSpawner.SpawnState state, Operation<Void> original) {
         if (Vanadium.config.enabled && Vanadium.config.parallelSpawning && Vanadium.config.parallelChunkTicks) {
-            vanadium$chunkStage.tickSpawningChunk(chunk, categories, state);
+            this.vanadium$chunkStage.tickSpawningChunk(chunk, categories, state);
             return;
         }
+
         original.call(chunk, categories, state);
     }
 
-    @Redirect(method = "tickSpawningChunk", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/level/NaturalSpawner;spawnForChunk(Lnet/minecraft/server/level/ServerLevel;Lnet/minecraft/world/level/chunk/LevelChunk;Lnet/minecraft/world/level/NaturalSpawner$SpawnState;Ljava/util/List;)V"))
-    private void dispatchSpawning(ServerLevel level, LevelChunk chunk, NaturalSpawner.SpawnState info,
+    @Redirect(method = "tickSpawningChunk", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/world/level/NaturalSpawner;spawnForChunk(Lnet/minecraft/server/level/ServerLevel;"
+                    + "Lnet/minecraft/world/level/chunk/LevelChunk;"
+                    + "Lnet/minecraft/world/level/NaturalSpawner$SpawnState;Ljava/util/List;)V"))
+    private void vanadium$spawn(ServerLevel level, LevelChunk chunk, NaturalSpawner.SpawnState info,
                                   List<MobCategory> categories) {
-        vanadium$chunkStage.spawn(chunk, info, categories);
+        this.vanadium$chunkStage.spawn(chunk, info, categories);
     }
 
     /**
@@ -116,12 +130,15 @@ public abstract class ServerChunkCacheMixin implements ChunkTickAccess {
 
     @WrapOperation(method = "tickChunks(Lnet/minecraft/util/profiling/ProfilerFiller;)V", at = @At(value = "INVOKE",
             target = "Lnet/minecraft/server/level/ChunkMap;forEachBlockTickingChunk(Ljava/util/function/Consumer;)V"))
-    private void tickChunksInWave(ChunkMap map, Consumer<LevelChunk> consumer, Operation<Void> original) {
-        vanadium$chunkStage.tickChunks(map, consumer, original);
+    private void vanadium$tickChunks(ChunkMap map, Consumer<LevelChunk> consumer, Operation<Void> original) {
+        this.vanadium$chunkStage.tickChunks(map, consumer, original);
     }
 
-    @Redirect(method = {"getChunk(IILnet/minecraft/world/level/chunk/status/ChunkStatus;Z)Lnet/minecraft/world/level/chunk/ChunkAccess;", "getChunkNow"}, at = @At(value = "FIELD", target = "Lnet/minecraft/server/level/ServerChunkCache;mainThread:Ljava/lang/Thread;", opcode = Opcodes.GETFIELD))
-    private Thread overwriteServerThread(ServerChunkCache mgr) {
+    @Redirect(method = {"getChunk(IILnet/minecraft/world/level/chunk/status/ChunkStatus;Z)"
+            + "Lnet/minecraft/world/level/chunk/ChunkAccess;", "getChunkNow"}, at = @At(value = "FIELD",
+            target = "Lnet/minecraft/server/level/ServerChunkCache;mainThread:Ljava/lang/Thread;",
+            opcode = Opcodes.GETFIELD))
+    private Thread vanadium$answerAnyThread(ServerChunkCache mgr) {
         return Thread.currentThread();
     }
 
@@ -139,7 +156,8 @@ public abstract class ServerChunkCacheMixin implements ChunkTickAccess {
 
     @Inject(method = "clearCache", at = @At("HEAD"), cancellable = true)
     private void vanadium$skipFourEntryCacheClear(CallbackInfo ci) {
-        if (vanadium$chunkStage != null) ci.cancel();
+        if (this.vanadium$chunkStage != null) {
+            ci.cancel();
+        }
     }
-
 }

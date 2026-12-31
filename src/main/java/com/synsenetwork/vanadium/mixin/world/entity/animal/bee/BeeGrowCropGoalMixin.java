@@ -17,7 +17,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 public abstract class BeeGrowCropGoalMixin {
     /** Cave vines have grown by now. */
     @WrapOperation(method = "tick", at = @At(value = "INVOKE",
-            target = "Lnet/minecraft/world/level/Level;setBlockAndUpdate(Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;)Z"))
+            target = "Lnet/minecraft/world/level/Level;setBlockAndUpdate("
+                    + "Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;)Z"))
     private boolean vanadium$growWhatIsThere(Level level, BlockPos pos, BlockState grown, Operation<Boolean> original,
             @Local(ordinal = 0) BlockState found, @Cancellable CallbackInfo ci) {
         boolean scoped = Interactions.active && Interactions.enterShared(Interactions.Write.BLOCK);
@@ -29,7 +30,9 @@ public abstract class BeeGrowCropGoalMixin {
             }
             return original.call(level, pos, grown);
         } finally {
-            if (scoped) Interactions.exit();
+            if (scoped) {
+                Interactions.exit();
+            }
         }
     }
 }

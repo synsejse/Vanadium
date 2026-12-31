@@ -3,9 +3,6 @@ package com.synsenetwork.vanadium.mixin.server.network.config;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.synsenetwork.vanadium.io.AsyncPlayerIo;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.function.Consumer;
 import net.minecraft.network.Connection;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.server.MinecraftServer;
@@ -17,6 +14,10 @@ import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
+
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
 
 /**
  * Preloads player `.dat`, `stats/*.json` and `advancements/*.json` off the server thread during the
@@ -54,6 +55,7 @@ public abstract class PrepareSpawnTaskMixin {
             original.call(sender);
             return;
         }
+
         this.vanadium$pendingSender = sender;
         AtomicBoolean cancelled = new AtomicBoolean(false);
         this.vanadium$preloadCancelled = cancelled;
@@ -64,7 +66,10 @@ public abstract class PrepareSpawnTaskMixin {
     private boolean vanadium$tickAsyncPreload(Operation<Boolean> original) {
         CompletableFuture<Void> future = this.vanadium$preloadFuture;
         if (future != null) {
-            if (!future.isDone()) return false;
+            if (!future.isDone()) {
+                return false;
+            }
+
             this.vanadium$preloadFuture = null;
             this.vanadium$preloadCancelled = null;
             Consumer<Packet<?>> sender = this.vanadium$pendingSender;
@@ -94,8 +99,12 @@ public abstract class PrepareSpawnTaskMixin {
         this.vanadium$preloadCancelled = null;
         this.vanadium$pendingSender = null;
         this.vanadium$preloaded = false;
-        if (cancelled != null) cancelled.set(true);
-        if (future != null) future.cancel(false);
+        if (cancelled != null) {
+            cancelled.set(true);
+        }
+        if (future != null) {
+            future.cancel(false);
+        }
         AsyncPlayerIo.evictPreloaded(this.server, this.nameAndId.id());
         original.call();
     }

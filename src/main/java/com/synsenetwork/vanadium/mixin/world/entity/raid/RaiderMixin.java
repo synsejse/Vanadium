@@ -10,12 +10,14 @@ import org.spongepowered.asm.mixin.Mixin;
 
 /** Raiders also take the banner from their banner goal, outside the pickup step that {@code MobMixin} covers. */
 @Mixin(Raider.class)
-public class RaiderMixin {
+public abstract class RaiderMixin {
     @WrapMethod(method = "pickUpItem")
     private void vanadium$takeBannerOnce(ServerLevel level, ItemEntity item, Operation<Void> original) {
         if (Interactions.active && Interactions.enterPair(item, Interactions.Write.PAIR)) {
             try {
-                if (((Raider) (Object) this).isAlive() && !item.isRemoved() && !item.getItem().isEmpty()) original.call(level, item);
+                if (((Raider) (Object) this).isAlive() && !item.isRemoved() && !item.getItem().isEmpty()) {
+                    original.call(level, item);
+                }
             } finally {
                 Interactions.exitPair();
             }

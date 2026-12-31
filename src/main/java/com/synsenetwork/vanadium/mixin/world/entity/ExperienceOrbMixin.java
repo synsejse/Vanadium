@@ -33,7 +33,9 @@ public abstract class ExperienceOrbMixin {
     private void vanadium$merge(ExperienceOrb other, Operation<Void> original) {
         if (Interactions.active && Interactions.enterPair(other, Interactions.Write.PAIR)) {
             try {
-                if (!other.isRemoved() && !((ExperienceOrb) (Object) this).isRemoved()) original.call(other);
+                if (!other.isRemoved() && !((ExperienceOrb) (Object) this).isRemoved()) {
+                    original.call(other);
+                }
             } finally {
                 Interactions.exitPair();
             }
@@ -47,7 +49,9 @@ public abstract class ExperienceOrbMixin {
         ExperienceOrb self = (ExperienceOrb) (Object) this;
         if (Interactions.active && Interactions.enterPair(self, Interactions.Write.PAIR)) {
             try {
-                if (!self.isRemoved() && player.isAlive()) original.call(player);
+                if (!self.isRemoved() && player.isAlive()) {
+                    original.call(player);
+                }
             } finally {
                 Interactions.exitPair();
             }
@@ -56,22 +60,32 @@ public abstract class ExperienceOrbMixin {
         }
     }
 
-    /** Vanilla's method, but it asks again once the orb it found is its own: that one may just be picked up, or merge. */
+    /**
+     * Vanilla's method, but it asks again once the orb it found is its own: that one may just be picked up, or merge.
+     */
     @WrapMethod(method = "tryMergeToExisting")
     private static boolean vanadium$growOnce(ServerLevel level, Vec3 pos, int value, Operation<Boolean> original) {
-        if (!Interactions.active) return original.call(level, pos, value);
+        if (!Interactions.active) {
+            return original.call(level, pos, value);
+        }
+
         int id = level.getRandom().nextInt(40);
-        for (ExperienceOrb orb : level.getEntities(EntityTypeTest.forClass(ExperienceOrb.class), AABB.ofSize(pos, 1, 1, 1),
-                found -> canMerge(found, id, value))) {
+        for (ExperienceOrb orb : level.getEntities(EntityTypeTest.forClass(ExperienceOrb.class),
+                AABB.ofSize(pos, 1, 1, 1), found -> canMerge(found, id, value))) {
             boolean scoped = Interactions.enter(orb, Interactions.Write.OTHER);
             try {
-                if (!canMerge(orb, id, value)) continue;
+                if (!canMerge(orb, id, value)) {
+                    continue;
+                }
+
                 ExperienceOrbMixin grown = (ExperienceOrbMixin) (Object) orb;
                 grown.count++;
                 grown.age = 0;
                 return true;
             } finally {
-                if (scoped) Interactions.exit();
+                if (scoped) {
+                    Interactions.exit();
+                }
             }
         }
         return false;

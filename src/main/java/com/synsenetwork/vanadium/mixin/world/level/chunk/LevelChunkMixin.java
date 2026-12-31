@@ -19,6 +19,10 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.ModifyVariable;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
+/**
+ * Publishes loaded and ticking chunks to {@link ParallelChunkCache}, and keeps listener registries usable from several
+ * threads.
+ */
 @Mixin(value = LevelChunk.class, priority = 1100) // After Lithium: targets its merged listener-map setter.
 public abstract class LevelChunkMixin {
     @Shadow
@@ -32,21 +36,25 @@ public abstract class LevelChunkMixin {
     Level level;
 
     @WrapMethod(method = "getListenerRegistry")
-    private synchronized GameEventListenerRegistry getGameEventDispatcher(int ySectionCoord, Operation<GameEventListenerRegistry> original) {
+    private synchronized GameEventListenerRegistry vanadium$getListenerRegistry(int ySectionCoord,
+            Operation<GameEventListenerRegistry> original) {
         GameEventListenerRegistry dispatcher = original.call(ySectionCoord);
         if (dispatcher == null && this.level instanceof ServerLevel serverWorld) {
-            return new EuclideanGameEventListenerRegistry(serverWorld, ySectionCoord, this::removeGameEventListenerRegistry);
+            return new EuclideanGameEventListenerRegistry(serverWorld, ySectionCoord,
+                    this::removeGameEventListenerRegistry);
         }
         return dispatcher;
     }
 
     /**
-     * A section keeps its registry when the last listener leaves. Another allay may have got it by then, to register there, and
-     * would hear nothing any more.
+     * A section keeps its registry when the last listener leaves. Another allay may have got it by then, to register
+     * there, and would hear nothing any more.
      */
     @WrapMethod(method = "removeGameEventListenerRegistry")
     private void vanadium$keepListenerRegistry(int ySectionCoord, Operation<Void> original) {
-        if (!Vanadium.config.enabled) original.call(ySectionCoord);
+        if (!Vanadium.config.enabled) {
+            original.call(ySectionCoord);
+        }
     }
 
     /**
@@ -56,8 +64,12 @@ public abstract class LevelChunkMixin {
      * vanilla reads the map only under the monitor.
      */
     @ModifyVariable(method = "setGameEventListenerRegistrySections", at = @At("HEAD"), argsOnly = true, require = 0)
-    private Int2ObjectMap<GameEventListenerRegistry> concurrentListenerSections(Int2ObjectMap<GameEventListenerRegistry> sections) {
-        if (sections == null || sections instanceof ConcurrentIntObjectMap) return sections;
+    private Int2ObjectMap<GameEventListenerRegistry> vanadium$concurrentListenerSections(
+            Int2ObjectMap<GameEventListenerRegistry> sections) {
+        if (sections == null || sections instanceof ConcurrentIntObjectMap) {
+            return sections;
+        }
+
         ConcurrentIntObjectMap<GameEventListenerRegistry> concurrent = new ConcurrentIntObjectMap<>();
         concurrent.putAll(sections);
         return concurrent;
@@ -65,7 +77,7 @@ public abstract class LevelChunkMixin {
 
     /** Publishes full chunks to the lock-free lookup used by worker threads. */
     @Inject(method = "setLoaded", at = @At("TAIL"))
-    private void publishLoaded(boolean loaded, CallbackInfo ci) {
+    private void vanadium$publishLoaded(boolean loaded, CallbackInfo ci) {
         if (this.level instanceof ServerLevel serverLevel
                 && serverLevel.getChunkSource() instanceof ParallelChunkCache cache) {
             cache.onChunkLoaded((LevelChunk) (Object) this, loaded);
@@ -78,7 +90,7 @@ public abstract class LevelChunkMixin {
      * map instead of C2ME's {@code getTickingChunk()} future wrapper. Absent without C2ME's chunk system.
      */
     @Inject(method = "c2me$setBlockTicking", at = @At("TAIL"), require = 0)
-    private void publishBlockTicking(boolean ticking, CallbackInfo ci) {
+    private void vanadium$publishBlockTicking(boolean ticking, CallbackInfo ci) {
         if (this.level instanceof ServerLevel serverLevel
                 && serverLevel.getChunkSource() instanceof ParallelChunkCache cache) {
             cache.onChunkBlockTicking((LevelChunk) (Object) this, ticking);

@@ -8,12 +8,15 @@ import net.minecraft.world.entity.ai.goal.Goal;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 
+/** One block of grass feeds one sheep. */
 @Mixin(EatBlockGoal.class)
 public abstract class EatBlockGoalMixin extends Goal {
     @Shadow
     private int eatAnimationTick;
 
-    /** One block of grass feeds one sheep: the tick in which it bites looks at the block, eats it and grows its wool. */
+    /**
+     * One block of grass feeds one sheep: the tick in which it bites looks at the block, eats it and grows its wool.
+     */
     @WrapMethod(method = "tick")
     private void vanadium$biteOneAtATime(Operation<Void> original) {
         boolean bites = this.eatAnimationTick - 1 == this.adjustedTickDelay(4);
@@ -21,7 +24,9 @@ public abstract class EatBlockGoalMixin extends Goal {
         try {
             original.call();
         } finally {
-            if (scoped) Interactions.exit();
+            if (scoped) {
+                Interactions.exit();
+            }
         }
     }
 }

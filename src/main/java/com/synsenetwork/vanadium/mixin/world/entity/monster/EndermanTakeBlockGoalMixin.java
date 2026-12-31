@@ -27,10 +27,15 @@ public abstract class EndermanTakeBlockGoalMixin {
     @Final
     private Enderman enderman;
 
-    @WrapOperation(method = "tick", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/level/Level;removeBlock(Lnet/minecraft/core/BlockPos;Z)Z"))
-    private boolean vanadium$takeBlockOnce(Level level, BlockPos pos, boolean movedByPiston, Operation<Boolean> original,
-            @Local BlockState seen, @Cancellable CallbackInfo ci) {
-        if (!Interactions.active || !Interactions.enterShared(Interactions.Write.BLOCK)) return original.call(level, pos, movedByPiston);
+    @WrapOperation(method = "tick", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/world/level/Level;removeBlock(Lnet/minecraft/core/BlockPos;Z)Z"))
+    private boolean vanadium$takeBlockOnce(Level level, BlockPos pos, boolean movedByPiston,
+                                           Operation<Boolean> original, @Local BlockState seen,
+                                           @Cancellable CallbackInfo ci) {
+        if (!Interactions.active || !Interactions.enterShared(Interactions.Write.BLOCK)) {
+            return original.call(level, pos, movedByPiston);
+        }
+
         boolean taken;
         try {
             taken = level.getBlockState(pos) == seen && original.call(level, pos, movedByPiston);
@@ -41,7 +46,9 @@ public abstract class EndermanTakeBlockGoalMixin {
             Block.popResource(level, pos, new ItemStack(seen.getBlock()));
             taken = false;
         }
-        if (!taken) ci.cancel();
+        if (!taken) {
+            ci.cancel();
+        }
         return taken;
     }
 }

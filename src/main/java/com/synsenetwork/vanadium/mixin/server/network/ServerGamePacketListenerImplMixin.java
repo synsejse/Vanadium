@@ -24,13 +24,14 @@ import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 
 /**
- * A player's tick belongs to its entity's task in the entity wave ({@code ServerLevelMixin} calls it there). The server's
- * connection list, from which vanilla ticks every player in turn once all levels are done, then finds it done. It still
- * ticks the players that no wave has: those who are dead and removed from their level, or in a level that does not tick in
- * parallel. A player whose chunks are still loading does not tick at all ({@link HeldInput}).
+ * A player's tick belongs to its entity's task in the entity wave ({@code ServerLevelMixin} calls it there). The
+ * server's connection list, from which vanilla ticks every player in turn once all levels are done, then finds it done.
+ * It still ticks the players that no wave has: those who are dead and removed from their level, or in a level that does
+ * not tick in parallel. A player whose chunks are still loading does not tick at all ({@link HeldInput}).
  */
 @Mixin(ServerGamePacketListenerImpl.class)
-public abstract class ServerGamePacketListenerImplMixin extends ServerCommonPacketListenerImpl implements PlayerConnectionAccess {
+public abstract class ServerGamePacketListenerImplMixin extends ServerCommonPacketListenerImpl
+        implements PlayerConnectionAccess {
     /** The last tick in which the connection list came to this player. A mod's fake players are not on it. */
     @Unique
     private int vanadium$listed = -1;
@@ -74,7 +75,8 @@ public abstract class ServerGamePacketListenerImplMixin extends ServerCommonPack
     @Shadow
     private double vehicleFirstGoodZ;
 
-    private ServerGamePacketListenerImplMixin(MinecraftServer server, Connection connection, CommonListenerCookie cookie) {
+    private ServerGamePacketListenerImplMixin(MinecraftServer server, Connection connection,
+                                              CommonListenerCookie cookie) {
         super(server, connection, cookie);
     }
 
@@ -95,7 +97,10 @@ public abstract class ServerGamePacketListenerImplMixin extends ServerCommonPack
     public void vanadium$startMoving() {
         this.resetPosition();
         this.knownMovePacketCount = this.receivedMovePacketCount;
-        if (this.lastVehicle == null) return;
+        if (this.lastVehicle == null) {
+            return;
+        }
+
         this.vehicleFirstGoodX = this.lastVehicle.getX();
         this.vehicleFirstGoodY = this.lastVehicle.getY();
         this.vehicleFirstGoodZ = this.lastVehicle.getZ();
@@ -103,10 +108,11 @@ public abstract class ServerGamePacketListenerImplMixin extends ServerCommonPack
 
     @Override
     public void vanadium$tickInWave() {
-        if (this.vanadium$ticked || this.vanadium$listed != this.server.getTickCount() - 1 || !this.connection.isConnected()
-                || HeldInput.lacksChunks(this.player)) {
+        if (this.vanadium$ticked || this.vanadium$listed != this.server.getTickCount() - 1
+                || !this.connection.isConnected() || HeldInput.lacksChunks(this.player)) {
             return;
         }
+
         try {
             this.vanadium$kicked = this.tickPlayer();
         } catch (RuntimeException e) {
@@ -116,7 +122,8 @@ public abstract class ServerGamePacketListenerImplMixin extends ServerCommonPack
     }
 
     /** An attempt of its own: what follows takes the player back to where their client has moved them. */
-    @WrapOperation(method = "tickPlayer", at = @At(value = "INVOKE", target = "Lnet/minecraft/server/level/ServerPlayer;doTick()V"))
+    @WrapOperation(method = "tickPlayer", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/server/level/ServerPlayer;doTick()V"))
     private void vanadium$tickWithoutWaiting(ServerPlayer player, Operation<Void> original) {
         if (Vanadium.config.enabled) {
             Attempt.tick(original::call, player);
@@ -130,10 +137,16 @@ public abstract class ServerGamePacketListenerImplMixin extends ServerCommonPack
     private boolean vanadium$tickOnce(ServerGamePacketListenerImpl self, Operation<Boolean> original) {
         this.vanadium$listed = this.server.getTickCount();
         this.vanadium$heldInput.tick();
-        if (!this.vanadium$ticked) return !HeldInput.lacksChunks(this.player) && original.call(self);
+        if (!this.vanadium$ticked) {
+            return !HeldInput.lacksChunks(this.player) && original.call(self);
+        }
+
         this.vanadium$ticked = false;
         RuntimeException failure = this.vanadium$failure;
-        if (failure == null) return this.vanadium$kicked;
+        if (failure == null) {
+            return this.vanadium$kicked;
+        }
+
         this.vanadium$failure = null;
         throw failure;
     }
@@ -148,11 +161,17 @@ public abstract class ServerGamePacketListenerImplMixin extends ServerCommonPack
             original.call(packet);
             return;
         }
-        if (this.vanadium$respawning) return;
+        if (this.vanadium$respawning) {
+            return;
+        }
+
         this.vanadium$respawning = true;
-        Arrivals.search(this.server, () -> dead.findRespawnPositionAndUseSpawnBlock(false, TeleportTransition.DO_NOTHING), place -> {
+        Arrivals.search(this.server,
+                () -> dead.findRespawnPositionAndUseSpawnBlock(false, TeleportTransition.DO_NOTHING), place -> {
             this.vanadium$respawning = false;
-            if (this.player == dead && this.connection.isConnected()) original.call(packet);
+            if (this.player == dead && this.connection.isConnected()) {
+                original.call(packet);
+            }
         }, failure -> {
             this.vanadium$respawning = false;
             this.onPacketError(packet, failure);

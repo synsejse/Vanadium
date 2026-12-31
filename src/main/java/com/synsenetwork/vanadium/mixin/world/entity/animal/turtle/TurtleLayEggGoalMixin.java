@@ -15,7 +15,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(targets = "net.minecraft.world.entity.animal.turtle.Turtle$TurtleLayEggGoal")
 public abstract class TurtleLayEggGoalMixin {
     @WrapOperation(method = "tick", at = @At(value = "INVOKE",
-            target = "Lnet/minecraft/world/level/Level;setBlockAndUpdate(Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;)Z"))
+            target = "Lnet/minecraft/world/level/Level;setBlockAndUpdate("
+                    + "Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;)Z"))
     private boolean vanadium$layInFreeSpot(Level level, BlockPos pos, BlockState eggs, Operation<Boolean> original,
             @Cancellable CallbackInfo ci) {
         boolean scoped = Interactions.active && Interactions.enterShared(Interactions.Write.BLOCK);
@@ -26,7 +27,9 @@ public abstract class TurtleLayEggGoalMixin {
             }
             return original.call(level, pos, eggs);
         } finally {
-            if (scoped) Interactions.exit();
+            if (scoped) {
+                Interactions.exit();
+            }
         }
     }
 }

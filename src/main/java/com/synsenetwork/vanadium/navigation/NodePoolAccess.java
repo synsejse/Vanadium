@@ -1,6 +1,6 @@
 package com.synsenetwork.vanadium.navigation;
 
-import org.jetbrains.annotations.Nullable;
+import org.jspecify.annotations.Nullable;
 
 /** Controls per-search pooled node allocation on a {@link net.minecraft.world.level.pathfinder.NodeEvaluator}. */
 public interface NodePoolAccess {

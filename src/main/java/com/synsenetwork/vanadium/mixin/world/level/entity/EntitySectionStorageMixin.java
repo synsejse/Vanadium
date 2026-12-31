@@ -6,9 +6,6 @@ import com.synsenetwork.vanadium.entity.CrowdSlotAccess;
 import com.synsenetwork.vanadium.entity.EntitySectionIndex;
 import it.unimi.dsi.fastutil.longs.Long2ObjectFunction;
 import it.unimi.dsi.fastutil.longs.LongSet;
-import java.util.Arrays;
-import java.util.stream.LongStream;
-import java.util.stream.Stream;
 import net.caffeinemc.mods.lithium.common.world.ChunkAwareEntityIterable;
 import net.minecraft.core.SectionPos;
 import net.minecraft.util.AbortableIterationConsumer;
@@ -26,6 +23,10 @@ import org.spongepowered.asm.mixin.Overwrite;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 
+import java.util.Arrays;
+import java.util.stream.LongStream;
+import java.util.stream.Stream;
+
 /**
  * Every section access goes through a lock-free {@link EntitySectionIndex}; vanilla's hash map and AVL
  * tree stay empty. Entity queries run on every worker for every moving mob, so lookups must neither
@@ -41,9 +42,15 @@ import org.spongepowered.asm.mixin.Unique;
  * queries; the server's entity manager refreshes it after each level tick.
  */
 @Mixin(EntitySectionStorage.class)
-public abstract class EntitySectionStorageMixin<T extends EntityAccess> implements ChunkAwareEntityIterable<T>, CrowdGridsAccess {
-    @Shadow @Final private Class<T> entityClass;
-    @Shadow @Final private Long2ObjectFunction<Visibility> intialSectionVisibility;
+public abstract class EntitySectionStorageMixin<T extends EntityAccess>
+        implements ChunkAwareEntityIterable<T>, CrowdGridsAccess {
+    @Shadow
+    @Final
+    private Class<T> entityClass;
+
+    @Shadow
+    @Final
+    private Long2ObjectFunction<Visibility> intialSectionVisibility;
 
     @Unique
     private final EntitySectionIndex<T> vanadium$index = new EntitySectionIndex<>();
@@ -53,12 +60,12 @@ public abstract class EntitySectionStorageMixin<T extends EntityAccess> implemen
 
     @Override
     public CrowdGrids<?> vanadium$crowds() {
-        return vanadium$crowds;
+        return this.vanadium$crowds;
     }
 
     @Override
     public void vanadium$refreshCrowds(boolean enabled) {
-        vanadium$crowds.refresh(enabled, vanadium$index::get);
+        this.vanadium$crowds.refresh(enabled, this.vanadium$index::get);
     }
 
     /**
@@ -67,7 +74,7 @@ public abstract class EntitySectionStorageMixin<T extends EntityAccess> implemen
      */
     @Overwrite
     public void forEachAccessibleNonEmptySection(AABB bb, AbortableIterationConsumer<EntitySection<T>> output) {
-        vanadium$index.forEachAccessibleNonEmpty(bb, output);
+        this.vanadium$index.forEachAccessibleNonEmpty(bb, output);
     }
 
     /**
@@ -76,7 +83,7 @@ public abstract class EntitySectionStorageMixin<T extends EntityAccess> implemen
      */
     @Overwrite
     public void getEntities(AABB bb, AbortableIterationConsumer<T> output) {
-        vanadium$index.getEntities(bb, null, output);
+        this.vanadium$index.getEntities(bb, null, output);
     }
 
     /**
@@ -85,7 +92,7 @@ public abstract class EntitySectionStorageMixin<T extends EntityAccess> implemen
      */
     @Overwrite
     public <U extends T> void getEntities(EntityTypeTest<T, U> type, AABB bb, AbortableIterationConsumer<U> consumer) {
-        vanadium$index.getEntities(bb, type, consumer);
+        this.vanadium$index.getEntities(bb, type, consumer);
     }
 
     /**
@@ -94,7 +101,7 @@ public abstract class EntitySectionStorageMixin<T extends EntityAccess> implemen
      */
     @Overwrite
     public LongStream getExistingSectionPositionsInChunk(long chunkKey) {
-        return Arrays.stream(vanadium$index.sectionKeysInChunk(chunkKey));
+        return Arrays.stream(this.vanadium$index.sectionKeysInChunk(chunkKey));
     }
 
     /**
@@ -103,7 +110,7 @@ public abstract class EntitySectionStorageMixin<T extends EntityAccess> implemen
      */
     @Overwrite
     public Stream<EntitySection<T>> getExistingSectionsInChunk(long chunkKey) {
-        return Arrays.stream(vanadium$index.sectionsInChunk(chunkKey));
+        return Arrays.stream(this.vanadium$index.sectionsInChunk(chunkKey));
     }
 
     /**
@@ -113,8 +120,8 @@ public abstract class EntitySectionStorageMixin<T extends EntityAccess> implemen
     @Overwrite
     public EntitySection<T> getOrCreateSection(long key) {
         // Looked up here first so that a hit does not allocate the bound createSection reference.
-        EntitySection<T> section = vanadium$index.get(key);
-        return section != null ? section : vanadium$index.getOrCreate(key, this::createSection);
+        EntitySection<T> section = this.vanadium$index.get(key);
+        return section != null ? section : this.vanadium$index.getOrCreate(key, this::createSection);
     }
 
     /**
@@ -123,7 +130,7 @@ public abstract class EntitySectionStorageMixin<T extends EntityAccess> implemen
      */
     @Overwrite
     public @Nullable EntitySection<T> getSection(long key) {
-        return vanadium$index.get(key);
+        return this.vanadium$index.get(key);
     }
 
     /**
@@ -134,10 +141,10 @@ public abstract class EntitySectionStorageMixin<T extends EntityAccess> implemen
     @Overwrite
     private EntitySection<T> createSection(long sectionKey) {
         long chunk = ChunkPos.pack(SectionPos.x(sectionKey), SectionPos.z(sectionKey));
-        EntitySection<T> section = new EntitySection<>(entityClass, intialSectionVisibility.get(chunk));
+        EntitySection<T> section = new EntitySection<>(this.entityClass, this.intialSectionVisibility.get(chunk));
         @SuppressWarnings("unchecked")
         CrowdSlotAccess<T> slot = (CrowdSlotAccess<T>) section;
-        slot.vanadium$setCrowdSlot(vanadium$crowds.slot(section, sectionKey));
+        slot.vanadium$setCrowdSlot(this.vanadium$crowds.slot(section, sectionKey));
         return section;
     }
 
@@ -147,7 +154,7 @@ public abstract class EntitySectionStorageMixin<T extends EntityAccess> implemen
      */
     @Overwrite
     public LongSet getAllChunksWithExistingSections() {
-        return vanadium$index.chunksWithSections();
+        return this.vanadium$index.chunksWithSections();
     }
 
     /**
@@ -156,7 +163,7 @@ public abstract class EntitySectionStorageMixin<T extends EntityAccess> implemen
      */
     @Overwrite
     public void remove(long sectionKey) {
-        vanadium$index.remove(sectionKey);
+        this.vanadium$index.remove(sectionKey);
     }
 
     /**
@@ -165,12 +172,12 @@ public abstract class EntitySectionStorageMixin<T extends EntityAccess> implemen
      */
     @Overwrite
     public int count() {
-        return vanadium$index.size();
+        return this.vanadium$index.size();
     }
 
     /** Lithium's spawn counting: entities of accessible non-empty sections, grouped by chunk column. */
     @Override
     public Iterable<T> lithium$IterateEntitiesInTrackedSections() {
-        return vanadium$index.accessibleEntities();
+        return this.vanadium$index.accessibleEntities();
     }
 }

@@ -33,16 +33,23 @@ import org.spongepowered.asm.mixin.Unique;
  */
 @Mixin(Entity.class)
 public abstract class EntitySuffocationMixin {
-    @Shadow public boolean noPhysics;
-    @Shadow private EntityDimensions dimensions;
+    @Shadow
+    public boolean noPhysics;
 
-    @Shadow public abstract Level level();
+    @Shadow
+    private EntityDimensions dimensions;
 
-    @Shadow public abstract double getX();
+    @Shadow
+    public abstract Level level();
 
-    @Shadow public abstract double getEyeY();
+    @Shadow
+    public abstract double getX();
 
-    @Shadow public abstract double getZ();
+    @Shadow
+    public abstract double getEyeY();
+
+    @Shadow
+    public abstract double getZ();
 
     @WrapMethod(method = "isInWall")
     private boolean vanadium$isInWall(Operation<Boolean> original) {
@@ -91,9 +98,15 @@ public abstract class EntitySuffocationMixin {
                 for (int bx = fromX; bx <= toX; bx++) {
                     pos.set(bx, by, bz);
                     BlockState state = level.getBlockState(pos);
-                    if (state.isAir() || !state.isSuffocating(level, pos)) continue;
-                    if (eye == null) eye = Shapes.create(new AABB(minX, minY, minZ, maxX, maxY, maxZ));
-                    if (Shapes.joinIsNotEmpty(state.getCollisionShape(level, pos).move(pos), eye, BooleanOp.AND)) return true;
+                    if (state.isAir() || !state.isSuffocating(level, pos)) {
+                        continue;
+                    }
+                    if (eye == null) {
+                        eye = Shapes.create(new AABB(minX, minY, minZ, maxX, maxY, maxZ));
+                    }
+                    if (Shapes.joinIsNotEmpty(state.getCollisionShape(level, pos).move(pos), eye, BooleanOp.AND)) {
+                        return true;
+                    }
                 }
             }
         }

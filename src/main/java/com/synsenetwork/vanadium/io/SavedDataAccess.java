@@ -6,6 +6,8 @@ import org.jspecify.annotations.Nullable;
 
 /** Implemented by {@code SavedDataStorage}. */
 public interface SavedDataAccess {
-    /** Null when there is no such data, and while its file is being read in the background, which the first call starts. */
+    /**
+     * Null when there is no such data, and while its file is being read in the background, which the first call starts.
+     */
     <T extends SavedData> @Nullable T vanadium$getOrRead(SavedDataType<T> type);
 }

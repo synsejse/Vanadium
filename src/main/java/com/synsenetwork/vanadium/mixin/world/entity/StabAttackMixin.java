@@ -13,13 +13,15 @@ import org.spongepowered.asm.mixin.Mixin;
 @Mixin({LivingEntity.class, Player.class})
 public abstract class StabAttackMixin {
     @WrapMethod(method = "stabAttack")
-    private boolean vanadium$ownTarget(EquipmentSlot slot, Entity target, float damage, boolean dealsDamage, boolean dealsKnockback,
-            boolean dismounts, Operation<Boolean> original) {
+    private boolean vanadium$ownTarget(EquipmentSlot slot, Entity target, float damage, boolean dealsDamage,
+                                       boolean dealsKnockback, boolean dismounts, Operation<Boolean> original) {
         boolean scoped = Interactions.active && Interactions.enterPair(target, Interactions.Write.HURT);
         try {
             return original.call(slot, target, damage, dealsDamage, dealsKnockback, dismounts);
         } finally {
-            if (scoped) Interactions.exitPair();
+            if (scoped) {
+                Interactions.exitPair();
+            }
         }
     }
 }
