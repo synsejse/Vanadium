@@ -87,7 +87,6 @@ public abstract class EntityInsideBlocksMixin {
 
         InsideBlockFastPath.checkInsideBlocks(
                 (Entity) (Object) this,
-                level,
                 movements,
                 collector,
                 this.visitedBlocks,

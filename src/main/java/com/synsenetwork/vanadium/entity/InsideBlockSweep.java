@@ -1,9 +1,12 @@
 package com.synsenetwork.vanadium.entity;
 
-import it.unimi.dsi.fastutil.HashCommon;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongSet;
+import net.minecraft.CrashReport;
+import net.minecraft.CrashReportCategory;
+import net.minecraft.ReportedException;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.InsideBlockEffectApplier;
@@ -12,51 +15,60 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.LevelChunkSection;
 import net.minecraft.world.level.material.FluidState;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
 import org.jspecify.annotations.Nullable;
 
-import java.util.Arrays;
+import java.util.List;
 
 /**
- * The part of {@link InsideBlockFastPath} for a movement into other blocks: exactly
- * {@code BlockGetter.forEachBlockIntersectedBetween} and its {@code addCollisionsAlongTravel}, which visit the blocks
- * at the start, those that the box enters on its way and those at the end, each once.
+ * Which blocks an entity's movements touch, and what those do to it: exactly {@code Entity.checkInsideBlocks} with
+ * {@code BlockGetter.forEachBlockIntersectedBetween} and its {@code addCollisionsAlongTravel}. A movement consists of
+ * straight pieces, one per axis if the entity collided. Each visits the blocks at its start, those that the box enters
+ * on its way and those at its end, each once.
  *
- * <p>Each thread keeps one, so that a movement allocates nothing: {@link #borrow} it, {@link #begin}, set the movement
- * and the box, {@link #run}, {@link #release}. Its fields are the thread's alone.
+ * <p>It reads chunk sections directly, so that air costs neither a {@code BlockPos} nor {@code Level.getBlockState},
+ * and looks the section up again after a block has done something.
+ *
+ * <p>Each thread keeps one, so that a movement allocates nothing or little: {@link #borrow} it, {@link #begin},
+ * {@link #check} each movement, {@link #release}. Its fields are the thread's alone.
  */
 final class InsideBlockSweep {
-    private static final int VISITED_CAPACITY = 256;
-    private static final int VISITED_MASK = VISITED_CAPACITY - 1;
+    /** {@code Entity.checkInsideBlocks} shrinks the box by this float, {@code addCollisionsAlongTravel} a block. */
+    private static final double DEFLATION = 1.0E-5F;
 
-    /** With more positions than this they move to {@link #overflow}. */
-    private static final int VISITED_MAX_LOAD = 160;
+    /** {@code BlockGetter.forEachBlockIntersectedBetween} takes a shorter movement for none. */
+    private static final double STILL_SQR = Mth.square(1.0E-5F);
+
+    /** {@code Entity.checkInsideBlocks} takes a longer movement for one that left the block. */
+    private static final double FAR_SQR = Mth.square(0.9999900000002526);
+
+    /** What {@code Entity.checkInsideBlocks} allows for one movement. */
+    private static final int MAX_STEPS = 16;
+
+    /** So many visited blocks have room for good; what more of them take is given back. */
+    private static final int VISITED_CAPACITY = 96;
 
     private static final ThreadLocal<InsideBlockSweep> LOCAL = ThreadLocal.withInitial(InsideBlockSweep::new);
 
-    /** Keeps the counters below off the cache line of whatever lies before this, which may be another thread's. */
+    /** Keeps the fields below off the cache line of whatever lies before this, which may be another thread's. */
     @SuppressWarnings("unused")
     private long pad0, pad1, pad2, pad3, pad4, pad5, pad6, pad7;
 
     private boolean inUse;
 
-    /**
-     * A hash table of the positions visited in this movement, by open addressing. A slot is taken if it has the
-     * current generation, so that the next movement only has to count up.
-     */
-    final int[] visitedGenerations = new int[VISITED_CAPACITY];
-    private final long[] visitedPositions = new long[VISITED_CAPACITY];
-    int generation = 1;
-    private int visitedCount;
-    private @Nullable LongOpenHashSet overflow;
-
-    /** What is being checked; null between movements, so that a thread holds on to no level. */
+    /** Whose movements these are, and where; null between two checks, so that a thread holds on to no level. */
     private @Nullable Entity entity;
     private @Nullable Level level;
+
+    /** The entity's, as is the next: the packed blocks that have acted on it. Each does so once in a check. */
     private InsideBlockEffectApplier.@Nullable StepBasedCollector collector;
-    private @Nullable LongSet visitedBlocks;
-    private int maxSteps;
+    private @Nullable LongSet touched;
+
+    /** Whether the entity's class leaves {@code makeBoundingBox(Vec3)} as {@code Entity} has it. */
+    private boolean defaultBox;
 
     /** The level's. The blocks of a debug level are in no section. */
     private boolean hasSections;
@@ -64,7 +76,7 @@ final class InsideBlockSweep {
     private int topY;
     private int bottomSectionY;
 
-    /** The movement, and its ends as vectors as soon as something asks for them. */
+    /** The piece of a movement, and its ends as vectors as soon as something asks for them. */
     private double fromX;
     private double fromY;
     private double fromZ;
@@ -77,13 +89,21 @@ final class InsideBlockSweep {
     private @Nullable Vec3 from;
     private @Nullable Vec3 to;
 
-    /** The box at the end of the movement. */
+    /** The box at its end. */
     private double minX;
     private double minY;
     private double minZ;
     private double maxX;
     private double maxY;
     private double maxZ;
+
+    /** Whether it touches other blocks than at its start. Only then are the visited ones, packed, kept. */
+    private boolean entersBlocks;
+    private final LongOpenHashSet visited = new LongOpenHashSet(VISITED_CAPACITY);
+
+    /** The steps it may take, and the one at which the last block was visited. */
+    private int maxSteps;
+    private int lastStep;
 
     /** The chunk and section of the last block. */
     private int chunkX;
@@ -94,10 +114,7 @@ final class InsideBlockSweep {
 
     private final BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
 
-    /** The step at which the last block was visited. */
-    private int lastStep;
-
-    /** This thread's; a new one within another movement, when a block teleports the entity. */
+    /** This thread's; a new one within another check, when a block teleports the entity. */
     static InsideBlockSweep borrow() {
         InsideBlockSweep sweep = LOCAL.get();
         if (sweep.inUse) {
@@ -105,39 +122,73 @@ final class InsideBlockSweep {
         }
 
         sweep.inUse = true;
-        sweep.forgetVisited();
         return sweep;
     }
 
     void release() {
         this.entity = null;
         this.level = null;
-        this.collector = null;
-        this.visitedBlocks = null;
-        this.from = null;
-        this.to = null;
         this.chunk = null;
         this.section = null;
         this.inUse = false;
     }
 
-    void begin(Entity entity, Level level, InsideBlockEffectApplier.StepBasedCollector collector,
-               LongSet visitedBlocks) {
+    void begin(Entity entity, InsideBlockEffectApplier.StepBasedCollector collector, LongSet touched,
+               boolean defaultBox) {
         this.entity = entity;
-        this.level = level;
+        this.level = entity.level();
         this.collector = collector;
-        this.visitedBlocks = visitedBlocks;
-        this.hasSections = !level.isDebug();
-        this.bottomY = level.getMinY();
-        this.topY = level.getMaxY();
-        this.bottomSectionY = level.getMinSectionY();
+        this.touched = touched;
+        this.defaultBox = defaultBox;
+        this.hasSections = !this.level.isDebug();
+        this.bottomY = this.level.getMinY();
+        this.topY = this.level.getMaxY();
+        this.bottomSectionY = this.level.getMinSectionY();
         this.chunkX = Integer.MIN_VALUE;
-        this.lastStep = 0;
     }
 
-    /** @param from the start as a vector, if there is one already; {@code to} likewise */
-    void setMovement(double fromX, double fromY, double fromZ, double toX, double toY, double toZ,
-                     @Nullable Vec3 from, @Nullable Vec3 to) {
+    void check(Entity.Movement movement) {
+        Vec3 from = movement.from();
+        Vec3 to = movement.to();
+        double dx = to.x - from.x;
+        double dy = to.y - from.y;
+        double dz = to.z - from.z;
+
+        int stepsLeft = MAX_STEPS;
+        if (movement.axisDependentOriginalMovement().isPresent() && dx * dx + dy * dy + dz * dz > 0) {
+            List<Direction.Axis> axes = Direction.axisStepOrder(movement.axisDependentOriginalMovement().get());
+            double x = from.x;
+            double y = from.y;
+            double z = from.z;
+            for (int i = 0; i < axes.size(); i++) {
+                Direction.Axis axis = axes.get(i);
+                double nextX = axis == Direction.Axis.X ? x + dx : x;
+                double nextY = axis == Direction.Axis.Y ? y + dy : y;
+                double nextZ = axis == Direction.Axis.Z ? z + dz : z;
+                if (nextX == x && nextY == y && nextZ == z) {
+                    continue;
+                }
+
+                stepsLeft -= this.checkPiece(x, y, z, nextX, nextY, nextZ, stepsLeft);
+                x = nextX;
+                y = nextY;
+                z = nextZ;
+            }
+        } else {
+            stepsLeft -= this.checkPiece(from.x, from.y, from.z, to.x, to.y, to.z, stepsLeft);
+        }
+        if (stepsLeft <= 0) {
+            this.checkPiece(to.x, to.y, to.z, to.x, to.y, to.z, 1);
+        }
+    }
+
+    /** Returns how many steps it took. It ends early when they are used up or the entity dies. */
+    private int checkPiece(double fromX, double fromY, double fromZ, double toX, double toY, double toZ,
+                           int maxSteps) {
+        if (!this.entity.isAlive() || maxSteps <= 0) {
+            return 1;
+        }
+
         this.fromX = fromX;
         this.fromY = fromY;
         this.fromZ = fromZ;
@@ -147,34 +198,92 @@ final class InsideBlockSweep {
         this.dx = toX - fromX;
         this.dy = toY - fromY;
         this.dz = toZ - fromZ;
-        this.from = from;
-        this.to = to;
-    }
-
-    /** The box at the end of the movement, shrunk by {@link InsideBlockFastPath#DEFLATION}. */
-    void setBox(double minX, double minY, double minZ, double maxX, double maxY, double maxZ) {
-        this.minX = minX;
-        this.minY = minY;
-        this.minZ = minZ;
-        this.maxX = maxX;
-        this.maxY = maxY;
-        this.maxZ = maxZ;
-    }
-
-    /** Returns how many steps the movement took. It ends early when they are used up or the entity dies. */
-    int run(int maxSteps) {
+        this.from = null;
+        this.to = null;
         this.maxSteps = maxSteps;
+        this.lastStep = 0;
+
+        // Entity.makeBoundingBox, without a vector for it and without a box that outlives setBox.
+        if (this.defaultBox) {
+            this.setBox(this.entity.dimensions.makeBoundingBox(toX, toY, toZ));
+        } else {
+            this.setBox(this.entity.makeBoundingBox(new Vec3(toX, toY, toZ)));
+        }
+
+        if (this.distanceSqr() < STILL_SQR) {
+            this.visitStill();
+        } else {
+            this.visitMoving();
+        }
+        return this.lastStep + 1;
+    }
+
+    private void setBox(AABB box) {
+        AABB deflated = box.deflate(DEFLATION);
+        this.minX = deflated.minX;
+        this.minY = deflated.minY;
+        this.minZ = deflated.minZ;
+        this.maxX = deflated.maxX;
+        this.maxY = deflated.maxY;
+        this.maxZ = deflated.maxZ;
+    }
+
+    private double distanceSqr() {
+        return this.dx * this.dx + this.dy * this.dy + this.dz * this.dz;
+    }
+
+    /** The blocks of the box in the order of {@code BlockPos.betweenClosed}, for an entity that stands still. */
+    private void visitStill() {
+        this.entersBlocks = false;
+        int startX = Mth.floor(this.minX);
+        int startY = Mth.floor(this.minY);
+        int startZ = Mth.floor(this.minZ);
+        int width = Mth.floor(this.maxX) - startX;
+        int height = Mth.floor(this.maxY) - startY;
+        int depth = Mth.floor(this.maxZ) - startZ;
+        for (int k = 0; k <= depth; k++) {
+            for (int j = 0; j <= height; j++) {
+                for (int i = 0; i <= width; i++) {
+                    if (!this.visit(startX + i, startY + j, startZ + k, 0)) {
+                        return;
+                    }
+                }
+            }
+        }
+    }
+
+    private void visitMoving() {
+        this.entersBlocks = !keepsBlocks(this.minX, this.maxX, this.dx) || !keepsBlocks(this.minY, this.maxY, this.dy)
+                || !keepsBlocks(this.minZ, this.maxZ, this.dz);
+        if (this.entersBlocks) {
+            this.visited.clear();
+            this.visited.trim(VISITED_CAPACITY);
+        }
+
         boolean goesOn = this.visitBox(
                 Mth.floor(this.minX - this.dx), Mth.floor(this.minY - this.dy), Mth.floor(this.minZ - this.dz),
                 Mth.floor(this.maxX - this.dx), Mth.floor(this.maxY - this.dy), Mth.floor(this.maxZ - this.dz), 0);
-        if (goesOn) {
-            int steps = this.followCorner();
-            if (steps >= 0) {
-                this.visitBox(Mth.floor(this.minX), Mth.floor(this.minY), Mth.floor(this.minZ),
-                        Mth.floor(this.maxX), Mth.floor(this.maxY), Mth.floor(this.maxZ), steps + 1);
-            }
+        if (!goesOn || !this.entersBlocks) {
+            return;
         }
-        return this.lastStep + 1;
+
+        int steps = this.followCorner();
+        if (steps >= 0) {
+            this.visitBox(Mth.floor(this.minX), Mth.floor(this.minY), Mth.floor(this.minZ),
+                    Mth.floor(this.maxX), Mth.floor(this.maxY), Mth.floor(this.maxZ), steps + 1);
+        }
+    }
+
+    /**
+     * Whether a movement by {@code distance}, after which a box reaches from {@code min} to {@code max} on this axis,
+     * touches the same blocks on it all the way. It doesn't when it goes down to exactly a block's edge, where
+     * {@code addCollisionsAlongTravel} also takes the block beyond.
+     */
+    private static boolean keepsBlocks(double min, double max, double distance) {
+        int first = Mth.floor(min);
+        int last = Mth.floor(max);
+        return Mth.floor(min - distance) == first && Mth.floor(max - distance) == last
+                && (distance >= 0 || min > first && max > last);
     }
 
     /**
@@ -276,7 +385,7 @@ final class InsideBlockSweep {
 
     /** {@code value}, but inside the block at {@code block}. */
     private static double clampInto(int block, double value) {
-        return Mth.clamp(value, block + InsideBlockFastPath.DEFLATION, block + 1.0 - InsideBlockFastPath.DEFLATION);
+        return Mth.clamp(value, block + DEFLATION, block + 1.0 - DEFLATION);
     }
 
     /**
@@ -303,7 +412,10 @@ final class InsideBlockSweep {
                 for (int k = 0; k <= inner; k++) {
                     int x = startX + stepX * (zBeforeX ? k : j);
                     int z = startZ + stepZ * (zBeforeX ? j : k);
-                    if (this.addVisited(BlockPos.asLong(x, y, z)) && !this.visit(x, y, z, step)) {
+                    if (this.entersBlocks && !this.visited.add(BlockPos.asLong(x, y, z))) {
+                        continue;
+                    }
+                    if (!this.visit(x, y, z, step)) {
                         return false;
                     }
                 }
@@ -312,7 +424,7 @@ final class InsideBlockSweep {
         return true;
     }
 
-    /** Returns false when the movement ends here: no steps are left, or the entity died. */
+    /** Returns false when the piece ends here: no steps are left, or the entity died. */
     private boolean visit(int x, int y, int z, int step) {
         if (!this.entity.isAlive() || step >= this.maxSteps) {
             return false;
@@ -320,22 +432,8 @@ final class InsideBlockSweep {
 
         this.lastStep = step;
         BlockState state = this.stateAt(x, y, z);
-        if (state == null || state.isAir()) {
-            return true;
-        }
-
-        this.pos.set(x, y, z);
-        VoxelShape shape = state.getEntityInsideCollisionShape(this.level, this.pos, this.entity);
-        FluidState fluid = state.getFluidState();
-        if (InsideBlockFastPath.needsVectors(shape, fluid)) {
-            this.from = this.from == null ? new Vec3(this.fromX, this.fromY, this.fromZ) : this.from;
-            this.to = this.to == null ? new Vec3(this.toX, this.toY, this.toZ) : this.to;
-        }
-        boolean far = this.dx * this.dx + this.dy * this.dy + this.dz * this.dz > InsideBlockFastPath.FAR_SQR;
-        if (InsideBlockFastPath.touch(this.entity, this.level, this.pos, state, shape, fluid, this.from, this.to, far,
-                this.minX, this.minY, this.minZ, this.maxX, this.maxY, this.maxZ, step, this.collector,
-                this.visitedBlocks)) {
-            this.chunkX = Integer.MIN_VALUE;
+        if (state != null && !state.isAir()) {
+            this.touch(this.pos.set(x, y, z), state, step);
         }
         return true;
     }
@@ -365,52 +463,47 @@ final class InsideBlockSweep {
         return this.section.hasOnlyAir() ? null : this.section.getBlockState(x & 15, y & 15, z & 15);
     }
 
-    /** Before the next movement. */
-    void forgetVisited() {
-        this.generation++;
-        if (this.generation == 0) {
-            Arrays.fill(this.visitedGenerations, 0);
-            this.generation = 1;
-        }
-        this.visitedCount = 0;
-        if (this.overflow != null) {
-            this.overflow.clear();
-        }
-    }
-
-    /** Returns whether a packed position is new in this movement. */
-    boolean addVisited(long position) {
-        if (this.overflow != null && !this.overflow.isEmpty()) {
-            return this.overflow.add(position);
-        }
-
-        int slot = (int) HashCommon.mix(position) & VISITED_MASK;
-        while (this.visitedGenerations[slot] == this.generation) {
-            if (this.visitedPositions[slot] == position) {
-                return false;
+    /** Lets a block that isn't air, and its fluid, act on the entity if the movement touches them. */
+    private void touch(BlockPos pos, BlockState state, int step) {
+        VoxelShape shape = state.getEntityInsideCollisionShape(this.level, pos, this.entity);
+        FluidState fluid = state.getFluidState();
+        boolean inBlock = shape == Shapes.block();
+        boolean inFluid = false;
+        if (!inBlock && !shape.isEmpty() || !fluid.isEmpty()) {
+            if (this.from == null) {
+                this.from = new Vec3(this.fromX, this.fromY, this.fromZ);
+                this.to = new Vec3(this.toX, this.toY, this.toZ);
             }
-
-            slot = (slot + 1) & VISITED_MASK;
+            inBlock = inBlock || this.entity.collidedWithShapeMovingFrom(this.from, this.to,
+                    shape.move(new Vec3(pos)).toAabbs());
+            inFluid = !fluid.isEmpty() && this.entity.collidedWithFluid(fluid, pos, this.from, this.to);
         }
-        if (this.visitedCount == VISITED_MAX_LOAD) {
-            this.moveToOverflow();
-            return this.overflow.add(position);
+        if (!inBlock && !inFluid || !this.touched.add(pos.asLong())) {
+            return;
         }
 
-        this.visitedGenerations[slot] = this.generation;
-        this.visitedPositions[slot] = position;
-        this.visitedCount++;
-        return true;
-    }
-
-    private void moveToOverflow() {
-        if (this.overflow == null) {
-            this.overflow = new LongOpenHashSet(VISITED_CAPACITY * 2);
-        }
-        for (int i = 0; i < VISITED_CAPACITY; i++) {
-            if (this.visitedGenerations[i] == this.generation) {
-                this.overflow.add(this.visitedPositions[i]);
+        // What follows may change blocks and chunks.
+        this.chunkX = Integer.MIN_VALUE;
+        if (inBlock) {
+            try {
+                boolean precise = this.distanceSqr() > FAR_SQR
+                        || this.minX < pos.getX() + 1 && this.maxX > pos.getX()
+                        && this.minY < pos.getY() + 1 && this.maxY > pos.getY()
+                        && this.minZ < pos.getZ() + 1 && this.maxZ > pos.getZ();
+                this.collector.advanceStep(step);
+                state.entityInside(this.level, pos, this.entity, this.collector, precise);
+                this.entity.onInsideBlock(state);
+            } catch (Throwable e) {
+                CrashReport report = CrashReport.forThrowable(e, "Colliding entity with block");
+                CrashReportCategory block = report.addCategory("Block being collided with");
+                CrashReportCategory.populateBlockDetails(block, this.level, pos, state);
+                this.entity.fillCrashReportCategory(report.addCategory("Entity being checked for collision"));
+                throw new ReportedException(report);
             }
+        }
+        if (inFluid) {
+            this.collector.advanceStep(step);
+            fluid.entityInside(this.level, pos, this.entity, this.collector);
         }
     }
 }

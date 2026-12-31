@@ -321,7 +321,7 @@ for (Member<T> member : members) {
 <Side tone="vanadium" label="Vanadium">
 <Term>Primitive registers, air skipping, and per-thread scratch</Term>
 
-- **`InsideBlockFastPath`:** Stationary and single-box movements allocate 0 bytes and skip air sections directly; swept block crossings reuse a padded open-addressed table per thread while keeping vanilla's exact 16-step order.
+- **`InsideBlockFastPath`:** Movements through air and whole blocks allocate nothing and skip air sections directly; each thread reuses one `InsideBlockSweep` with its set of visited blocks, in vanilla's exact order and with its limit of 16 steps.
 - **`LineOfSightFastPath`:** Exact primitive DDA raycast with bit-exact `clipsFullCube` for `Shapes.block()`; allocates `CollisionContext` and `Vec3` lazily only on partial shapes (fences, slabs, stairs).
 
 </Side>
