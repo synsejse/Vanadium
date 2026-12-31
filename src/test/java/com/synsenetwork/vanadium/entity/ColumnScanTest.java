@@ -7,7 +7,6 @@ import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.entity.EntityAccess;
 import net.minecraft.world.level.entity.EntitySection;
 import net.minecraft.world.level.entity.Visibility;
-import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Proxy;
@@ -21,7 +20,6 @@ import java.util.Map;
 import java.util.NoSuchElementException;
 import java.util.Set;
 import java.util.SplittableRandom;
-import java.util.function.Predicate;
 import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -104,7 +102,7 @@ final class ColumnScanTest {
         List<Integer> expected = this.reference(index);
         ColumnScan<EntityAccess> scan = index.accessibleEntities();
         assertEquals(expected, this.idsOf(scan));
-        assertEquals(expected, this.idsOf(scan.range(0, scan.size(), null)));
+        assertEquals(expected, this.idsOf(scan.range(0, scan.size())));
         Iterator<EntityAccess> iterator = index.accessibleEntities().iterator();
         for (int i = 0; i < expected.size(); i++) {
             iterator.next(); // next() without hasNext() still advances.
@@ -133,31 +131,27 @@ final class ColumnScanTest {
         EntitySectionIndex<EntityAccess> index = this.index(random);
         ColumnScan<EntityAccess> columns = index.accessibleEntities();
         List<Integer> expected = this.reference(index);
-        List<Integer> expectedEven = expected.stream().filter(id -> id % 2 == 0).toList();
         for (int parts : new int[]{1, 2, 3, 7, 16, 25, 97, columns.size() + 3}) {
             int[] bounds = columns.split(parts, COLUMN_COST);
-            assertEquals(expected, this.idsBetween(columns, bounds, null), "parts=" + parts);
-            assertEquals(expectedEven, this.idsBetween(columns, bounds, entity -> this.ids.get(entity) % 2 == 0),
-                    "filtered parts=" + parts);
+            assertEquals(expected, this.idsBetween(columns, bounds), "parts=" + parts);
         }
         for (int i = 0; i < 200; i++) {
             IntStream cuts = random.ints(random.nextInt(0, 12), 0, columns.size() + 1);
             int[] bounds = IntStream.concat(IntStream.of(0, columns.size()), cuts).sorted().toArray();
-            assertEquals(expected, this.idsBetween(columns, bounds, null), "cuts " + Arrays.toString(bounds));
+            assertEquals(expected, this.idsBetween(columns, bounds), "cuts " + Arrays.toString(bounds));
         }
-        assertEquals(List.of(), this.idsOf(columns.range(5, 5, null)));
-        assertEquals(List.of(), this.idsOf(columns.range(columns.size(), columns.size(), null)));
+        assertEquals(List.of(), this.idsOf(columns.range(5, 5)));
+        assertEquals(List.of(), this.idsOf(columns.range(columns.size(), columns.size())));
         ColumnScan<EntityAccess> nothing = new EntitySectionIndex<EntityAccess>().accessibleEntities();
         assertEquals(List.of(), this.idsOf(nothing));
         assertEquals(0, nothing.size());
     }
 
     /** What the ranges from each bound to the next visit, one range after the other. */
-    private List<Integer> idsBetween(ColumnScan<EntityAccess> columns, int[] bounds,
-                                     @Nullable Predicate<EntityAccess> filter) {
+    private List<Integer> idsBetween(ColumnScan<EntityAccess> columns, int[] bounds) {
         List<Integer> visited = new ArrayList<>();
         for (int i = 1; i < bounds.length; i++) {
-            visited.addAll(this.idsOf(columns.range(bounds[i - 1], bounds[i], filter)));
+            visited.addAll(this.idsOf(columns.range(bounds[i - 1], bounds[i])));
         }
         return visited;
     }
@@ -172,14 +166,14 @@ final class ColumnScanTest {
         int[] unweighted = first.split(8, COLUMN_COST);
         assertEquals(first.size(), unweighted[unweighted.length - 1]);
 
-        this.idsOf(first.range(0, first.size() / 2, null));
-        this.idsOf(first.range(first.size() / 2, first.size(), null));
+        this.idsOf(first.range(0, first.size() / 2));
+        this.idsOf(first.range(first.size() / 2, first.size()));
         ColumnScan<EntityAccess> columns = index.accessibleEntities();
         assertEquals(expected.size(), columns.weight(), "two half scans saw every entity once");
 
         long[] costs = new long[columns.size()];
         for (int i = 0; i < costs.length; i++) {
-            costs[i] = this.idsOf(columns.range(i, i + 1, null)).size() + COLUMN_COST;
+            costs[i] = this.idsOf(columns.range(i, i + 1)).size() + COLUMN_COST;
         }
         long total = Arrays.stream(costs).sum();
         long heaviest = Arrays.stream(costs).max().orElseThrow();
@@ -230,7 +224,7 @@ final class ColumnScanTest {
             ColumnScan<EntityAccess> columns = index.accessibleEntities();
             assertEquals(chunks.size(), columns.size(), "one slot per column");
             // Every live section's entity, each once.
-            List<Integer> scanned = this.idsOf(columns.range(0, columns.size(), null));
+            List<Integer> scanned = this.idsOf(columns.range(0, columns.size()));
             assertEquals(scanned.size(), new HashSet<>(scanned).size());
             assertEquals(entities, new HashSet<>(scanned));
         }

@@ -21,10 +21,8 @@ import net.minecraft.world.level.LocalMobCapCalculator;
 import net.minecraft.world.level.NaturalSpawner;
 import net.minecraft.world.level.PotentialCalculator;
 import net.minecraft.world.level.chunk.LevelChunk;
-import net.minecraft.world.level.entity.EntityLookup;
 
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.Iterator;
 import java.util.List;
 
@@ -69,11 +67,9 @@ final class SpawnChecks {
 
     void run() {
         List<Entity> mobs = this.createMobs();
-        check(this.level.getAllEntities() instanceof Collection<?>, "world entity view does not expose its size");
         for (int size : new int[]{0, 256, 1023, 1024, 1025, MOBS}) {
             this.checkCount(mobs.subList(0, size));
         }
-        checkEntityView(mobs.getFirst());
 
         NaturalSpawner.SpawnState world =
                 NaturalSpawner.createState(CHUNK_COUNT, this.level, this.chunks, this.caps());
@@ -117,30 +113,6 @@ final class SpawnChecks {
 
     private NaturalSpawner.SpawnState count(Iterable<Entity> mobs) {
         return SpawnPreparation.count(this.scheduler, CHUNK_COUNT, this.level, mobs, this.chunks, this.caps());
-    }
-
-    private static void checkEntityView(Entity entity) {
-        EntityLookup<Entity> lookup = new EntityLookup<>();
-        Collection<?> view = (Collection<?>) lookup.getAllEntities();
-        check(view.isEmpty(), "new entity view is not empty");
-        lookup.add(entity);
-        check(view.size() == 1 && view.contains(entity), "entity view lost live membership");
-        expectUnsupported("entity view permits clearing", view::clear);
-        Iterator<?> iterator = view.iterator();
-        iterator.next();
-        expectUnsupported("entity view permits iterator removal", iterator::remove);
-        lookup.remove(entity);
-        check(view.isEmpty(), "entity view retained a removed entity");
-    }
-
-    private static void expectUnsupported(String message, Runnable action) {
-        try {
-            action.run();
-        } catch (UnsupportedOperationException _) {
-            return; // The read-only contract holds.
-        }
-
-        throw new AssertionError(message);
     }
 
     private void checkWorldCount(NaturalSpawner.SpawnState reference) {

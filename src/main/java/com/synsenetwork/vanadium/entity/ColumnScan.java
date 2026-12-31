@@ -7,7 +7,6 @@ import org.jspecify.annotations.Nullable;
 import java.util.Arrays;
 import java.util.Iterator;
 import java.util.NoSuchElementException;
-import java.util.function.Predicate;
 
 /**
  * Entities of the accessible, non-empty sections of one {@link EntitySectionIndex}, for whole-level scans (Lithium's
@@ -23,7 +22,6 @@ public final class ColumnScan<T extends EntityAccess> implements Iterable<T> {
         private final EntitySectionIndex.@Nullable Column<T>[] slots;
         private final int[] weights;
         private final int to;
-        private final @Nullable Predicate<? super T> filter;
 
         /** The next column's. */
         private int slot;
@@ -37,12 +35,11 @@ public final class ColumnScan<T extends EntityAccess> implements Iterable<T> {
         private int seen;
         private @Nullable T next;
 
-        private Range(ColumnScan<T> scan, int from, int to, @Nullable Predicate<? super T> filter) {
+        private Range(ColumnScan<T> scan, int from, int to) {
             this.slots = scan.slots;
             this.weights = scan.weights;
             this.slot = from;
             this.to = to;
-            this.filter = filter;
         }
 
         @Override
@@ -68,13 +65,8 @@ public final class ColumnScan<T extends EntityAccess> implements Iterable<T> {
             while (true) {
                 Iterator<T> entities = this.entities;
                 if (entities != null && entities.hasNext()) {
-                    T entity = entities.next();
                     this.seen++;
-                    if (this.filter == null || this.filter.test(entity)) {
-                        return entity;
-                    }
-
-                    continue;
+                    return entities.next();
                 }
 
                 this.entities = null;
@@ -125,15 +117,12 @@ public final class ColumnScan<T extends EntityAccess> implements Iterable<T> {
 
     @Override
     public Iterator<T> iterator() {
-        return new Range<>(this, 0, this.size, null);
+        return new Range<>(this, 0, this.size);
     }
 
-    /**
-     * Entities {@code from} until {@code to} of the slot order that pass {@code filter}. Each call to
-     * {@code iterator()} is one pass.
-     */
-    public Iterable<T> range(int from, int to, @Nullable Predicate<? super T> filter) {
-        return () -> new Range<>(this, from, to, filter);
+    /** Entities {@code from} until {@code to} of the slot order. Each call to {@code iterator()} is one pass. */
+    public Iterable<T> range(int from, int to) {
+        return () -> new Range<>(this, from, to);
     }
 
     /** Entities of the previous scan, or of every slot this scan has not seen yet (each counted as 0). */

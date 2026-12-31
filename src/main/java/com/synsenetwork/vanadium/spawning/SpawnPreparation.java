@@ -15,7 +15,6 @@ import net.minecraft.world.level.NaturalSpawner;
 import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.List;
 import java.util.function.Predicate;
 
@@ -130,9 +129,6 @@ public final class SpawnPreparation {
         if (source instanceof ColumnScan<Entity> columns) {
             return sliceColumns(columns, filter, maxSlices);
         }
-        if (source instanceof Collection<Entity> sized && sized.size() < MIN_PARALLEL_ENTITIES) {
-            return List.of(filtered(source, filter));
-        }
 
         // Unsized, possibly single-pass iterables from other mods are copied once.
         List<Entity> snapshot = Lists.newArrayList(source);
@@ -160,7 +156,7 @@ public final class SpawnPreparation {
         int[] bounds = columns.split(count, COLUMN_COST);
         List<Iterable<Entity>> slices = new ArrayList<>(bounds.length - 1);
         for (int i = 1; i < bounds.length; i++) {
-            slices.add(columns.range(bounds[i - 1], bounds[i], filter));
+            slices.add(filtered(columns.range(bounds[i - 1], bounds[i]), filter));
         }
         return slices;
     }
