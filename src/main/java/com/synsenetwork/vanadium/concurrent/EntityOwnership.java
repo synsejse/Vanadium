@@ -32,7 +32,7 @@ import java.util.function.Consumer;
  *
  * <p>A thread that ticks no entity needs no scope, so outside the flat wave every hook does nothing.
  */
-public final class Interactions {
+public final class EntityOwnership {
     /** So long a write waits for another entity's lock before it goes on without. */
     private static final long LOCK_TIMEOUT_NANOS = TimeUnit.MILLISECONDS.toNanos(100);
 
@@ -50,7 +50,7 @@ public final class Interactions {
     /** One thread's part in the wave. */
     private static final class Context extends OwnerLocks.Context {
         /** Targets whose inbox this thread filled first (one entry per empty-to-full change). */
-        private final DeferredQueue.Local<Entity> pushed;
+        private final AfterWaveQueue.Local<Entity> pushed;
 
         /**
          * The entity whose tick runs on this thread, and the vehicle tree the thread owns for it; null between ticks.
@@ -58,14 +58,14 @@ public final class Interactions {
         private @Nullable Entity self;
         private @Nullable Entity root;
 
-        private Context(DeferredQueue.Local<Entity> pushed) {
+        private Context(AfterWaveQueue.Local<Entity> pushed) {
             this.pushed = pushed;
         }
     }
 
     private final WorkerPool pool;
     private final OwnerLocks locks = new OwnerLocks(LOCK_TIMEOUT_NANOS);
-    private final DeferredQueue<Entity> impulses = new DeferredQueue<>();
+    private final AfterWaveQueue<Entity> pushed = new AfterWaveQueue<>();
 
     private final OwnershipScope scope = this::exit;
     private final OwnershipScope pairScope = this::exitPair;
@@ -74,7 +74,7 @@ public final class Interactions {
 
     /** The server thread while it runs a wave, and its context then. */
     private volatile @Nullable Thread caller;
-    private final Context callerContext = new Context(this.impulses.register());
+    private final Context callerContext = new Context(this.pushed.register());
 
     private final LongAdder[] counts = new LongAdder[Write.values().length];
     private final LongAdder skippedTicks = new LongAdder();
@@ -86,8 +86,8 @@ public final class Interactions {
     private long lastTimeoutWarning;
     private long waves;
 
-    /** @param pool applies the pushes that a wave leaves. Its threads must not serve other {@code Interactions}. */
-    public Interactions(WorkerPool pool) {
+    /** @param pool applies the pushes that a wave leaves. Its threads must not serve other {@code EntityOwnership}. */
+    public EntityOwnership(WorkerPool pool) {
         this.pool = pool;
         Arrays.setAll(this.counts, _ -> new LongAdder());
     }
@@ -112,8 +112,8 @@ public final class Interactions {
             this.active = false;
             try {
                 // After a failed wave, the leftovers apply inline: a second wave could hide the first failure.
-                this.parallelPushDrains += this.impulses.drain(
-                        Interactions::applyInline, this::applyOwned, completed ? this::runDrainWave : null);
+                this.parallelPushDrains += this.pushed.drain(
+                        EntityOwnership::applyInline, this::applyOwned, completed ? this::runDrainWave : null);
             } finally {
                 this.caller = null;
             }
@@ -129,7 +129,7 @@ public final class Interactions {
      */
     private static void applyInline(Entity target) {
         if (!target.isRemoved()) {
-            applyImpulse(target);
+            applyPushes(target);
         }
     }
 
@@ -138,7 +138,7 @@ public final class Interactions {
      * a push whose override writes elsewhere still takes the usual scopes.
      */
     private void applyOwned(Entity target) {
-        if (target.isRemoved() || ((InteractionAccess) target).vanadium$impulse().isEmpty()) {
+        if (target.isRemoved() || ((EntityOwnershipAccess) target).vanadium$pushInbox().isEmpty()) {
             return;
         }
 
@@ -146,7 +146,7 @@ public final class Interactions {
         this.own(context, target);
         try {
             this.followRoot(context);
-            applyImpulse(target);
+            applyPushes(target);
         } finally {
             this.disown(context);
         }
@@ -161,12 +161,12 @@ public final class Interactions {
         }
     }
 
-    private static void applyImpulse(Entity entity) {
-        ((InteractionAccess) entity).vanadium$impulse().drain(entity, (target, x, y, z, sync) -> {
+    private static void applyPushes(Entity entity) {
+        ((EntityOwnershipAccess) entity).vanadium$pushInbox().drain(entity, (target, x, y, z, sync) -> {
             if (sync) {
                 target.push(x, y, z);
             } else {
-                ((InteractionAccess) target).vanadium$pushQuietly(x, y, z);
+                ((EntityOwnershipAccess) target).vanadium$pushQuietly(x, y, z);
             }
         });
     }
@@ -182,7 +182,7 @@ public final class Interactions {
             return;
         }
 
-        InteractionAccess access = (InteractionAccess) entity;
+        EntityOwnershipAccess access = (EntityOwnershipAccess) entity;
         this.own(context, entity);
         try {
             this.followRoot(context);
@@ -192,7 +192,7 @@ public final class Interactions {
 
             access.vanadium$setTicking(true);
             try {
-                applyImpulse(entity);
+                applyPushes(entity);
                 body.accept(entity);
                 if (access.vanadium$failedTicks() != 0) {
                     access.vanadium$setFailedTicks(0);
@@ -233,7 +233,7 @@ public final class Interactions {
      * {@link #MAX_FAILED_TICKS} ticks in a row has a real bug and stops the server as usual.
      */
     private boolean survives(Entity entity, Exception failure) {
-        InteractionAccess access = (InteractionAccess) entity;
+        EntityOwnershipAccess access = (EntityOwnershipAccess) entity;
         int failed = access.vanadium$failedTicks() + 1;
         if (!Vanadium.config().skipFailedEntityTicks || failed >= MAX_FAILED_TICKS) {
             return false;
@@ -264,7 +264,7 @@ public final class Interactions {
 
         context.self = passenger;
         this.followRoot(context);
-        InteractionAccess access = (InteractionAccess) passenger;
+        EntityOwnershipAccess access = (EntityOwnershipAccess) passenger;
         if (access.vanadium$isTicking()) {
             context.self = vehicle;
             this.followRoot(context);
@@ -281,7 +281,7 @@ public final class Interactions {
             return;
         }
 
-        ((InteractionAccess) passenger).vanadium$setTicking(false);
+        ((EntityOwnershipAccess) passenger).vanadium$setTicking(false);
         context.self = vehicle;
         this.followRoot(context);
     }
@@ -405,7 +405,7 @@ public final class Interactions {
      * A push on {@code target} from another entity's tick: true when it was added to the target's inbox instead of
      * being applied. The target applies it at the start of its own tick, or {@link #runWave} does after the wave.
      *
-     * @param sync whether clients hear of it at once ({@link InteractionAccess#vanadium$pushQuietly})
+     * @param sync whether clients hear of it at once ({@link EntityOwnershipAccess#vanadium$pushQuietly})
      */
     public boolean deferPush(Entity target, double x, double y, double z, boolean sync) {
         Context context = this.context();
@@ -423,7 +423,7 @@ public final class Interactions {
             return false;
         }
 
-        if (((InteractionAccess) target).vanadium$impulse().add(x, y, z, sync)) {
+        if (((EntityOwnershipAccess) target).vanadium$pushInbox().add(x, y, z, sync)) {
             context.pushed.add(target);
         }
         this.counts[Write.PUSH.ordinal()].increment();
@@ -431,11 +431,11 @@ public final class Interactions {
     }
 
     private static OwnerLocks.Lock lock(Entity root) {
-        return ((InteractionAccess) root).vanadium$tickLock();
+        return ((EntityOwnershipAccess) root).vanadium$tickLock();
     }
 
     private static @Nullable Entity creator(Entity root) {
-        return ((InteractionAccess) root).vanadium$creator();
+        return ((EntityOwnershipAccess) root).vanadium$creator();
     }
 
     /**
@@ -449,7 +449,7 @@ public final class Interactions {
         }
 
         if (worker.context == null) {
-            worker.context = new Context(this.impulses.register());
+            worker.context = new Context(this.pushed.register());
         }
         return (Context) worker.context;
     }

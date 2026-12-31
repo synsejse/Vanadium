@@ -1,6 +1,6 @@
 package com.synsenetwork.vanadium.tick;
 
-import com.synsenetwork.vanadium.concurrent.Interactions;
+import com.synsenetwork.vanadium.concurrent.EntityOwnership;
 import com.synsenetwork.vanadium.concurrent.PerThreadRandomSource;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.levelgen.RandomSupport;
@@ -12,7 +12,7 @@ import org.jspecify.annotations.Nullable;
  * up. Only the thread itself touches them.
  */
 public abstract class WorkerThread extends Thread {
-    /** This thread's side of the entity wave, typed by {@link Interactions}. */
+    /** This thread's side of the entity wave, typed by {@link EntityOwnership}. */
     public @Nullable Object context;
 
     /** What this thread draws from the random numbers of any level ({@link PerThreadRandomSource}). */

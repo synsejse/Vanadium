@@ -26,7 +26,7 @@ import java.util.function.Consumer;
  * Each thread runs its own neighbor-update cascade buffer instead of serializing the whole level on one
  * monitor. Vanilla clears {@code stack}, {@code addedThisLayer}, and {@code count} in {@code finally} at the
  * end of {@code runUpdates()}, so no state carries across cascades; parallel region stages isolate block
- * mutations spatially, and flat-wave {@code setBlock} calls serialize through {@code Interactions}.
+ * mutations spatially, and flat-wave {@code setBlock} calls serialize through {@code EntityOwnership}.
  *
  * <p>No update waits for a chunk: one that reaches over the edge of what is loaded happens once that chunk has come,
  * while the rest of its cascade goes on.

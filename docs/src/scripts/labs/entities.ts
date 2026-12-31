@@ -13,9 +13,9 @@ const scenarios: Record<string, Scenario> = {
       ['v', 'Step 2', 'Server finishes A, then ticks Zombie B, allocates new Vec3, mutates A velocity.'],
     ],
     vanadium: [
-      ['n', 'Core 1', 'Owns Zombie A. Adds (dx, 0, dz) into B.impulseSlot (3 primitives, no Vec3).'],
-      ['n', 'Core 2', 'Owns Zombie B. Adds (dx, 0, dz) into A.impulseSlot concurrently with zero blocking.'],
-      ['ok', 'Drain', 'Each entity applies its own ImpulseSlot at tick start or during the post-wave drain.'],
+      ['n', 'Core 1', 'Owns Zombie A. Adds (dx, 0, dz) into B.pushInbox (3 primitives, no Vec3).'],
+      ['n', 'Core 2', 'Owns Zombie B. Adds (dx, 0, dz) into A.pushInbox concurrently with zero blocking.'],
+      ['ok', 'Drain', 'Each entity applies its own PushInbox at tick start or during the post-wave drain.'],
     ],
   },
   hurt: {

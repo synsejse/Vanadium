@@ -2,7 +2,7 @@ package com.synsenetwork.vanadium.mixin.world.entity.ai.behavior;
 
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
-import com.synsenetwork.vanadium.concurrent.Interactions;
+import com.synsenetwork.vanadium.concurrent.EntityOwnership;
 import com.synsenetwork.vanadium.concurrent.OwnershipScope;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.AgeableMob;
@@ -24,7 +24,7 @@ public abstract class AnimalMakeLoveMixin {
     private void vanadium$withPartner(ServerLevel level, Animal body, long time, Operation<Void> original) {
         Optional<AgeableMob> partner = body.getBrain().getMemory(MemoryModuleType.BREED_TARGET);
         try (OwnershipScope scope = partner.isPresent()
-                ? OwnershipScope.enterPair(partner.get(), Interactions.Write.PAIR) : null) {
+                ? OwnershipScope.enterPair(partner.get(), EntityOwnership.Write.PAIR) : null) {
             if (scope == null || body.getBrain().hasMemoryValue(MemoryModuleType.BREED_TARGET)) {
                 original.call(level, body, time);
             }

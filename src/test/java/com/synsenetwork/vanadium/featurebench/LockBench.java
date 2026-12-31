@@ -1,6 +1,6 @@
 package com.synsenetwork.vanadium.featurebench;
 
-import com.synsenetwork.vanadium.concurrent.Interactions;
+import com.synsenetwork.vanadium.concurrent.EntityOwnership;
 import com.synsenetwork.vanadium.live.LiveServer;
 import com.synsenetwork.vanadium.live.Reflection;
 import com.synsenetwork.vanadium.tick.WorkerPool;
@@ -26,7 +26,7 @@ final class LockBench {
     private final ServerLevel level;
     private final WorkerPool pool;
     private final Measurements measurements;
-    private final Interactions interactions = LiveServer.vanadium().interactions();
+    private final EntityOwnership ownership = LiveServer.vanadium().ownership();
 
     /** Whether the items tick in a wave. */
     private boolean parallel;
@@ -58,18 +58,18 @@ final class LockBench {
             this.checkRoutes(name, ticks, wave);
             this.measurements.compare(name, on -> this.parallel = on, () -> {
                 if (this.parallel) {
-                    this.interactions.runWave(wave);
+                    this.ownership.runWave(wave);
                 } else {
                     runSerially(ticks);
                 }
             });
-            check(!this.interactions.isActive(), name + " left the entity wave active");
+            check(!this.ownership.isActive(), name + " left the entity wave active");
         }
     }
 
     /** An item's tick. */
     private void merge(ItemEntity item, ItemEntity other) {
-        this.interactions.tick(item, _ -> {
+        this.ownership.tick(item, _ -> {
             for (int i = 0; i < MERGES; i++) {
                 Reflection.call(TRY_TO_MERGE, item, other);
             }
@@ -78,11 +78,11 @@ final class LockBench {
 
     /** Each arm's route: the wave takes a pair scope for every merge attempt, the serial ticks none. */
     private void checkRoutes(String name, List<Runnable> ticks, Runnable wave) {
-        this.interactions.takeCounts();
-        this.interactions.runWave(wave);
-        long scoped = this.interactions.takeCounts().get(Interactions.Write.PAIR);
+        this.ownership.takeCounts();
+        this.ownership.runWave(wave);
+        long scoped = this.ownership.takeCounts().get(EntityOwnership.Write.PAIR);
         runSerially(ticks);
-        long serial = this.interactions.takeCounts().get(Interactions.Write.PAIR);
+        long serial = this.ownership.takeCounts().get(EntityOwnership.Write.PAIR);
         int merges = ticks.size() * MERGES;
         check(scoped == merges && serial == 0, name + ": " + merges + " merges took " + scoped
                 + " pair scopes in the wave and " + serial + " serially");

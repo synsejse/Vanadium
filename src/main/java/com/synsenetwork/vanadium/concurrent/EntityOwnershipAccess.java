@@ -3,13 +3,13 @@ package com.synsenetwork.vanadium.concurrent;
 import net.minecraft.world.entity.Entity;
 import org.jspecify.annotations.Nullable;
 
-/** Per-entity state for {@link Interactions}, implemented on {@code Entity} by {@code EntityMixin}. */
-public interface InteractionAccess {
+/** Per-entity state for {@link EntityOwnership}, implemented on {@code Entity} by {@code EntityMixin}. */
+public interface EntityOwnershipAccess {
     /** Held by whoever may change this entity's vehicle tree during a flat entity wave. */
     OwnerLocks.Lock vanadium$tickLock();
 
     /** Pushes from other entities' ticks that this entity has not applied yet. */
-    ImpulseSlot vanadium$impulse();
+    PushInbox vanadium$pushInbox();
 
     /** Pushes this entity, which the caller owns, without having it sent to clients before its next regular update. */
     void vanadium$pushQuietly(double x, double y, double z);

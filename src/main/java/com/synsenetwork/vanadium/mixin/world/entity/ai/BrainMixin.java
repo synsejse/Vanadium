@@ -2,7 +2,7 @@ package com.synsenetwork.vanadium.mixin.world.entity.ai;
 
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
-import com.synsenetwork.vanadium.concurrent.Interactions;
+import com.synsenetwork.vanadium.concurrent.EntityOwnership;
 import com.synsenetwork.vanadium.concurrent.OwnershipScope;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.LivingEntity;
@@ -55,6 +55,6 @@ public abstract class BrainMixin<E extends LivingEntity> {
     @Unique
     private @Nullable OwnershipScope vanadium$enterOwner() {
         LivingEntity owner = this.vanadium$owner;
-        return owner != null ? OwnershipScope.enter(owner, Interactions.Write.MEMORY) : null;
+        return owner != null ? OwnershipScope.enter(owner, EntityOwnership.Write.MEMORY) : null;
     }
 }

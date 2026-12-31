@@ -1,6 +1,6 @@
 package com.synsenetwork.vanadium.integration;
 
-import com.synsenetwork.vanadium.concurrent.Interactions;
+import com.synsenetwork.vanadium.concurrent.EntityOwnership;
 import com.synsenetwork.vanadium.live.LiveServer;
 import com.synsenetwork.vanadium.live.Reflection;
 import com.synsenetwork.vanadium.live.Threads;
@@ -71,7 +71,7 @@ final class Races {
     }
 
     private final ServerLevel level;
-    private final Interactions interactions = LiveServer.vanadium().interactions();
+    private final EntityOwnership ownership = LiveServer.vanadium().ownership();
 
     /** In how many rounds of each race something was wrong. */
     private final Map<String, Integer> broken = new LinkedHashMap<>();
@@ -88,7 +88,7 @@ final class Races {
 
     /** Runs the races, and fails if in any of them something was duplicated, lost or written unprotected. */
     void run(Runnable races) {
-        long unprotected = this.interactions.unprotectedWrites();
+        long unprotected = this.ownership.unprotectedWrites();
         // Elsewhere a round would find nothing of what it did.
         Fixtures.withTickingChunk(this.level, ORIGIN, () -> {
             try (WorkerPool pool = new WorkerPool(RACERS - 1)) {
@@ -99,7 +99,7 @@ final class Races {
             }
         });
         check(this.broken.isEmpty(), "ticks racing for one thing duplicated or lost something: " + this.broken);
-        check(this.interactions.unprotectedWrites() == unprotected, "a tick wrote unprotected");
+        check(this.ownership.unprotectedWrites() == unprotected, "a tick wrote unprotected");
     }
 
     void race(String name, BooleanSupplier round) {
@@ -154,11 +154,11 @@ final class Races {
     /** An entity wave. No more than {@link #RACERS} of its tasks, mostly a {@link #tick} each, may wait for others. */
     void wave(List<Runnable> tasks) {
         WorkerPool pool = Objects.requireNonNull(this.pool, "races only happen in run()");
-        this.interactions.runWave(() -> pool.runWave(tasks));
+        this.ownership.runWave(() -> pool.runWave(tasks));
     }
 
     Runnable tick(Entity entity, Runnable body) {
-        return () -> this.interactions.tick(entity, _ -> {
+        return () -> this.ownership.tick(entity, _ -> {
             try {
                 body.run();
             } catch (Throwable failure) {

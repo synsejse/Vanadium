@@ -3,7 +3,7 @@ package com.synsenetwork.vanadium.mixin.world.entity.ai.behavior;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Cancellable;
-import com.synsenetwork.vanadium.concurrent.Interactions;
+import com.synsenetwork.vanadium.concurrent.EntityOwnership;
 import com.synsenetwork.vanadium.concurrent.OwnershipScope;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
@@ -23,7 +23,7 @@ public abstract class TryLaySpawnOnFluidNearLandMixin {
     private static boolean vanadium$layInFreeSpot(ServerLevel level, BlockPos pos, BlockState spawn,
                                                   Operation<Boolean> original,
                                                   @Cancellable CallbackInfoReturnable<Boolean> cir) {
-        try (OwnershipScope scope = OwnershipScope.enterShared(Interactions.Write.BLOCK)) {
+        try (OwnershipScope scope = OwnershipScope.enterShared(EntityOwnership.Write.BLOCK)) {
             if (scope != null && !level.isEmptyBlock(pos)) {
                 cir.setReturnValue(true);
                 return false;

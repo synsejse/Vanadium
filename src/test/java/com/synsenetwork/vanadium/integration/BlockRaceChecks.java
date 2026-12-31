@@ -1,6 +1,6 @@
 package com.synsenetwork.vanadium.integration;
 
-import com.synsenetwork.vanadium.concurrent.Interactions;
+import com.synsenetwork.vanadium.concurrent.EntityOwnership;
 import com.synsenetwork.vanadium.concurrent.OwnershipScope;
 import com.synsenetwork.vanadium.live.Reflection;
 import it.unimi.dsi.fastutil.shorts.ShortSet;
@@ -361,7 +361,7 @@ final class BlockRaceChecks {
 
     /** The others wait for it as they would for an explosion. */
     private void putStone(BlockPos pos) {
-        try (OwnershipScope scope = OwnershipScope.enterShared(Interactions.Write.BLOCK)) {
+        try (OwnershipScope scope = OwnershipScope.enterShared(EntityOwnership.Write.BLOCK)) {
             check(scope != null, "not in a tick");
             this.races.busy();
             this.level.setBlock(pos, Blocks.STONE.defaultBlockState(), Block.UPDATE_ALL);

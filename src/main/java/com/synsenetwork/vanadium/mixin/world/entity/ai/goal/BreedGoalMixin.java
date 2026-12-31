@@ -2,7 +2,7 @@ package com.synsenetwork.vanadium.mixin.world.entity.ai.goal;
 
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
-import com.synsenetwork.vanadium.concurrent.Interactions;
+import com.synsenetwork.vanadium.concurrent.EntityOwnership;
 import com.synsenetwork.vanadium.concurrent.OwnershipScope;
 import net.minecraft.world.entity.ai.goal.BreedGoal;
 import net.minecraft.world.entity.animal.Animal;
@@ -30,7 +30,7 @@ public abstract class BreedGoalMixin {
     private void vanadium$breedOnce(BreedGoal goal, Operation<Void> original) {
         Animal other = this.partner;
         try (OwnershipScope scope = other != null
-                ? OwnershipScope.enterPair(other, Interactions.Write.PAIR) : null) {
+                ? OwnershipScope.enterPair(other, EntityOwnership.Write.PAIR) : null) {
             if (scope == null || this.animal.isInLove() && other.isInLove()) {
                 original.call(goal);
             }

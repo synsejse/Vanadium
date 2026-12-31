@@ -3,7 +3,7 @@ package com.synsenetwork.vanadium.mixin.world.level;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.synsenetwork.vanadium.VanadiumServer;
-import com.synsenetwork.vanadium.concurrent.Interactions;
+import com.synsenetwork.vanadium.concurrent.EntityOwnership;
 import com.synsenetwork.vanadium.concurrent.OwnershipScope;
 import com.synsenetwork.vanadium.concurrent.PerThreadRandomSource;
 import com.synsenetwork.vanadium.stage.BlockEntityStage;
@@ -62,7 +62,7 @@ public abstract class LevelMixin {
             vanadium.arrivals().beforeChange();
         }
 
-        try (OwnershipScope _ = OwnershipScope.enterShared(Interactions.Write.BLOCK)) {
+        try (OwnershipScope _ = OwnershipScope.enterShared(EntityOwnership.Write.BLOCK)) {
             return original.call(pos, state, flags, limit);
         }
     }
@@ -76,7 +76,7 @@ public abstract class LevelMixin {
             vanadium.arrivals().beforeChange();
         }
 
-        try (OwnershipScope _ = OwnershipScope.enterShared(Interactions.Write.BLOCK)) {
+        try (OwnershipScope _ = OwnershipScope.enterShared(EntityOwnership.Write.BLOCK)) {
             return original.call(pos, dropResources, breaker, limit);
         }
     }

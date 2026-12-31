@@ -147,7 +147,7 @@ Every entity freely reads and mutates neighboring entities (push velocity, comba
 <Term>Own yourself; scope only foreign writes</Term>
 
 - **Self-ownership (`OwnerLocks`):** A tick holds its own vehicle tree's lock from start to finish, so normal self-mutations take no extra locks.
-- **Push inbox (`ImpulseSlot`):** Pushes add three doubles into a lock-free spin-guarded slot with zero `Vec3` allocation and drain at the target's tick or post-wave.
+- **Push inbox (`PushInbox`):** Pushes add three doubles into a lock-free spin-guarded slot with zero `Vec3` allocation and drain at the target's tick or post-wave.
 - **Foreign scopes (`OwnershipScope.enter`):** Writing to another entity releases the caller's own lock first, then acquires the target's lock, breaking A/B deadlock cycles.
 - **Pairwise scopes (`OwnershipScope.enterPair`):** Item merges, XP merges, breeding, and gossip lock both entities in ID order and recheck state inside.
 - **Cache locality (`WaveHomes`):** Spread-out waves pin each entity slice to a home worker, cutting cross-socket cache transfers roughly 5×.
@@ -158,7 +158,7 @@ Every entity freely reads and mutates neighboring entities (push velocity, comba
 
 <EntityLab />
 
-<CodeCompare title="Zero-allocation push inbox and ID-ordered pairwise merge" files={[{"name": "ImpulseSlot.java", "href": "https://github.com/synsejse/Vanadium/blob/dev/src/main/java/com/synsenetwork/vanadium/concurrent/ImpulseSlot.java"}, {"name": "Interactions.java", "href": "https://github.com/synsejse/Vanadium/blob/dev/src/main/java/com/synsenetwork/vanadium/concurrent/Interactions.java"}, {"name": "WaveHomes.java", "href": "https://github.com/synsejse/Vanadium/blob/dev/src/main/java/com/synsenetwork/vanadium/tick/WaveHomes.java"}]}>
+<CodeCompare title="Zero-allocation push inbox and ID-ordered pairwise merge" files={[{"name": "PushInbox.java", "href": "https://github.com/synsejse/Vanadium/blob/dev/src/main/java/com/synsenetwork/vanadium/concurrent/PushInbox.java"}, {"name": "EntityOwnership.java", "href": "https://github.com/synsejse/Vanadium/blob/dev/src/main/java/com/synsenetwork/vanadium/concurrent/EntityOwnership.java"}, {"name": "WaveHomes.java", "href": "https://github.com/synsejse/Vanadium/blob/dev/src/main/java/com/synsenetwork/vanadium/tick/WaveHomes.java"}]}>
 
 ```java title="Vanilla"
 // Allocates a new Vec3 and mutates target directly
@@ -173,7 +173,7 @@ void tryMerge(ItemEntity a, ItemEntity b) {
 
 ```java title="Vanadium"
 // Accumulates (dx, dy, dz) in place: 0 allocations, never waits
-other.impulseSlot().add(dx, 0, dz);
+other.pushInbox().add(dx, 0, dz);
 
 // Locks min(id) then max(id), rechecks both inside
 try (OwnershipScope _ = OwnershipScope.enterPair(other, Write.PAIR)) {
@@ -445,7 +445,7 @@ return type;
 
 - **`LoadedChunkCache`:** Published full chunks in `NonBlockingHashMapLong` satisfy every `ChunkStatus` lock-free; border proto-chunks outside loaded chunks cache per spawning wave (`beginStructureWave` / `endStructureWave`).
 - **No waiting for a chunk:** A task that needs one that is not loaded ends (`TickAttempt`); the chunk loads in the background, and the task starts over once it is there. No chunk work runs during a wave, so no worker waits for the server thread.
-- **Lock-free spawning &amp; world state:** mob caps from where the players are (`PlayerMobCaps`), lazy mob counting when `spawn_mobs` is false, per-thread `PerThreadRandomSource` / `randValue` / `CollectingNeighborUpdater`, scratch-sorted `StableDistance` sensors, and players' positions noted once per frame for every mob that asks who is nearest (`PlayerPositions`).
+- **Lock-free spawning &amp; world state:** mob caps from where the players are (`PlayerMobCaps`), lazy mob counting when `spawn_mobs` is false, per-thread `PerThreadRandomSource` / `randValue` / `CollectingNeighborUpdater`, scratch-sorted `DistanceSort` sensors, and players' positions noted once per frame for every mob that asks who is nearest (`PlayerPositions`).
 
 </Side>
 

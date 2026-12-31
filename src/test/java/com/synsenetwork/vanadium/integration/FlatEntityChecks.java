@@ -1,8 +1,8 @@
 package com.synsenetwork.vanadium.integration;
 
 import com.google.common.base.Throwables;
-import com.synsenetwork.vanadium.concurrent.InteractionAccess;
-import com.synsenetwork.vanadium.concurrent.Interactions;
+import com.synsenetwork.vanadium.concurrent.EntityOwnership;
+import com.synsenetwork.vanadium.concurrent.EntityOwnershipAccess;
 import com.synsenetwork.vanadium.live.LiveServer;
 import com.synsenetwork.vanadium.stage.EntityStage;
 import net.minecraft.core.BlockPos;
@@ -45,7 +45,7 @@ final class FlatEntityChecks {
 
     private final ServerLevel level;
     private final Races races;
-    private final Interactions interactions = LiveServer.vanadium().interactions();
+    private final EntityOwnership ownership = LiveServer.vanadium().ownership();
 
     FlatEntityChecks(ServerLevel level) {
         this.level = level;
@@ -53,8 +53,8 @@ final class FlatEntityChecks {
     }
 
     void run() {
-        this.interactions.takeCounts();
-        long skipped = this.interactions.skippedTicks();
+        this.ownership.takeCounts();
+        long skipped = this.ownership.skippedTicks();
         this.races.run(() -> {
             this.checkPushesAreNeverLost();
             this.checkLeftoverPushesApplyBeforeTheWaveReturns();
@@ -63,14 +63,14 @@ final class FlatEntityChecks {
             this.checkOwnAndSharedWrites();
             this.checkAFailedTickIsSkippedOnce();
         });
-        long failed = this.interactions.skippedTicks() - skipped;
+        long failed = this.ownership.skippedTicks() - skipped;
         check(failed == 3, "failed ticks were not counted: " + failed);
-        check(!this.interactions.isActive(), "interaction hooks stayed active after the waves");
+        check(!this.ownership.isActive(), "interaction hooks stayed active after the waves");
         this.checkSerialRules();
     }
 
     /**
-     * Eight ticks push one bystander, in both ways vanilla has, and each other at once: every impulse arrives exactly
+     * Eight ticks push one bystander, in both ways vanilla has, and each other at once: every push arrives exactly
      * once.
      */
     private void checkPushesAreNeverLost() {
@@ -93,8 +93,8 @@ final class FlatEntityChecks {
             check(pusher.getDeltaMovement().equals(new Vec3(0, 2, 100)), "pusher got " + pusher.getDeltaMovement());
             check(isInboxEmpty(pusher), "an inbox was left full");
         }
-        Map<Interactions.Write, Long> counts = this.interactions.takeCounts();
-        check(counts.get(Interactions.Write.PUSH) == 2400 && counts.get(Interactions.Write.VELOCITY) == 0,
+        Map<EntityOwnership.Write, Long> counts = this.ownership.takeCounts();
+        check(counts.get(EntityOwnership.Write.PUSH) == 2400 && counts.get(EntityOwnership.Write.VELOCITY) == 0,
                 "push counts: " + counts);
     }
 
@@ -108,7 +108,7 @@ final class FlatEntityChecks {
             List<Zombie> targets = this.races.racers(EntityTypes.ZOMBIE, bystanders);
             Zombie removed = this.races.create(EntityTypes.ZOMBIE);
             removed.discard();
-            long drainsBefore = this.interactions.parallelPushDrains();
+            long drainsBefore = this.ownership.parallelPushDrains();
             this.races.together(this.races.racers(EntityTypes.ZOMBIE), _ -> {
                 for (Zombie target : targets) {
                     target.push(0.5, 0, 0);
@@ -123,17 +123,17 @@ final class FlatEntityChecks {
             }
             check(removed.getDeltaMovement().equals(Vec3.ZERO),
                     "a removed entity was pushed: " + removed.getDeltaMovement());
-            long parallel = this.interactions.parallelPushDrains() - drainsBefore;
+            long parallel = this.ownership.parallelPushDrains() - drainsBefore;
             check(parallel == (bystanders >= PARALLEL_DRAIN_FROM ? 1 : 0),
                     bystanders + " leftovers drained in " + parallel + " parallel rounds");
-            Map<Interactions.Write, Long> counts = this.interactions.takeCounts();
-            check(counts.get(Interactions.Write.PUSH) == RACERS * (bystanders + 1)
-                    && counts.get(Interactions.Write.VELOCITY) == 0, "leftover push counts: " + counts);
+            Map<EntityOwnership.Write, Long> counts = this.ownership.takeCounts();
+            check(counts.get(EntityOwnership.Write.PUSH) == RACERS * (bystanders + 1)
+                    && counts.get(EntityOwnership.Write.VELOCITY) == 0, "leftover push counts: " + counts);
         }
     }
 
     private static boolean isInboxEmpty(Entity entity) {
-        return ((InteractionAccess) entity).vanadium$impulse().isEmpty();
+        return ((EntityOwnershipAccess) entity).vanadium$pushInbox().isEmpty();
     }
 
     /** Damage from another tick lands only after the victim's own tick has finished. */
@@ -156,7 +156,7 @@ final class FlatEntityChecks {
                 })));
         check(endedUnharmed.get(), "damage landed in the middle of the victim's tick");
         check(victim.getHealth() == full - 3, "damage was lost: " + victim.getHealth());
-        check(this.interactions.takeCounts().get(Interactions.Write.HURT) == 1,
+        check(this.ownership.takeCounts().get(EntityOwnership.Write.HURT) == 1,
                 "damage was not a single foreign write");
     }
 
@@ -174,7 +174,7 @@ final class FlatEntityChecks {
         });
         check(Math.abs(left - first.getHealth()) < 0.01F && Math.abs(left - second.getHealth()) < 0.01F,
                 "mutual damage was lost: " + first.getHealth() + ", " + second.getHealth());
-        this.interactions.takeCounts();
+        this.ownership.takeCounts();
     }
 
     /** A tick's writes to itself take no lock; its block changes and writes to others are counted foreign writes. */
@@ -189,7 +189,7 @@ final class FlatEntityChecks {
                     self.setDeltaMovement(1, 2, 3);
                     self.setPos(1, 80, 1);
                     self.setHealth(5);
-                    check(this.interactions.takeCounts().values().stream().allMatch(count -> count == 0),
+                    check(this.ownership.takeCounts().values().stream().allMatch(count -> count == 0),
                             "own writes were treated as foreign");
                     check(this.level.setBlock(pos, Blocks.STONE.defaultBlockState(), Block.UPDATE_ALL),
                             "block change failed");
@@ -204,9 +204,9 @@ final class FlatEntityChecks {
         this.level.setBlock(pos, Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL);
         check(other.getDeltaMovement().equals(new Vec3(4, 5, 6)) && other.getX() == 2 && other.getHealth() == 6,
                 "foreign writes were lost");
-        Map<Interactions.Write, Long> counts = this.interactions.takeCounts();
-        check(counts.get(Interactions.Write.BLOCK) == 1 && counts.get(Interactions.Write.VELOCITY) == 1
-                && counts.get(Interactions.Write.POSITION) >= 1 && counts.get(Interactions.Write.DATA) >= 1,
+        Map<EntityOwnership.Write, Long> counts = this.ownership.takeCounts();
+        check(counts.get(EntityOwnership.Write.BLOCK) == 1 && counts.get(EntityOwnership.Write.VELOCITY) == 1
+                && counts.get(EntityOwnership.Write.POSITION) >= 1 && counts.get(EntityOwnership.Write.DATA) >= 1,
                 "foreign write counts: " + counts);
     }
 
@@ -234,7 +234,7 @@ final class FlatEntityChecks {
                 .anyMatch(NoSuchElementException.class::isInstance),
                 "an entity failing three ticks in a row did not stop the wave: " + failure);
         check(healthyTicks.get() == 5, "a failed tick disturbed another entity's ticks: " + healthyTicks);
-        check(!this.interactions.isActive(), "a failed wave left the hooks active");
+        check(!this.ownership.isActive(), "a failed wave left the hooks active");
     }
 
     /** What stops a wave of these ticks, null if it comes to its end. */

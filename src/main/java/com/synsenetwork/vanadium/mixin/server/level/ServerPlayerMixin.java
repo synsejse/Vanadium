@@ -59,7 +59,7 @@ public abstract class ServerPlayerMixin {
         }
 
         VanadiumServer vanadium = VanadiumServer.instance();
-        if (vanadium == null || !vanadium.interactions().isActive()) {
+        if (vanadium == null || !vanadium.ownership().isActive()) {
             return false;
         }
 

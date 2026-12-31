@@ -2,7 +2,7 @@ package com.synsenetwork.vanadium.integration;
 
 import com.mojang.authlib.GameProfile;
 import com.synsenetwork.vanadium.Vanadium;
-import com.synsenetwork.vanadium.concurrent.InteractionAccess;
+import com.synsenetwork.vanadium.concurrent.EntityOwnershipAccess;
 import com.synsenetwork.vanadium.concurrent.OwnerLocks;
 import com.synsenetwork.vanadium.config.VanadiumConfig;
 import com.synsenetwork.vanadium.live.Reflection;
@@ -125,7 +125,7 @@ final class Fixtures {
 
     /** Returns when another thread waits for the entity's tick to end. */
     static void awaitWriter(Entity entity) {
-        OwnerLocks.Lock lock = ((InteractionAccess) entity).vanadium$tickLock();
+        OwnerLocks.Lock lock = ((EntityOwnershipAccess) entity).vanadium$tickLock();
         Threads.await(lock::hasQueuedThreads, () -> "nobody waited for the tick of " + entity);
     }
 

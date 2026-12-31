@@ -3,7 +3,7 @@ package com.synsenetwork.vanadium.mixin.world.entity;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Cancellable;
-import com.synsenetwork.vanadium.concurrent.Interactions;
+import com.synsenetwork.vanadium.concurrent.EntityOwnership;
 import com.synsenetwork.vanadium.concurrent.OwnershipScope;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.ai.behavior.HarvestFarmland;
@@ -28,7 +28,7 @@ public abstract class PlaceInFreeSpotMixin {
                     + "Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;)Z"))
     private boolean vanadium$placeInFreeSpot(@Coerce Level level, BlockPos pos, BlockState placed,
                                              Operation<Boolean> original, @Cancellable CallbackInfo ci) {
-        try (OwnershipScope scope = OwnershipScope.enterShared(Interactions.Write.BLOCK)) {
+        try (OwnershipScope scope = OwnershipScope.enterShared(EntityOwnership.Write.BLOCK)) {
             if (scope != null && !level.isEmptyBlock(pos)) {
                 ci.cancel();
                 return false;

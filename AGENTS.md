@@ -81,8 +81,8 @@ Paths below are relative to `com/synsenetwork/vanadium/` under `src/main/java/`.
   (`HeldInput`), and what they are sent, batched and encoded once (`Outbox`, `FrameEncoder`).
 - `collections/`: fastutil-compatible adapters over JDK/JCTools collections (`BackingMap`), including the concrete
   subtypes above.
-- `concurrent/`: entity ownership for the flat entity wave (`Interactions`, `OwnershipScope`, `OwnerLocks`,
-  `ImpulseSlot` / `DeferredQueue` inboxes, `StableDistance`), POI claims (`PoiClaims`), striped locks and per-thread
+- `concurrent/`: entity ownership for the flat entity wave (`EntityOwnership`, `OwnershipScope`, `OwnerLocks`,
+  `PushInbox` / `AfterWaveQueue` inboxes, `DistanceSort`), POI claims (`PoiClaims`), striped locks and per-thread
   random sources.
 - `tracking/`: who sees which entity and what they hear of it (`TrackingStage`; `EntityTracker`: a wave with a task per
   slice of entities, then one with a task per player; a task writes nothing but its slice or its player's view, and
@@ -102,7 +102,7 @@ Paths below are relative to `com/synsenetwork/vanadium/` under `src/main/java/`.
     (`ServerLevelMixin`, `ServerChunkCacheMixin`, `SimulationChunkTrackerMixin`), `world/level/LevelMixin`,
     `world/level/entity/EntityTickListMixin`, `world/ticks/LevelTicksMixin`.
   - Synchronization: `SyncAllMixin` (its targets get synchronized methods from the plugin) and
-    `RandValueMixin` at the root; the rest (`Interactions` scopes, locks, concurrent collection
+    `RandValueMixin` at the root; the rest (`EntityOwnership` scopes, locks, concurrent collection
     replacements) sits with its vanilla target.
 - `mixin/VanadiumMixinPlugin.java`: the Mixin config plugin: ASM synchronization of `SyncAllMixin` targets, the
   `randValue` rewrite (`RandValueMixin`) and the check of the optional hook into Lithium's `takeAt`; it
@@ -143,14 +143,15 @@ Paths below are relative to `com/synsenetwork/vanadium/` under `src/main/java/`.
   turns (`TaskTurns`), has a deadline (`EntityTickTasks`) or stays in vanilla's queue, and the next frame begins with
   it. Players, projectiles and what carries them always tick.
 - Create a fresh scheduler/pool per server lifecycle and close the pool after the final wave.
-- Entities, players included, tick in one flat wave with no regions: any two entity ticks may overlap,
-  however close and in whichever level. A tick owns its vehicle tree; pushes go to the target's inbox; every other write to
-  another tree, to blocks or to listeners must run inside an `OwnershipScope`, opened in a `try` with resources
-  (`enter`/`enterShared` with the `Interactions.Write` it makes). When adding or auditing entity code, look for writes to an entity that is not `this` and
-  for pairwise check-then-act (both sides run the same logic in one tick): give the whole operation a
+- Entities, players included, tick in one flat wave with no regions: any two entity ticks may overlap, however close and
+  in whichever level. A tick owns its vehicle tree; pushes go to the target's inbox; every other write to another tree,
+  to blocks or to listeners must run inside an `OwnershipScope`, opened in a `try` with resources (`enter`/`enterShared`
+  with the `EntityOwnership.Write` it makes). When adding or auditing entity code, look for writes to an entity that is
+  not `this` and for pairwise check-then-act (both sides run the same logic in one tick): give the whole operation a
   pair scope (`enterPair`) and recheck its condition inside. The same goes for a block: an entity that gets or spends
-  something for changing a block rechecks the block inside `enterShared` around that change. Each such operation has a race in the
-  live suite (`Races`; `BlockRaceChecks`, `EntityRaceChecks`, `MobRaceChecks`), and a new one gets one that fails without its scope.
+  something for changing a block rechecks the block inside `enterShared` around that change. Each such operation has a
+  race in the live suite (`Races`; `BlockRaceChecks`, `EntityRaceChecks`, `MobRaceChecks`), and a new one gets one that
+  fails without its scope.
 - A scope releases the tick's own lock, so others get at the ticking entity: never open one between a check and what follows
   from it, but one around the whole operation. What a tick creates is its own until it is in the level and needs none. A tick
   that runs another entity's inside it brackets that with `beginPassenger`/`endPassenger`. Avoid reaching a scope while holding
@@ -243,7 +244,7 @@ How to write them:
 - **Read the neighbours first**: Before adding a class, a mixin, a check or a fixture, read the nearest existing one and
   build the new one the same way: the same words (`frame`, `stage`, `wave`, `region`, `turn`, `owner`, `claim`), the
   same lifecycle (`begin`, `run`, `end`, `close`), the same kind of Javadoc, and the machinery it already uses
-  (`TaskTurns`, `SpareTimeQueue`, `TickAttempt`, `Interactions`, `Outbox`). The code is valued for being consistent,
+  (`TaskTurns`, `SpareTimeQueue`, `TickAttempt`, `EntityOwnership`, `Outbox`). The code is valued for being consistent,
   more than for any single rule below.
 - **Add to what is there, in its shape**: The diff of a change shows the change. Put the new steps into the existing
   method and keep its loops, names and comments, rather than rebuilding the method around them. When a class gets a new
@@ -336,8 +337,8 @@ comes before all others, and on tick paths the last one does.
 - **One job per class, in the package of its topic**: `Outbox` orders and batches what a player is sent, and
   `FrameEncoder` encodes it. A feature gets a package of its own (`tracking/`, `spawning/`) instead of growing a
   neighbour's. Packages nest at most one level.
-- **Extend what exists instead of adding a twin**: A new kind of foreign write is a value of `Interactions.Write`, and
-  new work between ticks goes through `SpareTimeQueue`. No copy of a class or method with a suffix.
+- **Extend what exists instead of adding a twin**: A new kind of foreign write is a value of `EntityOwnership.Write`,
+  and new work between ticks goes through `SpareTimeQueue`. No copy of a class or method with a suffix.
 - **A named method, factory or enum instead of a boolean parameter**: `enter`, `enterShared` and `enterPair`, not one
   method with two flags. Likewise two methods for two steps, not one with a mode.
 - **Keep what concerns another mod in one named place**: `compat/` and `mixin/compat/`, with one check each, not

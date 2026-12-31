@@ -4,7 +4,7 @@ import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Local;
-import com.synsenetwork.vanadium.concurrent.Interactions;
+import com.synsenetwork.vanadium.concurrent.EntityOwnership;
 import com.synsenetwork.vanadium.concurrent.OwnershipScope;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.GlobalPos;
@@ -30,7 +30,7 @@ public abstract class YieldJobSiteMixin {
     @WrapMethod(method = "canReachPos")
     private static boolean vanadium$ownNeighbour(PathfinderMob nearbyVillager, BlockPos poiPos, PoiType type,
                                                  Operation<Boolean> original) {
-        try (OwnershipScope _ = OwnershipScope.enter(nearbyVillager, Interactions.Write.OTHER)) {
+        try (OwnershipScope _ = OwnershipScope.enter(nearbyVillager, EntityOwnership.Write.OTHER)) {
             return original.call(nearbyVillager, poiPos, type);
         }
     }
@@ -46,7 +46,7 @@ public abstract class YieldJobSiteMixin {
                                                        Operation<Void> original, @Local(argsOnly = true) Villager giver,
                                                        @Local BlockPos site) {
         try (OwnershipScope scope = neighbour.isPresent()
-                ? OwnershipScope.enterPair(neighbour.get(), Interactions.Write.PAIR) : null) {
+                ? OwnershipScope.enterPair(neighbour.get(), EntityOwnership.Write.PAIR) : null) {
             if (scope == null) {
                 original.call(neighbour, give);
                 return;

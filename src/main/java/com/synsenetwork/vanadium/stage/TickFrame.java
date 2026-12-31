@@ -2,7 +2,7 @@ package com.synsenetwork.vanadium.stage;
 
 import com.google.common.collect.Lists;
 import com.synsenetwork.vanadium.Vanadium;
-import com.synsenetwork.vanadium.concurrent.Interactions;
+import com.synsenetwork.vanadium.concurrent.EntityOwnership;
 import com.synsenetwork.vanadium.diagnostics.TickProfile;
 import com.synsenetwork.vanadium.entity.PlayerPositions;
 import com.synsenetwork.vanadium.entity.PlayerPositionsAccess;
@@ -91,11 +91,11 @@ public final class TickFrame {
     /** Which level goes first where they do not share a wave. The first has the most time. */
     private int turn;
 
-    public TickFrame(MinecraftServer server, TickScheduler scheduler, Interactions interactions) {
+    public TickFrame(MinecraftServer server, TickScheduler scheduler, EntityOwnership ownership) {
         this.server = server;
         this.scheduler = scheduler;
         this.scheduledTicks = new ScheduledTickStage(scheduler);
-        this.entities = new EntityStage(server, scheduler, interactions);
+        this.entities = new EntityStage(server, scheduler, ownership);
     }
 
     public EntityStage entities() {

@@ -40,7 +40,7 @@ import java.util.function.LongSupplier;
  * volatile read of the cell suffices, with a check afterwards that the grid was still valid. One of more cells (up to
  * {@link #MAX_QUERY_CELLS}) merges them in a buffer of the thread ({@link Scratch}) and validates {@link #seq}.
  *
- * <p>The only box writers are the entity's owner and writers inside its {@code Interactions} scope
+ * <p>The only box writers are the entity's owner and writers inside its {@code EntityOwnership} scope
  * ({@code EntityMixin}), so one member's moves never overlap. Writes that ran unprotected after an ownership timeout or
  * cycle break are counted: a grid built before the count changed is bypassed and rebuilt.
  */

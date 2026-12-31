@@ -2,7 +2,7 @@ package com.synsenetwork.vanadium.mixin.world.entity;
 
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
-import com.synsenetwork.vanadium.concurrent.Interactions;
+import com.synsenetwork.vanadium.concurrent.EntityOwnership;
 import com.synsenetwork.vanadium.concurrent.OwnershipScope;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.ExperienceOrb;
@@ -21,7 +21,7 @@ public abstract class PlayerTouchMixin {
     @WrapMethod(method = "playerTouch")
     private void vanadium$pickUpOnce(Player player, Operation<Void> original) {
         Entity self = (Entity) (Object) this;
-        try (OwnershipScope scope = OwnershipScope.enterPair(self, Interactions.Write.PAIR)) {
+        try (OwnershipScope scope = OwnershipScope.enterPair(self, EntityOwnership.Write.PAIR)) {
             if (scope == null || !self.isRemoved() && player.isAlive()) {
                 original.call(player);
             }

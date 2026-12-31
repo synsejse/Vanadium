@@ -13,7 +13,7 @@ import java.util.function.ToDoubleFunction;
  * itself mid-sort, and the sort then throws ("Comparison method violates its general contract"). So each entity's
  * distance is read once, before the sort.
  */
-public final class StableDistance {
+public final class DistanceSort {
     private static final int INITIAL_CAPACITY = 64;
 
     private static final ThreadLocal<Scratch> SCRATCH = ThreadLocal.withInitial(Scratch::new);
@@ -36,7 +36,7 @@ public final class StableDistance {
         }
     }
 
-    private StableDistance() {
+    private DistanceSort() {
     }
 
     /**

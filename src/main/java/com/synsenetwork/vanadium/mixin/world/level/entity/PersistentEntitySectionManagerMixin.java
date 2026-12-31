@@ -113,7 +113,7 @@ public abstract class PersistentEntitySectionManagerMixin<T extends EntityAccess
         CrowdGridsAccess crowds = (CrowdGridsAccess) this.sectionStorage;
         VanadiumServer vanadium = VanadiumServer.instance();
         if (vanadium != null && Vanadium.config().crowdedSectionIndex) {
-            crowds.vanadium$refreshCrowds(vanadium.interactions()::unprotectedWrites);
+            crowds.vanadium$refreshCrowds(vanadium.ownership()::unprotectedWrites);
         } else {
             crowds.vanadium$clearCrowds();
         }

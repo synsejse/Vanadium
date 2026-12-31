@@ -1,7 +1,7 @@
 package com.synsenetwork.vanadium.integration;
 
 import com.mojang.authlib.GameProfile;
-import com.synsenetwork.vanadium.concurrent.Interactions;
+import com.synsenetwork.vanadium.concurrent.EntityOwnership;
 import com.synsenetwork.vanadium.live.LiveServer;
 import com.synsenetwork.vanadium.live.TestPlayer;
 import com.synsenetwork.vanadium.tick.CurrentWave;
@@ -95,7 +95,7 @@ final class PlayerTickChecks {
         @Override
         public void doTick() {
             this.ticks++;
-            if (!LiveServer.vanadium().interactions().isActive()) {
+            if (!LiveServer.vanadium().ownership().isActive()) {
                 this.outsideWave++;
             }
             super.doTick();
@@ -115,8 +115,8 @@ final class PlayerTickChecks {
     }
 
     private final ServerLevel level;
-    private final Interactions interactions = LiveServer.vanadium().interactions();
-    private final long unprotected = this.interactions.unprotectedWrites();
+    private final EntityOwnership ownership = LiveServer.vanadium().ownership();
+    private final long unprotected = this.ownership.unprotectedWrites();
     private final SplittableRandom random = new SplittableRandom(28);
 
     /** Where the players stand. */
@@ -182,7 +182,7 @@ final class PlayerTickChecks {
         this.scheduleLeaving(checks);
 
         checks.then("player ticks: clean up", () -> {
-            check(this.interactions.unprotectedWrites() == this.unprotected, "a player's tick wrote unprotected");
+            check(this.ownership.unprotectedWrites() == this.unprotected, "a player's tick wrote unprotected");
             for (TestPlayer client : this.clients) {
                 client.close();
             }

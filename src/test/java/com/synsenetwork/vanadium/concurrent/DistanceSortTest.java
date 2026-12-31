@@ -12,7 +12,7 @@ import java.util.function.IntToDoubleFunction;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
-final class StableDistanceTest {
+final class DistanceSortTest {
     /** Something to sort by its value; the id tells equal ones apart. */
     private record Item(int id, double value) {
     }
@@ -45,7 +45,7 @@ final class StableDistanceTest {
     private static void assertSortsLikeTimSort(List<Item> items, String failure) {
         List<Item> expected = new ArrayList<>(items);
         expected.sort(Comparator.comparingDouble(Item::value));
-        StableDistance.sort(items, Item::value);
+        DistanceSort.sort(items, Item::value);
         assertEquals(expected, items, failure);
     }
 
@@ -55,7 +55,7 @@ final class StableDistanceTest {
         List<Item> items = items(40, i -> 40 - i);
         List<Item> expected = List.copyOf(items.reversed());
         AtomicInteger reads = new AtomicInteger();
-        StableDistance.sort(items, item -> {
+        DistanceSort.sort(items, item -> {
             reads.incrementAndGet();
             return item.value();
         });

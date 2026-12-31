@@ -15,7 +15,7 @@ import java.util.function.Consumer;
  * after the wave's barrier. The drain swaps every list for an empty spare before it applies anything, so items added
  * while a parallel round runs (by the round's own tasks) land in fresh lists and are applied in the next round.
  */
-final class DeferredQueue<T> {
+final class AfterWaveQueue<T> {
     /** Items that one parallel task applies. */
     private static final int SLICE_SIZE = 32;
 
@@ -51,11 +51,11 @@ final class DeferredQueue<T> {
     private final CopyOnWriteArrayList<Local<T>> locals = new CopyOnWriteArrayList<>();
     private final List<ArrayList<T>> draining = new ArrayList<>();
 
-    DeferredQueue() {
+    AfterWaveQueue() {
         this(SLICE_SIZE, PARALLEL_FROM);
     }
 
-    DeferredQueue(int sliceSize, int parallelFrom) {
+    AfterWaveQueue(int sliceSize, int parallelFrom) {
         this.sliceSize = sliceSize;
         this.parallelFrom = parallelFrom;
     }

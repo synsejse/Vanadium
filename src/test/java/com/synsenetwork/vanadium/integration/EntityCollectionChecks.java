@@ -1,7 +1,7 @@
 package com.synsenetwork.vanadium.integration;
 
 import com.synsenetwork.vanadium.Vanadium;
-import com.synsenetwork.vanadium.concurrent.Interactions;
+import com.synsenetwork.vanadium.concurrent.EntityOwnership;
 import com.synsenetwork.vanadium.live.LiveServer;
 import com.synsenetwork.vanadium.stage.ChunkStageAccess;
 import com.synsenetwork.vanadium.stage.EntityTickTasks;
@@ -50,7 +50,7 @@ final class EntityCollectionChecks {
         @Override
         public void tick() {
             this.ticks.add(new ProbeTick(EntityCollectionChecks.this.server.getTickCount(),
-                    EntityCollectionChecks.this.interactions.isActive()));
+                    EntityCollectionChecks.this.ownership.isActive()));
             super.tick();
         }
 
@@ -83,7 +83,7 @@ final class EntityCollectionChecks {
         private void spawnChild() {
             Probe spawned = new Probe();
             this.childSpawnedAt = EntityCollectionChecks.this.server.getTickCount();
-            this.isChildFromWave = EntityCollectionChecks.this.interactions.isActive();
+            this.isChildFromWave = EntityCollectionChecks.this.ownership.isActive();
             spawned.setPos(this.getX() + 2, this.getY(), this.getZ());
             check(EntityCollectionChecks.this.level.addFreshEntity(spawned), "could not spawn from the wave");
             this.child = spawned;
@@ -96,7 +96,7 @@ final class EntityCollectionChecks {
 
     private final ServerLevel level;
     private final MinecraftServer server;
-    private final Interactions interactions = LiveServer.vanadium().interactions();
+    private final EntityOwnership ownership = LiveServer.vanadium().ownership();
     private final EntityTickTasks<Entity> tasks = LiveServer.vanadium().frame().entities().tasks();
     private final Spawner spawner;
     private final Probe plain;

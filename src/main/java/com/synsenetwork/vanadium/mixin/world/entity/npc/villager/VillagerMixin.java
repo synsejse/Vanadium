@@ -2,7 +2,7 @@ package com.synsenetwork.vanadium.mixin.world.entity.npc.villager;
 
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
-import com.synsenetwork.vanadium.concurrent.Interactions;
+import com.synsenetwork.vanadium.concurrent.EntityOwnership;
 import com.synsenetwork.vanadium.concurrent.OwnershipScope;
 import com.synsenetwork.vanadium.tick.CurrentWave;
 import net.minecraft.server.level.ServerLevel;
@@ -19,7 +19,7 @@ public abstract class VillagerMixin {
      */
     @WrapMethod(method = "gossip")
     private void vanadium$gossip(ServerLevel level, Villager target, long time, Operation<Void> original) {
-        try (OwnershipScope _ = OwnershipScope.enterPair(target, Interactions.Write.PAIR)) {
+        try (OwnershipScope _ = OwnershipScope.enterPair(target, EntityOwnership.Write.PAIR)) {
             original.call(level, target, time);
         }
     }

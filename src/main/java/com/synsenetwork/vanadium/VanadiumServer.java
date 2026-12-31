@@ -1,7 +1,7 @@
 package com.synsenetwork.vanadium;
 
 import com.synsenetwork.vanadium.chunk.ArrivalSearches;
-import com.synsenetwork.vanadium.concurrent.Interactions;
+import com.synsenetwork.vanadium.concurrent.EntityOwnership;
 import com.synsenetwork.vanadium.config.VanadiumConfig;
 import com.synsenetwork.vanadium.config.WorkerCount;
 import com.synsenetwork.vanadium.diagnostics.ServerTickEvent;
@@ -33,7 +33,7 @@ public final class VanadiumServer {
 
     private final MinecraftServer server;
     private final WorkerPool pool;
-    private final Interactions interactions;
+    private final EntityOwnership ownership;
     private final WaveDiagnostics diagnostics = new WaveDiagnostics(Vanadium.LOGGER::warn);
     private final TickScheduler scheduler;
     private final TickFrame frame;
@@ -63,9 +63,9 @@ public final class VanadiumServer {
 
         this.server = server;
         this.pool = new WorkerPool(workers);
-        this.interactions = new Interactions(this.pool);
+        this.ownership = new EntityOwnership(this.pool);
         this.scheduler = new TickScheduler(this.pool, this.diagnostics, config.isolation);
-        this.frame = new TickFrame(server, this.scheduler, this.interactions);
+        this.frame = new TickFrame(server, this.scheduler, this.ownership);
         this.tracking = new TrackingStage(server, this.scheduler);
         this.arrivals = new ArrivalSearches(server, this.spareTime);
         this.playerInput = new PlayerInput(server);
@@ -102,8 +102,8 @@ public final class VanadiumServer {
         }
     }
 
-    public Interactions interactions() {
-        return this.interactions;
+    public EntityOwnership ownership() {
+        return this.ownership;
     }
 
     public TickScheduler scheduler() {

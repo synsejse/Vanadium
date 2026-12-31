@@ -1,7 +1,7 @@
 package com.synsenetwork.vanadium.integration;
 
-import com.synsenetwork.vanadium.concurrent.InteractionAccess;
-import com.synsenetwork.vanadium.concurrent.Interactions;
+import com.synsenetwork.vanadium.concurrent.EntityOwnership;
+import com.synsenetwork.vanadium.concurrent.EntityOwnershipAccess;
 import com.synsenetwork.vanadium.concurrent.OwnerLocks;
 import com.synsenetwork.vanadium.concurrent.OwnershipScope;
 import com.synsenetwork.vanadium.live.LiveServer;
@@ -37,7 +37,7 @@ final class MidTickChecks {
     private static final Method LIFT = Reflection.method(Shulker.class, "onPeekAmountChange");
 
     private final ServerLevel level;
-    private final Interactions interactions = LiveServer.vanadium().interactions();
+    private final EntityOwnership ownership = LiveServer.vanadium().ownership();
     private final Races races;
 
     MidTickChecks(ServerLevel level) {
@@ -85,7 +85,7 @@ final class MidTickChecks {
         this.add(boat);
         this.races.wave(List.of(
                 this.races.tick(pig, () -> {
-                    try (OwnershipScope scope = OwnershipScope.enter(victim, Interactions.Write.HURT)) {
+                    try (OwnershipScope scope = OwnershipScope.enter(victim, EntityOwnership.Write.HURT)) {
                         check(scope != null, "the victim needs no scope");
                         hitting.countDown();
                         await(aboard);
@@ -121,7 +121,7 @@ final class MidTickChecks {
         Pig pig = new Pig(EntityTypes.PIG, this.level) {
             @Override
             public void rideTick() {
-                try (OwnershipScope scope = OwnershipScope.enter(victim, Interactions.Write.HURT)) {
+                try (OwnershipScope scope = OwnershipScope.enter(victim, EntityOwnership.Write.HURT)) {
                     check(scope != null, "the victim needs no scope");
                     hitting.countDown();
                     await(refused);
@@ -186,7 +186,7 @@ final class MidTickChecks {
         check(allay.isDancing(), "the allay does not dance");
         CountDownLatch dancing = new CountDownLatch(1);
         AtomicBoolean hasStopped = new AtomicBoolean();
-        OwnerLocks.Lock lock = ((InteractionAccess) allay).vanadium$tickLock();
+        OwnerLocks.Lock lock = ((EntityOwnershipAccess) allay).vanadium$tickLock();
         this.races.wave(List.of(
                 this.races.tick(allay, () -> {
                     dancing.countDown();
@@ -211,6 +211,6 @@ final class MidTickChecks {
     }
 
     private static boolean isOwned(Entity entity) {
-        return ((InteractionAccess) entity).vanadium$tickLock().isHeldByCurrentThread();
+        return ((EntityOwnershipAccess) entity).vanadium$tickLock().isHeldByCurrentThread();
     }
 }

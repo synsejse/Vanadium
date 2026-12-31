@@ -3,7 +3,7 @@ package com.synsenetwork.vanadium.mixin.world.entity;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.synsenetwork.vanadium.VanadiumServer;
-import com.synsenetwork.vanadium.concurrent.Interactions;
+import com.synsenetwork.vanadium.concurrent.EntityOwnership;
 import com.synsenetwork.vanadium.concurrent.OwnershipScope;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.ExperienceOrb;
@@ -29,7 +29,7 @@ public abstract class ExperienceOrbMixin {
 
     @WrapMethod(method = "merge")
     private void vanadium$merge(ExperienceOrb other, Operation<Void> original) {
-        try (OwnershipScope scope = OwnershipScope.enterPair(other, Interactions.Write.PAIR)) {
+        try (OwnershipScope scope = OwnershipScope.enterPair(other, EntityOwnership.Write.PAIR)) {
             if (scope == null || !other.isRemoved() && !((ExperienceOrb) (Object) this).isRemoved()) {
                 original.call(other);
             }
@@ -42,14 +42,14 @@ public abstract class ExperienceOrbMixin {
     @WrapMethod(method = "tryMergeToExisting")
     private static boolean vanadium$growOnce(ServerLevel level, Vec3 pos, int value, Operation<Boolean> original) {
         VanadiumServer vanadium = VanadiumServer.instance();
-        if (vanadium == null || !vanadium.interactions().isActive()) {
+        if (vanadium == null || !vanadium.ownership().isActive()) {
             return original.call(level, pos, value);
         }
 
         int id = level.getRandom().nextInt(ExperienceOrb.ORB_GROUPS_PER_AREA);
         for (ExperienceOrb orb : level.getEntities(EntityTypeTest.forClass(ExperienceOrb.class),
                 AABB.ofSize(pos, 1, 1, 1), found -> canMerge(found, id, value))) {
-            try (OwnershipScope _ = OwnershipScope.enter(orb, Interactions.Write.OTHER)) {
+            try (OwnershipScope _ = OwnershipScope.enter(orb, EntityOwnership.Write.OTHER)) {
                 if (!canMerge(orb, id, value)) {
                     continue;
                 }

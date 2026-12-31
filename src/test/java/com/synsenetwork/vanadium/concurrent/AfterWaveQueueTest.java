@@ -18,7 +18,7 @@ import static com.synsenetwork.vanadium.live.Threads.await;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.fail;
 
-final class DeferredQueueTest {
+final class AfterWaveQueueTest {
     /** Counts how often each item is applied, on whatever thread. */
     private static final class Applied implements Consumer<Integer> {
         private final Map<Integer, Integer> counts = new ConcurrentHashMap<>();
@@ -40,7 +40,7 @@ final class DeferredQueueTest {
 
     @Test
     void fewItemsApplyInlineWithoutAWave() {
-        DeferredQueue<Integer> queue = new DeferredQueue<>(4, 100);
+        AfterWaveQueue<Integer> queue = new AfterWaveQueue<>(4, 100);
         CountDownLatch release = new CountDownLatch(1);
         List<Thread> threads = fill(queue, 3, 10, release);
         Applied inline = new Applied();
@@ -53,7 +53,7 @@ final class DeferredQueueTest {
     }
 
     /** The lists were emptied, not re-applied. */
-    private static void assertNothingLeft(DeferredQueue<Integer> queue) {
+    private static void assertNothingLeft(AfterWaveQueue<Integer> queue) {
         assertEquals(0, queue.drain(item -> fail("left " + item), item -> fail("left " + item), null));
     }
 
@@ -61,13 +61,14 @@ final class DeferredQueueTest {
      * Adds {@code perThread} items from each of {@code threads} threads, as wave tasks would, and waits for them. The
      * threads live until they are released.
      */
-    private static List<Thread> fill(DeferredQueue<Integer> queue, int threads, int perThread, CountDownLatch release) {
+    private static List<Thread> fill(AfterWaveQueue<Integer> queue, int threads, int perThread,
+                                     CountDownLatch release) {
         CountDownLatch added = new CountDownLatch(threads);
         List<Thread> workers = new ArrayList<>();
         for (int i = 0; i < threads; i++) {
             int first = i * perThread;
             Thread worker = new Thread(() -> {
-                DeferredQueue.Local<Integer> local = queue.register();
+                AfterWaveQueue.Local<Integer> local = queue.register();
                 for (int item = first; item < first + perThread; item++) {
                     local.add(item);
                 }
@@ -90,7 +91,7 @@ final class DeferredQueueTest {
 
     @Test
     void manyItemsApplyAsOneWaveOfSlices() {
-        DeferredQueue<Integer> queue = new DeferredQueue<>(8, 50);
+        AfterWaveQueue<Integer> queue = new AfterWaveQueue<>(8, 50);
         CountDownLatch release = new CountDownLatch(1);
         List<Thread> threads = fill(queue, 4, 30, release);
         Applied parallel = new Applied();
@@ -109,7 +110,7 @@ final class DeferredQueueTest {
 
     @Test
     void withoutAPoolEveryRoundIsInline() {
-        DeferredQueue<Integer> queue = new DeferredQueue<>(8, 10);
+        AfterWaveQueue<Integer> queue = new AfterWaveQueue<>(8, 10);
         CountDownLatch release = new CountDownLatch(1);
         List<Thread> threads = fill(queue, 2, 40, release);
         Applied inline = new Applied();
@@ -121,10 +122,10 @@ final class DeferredQueueTest {
     /** Applying an item may defer another (a push whose override pushes someone else): it lands in a later round. */
     @Test
     void itemsDeferredWhileApplyingApplyInALaterRound() {
-        DeferredQueue<Integer> queue = new DeferredQueue<>(4, 40);
+        AfterWaveQueue<Integer> queue = new AfterWaveQueue<>(4, 40);
         CountDownLatch release = new CountDownLatch(1);
         List<Thread> threads = fill(queue, 2, 40, release);
-        ThreadLocal<DeferredQueue.Local<Integer>> locals =
+        ThreadLocal<AfterWaveQueue.Local<Integer>> locals =
                 ThreadLocal.withInitial(() -> queue.register());
         Applied parallel = new Applied();
         Applied inline = new Applied();
@@ -145,8 +146,8 @@ final class DeferredQueueTest {
 
     @Test
     void parallelRoundsAreBounded() {
-        DeferredQueue<Integer> queue = new DeferredQueue<>(2, 4);
-        DeferredQueue.Local<Integer> local = queue.register();
+        AfterWaveQueue<Integer> queue = new AfterWaveQueue<>(2, 4);
+        AfterWaveQueue.Local<Integer> local = queue.register();
         for (int item = 0; item < 8; item++) {
             local.add(item);
         }

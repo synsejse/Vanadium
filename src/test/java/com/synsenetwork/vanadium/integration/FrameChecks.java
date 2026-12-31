@@ -1,6 +1,6 @@
 package com.synsenetwork.vanadium.integration;
 
-import com.synsenetwork.vanadium.concurrent.Interactions;
+import com.synsenetwork.vanadium.concurrent.EntityOwnership;
 import com.synsenetwork.vanadium.live.LiveServer;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
@@ -79,7 +79,7 @@ final class FrameChecks {
     }
 
     private final MinecraftServer server;
-    private final Interactions interactions = LiveServer.vanadium().interactions();
+    private final EntityOwnership ownership = LiveServer.vanadium().ownership();
     private final List<Fixture> fixtures = new ArrayList<>();
 
     /** In the order they happened. */
@@ -110,7 +110,7 @@ final class FrameChecks {
         }
 
         checks.then("place pigs, a furnace, falling sand and a ticker in each", () -> {
-            this.unprotected = this.interactions.unprotectedWrites();
+            this.unprotected = this.ownership.unprotectedWrites();
             for (Fixture fixture : this.fixtures) {
                 this.fill(fixture);
             }
@@ -168,7 +168,7 @@ final class FrameChecks {
     }
 
     private void checkOrder() {
-        check(this.interactions.unprotectedWrites() == this.unprotected, "an interaction ran unprotected");
+        check(this.ownership.unprotectedWrites() == this.unprotected, "an interaction ran unprotected");
         for (Fixture fixture : this.fixtures) {
             Identifier name = fixture.level.dimension().identifier();
             FurnaceBlockEntity furnace =

@@ -2,7 +2,7 @@ package com.synsenetwork.vanadium.stage;
 
 import com.synsenetwork.vanadium.Vanadium;
 import com.synsenetwork.vanadium.chunk.PortalTravelAccess;
-import com.synsenetwork.vanadium.concurrent.Interactions;
+import com.synsenetwork.vanadium.concurrent.EntityOwnership;
 import com.synsenetwork.vanadium.config.DeveloperProperties;
 import com.synsenetwork.vanadium.config.VanadiumConfig;
 import com.synsenetwork.vanadium.diagnostics.TickProfile;
@@ -46,7 +46,7 @@ import java.util.function.Consumer;
 
 /**
  * The ENTITY stage: every level's entities in one wave with no regions. Each task owns its entity
- * ({@link Interactions}) and runs what vanilla's {@code ServerLevel.tick} does for it. Tasks persist across ticks
+ * ({@link EntityOwnership}) and runs what vanilla's {@code ServerLevel.tick} does for it. Tasks persist across ticks
  * ({@link EntityTickTasks}): the levels' tick lists report adds and removes ({@code EntityTickListMixin}), so an
  * unchanged server dispatches without visiting its entities.
  */
@@ -59,7 +59,7 @@ public final class EntityStage implements EntityTickTasks.TickList<Entity> {
 
     /**
      * Exact-class whitelist of vanilla projectiles whose foreign writes (damage, effects, fire, block hits, arrow
-     * pickup, redirection) are covered by {@link Interactions} scopes and whose ticks never teleport immediately.
+     * pickup, redirection) are covered by {@link EntityOwnership} scopes and whose ticks never teleport immediately.
      * Modded subclasses and player-coupled/explosive/AoE/teleporting projectiles (ender pearls, fishing hooks,
      * fireworks, tridents, shulker bullets, potions, large fireballs, wither skulls, dragon fireballs, wind charges)
      * stay serial on the server thread.
@@ -69,7 +69,7 @@ public final class EntityStage implements EntityTickTasks.TickList<Entity> {
 
     private final MinecraftServer server;
     private final TickScheduler scheduler;
-    private final Interactions interactions;
+    private final EntityOwnership ownership;
     private final EntityTickTasks<Entity> tasks = new EntityTickTasks<>(this);
 
     // Kept as objects: a reference made per entity would allocate.
@@ -79,10 +79,10 @@ public final class EntityStage implements EntityTickTasks.TickList<Entity> {
     private final Consumer<Entity> attempt = entity -> TickAttempt.tick(this.tickNonPassenger, entity);
     private final Consumer<Entity> body = this::tickEntity;
 
-    EntityStage(MinecraftServer server, TickScheduler scheduler, Interactions interactions) {
+    EntityStage(MinecraftServer server, TickScheduler scheduler, EntityOwnership ownership) {
         this.server = server;
         this.scheduler = scheduler;
-        this.interactions = interactions;
+        this.ownership = ownership;
     }
 
     public EntityTickTasks<Entity> tasks() {
@@ -250,7 +250,7 @@ public final class EntityStage implements EntityTickTasks.TickList<Entity> {
 
     @Override
     public void tick(Entity item) {
-        this.interactions.tick(item, this.body);
+        this.ownership.tick(item, this.body);
     }
 
     @Override
@@ -272,7 +272,7 @@ public final class EntityStage implements EntityTickTasks.TickList<Entity> {
 
     @Override
     public void runWave(List<? extends Runnable> groups, int members, int participants, @Nullable WaveHomes homes) {
-        this.interactions.runWave(
+        this.ownership.runWave(
                 () -> this.scheduler.runFlat(Stage.ENTITY, groups, members, participants, homes));
     }
 }

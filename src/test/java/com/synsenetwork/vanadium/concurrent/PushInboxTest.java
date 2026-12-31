@@ -11,29 +11,29 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
-final class ImpulseSlotTest {
-    private final ImpulseSlot slot = new ImpulseSlot();
+final class PushInboxTest {
+    private final PushInbox inbox = new PushInbox();
 
-    /** What the slot has handed out. */
+    /** What the inbox has handed out. */
     private double x;
     private double y;
     private double z;
 
     @Test
     void tracksEmptyTransitionsAndClearsOnDrain() {
-        assertTrue(this.slot.isEmpty());
-        assertFalse(this.slot.drain(this, (_, _, _, _, _) -> fail("empty slot drained")));
+        assertTrue(this.inbox.isEmpty());
+        assertFalse(this.inbox.drain(this, (_, _, _, _, _) -> fail("empty inbox drained")));
 
-        assertTrue(this.slot.add(1.5, -2.0, 0.25, true));
-        assertFalse(this.slot.isEmpty());
-        assertFalse(this.slot.add(0.5, 3.0, -0.25, false));
-        assertFalse(this.slot.isEmpty());
+        assertTrue(this.inbox.add(1.5, -2.0, 0.25, true));
+        assertFalse(this.inbox.isEmpty());
+        assertFalse(this.inbox.add(0.5, 3.0, -0.25, false));
+        assertFalse(this.inbox.isEmpty());
 
-        assertTrue(this.slot.drain(this, (_, x, y, z, sync) -> {
+        assertTrue(this.inbox.drain(this, (_, x, y, z, sync) -> {
             assertTrue(sync, "one of the two pushes has to be seen at once");
-            // Reentrant add during callback must see an empty slot and return true.
-            assertTrue(this.slot.isEmpty());
-            assertTrue(this.slot.add(4.0, 5.0, 6.0, false));
+            // Reentrant add during callback must see an empty inbox and return true.
+            assertTrue(this.inbox.isEmpty());
+            assertTrue(this.inbox.add(4.0, 5.0, 6.0, false));
             this.x = x;
             this.y = y;
             this.z = z;
@@ -42,8 +42,8 @@ final class ImpulseSlotTest {
         assertEquals(1.0, this.y);
         assertEquals(0.0, this.z);
 
-        assertFalse(this.slot.isEmpty());
-        assertTrue(this.slot.drain(this, (_, x, y, z, sync) -> {
+        assertFalse(this.inbox.isEmpty());
+        assertTrue(this.inbox.drain(this, (_, x, y, z, sync) -> {
             assertFalse(sync);
             this.x = x;
             this.y = y;
@@ -52,11 +52,11 @@ final class ImpulseSlotTest {
         assertEquals(4.0, this.x);
         assertEquals(5.0, this.y);
         assertEquals(6.0, this.z);
-        assertTrue(this.slot.isEmpty());
+        assertTrue(this.inbox.isEmpty());
     }
 
     @Test
-    void concurrentAddsAndDrainsLoseNoImpulsesAndCountEmptyTransitions() {
+    void concurrentAddsAndDrainsLoseNoPushesAndCountEmptyTransitions() {
         int writers = 6;
         int pushesPerWriter = 10_000;
         AtomicInteger writing = new AtomicInteger(writers);
@@ -70,7 +70,7 @@ final class ImpulseSlotTest {
 
             try {
                 for (int i = 0; i < pushesPerWriter; i++) {
-                    if (this.slot.add(thread, 1.0, -0.5, false)) {
+                    if (this.inbox.add(thread, 1.0, -0.5, false)) {
                         firstFillers.incrementAndGet();
                     }
                 }
@@ -83,16 +83,16 @@ final class ImpulseSlotTest {
         assertEquals(21.0 * pushesPerWriter, this.x);
         assertEquals((double) writers * pushesPerWriter, this.y);
         assertEquals(-0.5 * writers * pushesPerWriter, this.z);
-        assertTrue(this.slot.isEmpty());
+        assertTrue(this.inbox.isEmpty());
         // Every empty-to-pending transition is paired 1:1 with a pending-to-empty drain.
         assertEquals(firstFillers.get(), drains.get());
     }
 
-    /** Adds up what the slot hands out until no writer is left and it is empty. */
+    /** Adds up what the inbox hands out until no writer is left and it is empty. */
     private void drainWhile(AtomicInteger writing, AtomicInteger drains) {
         int spins = 0;
-        while (writing.get() > 0 || !this.slot.isEmpty()) {
-            boolean drained = this.slot.drain(this, (_, x, y, z, _) -> {
+        while (writing.get() > 0 || !this.inbox.isEmpty()) {
+            boolean drained = this.inbox.drain(this, (_, x, y, z, _) -> {
                 this.x += x;
                 this.y += y;
                 this.z += z;

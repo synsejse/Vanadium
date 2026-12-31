@@ -5,7 +5,7 @@ import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Cancellable;
 import com.synsenetwork.vanadium.VanadiumServer;
-import com.synsenetwork.vanadium.concurrent.Interactions;
+import com.synsenetwork.vanadium.concurrent.EntityOwnership;
 import com.synsenetwork.vanadium.concurrent.OwnershipScope;
 import net.minecraft.world.entity.ai.goal.LlamaFollowCaravanGoal;
 import net.minecraft.world.entity.animal.equine.Llama;
@@ -25,7 +25,7 @@ public abstract class LlamaFollowCaravanGoalMixin {
                     + "Lnet/minecraft/world/entity/animal/equine/Llama;)V"))
     private void vanadium$joinFreeEnd(Llama llama, Llama end, Operation<Void> original,
                                       @Cancellable CallbackInfoReturnable<Boolean> cir) {
-        try (OwnershipScope scope = OwnershipScope.enterPair(end, Interactions.Write.PAIR)) {
+        try (OwnershipScope scope = OwnershipScope.enterPair(end, EntityOwnership.Write.PAIR)) {
             if (scope != null && end.hasCaravanTail()) {
                 cir.setReturnValue(false);
             } else {
@@ -38,7 +38,7 @@ public abstract class LlamaFollowCaravanGoalMixin {
     @WrapMethod(method = "firstIsLeashed")
     private boolean vanadium$firstIsLeashed(Llama llama, int counter, Operation<Boolean> original) {
         VanadiumServer vanadium = VanadiumServer.instance();
-        if (vanadium == null || !vanadium.interactions().isActive()) {
+        if (vanadium == null || !vanadium.ownership().isActive()) {
             return original.call(llama, counter);
         }
 

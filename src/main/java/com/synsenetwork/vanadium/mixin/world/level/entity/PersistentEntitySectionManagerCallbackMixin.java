@@ -27,10 +27,10 @@ public abstract class PersistentEntitySectionManagerCallbackMixin<T extends Enti
      * notifies its movement trackers at its RETURN, under their own lock ({@code EntitySectionMovementTrackingMixin}).
      *
      * <p>The key and section are written only here, by whoever writes the entity's position: its own tick, a foreign
-     * write inside an {@code Interactions} scope that owns it, or the server thread outside waves. Those are serialized
-     * by entity ownership and wave barriers, so the read below is the entity's own last value and agrees with the check
-     * {@code original} makes. A crossing rechecks the key under the locks, so a write that ran unprotected (an
-     * ownership timeout) cannot move the entity out of a section whose lock it does not hold.
+     * write inside an {@code EntityOwnership} scope that owns it, or the server thread outside waves. Those are
+     * serialized by entity ownership and wave barriers, so the read below is the entity's own last value and agrees
+     * with the check {@code original} makes. A crossing rechecks the key under the locks, so a write that ran
+     * unprotected (an ownership timeout) cannot move the entity out of a section whose lock it does not hold.
      */
     @WrapMethod(method = "onMove")
     private void vanadium$onMove(Operation<Void> original) {

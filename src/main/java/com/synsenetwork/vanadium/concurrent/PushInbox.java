@@ -4,13 +4,13 @@ import java.lang.invoke.MethodHandles;
 import java.lang.invoke.VarHandle;
 
 /**
- * An entity's inbox for pushes from other ticks ({@link Interactions#deferPush}). They add up in place, so a push
+ * An entity's inbox for pushes from other ticks ({@link EntityOwnership#deferPush}). They add up in place, so a push
  * allocates nothing.
  *
  * <p>Guarded by a spin lock that is part of its state, so an entity has only one more object. It is held for a few
  * additions, with no call and no allocation in between, so spinning is always short.
  */
-public final class ImpulseSlot {
+public final class PushInbox {
     private static final int EMPTY = 0;
     private static final int LOCKED = 1;
     private static final int PENDING = 2;
@@ -19,7 +19,7 @@ public final class ImpulseSlot {
 
     static {
         try {
-            STATE = MethodHandles.lookup().findVarHandle(ImpulseSlot.class, "state", int.class);
+            STATE = MethodHandles.lookup().findVarHandle(PushInbox.class, "state", int.class);
         } catch (ReflectiveOperationException e) {
             throw new ExceptionInInitializerError(e);
         }
