@@ -3,6 +3,7 @@ package com.synsenetwork.vanadium.integration
 import com.mojang.authlib.GameProfile
 import com.synsenetwork.vanadium.VanadiumServer
 import com.synsenetwork.vanadium.entity.ColumnScan
+import com.synsenetwork.vanadium.live.interactions
 import com.synsenetwork.vanadium.spawning.SpawnPreparation
 import com.synsenetwork.vanadium.tick.TickScheduler
 import com.synsenetwork.vanadium.tick.WorkerPool
@@ -135,7 +136,7 @@ internal object SpawnCountChecks {
 
         for (workers in intArrayOf(1, 3, 8)) {
             WorkerPool(workers).use { pool ->
-                val parallel = SpawnPreparation.count(TickScheduler(pool, 1, null), 289, level,
+                val parallel = SpawnPreparation.count(TickScheduler(pool, interactions, 1, null), 289, level,
                     SpawnPreparation.capture(289, level, chunks, caps()), chunks, caps(), ::caps)
                 same(reference, parallel, "workers=$workers")
             }

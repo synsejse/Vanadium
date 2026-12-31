@@ -1,6 +1,7 @@
 package com.synsenetwork.vanadium;
 
 import com.synsenetwork.vanadium.chunk.AsyncTasks;
+import com.synsenetwork.vanadium.concurrent.Interactions;
 import com.synsenetwork.vanadium.concurrent.PerThreadRandValue;
 import com.synsenetwork.vanadium.config.DeveloperProperties;
 import com.synsenetwork.vanadium.config.VanadiumConfig;
@@ -34,6 +35,7 @@ public final class VanadiumServer {
 
     private final MinecraftServer server;
     private final WorkerPool pool;
+    private final Interactions interactions;
     private final WaveDiagnostics diagnostics = new WaveDiagnostics(Vanadium.LOGGER::warn);
     private final TickScheduler scheduler;
     private final Frame frame;
@@ -63,11 +65,12 @@ public final class VanadiumServer {
 
         this.server = server;
         this.pool = new WorkerPool(workers);
-        this.scheduler = new TickScheduler(this.pool, config.isolation, spawnParticipants);
+        this.interactions = new Interactions(this.pool);
+        this.scheduler = new TickScheduler(this.pool, this.interactions, config.isolation, spawnParticipants);
         this.scheduler.setDiagnostics(this.diagnostics);
-        this.frame = new Frame(server, this.scheduler);
+        this.frame = new Frame(server, this.scheduler, this.interactions);
         this.tracking = new TrackingStage(server, this.scheduler);
-        PerThreadRandValue.INSTANCE.setServerThread(Thread.currentThread());
+        PerThreadRandValue.setServerThread(Thread.currentThread());
         AsyncTasks.INSTANCE.start(workers);
         AsyncPlayerIo.INSTANCE.start();
     }
@@ -91,6 +94,10 @@ public final class VanadiumServer {
             instance = null;
             stopped.close();
         }
+    }
+
+    public Interactions interactions() {
+        return this.interactions;
     }
 
     public TickScheduler scheduler() {
@@ -158,7 +165,7 @@ public final class VanadiumServer {
         PlayerInput.INSTANCE.getWaiting().clear();
         TickBenchmark.INSTANCE.onServerStopped();
         TickProfiler.INSTANCE.onServerStopped();
-        PerThreadRandValue.INSTANCE.setServerThread(null);
+        PerThreadRandValue.setServerThread(null);
         this.diagnostics.close();
         this.pool.close();
     }

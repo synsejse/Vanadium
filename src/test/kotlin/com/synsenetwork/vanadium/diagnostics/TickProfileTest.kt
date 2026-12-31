@@ -1,5 +1,6 @@
 package com.synsenetwork.vanadium.diagnostics
 
+import com.synsenetwork.vanadium.concurrent.Interactions
 import com.synsenetwork.vanadium.tick.PreparationKind
 import com.synsenetwork.vanadium.tick.RegionGrid
 import com.synsenetwork.vanadium.tick.Stage
@@ -69,7 +70,7 @@ class TickProfileTest {
     fun captureCountsRegionsTasksAndWaitWithoutChangingDispatch() {
         val pool = WorkerPool(2)
         try {
-            val scheduler = TickScheduler(pool, 2, null)
+            val scheduler = TickScheduler(pool, Interactions(pool), 2, null)
             val profile = TickProfile()
             val calls = AtomicInteger()
             scheduler.setProfile(profile)

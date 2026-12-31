@@ -3,6 +3,7 @@ package com.synsenetwork.vanadium.integration
 import com.synsenetwork.vanadium.Vanadium
 import com.synsenetwork.vanadium.VanadiumServer
 import com.synsenetwork.vanadium.concurrent.PerThreadRandomSource
+import com.synsenetwork.vanadium.live.interactions
 import com.synsenetwork.vanadium.stage.ScheduledTickStage
 import com.synsenetwork.vanadium.tick.Pace
 import com.synsenetwork.vanadium.tick.TickScheduler
@@ -41,7 +42,7 @@ internal object TickSafetyChecks {
         val parallel = Vanadium.config().parallelScheduledTicks
         WorkerPool(2).use { pool ->
             // Every wave uses both threads, whatever its measured cost: the check waits for two callbacks at once.
-            val stage = ScheduledTickStage(TickScheduler.usingEveryWorker(pool, 1))
+            val stage = ScheduledTickStage(TickScheduler.usingEveryWorker(pool, interactions, 1))
             fun run(ticks: LevelTicks<String>, time: Long, callback: (BlockPos, String) -> Unit) =
                 stage.runDue(listOf(ScheduledTickStage.Source(level, ticks, time, callback)), Pace(1), Long.MAX_VALUE)
             try {

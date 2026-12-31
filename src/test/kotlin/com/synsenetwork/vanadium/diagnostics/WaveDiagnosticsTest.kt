@@ -1,5 +1,6 @@
 package com.synsenetwork.vanadium.diagnostics
 
+import com.synsenetwork.vanadium.concurrent.Interactions
 import com.synsenetwork.vanadium.tick.RegionGrid
 import com.synsenetwork.vanadium.tick.Stage
 import com.synsenetwork.vanadium.tick.TestRegions.region
@@ -94,7 +95,7 @@ class WaveDiagnosticsTest {
         try {
             WaveDiagnostics(reports::add, clock::get, false).use { diagnostics ->
                 diagnostics.configure(1, false)
-                val scheduler = TickScheduler(pool, 2, null)
+                val scheduler = TickScheduler(pool, Interactions(pool), 2, null)
                 scheduler.setDiagnostics(diagnostics)
                 val grid = RegionGrid(Stage.BLOCK_ENTITY)
                 scheduler.begin(grid)

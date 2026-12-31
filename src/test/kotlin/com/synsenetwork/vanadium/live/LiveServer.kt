@@ -1,5 +1,7 @@
 package com.synsenetwork.vanadium.live
 
+import com.synsenetwork.vanadium.VanadiumServer
+import com.synsenetwork.vanadium.concurrent.Interactions
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents
 import net.minecraft.server.MinecraftServer
@@ -11,6 +13,9 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardOpenOption.WRITE
 import kotlin.concurrent.thread
+
+/** The running server's. */
+val interactions: Interactions get() = VanadiumServer.instance()!!.interactions()
 
 /** Completes a live fixture only after real ticks, a flushed save and normal server shutdown. */
 object LiveServer {

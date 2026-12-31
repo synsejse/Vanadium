@@ -3,6 +3,7 @@ package com.synsenetwork.vanadium.mixin.world.entity.item;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Local;
+import com.synsenetwork.vanadium.VanadiumServer;
 import com.synsenetwork.vanadium.concurrent.Interactions;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.item.FallingBlockEntity;
@@ -22,7 +23,8 @@ public abstract class FallingBlockEntityMixin {
                     + "Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;)Z"))
     private boolean vanadium$landInFreeSpot(Level level, BlockPos pos, BlockState landing, Operation<Boolean> original,
             @Local BlockState replaced) {
-        boolean scoped = Interactions.active && Interactions.enterShared(Interactions.Write.BLOCK);
+        VanadiumServer vanadium = VanadiumServer.instance();
+        boolean scoped = vanadium != null && vanadium.interactions().enterShared(Interactions.Write.BLOCK);
         try {
             if (scoped && level.getBlockState(pos) != replaced) {
                 return false;
@@ -30,7 +32,7 @@ public abstract class FallingBlockEntityMixin {
             return original.call(level, pos, landing);
         } finally {
             if (scoped) {
-                Interactions.exit();
+                vanadium.interactions().exit();
             }
         }
     }

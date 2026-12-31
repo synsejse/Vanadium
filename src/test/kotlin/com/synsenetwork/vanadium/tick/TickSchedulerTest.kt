@@ -1,5 +1,6 @@
 package com.synsenetwork.vanadium.tick
 
+import com.synsenetwork.vanadium.concurrent.Interactions
 import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
@@ -16,12 +17,12 @@ import kotlin.test.assertTrue
 class TickSchedulerTest {
     private fun scheduler(pool: WorkerPool, isolation: Int, participantCostNanos: Double, criticalPathShare: Double = 0.8,
                           spawnParticipants: Int? = null) =
-        TickScheduler(pool, isolation, participantCostNanos, criticalPathShare, spawnParticipants)
+        TickScheduler(pool, Interactions(pool), isolation, participantCostNanos, criticalPathShare, spawnParticipants)
 
     @Test
     fun runsEveryEnqueuedTaskExactlyOnce() {
         val pool = WorkerPool(4)
-        val scheduler = TickScheduler(pool, 8, null)
+        val scheduler = TickScheduler(pool, Interactions(pool), 8, null)
         val grid = RegionGrid(Stage.CHUNK)
         val counts = ConcurrentHashMap<String, Int>()
         scheduler.begin(grid)
@@ -37,7 +38,7 @@ class TickSchedulerTest {
     @Test
     fun runClearsStageSoNextTickStartsFresh() {
         val pool = WorkerPool(2)
-        val scheduler = TickScheduler(pool, 8, null)
+        val scheduler = TickScheduler(pool, Interactions(pool), 8, null)
         val grid = RegionGrid(Stage.CHUNK)
         var runs = 0
         scheduler.begin(grid)
@@ -51,7 +52,7 @@ class TickSchedulerTest {
     @Test
     fun wavesNeverRunChunksWithinIsolationTogether() {
         val pool = WorkerPool(8)
-        val scheduler = TickScheduler(pool, 1, null)
+        val scheduler = TickScheduler(pool, Interactions(pool), 1, null)
         val grid = RegionGrid(Stage.BLOCK_ENTITY)
         val size = 12
         val running = Array(size) { Array(size) { AtomicInteger() } }
@@ -86,7 +87,7 @@ class TickSchedulerTest {
     @Test
     fun heavyRegionsSwitchToClaimingAndKeepIsolation() {
         val pool = WorkerPool(6)
-        val scheduler = TickScheduler(pool, 1, null)
+        val scheduler = TickScheduler(pool, Interactions(pool), 1, null)
         val grid = RegionGrid(Stage.BLOCK_ENTITY)
         val size = 6
         val running = Array(size) { Array(size) { AtomicInteger() } }
@@ -121,7 +122,7 @@ class TickSchedulerTest {
     @Test
     fun wavesKeepEnqueueOrderWithinChunks() {
         val pool = WorkerPool(4)
-        val scheduler = TickScheduler(pool, 2, null)
+        val scheduler = TickScheduler(pool, Interactions(pool), 2, null)
         val grid = RegionGrid(Stage.CHUNK)
         val seen = List(9) { Collections.synchronizedList(ArrayList<Int>()) }
         scheduler.begin(grid)
@@ -304,11 +305,11 @@ class TickSchedulerTest {
     @Test
     fun defaultSchedulerHasNoSpawnCeiling() {
         WorkerPool(3).use { pool ->
-            val scheduler = TickScheduler(pool, 1, null)
+            val scheduler = TickScheduler(pool, Interactions(pool), 1, null)
             assertNull(scheduler.spawnParticipants())
             assertEquals("auto", scheduler.spawnParticipantsLabel())
-            assertEquals("2", TickScheduler(pool, 1, 2).spawnParticipantsLabel())
-            assertFailsWith<IllegalArgumentException> { TickScheduler(pool, 1, 0) }
+            assertEquals("2", TickScheduler(pool, Interactions(pool), 1, 2).spawnParticipantsLabel())
+            assertFailsWith<IllegalArgumentException> { TickScheduler(pool, Interactions(pool), 1, 0) }
             assertEquals(4, regionWave(scheduler(pool, 1, 0.0), RegionGrid(Stage.SPAWNING), 4, CountDownLatch(4)).first.size)
         }
     }
@@ -316,7 +317,7 @@ class TickSchedulerTest {
     @Test
     fun wavesFinishOtherRegionsAndPropagateFailure() {
         val pool = WorkerPool(4)
-        val scheduler = TickScheduler(pool, 1, null)
+        val scheduler = TickScheduler(pool, Interactions(pool), 1, null)
         val grid = RegionGrid(Stage.CHUNK)
         val completed = AtomicInteger()
         val boom = IllegalStateException("boom")

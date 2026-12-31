@@ -42,7 +42,11 @@ import net.minecraft.world.entity.vehicle.minecart.MinecartTNT
  * tick lists report adds and removes (`EntityTickListMixin`), and portal entry and mounting report possible serial-rule
  * changes (`EntityTickRuleMixin`), so an unchanged server dispatches without visiting its entities.
  */
-class EntityStage(private val server: MinecraftServer, private val scheduler: TickScheduler) : PersistentTickTasks.TickList<Entity> {
+class EntityStage(
+    private val server: MinecraftServer,
+    private val scheduler: TickScheduler,
+    private val interactions: Interactions,
+) : PersistentTickTasks.TickList<Entity> {
     val tasks = PersistentTickTasks(this)
 
     /** Kept as objects: a reference made per entity would allocate. */
@@ -161,7 +165,7 @@ class EntityStage(private val server: MinecraftServer, private val scheduler: Ti
     override fun canWait(item: Entity): Boolean =
         item !is ServerPlayer && item !is Projectile && item.passengers.all(::canWait)
 
-    override fun tick(item: Entity, body: Consumer<Entity>) = Interactions.tick(item, body)
+    override fun tick(item: Entity, body: Consumer<Entity>) = interactions.tick(item, body)
 
     override fun forEachMember(action: Consumer<Entity>) {
         for (level in server.allLevels) level.entityTickList.forEach(action)

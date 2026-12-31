@@ -10,6 +10,15 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class StripedLocksTest {
+    private fun StripedLocks.runLocked(keyA: Long, keyB: Long, action: () -> Unit) {
+        lock(keyA, keyB)
+        try {
+            action()
+        } finally {
+            unlock(keyA, keyB)
+        }
+    }
+
     @Test
     fun runsTheAction() {
         val locks = StripedLocks(64)
@@ -113,7 +122,7 @@ class StripedLocksTest {
     /** Crossings between overlapping key pairs from many threads stay exclusive and finish. */
     @Test
     fun overlappingPairsExcludeEachOther() {
-        val locks = StripedLocks(64, spins = 50)
+        val locks = StripedLocks(64, 50)
         val threads = 8
         val perThread = 5_000
         var shared = 0 // Every pair below includes key 0: plain var, correct only under exclusion.

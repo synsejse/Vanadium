@@ -1,7 +1,6 @@
 package com.synsenetwork.vanadium;
 
 import com.synsenetwork.vanadium.commands.VanadiumCommand;
-import com.synsenetwork.vanadium.concurrent.Interactions;
 import com.synsenetwork.vanadium.config.ConfigFile;
 import com.synsenetwork.vanadium.config.DeveloperProperties;
 import com.synsenetwork.vanadium.entity.CrowdGrid;
@@ -20,7 +19,10 @@ public final class VanadiumMod implements ModInitializer {
         DeveloperProperties.warnRetired();
         Vanadium.setConfig(ConfigFile.loadAtStartup());
         // Crowded-section grids are bypassed and rebuilt after an entity write ran without its owner's lock.
-        CrowdGrid.unprotectedWrites = () -> Interactions.INSTANCE.getTimeouts() + Interactions.INSTANCE.getCycles();
+        CrowdGrid.unprotectedWrites = () -> {
+            VanadiumServer vanadium = VanadiumServer.instance();
+            return vanadium != null ? vanadium.interactions().unprotectedWrites() : 0;
+        };
 
         CommandRegistrationCallback.EVENT.register((dispatcher, _, _) -> VanadiumCommand.INSTANCE.register(dispatcher));
         ServerLifecycleEvents.SERVER_STARTING.register(VanadiumServer::start);

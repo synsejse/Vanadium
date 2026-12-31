@@ -1,6 +1,7 @@
 package com.synsenetwork.vanadium.stage
 
 import com.synsenetwork.vanadium.Vanadium
+import com.synsenetwork.vanadium.concurrent.Interactions
 import com.synsenetwork.vanadium.entity.PlayerPositions
 import com.synsenetwork.vanadium.entity.PlayerPositionsAccess
 import com.synsenetwork.vanadium.tick.Attempt
@@ -32,8 +33,8 @@ import net.minecraft.world.level.gamerules.GameRules
  *
  * One per server, on its thread. With Vanadium disabled vanilla's own loop runs and this keeps no state ([stop]).
  */
-class Frame(private val server: MinecraftServer, private val scheduler: TickScheduler) {
-    val entities = EntityStage(server, scheduler)
+class Frame(private val server: MinecraftServer, private val scheduler: TickScheduler, interactions: Interactions) {
+    val entities = EntityStage(server, scheduler, interactions)
     private val scheduledTicks = ScheduledTickStage(scheduler)
 
     /** What every level's [BlockEntityStage] queues. */

@@ -1,6 +1,6 @@
 package com.synsenetwork.vanadium.integration
 
-import com.synsenetwork.vanadium.concurrent.Interactions
+import com.synsenetwork.vanadium.live.interactions
 import com.synsenetwork.vanadium.tick.WorkerPool
 import net.caffeinemc.mods.lithium.common.tracking.entity.SectionedEntityMovementListener
 import net.caffeinemc.mods.lithium.common.tracking.entity.SectionedEntityMovementTracker
@@ -33,7 +33,7 @@ internal object SectionMoveChecks {
     private val upper = AABB(0.0, 128.0, 0.0, 16.0, 144.0, 16.0)
 
     fun run(level: ServerLevel) {
-        val unprotected = Interactions.timeouts + Interactions.cycles
+        val unprotected = interactions.unprotectedWrites()
         withTickingChunk(level, BlockPos.ZERO) {
             WorkerPool(3).use { pool ->
                 repeat(4) { checkCrossingsDuringAWave(level, pool) }
@@ -41,13 +41,13 @@ internal object SectionMoveChecks {
                 checkAWatchedSectionStaysDuringTheWave(level, pool)
             }
         }
-        check(Interactions.timeouts + Interactions.cycles == unprotected) { "a section move ran unprotected" }
+        check(interactions.unprotectedWrites() == unprotected) { "a section move ran unprotected" }
         println("SECTION_MOVE_CHECKS_PASSED")
     }
 
     private fun wave(pool: WorkerPool, ticks: List<Pair<Entity, (Entity) -> Unit>>) {
-        val tasks = ticks.map { (entity, body) -> Runnable { Interactions.tick(entity, Consumer(body)) } }
-        Interactions.runWave({ pool.runWave(tasks) }, pool)
+        val tasks = ticks.map { (entity, body) -> Runnable { interactions.tick(entity, Consumer(body)) } }
+        interactions.runWave { pool.runWave(tasks) }
     }
 
     private fun zombies(level: ServerLevel, box: AABB) = level.getEntities(EntityTypeTest.forClass(Zombie::class.java), box) { true }

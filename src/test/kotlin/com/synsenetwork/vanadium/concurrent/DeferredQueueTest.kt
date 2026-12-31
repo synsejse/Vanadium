@@ -39,7 +39,7 @@ class DeferredQueueTest {
 
     @Test
     fun fewItemsApplyInlineWithoutAWave() {
-        val queue = DeferredQueue<Int>(sliceSize = 4, parallelFrom = 100)
+        val queue = DeferredQueue<Int>(4, 100)
         val release = CountDownLatch(1)
         val threads = fill(queue, 3, 10, release)
         val inline = counter()
@@ -55,7 +55,7 @@ class DeferredQueueTest {
 
     @Test
     fun manyItemsApplyAsOneWaveOfSlices() {
-        val queue = DeferredQueue<Int>(sliceSize = 8, parallelFrom = 50)
+        val queue = DeferredQueue<Int>(8, 50)
         val release = CountDownLatch(1)
         val threads = fill(queue, 4, 30, release)
         val parallel = counter()
@@ -75,7 +75,7 @@ class DeferredQueueTest {
 
     @Test
     fun withoutAPoolEveryRoundIsInline() {
-        val queue = DeferredQueue<Int>(sliceSize = 8, parallelFrom = 10)
+        val queue = DeferredQueue<Int>(8, 10)
         val release = CountDownLatch(1)
         val threads = fill(queue, 2, 40, release)
         val inline = counter()
@@ -88,7 +88,7 @@ class DeferredQueueTest {
     /** Applying an item may defer another (a push whose override pushes someone else): it lands in a later round. */
     @Test
     fun itemsDeferredWhileApplyingApplyInALaterRound() {
-        val queue = DeferredQueue<Int>(sliceSize = 4, parallelFrom = 40)
+        val queue = DeferredQueue<Int>(4, 40)
         val release = CountDownLatch(1)
         val threads = fill(queue, 2, 40, release)
         val locals = ThreadLocal.withInitial { queue.register(Thread.currentThread()) }
@@ -111,7 +111,7 @@ class DeferredQueueTest {
 
     @Test
     fun parallelRoundsAreBounded() {
-        val queue = DeferredQueue<Int>(sliceSize = 2, parallelFrom = 4)
+        val queue = DeferredQueue<Int>(2, 4)
         val local = queue.register(null)
         repeat(8) { local.add(it) }
         val inlineApplied = AtomicInteger()
@@ -129,12 +129,12 @@ class DeferredQueueTest {
         val queue = DeferredQueue<Int>()
         val caller = queue.register(null)
         fill(queue, 3, 1).forEach { it.join(10_000) }
-        assertEquals(4, queue.registered)
+        assertEquals(4, queue.registered())
         val inline = counter()
         queue.drain(inline.record(), { fail("parallel") }, null) // Takes their items, leaving the lists empty.
         queue.drain(inline.record(), { fail("parallel") }, null) // Prunes the empty lists of dead threads.
         inline.assertEachOnce(listOf(0, 1, 2))
-        assertEquals(1, queue.registered, "only the caller's list remains")
+        assertEquals(1, queue.registered(), "only the caller's list remains")
         caller.add(7)
         queue.drain(inline.record(), { fail("parallel") }, null)
         assertTrue(inline.containsKey(7))

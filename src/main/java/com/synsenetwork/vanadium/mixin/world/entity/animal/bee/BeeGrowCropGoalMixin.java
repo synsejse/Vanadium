@@ -4,6 +4,7 @@ import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Cancellable;
 import com.llamalad7.mixinextras.sugar.Local;
+import com.synsenetwork.vanadium.VanadiumServer;
 import com.synsenetwork.vanadium.concurrent.Interactions;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.Level;
@@ -21,7 +22,8 @@ public abstract class BeeGrowCropGoalMixin {
                     + "Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;)Z"))
     private boolean vanadium$growWhatIsThere(Level level, BlockPos pos, BlockState grown, Operation<Boolean> original,
             @Local(ordinal = 0) BlockState found, @Cancellable CallbackInfo ci) {
-        boolean scoped = Interactions.active && Interactions.enterShared(Interactions.Write.BLOCK);
+        VanadiumServer vanadium = VanadiumServer.instance();
+        boolean scoped = vanadium != null && vanadium.interactions().enterShared(Interactions.Write.BLOCK);
         try {
             BlockState now = level.getBlockState(pos);
             if (scoped && now != found && now != grown) {
@@ -31,7 +33,7 @@ public abstract class BeeGrowCropGoalMixin {
             return original.call(level, pos, grown);
         } finally {
             if (scoped) {
-                Interactions.exit();
+                vanadium.interactions().exit();
             }
         }
     }

@@ -2,7 +2,7 @@ package com.synsenetwork.vanadium.integration
 
 import com.synsenetwork.vanadium.Vanadium
 import com.synsenetwork.vanadium.VanadiumServer
-import com.synsenetwork.vanadium.concurrent.Interactions
+import com.synsenetwork.vanadium.live.interactions
 import com.synsenetwork.vanadium.live.runCommand
 import java.util.Collections
 import net.minecraft.core.BlockPos
@@ -25,7 +25,7 @@ internal object EntityCollectionChecks {
         val ticks: MutableList<Pair<Int, Boolean>> = Collections.synchronizedList(ArrayList())
 
         override fun tick() {
-            ticks.add(level().server!!.tickCount to Interactions.active)
+            ticks.add(level().server!!.tickCount to interactions.isActive)
             onTick(this)
             super.tick()
         }
@@ -74,7 +74,7 @@ internal object EntityCollectionChecks {
                 if (child == null && self.ticks.size >= 2) {
                     val spawned = Probe(level)
                     childSpawnedAt = server.tickCount
-                    childSpawnedInWave = Interactions.active
+                    childSpawnedInWave = interactions.isActive
                     spawned.setPos(self.x + 2, self.y, self.z)
                     check(level.addFreshEntity(spawned)) { "could not spawn from the wave" }
                     child = spawned

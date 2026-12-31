@@ -2,7 +2,7 @@ package com.synsenetwork.vanadium.mixin.world.entity.raid;
 
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
-import com.synsenetwork.vanadium.concurrent.Interactions;
+import com.synsenetwork.vanadium.VanadiumServer;
 import com.synsenetwork.vanadium.tick.CurrentWave;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
@@ -26,7 +26,8 @@ public abstract class RaidsMixin {
      */
     @WrapMethod(method = "createOrExtendRaid")
     private @Nullable Raid vanadium$raidAfterWave(ServerPlayer player, BlockPos position, Operation<Raid> original) {
-        if (!Interactions.active) {
+        VanadiumServer vanadium = VanadiumServer.instance();
+        if (vanadium == null || !vanadium.interactions().isActive()) {
             return original.call(player, position);
         }
 

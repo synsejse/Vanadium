@@ -1,6 +1,6 @@
 package com.synsenetwork.vanadium.integration
 
-import com.synsenetwork.vanadium.concurrent.Interactions
+import com.synsenetwork.vanadium.live.interactions
 import com.synsenetwork.vanadium.tick.WorkerPool
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.world.entity.Entity
@@ -17,18 +17,18 @@ import java.util.function.Consumer
 /** Items in the entity wave: stacks merging into each other and mobs taking them never duplicate or lose items. */
 internal object ItemChecks {
     fun run(level: ServerLevel) {
-        val unprotected = Interactions.timeouts + Interactions.cycles
+        val unprotected = interactions.unprotectedWrites()
         WorkerPool(3).use { pool ->
             repeat(16) { checkMerges(level, pool) }
             repeat(8) { checkOneMobTakesAnItem(level, pool) }
         }
-        check(Interactions.timeouts + Interactions.cycles == unprotected) { "an item interaction ran unprotected" }
+        check(interactions.unprotectedWrites() == unprotected) { "an item interaction ran unprotected" }
         println("ITEM_MERGE_PICKUP_CHECKS_PASSED merges=16 pickups=8")
     }
 
     internal fun wave(pool: WorkerPool, ticks: List<Pair<Entity, (Entity) -> Unit>>) {
-        val tasks = ticks.map { (entity, body) -> Runnable { Interactions.tick(entity, Consumer(body)) } }
-        Interactions.runWave({ pool.runWave(tasks) }, pool)
+        val tasks = ticks.map { (entity, body) -> Runnable { interactions.tick(entity, Consumer(body)) } }
+        interactions.runWave { pool.runWave(tasks) }
     }
 
     /** Every stack's tick merges with both neighbours while they do the same in reverse. */

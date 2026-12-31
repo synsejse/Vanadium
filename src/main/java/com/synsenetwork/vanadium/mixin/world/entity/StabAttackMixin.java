@@ -2,6 +2,7 @@ package com.synsenetwork.vanadium.mixin.world.entity;
 
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.synsenetwork.vanadium.VanadiumServer;
 import com.synsenetwork.vanadium.concurrent.Interactions;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EquipmentSlot;
@@ -15,12 +16,13 @@ public abstract class StabAttackMixin {
     @WrapMethod(method = "stabAttack")
     private boolean vanadium$ownTarget(EquipmentSlot slot, Entity target, float damage, boolean dealsDamage,
                                        boolean dealsKnockback, boolean dismounts, Operation<Boolean> original) {
-        boolean scoped = Interactions.active && Interactions.enterPair(target, Interactions.Write.HURT);
+        VanadiumServer vanadium = VanadiumServer.instance();
+        boolean scoped = vanadium != null && vanadium.interactions().enterPair(target, Interactions.Write.HURT);
         try {
             return original.call(slot, target, damage, dealsDamage, dealsKnockback, dismounts);
         } finally {
             if (scoped) {
-                Interactions.exitPair();
+                vanadium.interactions().exitPair();
             }
         }
     }

@@ -3,6 +3,7 @@ package com.synsenetwork.vanadium.featurebench
 import com.synsenetwork.vanadium.Vanadium
 import com.synsenetwork.vanadium.live.LiveServer
 import com.synsenetwork.vanadium.diagnostics.TickProfile
+import com.synsenetwork.vanadium.live.interactions
 import com.synsenetwork.vanadium.tick.RegionGrid
 import com.synsenetwork.vanadium.tick.Stage
 import com.synsenetwork.vanadium.tick.TickScheduler
@@ -21,7 +22,7 @@ class FeatureBench : ModInitializer {
             try {
                 WorkerPool(workers).use { pool ->
                     Measurements().use { measurements ->
-                        val scheduler = TickScheduler(pool, 2, null)
+                        val scheduler = TickScheduler(pool, interactions, 2, null)
                         Vanadium.config().enabled = true
                         Files.writeString(Path.of("feature-bench/environment.txt"),
                             "java=${System.getProperty("java.runtime.version")}\nworkers=$workers\nisolation=2\n" +

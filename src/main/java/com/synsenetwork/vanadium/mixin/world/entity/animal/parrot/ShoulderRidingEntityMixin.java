@@ -2,6 +2,7 @@ package com.synsenetwork.vanadium.mixin.world.entity.animal.parrot;
 
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.synsenetwork.vanadium.VanadiumServer;
 import com.synsenetwork.vanadium.concurrent.Interactions;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.animal.parrot.ShoulderRidingEntity;
@@ -16,14 +17,15 @@ public abstract class ShoulderRidingEntityMixin {
      */
     @WrapMethod(method = "setEntityOnShoulder")
     private boolean vanadium$landOneAtATime(ServerPlayer player, Operation<Boolean> original) {
-        if (!Interactions.active || !Interactions.enterPair(player, Interactions.Write.PAIR)) {
+        VanadiumServer vanadium = VanadiumServer.instance();
+        if (vanadium == null || !vanadium.interactions().enterPair(player, Interactions.Write.PAIR)) {
             return original.call(player);
         }
 
         try {
             return ((ShoulderRidingEntity) (Object) this).isAlive() && player.isAlive() && original.call(player);
         } finally {
-            Interactions.exitPair();
+            vanadium.interactions().exitPair();
         }
     }
 }

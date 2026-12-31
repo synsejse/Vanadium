@@ -2,6 +2,7 @@ package com.synsenetwork.vanadium.mixin.world.level.gameevent;
 
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.synsenetwork.vanadium.VanadiumServer;
 import com.synsenetwork.vanadium.concurrent.Interactions;
 import net.minecraft.world.level.gameevent.GameEvent;
 import net.minecraft.world.level.gameevent.GameEventDispatcher;
@@ -19,13 +20,14 @@ import java.util.List;
 public abstract class GameEventDispatcherMixin {
     @WrapMethod(method = "handleGameEventMessagesInQueue")
     private void vanadium$deliver(List<GameEvent.ListenerInfo> messages, Operation<Void> original) {
-        boolean scoped = Interactions.active && messages.getFirst().gameEvent().is(GameEvent.ENTITY_DIE.key())
-                && Interactions.enterShared(Interactions.Write.EVENT);
+        VanadiumServer vanadium = VanadiumServer.instance();
+        boolean scoped = vanadium != null && messages.getFirst().gameEvent().is(GameEvent.ENTITY_DIE.key())
+                && vanadium.interactions().enterShared(Interactions.Write.EVENT);
         try {
             original.call(messages);
         } finally {
             if (scoped) {
-                Interactions.exit();
+                vanadium.interactions().exit();
             }
         }
     }

@@ -16,13 +16,12 @@ import java.util.function.ToDoubleFunction;
 /** Items fall and drift in their own ticks while this sensor sorts them; see {@link StableDistance}. */
 @Mixin(NearestItemSensor.class)
 public abstract class NearestItemSensorMixin {
-    @SuppressWarnings("unchecked")
     @Redirect(method = "doTick(Lnet/minecraft/server/level/ServerLevel;Lnet/minecraft/world/entity/Mob;)V",
             at = @At(value = "INVOKE",
             target = "Ljava/util/Comparator;comparingDouble(Ljava/util/function/ToDoubleFunction;)"
                     + "Ljava/util/Comparator;"))
     private Comparator<ItemEntity> vanadium$skipDistanceComparator(ToDoubleFunction<? super ItemEntity> distance) {
-        return (Comparator<ItemEntity>) (Comparator<?>) StableDistance.UNUSED;
+        return StableDistance.unused();
     }
 
     @Redirect(method = "doTick(Lnet/minecraft/server/level/ServerLevel;Lnet/minecraft/world/entity/Mob;)V",

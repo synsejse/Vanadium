@@ -2,6 +2,7 @@ package com.synsenetwork.vanadium.mixin.world.entity.monster;
 
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import com.synsenetwork.vanadium.VanadiumServer;
 import com.synsenetwork.vanadium.concurrent.Interactions;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.MoverType;
@@ -18,12 +19,13 @@ public abstract class ShulkerMixin {
             target = "Lnet/minecraft/world/entity/Entity;move("
                     + "Lnet/minecraft/world/entity/MoverType;Lnet/minecraft/world/phys/Vec3;)V"))
     private void vanadium$pushAside(Entity entity, MoverType type, Vec3 step, Operation<Void> original) {
-        boolean scoped = Interactions.active && Interactions.enter(entity, Interactions.Write.POSITION);
+        VanadiumServer vanadium = VanadiumServer.instance();
+        boolean scoped = vanadium != null && vanadium.interactions().enter(entity, Interactions.Write.POSITION);
         try {
             original.call(entity, type, step);
         } finally {
             if (scoped) {
-                Interactions.exit();
+                vanadium.interactions().exit();
             }
         }
     }

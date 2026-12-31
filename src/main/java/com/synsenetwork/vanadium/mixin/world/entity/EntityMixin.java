@@ -6,6 +6,7 @@ import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.synsenetwork.vanadium.Vanadium;
+import com.synsenetwork.vanadium.VanadiumServer;
 import com.synsenetwork.vanadium.chunk.ParallelChunkCache;
 import com.synsenetwork.vanadium.concurrent.ImpulseSlot;
 import com.synsenetwork.vanadium.concurrent.InteractionAccess;
@@ -55,7 +56,13 @@ public abstract class EntityMixin implements InteractionAccess, CrowdAccess {
     public abstract boolean isRemoved();
 
     @Shadow
+    public abstract void push(double x, double y, double z);
+
+    @Shadow
     public Optional<BlockPos> mainSupportingBlockPos;
+
+    @Shadow
+    public boolean needsSync;
 
     @Shadow
     private @Nullable Entity vehicle;
@@ -131,7 +138,8 @@ public abstract class EntityMixin implements InteractionAccess, CrowdAccess {
     @WrapOperation(method = "<init>", at = @At(value = "INVOKE",
             target = "Lnet/minecraft/world/entity/Entity;setPos(DDD)V"))
     private void vanadium$rememberCreator(Entity self, double x, double y, double z, Operation<Void> original) {
-        this.vanadium$creator = Interactions.ticking();
+        VanadiumServer vanadium = VanadiumServer.instance();
+        this.vanadium$creator = vanadium != null ? vanadium.interactions().ticking() : null;
         original.call(self, x, y, z);
     }
 
@@ -179,12 +187,14 @@ public abstract class EntityMixin implements InteractionAccess, CrowdAccess {
             return;
         }
 
-        boolean scoped = Interactions.active && Interactions.enter((Entity) (Object) this, Interactions.Write.POSITION);
+        VanadiumServer vanadium = VanadiumServer.instance();
+        boolean scoped = vanadium != null
+                && vanadium.interactions().enter((Entity) (Object) this, Interactions.Write.POSITION);
         try {
             this.vanadium$moveInCells(bb, original);
         } finally {
             if (scoped) {
-                Interactions.exit();
+                vanadium.interactions().exit();
             }
         }
     }
@@ -218,22 +228,39 @@ public abstract class EntityMixin implements InteractionAccess, CrowdAccess {
      */
     @WrapMethod(method = "push(DDD)V")
     private void vanadium$push(double x, double y, double z, Operation<Void> original) {
-        if (Interactions.active && Double.isFinite(x) && Double.isFinite(y) && Double.isFinite(z)
-                && Interactions.deferPush((Entity) (Object) this, x, y, z, true)) {
+        VanadiumServer vanadium = VanadiumServer.instance();
+        if (vanadium != null && Double.isFinite(x) && Double.isFinite(y) && Double.isFinite(z)
+                && vanadium.interactions().deferPush((Entity) (Object) this, x, y, z, true)) {
             return;
         }
 
         original.call(x, y, z);
     }
 
+    /**
+     * The push one body gives another it touches, in every tick they touch. Vanilla has both sent at once, so in a
+     * crowd every mob goes to every client 20 times a second instead of at its type's rate (for most, every third
+     * tick), which was two thirds of all packets.
+     */
     @WrapOperation(method = "push(Lnet/minecraft/world/entity/Entity;)V", at = @At(value = "INVOKE",
             target = "Lnet/minecraft/world/entity/Entity;push(DDD)V"))
     private void vanadium$pushByContact(Entity target, double x, double y, double z, Operation<Void> original) {
-        if (Vanadium.config().enabled && Vanadium.config().leanEntityUpdates) {
-            Interactions.pushByContact(target, x, y, z);
-        } else {
+        if (!Vanadium.config().enabled || !Vanadium.config().leanEntityUpdates) {
             original.call(target, x, y, z);
+            return;
         }
+
+        VanadiumServer vanadium = VanadiumServer.instance();
+        if (vanadium == null || !vanadium.interactions().deferPush(target, x, y, z, false)) {
+            ((InteractionAccess) target).vanadium$pushQuietly(x, y, z);
+        }
+    }
+
+    @Override
+    public void vanadium$pushQuietly(double x, double y, double z) {
+        boolean synced = this.needsSync;
+        this.push(x, y, z);
+        this.needsSync = synced;
     }
 
     /**
@@ -242,8 +269,10 @@ public abstract class EntityMixin implements InteractionAccess, CrowdAccess {
      */
     @WrapMethod(method = "addDeltaMovement")
     private void vanadium$addDeltaMovement(Vec3 momentum, Operation<Void> original) {
-        if (Interactions.active && momentum.isFinite()
-                && Interactions.deferPush((Entity) (Object) this, momentum.x, momentum.y, momentum.z, false)) {
+        VanadiumServer vanadium = VanadiumServer.instance();
+        if (vanadium != null && momentum.isFinite()
+                && vanadium.interactions()
+                        .deferPush((Entity) (Object) this, momentum.x, momentum.y, momentum.z, false)) {
             return;
         }
 
@@ -253,36 +282,42 @@ public abstract class EntityMixin implements InteractionAccess, CrowdAccess {
     /** Velocity, position and removal of another tick's entity wait for that tick. */
     @WrapMethod(method = "setDeltaMovement(Lnet/minecraft/world/phys/Vec3;)V")
     private void vanadium$setDeltaMovement(Vec3 movement, Operation<Void> original) {
-        boolean scoped = Interactions.active && Interactions.enter((Entity) (Object) this, Interactions.Write.VELOCITY);
+        VanadiumServer vanadium = VanadiumServer.instance();
+        boolean scoped = vanadium != null
+                && vanadium.interactions().enter((Entity) (Object) this, Interactions.Write.VELOCITY);
         try {
             original.call(movement);
         } finally {
             if (scoped) {
-                Interactions.exit();
+                vanadium.interactions().exit();
             }
         }
     }
 
     @WrapMethod(method = "setPosRaw(DDD)V")
     private void vanadium$setPosRaw(double x, double y, double z, Operation<Void> original) {
-        boolean scoped = Interactions.active && Interactions.enter((Entity) (Object) this, Interactions.Write.POSITION);
+        VanadiumServer vanadium = VanadiumServer.instance();
+        boolean scoped = vanadium != null
+                && vanadium.interactions().enter((Entity) (Object) this, Interactions.Write.POSITION);
         try {
             original.call(x, y, z);
         } finally {
             if (scoped) {
-                Interactions.exit();
+                vanadium.interactions().exit();
             }
         }
     }
 
     @WrapMethod(method = "setRemoved")
     private void vanadium$setRemoved(Entity.RemovalReason reason, Operation<Void> original) {
-        boolean scoped = Interactions.active && Interactions.enter((Entity) (Object) this, Interactions.Write.REMOVE);
+        VanadiumServer vanadium = VanadiumServer.instance();
+        boolean scoped = vanadium != null
+                && vanadium.interactions().enter((Entity) (Object) this, Interactions.Write.REMOVE);
         try {
             original.call(reason);
         } finally {
             if (scoped) {
-                Interactions.exit();
+                vanadium.interactions().exit();
             }
         }
     }
@@ -293,26 +328,30 @@ public abstract class EntityMixin implements InteractionAccess, CrowdAccess {
      */
     @WrapMethod(method = "hurt")
     private void vanadium$hurt(DamageSource source, float amount, Operation<Void> original) {
-        boolean scoped = Interactions.active && Interactions.enter((Entity) (Object) this, Interactions.Write.HURT);
+        VanadiumServer vanadium = VanadiumServer.instance();
+        boolean scoped = vanadium != null
+                && vanadium.interactions().enter((Entity) (Object) this, Interactions.Write.HURT);
         try {
             if (!scoped || !this.isRemoved()) {
                 original.call(source, amount);
             }
         } finally {
             if (scoped) {
-                Interactions.exit();
+                vanadium.interactions().exit();
             }
         }
     }
 
     @WrapMethod(method = "hurtOrSimulate")
     private boolean vanadium$hurtOrSimulate(DamageSource source, float amount, Operation<Boolean> original) {
-        boolean scoped = Interactions.active && Interactions.enter((Entity) (Object) this, Interactions.Write.HURT);
+        VanadiumServer vanadium = VanadiumServer.instance();
+        boolean scoped = vanadium != null
+                && vanadium.interactions().enter((Entity) (Object) this, Interactions.Write.HURT);
         try {
             return (!scoped || !this.isRemoved()) && original.call(source, amount);
         } finally {
             if (scoped) {
-                Interactions.exit();
+                vanadium.interactions().exit();
             }
         }
     }
@@ -320,12 +359,14 @@ public abstract class EntityMixin implements InteractionAccess, CrowdAccess {
     /** Ignition from another entity's tick (flame arrows, fireballs, burning mobs) waits for this entity's tick. */
     @WrapMethod(method = "setRemainingFireTicks")
     private void vanadium$setRemainingFireTicks(int ticks, Operation<Void> original) {
-        boolean scoped = Interactions.active && Interactions.enter((Entity) (Object) this, Interactions.Write.OTHER);
+        VanadiumServer vanadium = VanadiumServer.instance();
+        boolean scoped = vanadium != null
+                && vanadium.interactions().enter((Entity) (Object) this, Interactions.Write.OTHER);
         try {
             original.call(ticks);
         } finally {
             if (scoped) {
-                Interactions.exit();
+                vanadium.interactions().exit();
             }
         }
     }
@@ -353,37 +394,45 @@ public abstract class EntityMixin implements InteractionAccess, CrowdAccess {
     /** Mounting joins two vehicle trees, so it owns both; one of them is usually the caller's. */
     @WrapMethod(method = "startRiding(Lnet/minecraft/world/entity/Entity;ZZ)Z")
     private boolean vanadium$startRiding(Entity vehicle, boolean force, boolean events, Operation<Boolean> original) {
-        if (!Interactions.active) {
+        VanadiumServer vanadium = VanadiumServer.instance();
+        if (vanadium == null || !vanadium.interactions().isActive()) {
             return original.call(vehicle, force, events);
         }
 
-        boolean rider = Interactions.enterPair((Entity) (Object) this, Interactions.Write.OTHER);
+        Interactions interactions = vanadium.interactions();
+        boolean rider = interactions.enterPair((Entity) (Object) this, Interactions.Write.OTHER);
         boolean ridden = false;
         try {
-            ridden = Interactions.enterPair(vehicle, Interactions.Write.OTHER);
+            ridden = interactions.enterPair(vehicle, Interactions.Write.OTHER);
             return original.call(vehicle, force, events);
         } finally {
             if (ridden) {
-                Interactions.exitPair();
+                interactions.exitPair();
             }
             if (rider) {
-                Interactions.exitPair();
+                interactions.exitPair();
             }
-            Interactions.followVehicle();
+            interactions.followVehicle();
         }
     }
 
     /** Rewrites the vehicle's list of passengers, which someone else may be getting off as well. */
     @WrapMethod(method = "removeVehicle")
     private void vanadium$removeVehicle(Operation<Void> original) {
-        boolean scoped = Interactions.active && Interactions.enter((Entity) (Object) this, Interactions.Write.OTHER);
+        VanadiumServer vanadium = VanadiumServer.instance();
+        if (vanadium == null) {
+            original.call();
+            return;
+        }
+
+        boolean scoped = vanadium.interactions().enter((Entity) (Object) this, Interactions.Write.OTHER);
         try {
             original.call();
         } finally {
             if (scoped) {
-                Interactions.exit();
+                vanadium.interactions().exit();
             }
-            Interactions.followVehicle();
+            vanadium.interactions().followVehicle();
         }
     }
 }

@@ -3,6 +3,7 @@ package com.synsenetwork.vanadium.mixin.world.entity.ai.behavior;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Cancellable;
+import com.synsenetwork.vanadium.VanadiumServer;
 import com.synsenetwork.vanadium.concurrent.Interactions;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
@@ -21,7 +22,8 @@ public abstract class HarvestFarmlandMixin {
                     + "Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;)Z"))
     private boolean vanadium$plantInFreeSpot(ServerLevel level, BlockPos pos, BlockState crop,
                                              Operation<Boolean> original, @Cancellable CallbackInfo ci) {
-        boolean scoped = Interactions.active && Interactions.enterShared(Interactions.Write.BLOCK);
+        VanadiumServer vanadium = VanadiumServer.instance();
+        boolean scoped = vanadium != null && vanadium.interactions().enterShared(Interactions.Write.BLOCK);
         try {
             if (scoped && !level.getBlockState(pos).isAir()) {
                 ci.cancel();
@@ -30,7 +32,7 @@ public abstract class HarvestFarmlandMixin {
             return original.call(level, pos, crop);
         } finally {
             if (scoped) {
-                Interactions.exit();
+                vanadium.interactions().exit();
             }
         }
     }

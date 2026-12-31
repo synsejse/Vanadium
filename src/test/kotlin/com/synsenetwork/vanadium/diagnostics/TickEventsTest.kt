@@ -1,5 +1,6 @@
 package com.synsenetwork.vanadium.diagnostics
 
+import com.synsenetwork.vanadium.concurrent.Interactions
 import com.synsenetwork.vanadium.tick.PreparationKind
 import com.synsenetwork.vanadium.tick.RegionGrid
 import com.synsenetwork.vanadium.tick.Stage
@@ -23,7 +24,7 @@ class TickEventsTest {
                 recording.start()
                 val tick = ServerTickEvent()
                 tick.begin()
-                val scheduler = TickScheduler(pool, 2, null)
+                val scheduler = TickScheduler(pool, Interactions(pool), 2, null)
                 val grid = RegionGrid(Stage.BLOCK_ENTITY)
                 scheduler.begin(grid)
                 for (x in intArrayOf(0, 0, 4, 8)) grid.enqueue(x, 0) {}

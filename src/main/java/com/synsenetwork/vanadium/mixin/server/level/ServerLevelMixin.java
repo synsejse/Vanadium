@@ -5,6 +5,7 @@ import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.mojang.datafixers.DataFixer;
 import com.synsenetwork.vanadium.Vanadium;
+import com.synsenetwork.vanadium.VanadiumServer;
 import com.synsenetwork.vanadium.chunk.ParallelChunkCache;
 import com.synsenetwork.vanadium.chunk.WorldBorderCacheAccess;
 import com.synsenetwork.vanadium.concurrent.Interactions;
@@ -172,18 +173,19 @@ public abstract class ServerLevelMixin implements BlockChangesAccess, PlayerPosi
     /** Who gets off its vehicle, or is pulled off, in the middle of this tick is no longer its vehicle's. */
     @WrapMethod(method = "tickPassenger")
     private void vanadium$tickPassenger(Entity vehicle, Entity entity, Operation<Void> original) {
-        if (!Interactions.active) {
+        VanadiumServer vanadium = VanadiumServer.instance();
+        if (vanadium == null) {
             original.call(vehicle, entity);
             return;
         }
-        if (!Interactions.beginPassenger(vehicle, entity)) {
+        if (!vanadium.interactions().beginPassenger(vehicle, entity)) {
             return;
         }
 
         try {
             original.call(vehicle, entity);
         } finally {
-            Interactions.endPassenger(vehicle, entity);
+            vanadium.interactions().endPassenger(vehicle, entity);
         }
     }
 
@@ -193,25 +195,26 @@ public abstract class ServerLevelMixin implements BlockChangesAccess, PlayerPosi
      */
     @Inject(method = "tickNonPassenger", at = @At("RETURN"))
     private void vanadium$tickPlayers(Entity entity, CallbackInfo ci) {
-        if (Interactions.active) {
-            vanadium$tickPlayersOf(entity);
+        VanadiumServer vanadium = VanadiumServer.instance();
+        if (vanadium != null && vanadium.interactions().isActive()) {
+            vanadium$tickPlayersOf(entity, vanadium.interactions());
         }
     }
 
     @Unique
-    private static void vanadium$tickPlayersOf(Entity entity) {
+    private static void vanadium$tickPlayersOf(Entity entity, Interactions interactions) {
         if (entity instanceof ServerPlayer player && player.connection instanceof PlayerConnectionAccess connection) {
             connection.vanadium$tickInWave();
         }
         for (Entity passenger : entity.getPassengers()) {
-            if (!Interactions.beginPassenger(entity, passenger)) {
+            if (!interactions.beginPassenger(entity, passenger)) {
                 continue;
             }
 
             try {
-                vanadium$tickPlayersOf(passenger);
+                vanadium$tickPlayersOf(passenger, interactions);
             } finally {
-                Interactions.endPassenger(entity, passenger);
+                interactions.endPassenger(entity, passenger);
             }
         }
     }

@@ -4,6 +4,7 @@ import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Local;
+import com.synsenetwork.vanadium.VanadiumServer;
 import com.synsenetwork.vanadium.concurrent.Interactions;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.GlobalPos;
@@ -29,12 +30,13 @@ public abstract class YieldJobSiteMixin {
     @WrapMethod(method = "canReachPos")
     private static boolean vanadium$ownNeighbour(PathfinderMob nearbyVillager, BlockPos poiPos, PoiType type,
                                                  Operation<Boolean> original) {
-        boolean scoped = Interactions.active && Interactions.enter(nearbyVillager, Interactions.Write.OTHER);
+        VanadiumServer vanadium = VanadiumServer.instance();
+        boolean scoped = vanadium != null && vanadium.interactions().enter(nearbyVillager, Interactions.Write.OTHER);
         try {
             return original.call(nearbyVillager, poiPos, type);
         } finally {
             if (scoped) {
-                Interactions.exit();
+                vanadium.interactions().exit();
             }
         }
     }
@@ -49,8 +51,9 @@ public abstract class YieldJobSiteMixin {
     private static void vanadium$giveOnlyIfStillWanted(Optional<Villager> neighbour, Consumer<Villager> give,
                                                        Operation<Void> original, @Local(argsOnly = true) Villager giver,
                                                        @Local BlockPos site) {
-        if (neighbour.isEmpty() || !Interactions.active
-                || !Interactions.enterPair(neighbour.get(), Interactions.Write.PAIR)) {
+        VanadiumServer vanadium = VanadiumServer.instance();
+        if (neighbour.isEmpty() || vanadium == null
+                || !vanadium.interactions().enterPair(neighbour.get(), Interactions.Write.PAIR)) {
             original.call(neighbour, give);
             return;
         }
@@ -64,7 +67,7 @@ public abstract class YieldJobSiteMixin {
                 original.call(neighbour, give);
             }
         } finally {
-            Interactions.exitPair();
+            vanadium.interactions().exitPair();
         }
     }
 }

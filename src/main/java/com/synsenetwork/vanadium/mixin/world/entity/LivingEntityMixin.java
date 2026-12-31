@@ -4,6 +4,7 @@ import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.synsenetwork.vanadium.Vanadium;
+import com.synsenetwork.vanadium.VanadiumServer;
 import com.synsenetwork.vanadium.concurrent.Interactions;
 import com.synsenetwork.vanadium.entity.LineOfSightFastPath;
 import com.synsenetwork.vanadium.tick.CurrentWave;
@@ -62,12 +63,13 @@ public abstract class LivingEntityMixin extends Entity {
     @WrapMethod(method = "hurtServer")
     private boolean vanadium$hurtServer(ServerLevel level, DamageSource source, float damage,
                                         Operation<Boolean> original) {
-        boolean scoped = Interactions.active && Interactions.enter(this, Interactions.Write.HURT);
+        VanadiumServer vanadium = VanadiumServer.instance();
+        boolean scoped = vanadium != null && vanadium.interactions().enter(this, Interactions.Write.HURT);
         try {
             return original.call(level, source, damage);
         } finally {
             if (scoped) {
-                Interactions.exit();
+                vanadium.interactions().exit();
             }
         }
     }
@@ -76,12 +78,13 @@ public abstract class LivingEntityMixin extends Entity {
     @WrapMethod(method = "knockback(DDDLnet/minecraft/world/damagesource/DamageSource;FZ)V")
     private void vanadium$knockback(double power, double x, double z, DamageSource source, float damage,
                                     boolean comesFromEffect, Operation<Void> original) {
-        boolean scoped = Interactions.active && Interactions.enter(this, Interactions.Write.VELOCITY);
+        VanadiumServer vanadium = VanadiumServer.instance();
+        boolean scoped = vanadium != null && vanadium.interactions().enter(this, Interactions.Write.VELOCITY);
         try {
             original.call(power, x, z, source, damage, comesFromEffect);
         } finally {
             if (scoped) {
-                Interactions.exit();
+                vanadium.interactions().exit();
             }
         }
     }
@@ -109,17 +112,18 @@ public abstract class LivingEntityMixin extends Entity {
      */
     @Unique
     private <T> T vanadium$changeEffects(Supplier<T> change) {
-        if (!Interactions.active) {
+        VanadiumServer vanadium = VanadiumServer.instance();
+        if (vanadium == null || !vanadium.interactions().isActive()) {
             synchronized (this) {
                 return change.get();
             }
         }
-        boolean scoped = Interactions.enter(this, Interactions.Write.OTHER);
+        boolean scoped = vanadium.interactions().enter(this, Interactions.Write.OTHER);
         try {
             return change.get();
         } finally {
             if (scoped) {
-                Interactions.exit();
+                vanadium.interactions().exit();
             }
         }
     }
@@ -127,13 +131,14 @@ public abstract class LivingEntityMixin extends Entity {
     /** Two of the wither's victims dying on one block: the first plants the rose, the second drops its own. */
     @WrapMethod(method = "createWitherRose")
     private void vanadium$createWitherRose(LivingEntity killer, Operation<Void> original) {
-        boolean scoped = Interactions.active && killer instanceof WitherBoss
-                && Interactions.enterShared(Interactions.Write.BLOCK);
+        VanadiumServer vanadium = VanadiumServer.instance();
+        boolean scoped = vanadium != null && killer instanceof WitherBoss
+                && vanadium.interactions().enterShared(Interactions.Write.BLOCK);
         try {
             original.call(killer);
         } finally {
             if (scoped) {
-                Interactions.exit();
+                vanadium.interactions().exit();
             }
         }
     }
@@ -141,12 +146,13 @@ public abstract class LivingEntityMixin extends Entity {
     /** Projectiles attribute hits back to their shooter while both may tick in the same flat wave. */
     @WrapMethod(method = "setLastHurtMob")
     private void vanadium$setLastHurtMob(Entity target, Operation<Void> original) {
-        boolean scoped = Interactions.active && Interactions.enter(this, Interactions.Write.OTHER);
+        VanadiumServer vanadium = VanadiumServer.instance();
+        boolean scoped = vanadium != null && vanadium.interactions().enter(this, Interactions.Write.OTHER);
         try {
             original.call(target);
         } finally {
             if (scoped) {
-                Interactions.exit();
+                vanadium.interactions().exit();
             }
         }
     }

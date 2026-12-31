@@ -1,7 +1,7 @@
 package com.synsenetwork.vanadium.integration
 
 import com.synsenetwork.vanadium.concurrent.InteractionAccess
-import com.synsenetwork.vanadium.concurrent.Interactions
+import com.synsenetwork.vanadium.live.interactions
 import com.synsenetwork.vanadium.tick.WorkerPool
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.CyclicBarrier
@@ -58,10 +58,10 @@ internal class Races private constructor(val level: ServerLevel, private val poo
     }
 
     /** An entity wave. No more than [RACERS] of its [tasks], mostly a [tick] each, may wait for one another. */
-    fun wave(tasks: List<Runnable>) = Interactions.runWave({ pool.runWave(tasks) }, pool)
+    fun wave(tasks: List<Runnable>) = interactions.runWave { pool.runWave(tasks) }
 
     fun tick(entity: Entity, body: () -> Unit) = Runnable {
-        Interactions.tick(entity) {
+        interactions.tick(entity) {
             try {
                 body()
             } catch (failure: Throwable) {
@@ -124,7 +124,7 @@ internal class Races private constructor(val level: ServerLevel, private val poo
         val AREA: AABB = AABB(ORIGIN).inflate(6.0)
 
         fun run(level: ServerLevel, races: Races.() -> Unit) {
-            val unprotected = Interactions.timeouts + Interactions.cycles
+            val unprotected = interactions.unprotectedWrites()
             // Elsewhere a round would find nothing of what it did.
             withTickingChunk(level, ORIGIN) {
                 WorkerPool(RACERS - 1).use { pool ->
@@ -133,7 +133,7 @@ internal class Races private constructor(val level: ServerLevel, private val poo
                     check(all.broken.isEmpty()) { "ticks racing for one thing duplicated or lost something: ${all.broken}" }
                 }
             }
-            check(Interactions.timeouts + Interactions.cycles == unprotected) { "a tick wrote unprotected" }
+            check(interactions.unprotectedWrites() == unprotected) { "a tick wrote unprotected" }
         }
 
         fun await(gate: CountDownLatch) = check(gate.await(10, TimeUnit.SECONDS)) { "a gate stayed closed" }

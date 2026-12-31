@@ -110,6 +110,7 @@ public final class TickScheduler {
     }
 
     private final WorkerPool pool;
+    private final Interactions interactions;
 
     /** What involving one more thread costs a wave; 0 always uses every worker. */
     private final double participantCostNanos;
@@ -140,18 +141,20 @@ public final class TickScheduler {
      */
     private @Nullable Stage currentStage;
 
-    public TickScheduler(WorkerPool pool, int isolation, @Nullable Integer spawnParticipants) {
-        this(pool, isolation, PARTICIPANT_COST_NANOS, CRITICAL_PATH_SHARE, spawnParticipants);
+    public TickScheduler(WorkerPool pool, Interactions interactions, int isolation,
+                         @Nullable Integer spawnParticipants) {
+        this(pool, interactions, isolation, PARTICIPANT_COST_NANOS, CRITICAL_PATH_SHARE, spawnParticipants);
     }
 
-    TickScheduler(WorkerPool pool, int isolation, double participantCostNanos, double criticalPathShare,
-                  @Nullable Integer spawnParticipants) {
+    TickScheduler(WorkerPool pool, Interactions interactions, int isolation, double participantCostNanos,
+                  double criticalPathShare, @Nullable Integer spawnParticipants) {
         if (spawnParticipants != null && spawnParticipants < 1) {
             throw new IllegalArgumentException(
                     "a spawning wave has at least 1 participant (the caller), not " + spawnParticipants);
         }
 
         this.pool = pool;
+        this.interactions = interactions;
         this.participantCostNanos = participantCostNanos;
         this.criticalPathShare = criticalPathShare;
         this.spawnParticipants = spawnParticipants;
@@ -159,8 +162,8 @@ public final class TickScheduler {
     }
 
     /** For checks that want every worker in a wave, however little work it has. */
-    public static TickScheduler usingEveryWorker(WorkerPool pool, int isolation) {
-        return new TickScheduler(pool, isolation, 0, CRITICAL_PATH_SHARE, null);
+    public static TickScheduler usingEveryWorker(WorkerPool pool, Interactions interactions, int isolation) {
+        return new TickScheduler(pool, interactions, isolation, 0, CRITICAL_PATH_SHARE, null);
     }
 
     public int workerCount() {
@@ -345,8 +348,8 @@ public final class TickScheduler {
             long busyNanos;
             if (stage == Stage.ENTITY) {
                 // Singly: after the deadline exactly the last groups are left to wait (PersistentTickTasks).
-                busyNanos = Interactions.INSTANCE.runWave(
-                        () -> this.pool.runWaveSingly(watched, waitRecorder, participants, homes), this.pool);
+                busyNanos = this.interactions.runWave(
+                        () -> this.pool.runWaveSingly(watched, waitRecorder, participants, homes));
             } else {
                 busyNanos = this.pool.runWave(watched, waitRecorder, participants, homes);
             }

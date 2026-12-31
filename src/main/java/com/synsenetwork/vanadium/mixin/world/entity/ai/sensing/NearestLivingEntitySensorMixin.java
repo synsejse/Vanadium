@@ -15,12 +15,11 @@ import java.util.function.ToDoubleFunction;
 /** Nearby mobs move in their own ticks while this sensor sorts them; see {@link StableDistance}. */
 @Mixin(NearestLivingEntitySensor.class)
 public abstract class NearestLivingEntitySensorMixin<T extends LivingEntity> {
-    @SuppressWarnings("unchecked")
     @Redirect(method = "doTick", at = @At(value = "INVOKE",
             target = "Ljava/util/Comparator;comparingDouble(Ljava/util/function/ToDoubleFunction;)"
                     + "Ljava/util/Comparator;"))
     private Comparator<LivingEntity> vanadium$skipDistanceComparator(ToDoubleFunction<? super LivingEntity> distance) {
-        return (Comparator<LivingEntity>) (Comparator<?>) StableDistance.UNUSED;
+        return StableDistance.unused();
     }
 
     @Redirect(method = "doTick", at = @At(value = "INVOKE",

@@ -1,6 +1,7 @@
 package com.synsenetwork.vanadium.bench
 
 import com.sun.management.ThreadMXBean
+import com.synsenetwork.vanadium.concurrent.Interactions
 import com.synsenetwork.vanadium.tick.RegionGrid
 import com.synsenetwork.vanadium.tick.Stage
 import com.synsenetwork.vanadium.tick.TickScheduler
@@ -24,7 +25,7 @@ object SchedulerBench {
     fun main(args: Array<String>) {
         val threads = Runtime.getRuntime().availableProcessors()
         val pool = WorkerPool(threads)
-        val scheduler = TickScheduler(pool, ISOLATION, null)
+        val scheduler = TickScheduler(pool, Interactions(pool), ISOLATION, null)
         val noop = Runnable {} // measures scheduler overhead, not task cost
         val loaded = Runnable(::burn)
         repeat(WARMUP) {

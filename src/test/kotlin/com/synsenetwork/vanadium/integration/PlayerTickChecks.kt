@@ -1,8 +1,8 @@
 package com.synsenetwork.vanadium.integration
 
 import com.mojang.authlib.GameProfile
-import com.synsenetwork.vanadium.concurrent.Interactions
 import com.synsenetwork.vanadium.live.TestPlayer
+import com.synsenetwork.vanadium.live.interactions
 import com.synsenetwork.vanadium.tick.CurrentWave
 import java.util.SplittableRandom
 import net.minecraft.core.BlockPos
@@ -64,7 +64,7 @@ internal class PlayerTickChecks private constructor(private val level: ServerLev
 
         override fun doTick() {
             ticks++
-            if (!Interactions.active) outsideWave++
+            if (!interactions.isActive) outsideWave++
             super.doTick()
             val action = next
             next = null
@@ -79,7 +79,7 @@ internal class PlayerTickChecks private constructor(private val level: ServerLev
     private val floor = BlockPos.containing(spot).below().let { BlockPos.betweenClosed(it.offset(-3, 0, -3), it.offset(3, 0, 3)) }
     private val clients = ArrayList<TestPlayer>()
     private val players get() = clients.map { it.player as Player }
-    private val unprotected = Interactions.timeouts + Interactions.cycles
+    private val unprotected = interactions.unprotectedWrites()
     private val lying = ArrayList<Entity>()
     private var dropped = 0
     private var experience = 0
@@ -104,7 +104,7 @@ internal class PlayerTickChecks private constructor(private val level: ServerLev
         scheduleCamera(checks)
         scheduleLeaving(checks)
         checks.then("player ticks: clean up") {
-            check(Interactions.timeouts + Interactions.cycles == unprotected) { "a player's tick wrote unprotected" }
+            check(interactions.unprotectedWrites() == unprotected) { "a player's tick wrote unprotected" }
             clients.forEach { it.close() }
             for (block in floor) level.setBlockAndUpdate(block, Blocks.AIR.defaultBlockState())
             level.setChunkForced(chunk.x(), chunk.z(), false)

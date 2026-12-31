@@ -1,6 +1,6 @@
 package com.synsenetwork.vanadium.integration
 
-import com.synsenetwork.vanadium.concurrent.Interactions
+import com.synsenetwork.vanadium.live.interactions
 import java.util.Collections
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents
@@ -88,7 +88,7 @@ internal object FrameChecks {
             fixtures.all { it.level.isPositionEntityTicking(it.furnace) }
         }
         checks.then("place pigs, a furnace, falling sand and a ticker in each") {
-            unprotected = Interactions.timeouts + Interactions.cycles
+            unprotected = interactions.unprotectedWrites()
             for (fixture in fixtures) {
                 val level = fixture.level
                 for (x in 0..15) for (z in 0..15) {
@@ -119,7 +119,7 @@ internal object FrameChecks {
         checks.then("check what ticked, and in which order") {
             recording = false
             try {
-                check(Interactions.timeouts + Interactions.cycles == unprotected) { "an interaction ran unprotected" }
+                check(interactions.unprotectedWrites() == unprotected) { "an interaction ran unprotected" }
                 for (fixture in fixtures) {
                     val name = fixture.level.dimension().identifier()
                     val furnace = fixture.level.getBlockEntity(fixture.furnace) as FurnaceBlockEntity

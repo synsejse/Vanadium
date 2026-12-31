@@ -4,6 +4,7 @@ import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Cancellable;
 import com.llamalad7.mixinextras.sugar.Local;
+import com.synsenetwork.vanadium.VanadiumServer;
 import com.synsenetwork.vanadium.concurrent.Interactions;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.Level;
@@ -21,7 +22,8 @@ public abstract class RaidGardenGoalMixin {
     private boolean vanadium$eatWhatIsThere(Level level, BlockPos pos, BlockState eaten, int flags,
                                             Operation<Boolean> original, @Local BlockState found,
                                             @Cancellable CallbackInfo ci) {
-        boolean scoped = Interactions.active && Interactions.enterShared(Interactions.Write.BLOCK);
+        VanadiumServer vanadium = VanadiumServer.instance();
+        boolean scoped = vanadium != null && vanadium.interactions().enterShared(Interactions.Write.BLOCK);
         try {
             if (scoped && level.getBlockState(pos) != found) {
                 ci.cancel();
@@ -30,7 +32,7 @@ public abstract class RaidGardenGoalMixin {
             return original.call(level, pos, eaten, flags);
         } finally {
             if (scoped) {
-                Interactions.exit();
+                vanadium.interactions().exit();
             }
         }
     }

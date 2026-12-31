@@ -1,6 +1,7 @@
 package com.synsenetwork.vanadium.featurebench
 
 import com.synsenetwork.vanadium.concurrent.Interactions
+import com.synsenetwork.vanadium.live.interactions
 import com.synsenetwork.vanadium.tick.WorkerPool
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.function.Consumer
@@ -28,25 +29,25 @@ internal object LockBench {
                 val a = ItemEntity(level, i * 64.0, 100.0, 0.0, ItemStack(Items.STONE, 16))
                 val b = ItemEntity(level, i * 64.0, 100.0, 0.0, ItemStack(Items.DIRT, 16))
                 listOf(a to b, b to a).map { (self, other) ->
-                    Runnable { Interactions.tick(self, Consumer { repeat(128) { merge.invoke(self, other) } }) }
+                    Runnable { interactions.tick(self, Consumer { repeat(128) { merge.invoke(self, other) } }) }
                 }
             }
             val wave = LongSupplier { pool.runWave(ticks) }
             val name = "item-merge-$pairs-pairs"
             // Each arm's route: the wave takes a pair scope for every merge attempt, the serial ticks none.
-            Interactions.takeCounts()
-            Interactions.runWave(wave, null)
-            val scoped = Interactions.takeCounts()[Interactions.Write.PAIR]
+            interactions.takeCounts()
+            interactions.runWave(wave)
+            val scoped = interactions.takeCounts()[Interactions.Write.PAIR]
             ticks.forEach(Runnable::run)
-            val serial = Interactions.takeCounts()[Interactions.Write.PAIR]
+            val serial = interactions.takeCounts()[Interactions.Write.PAIR]
             check(scoped == ticks.size * 128L && serial == 0L) {
                 "$name: ${ticks.size * 128} merges took $scoped pair scopes in the wave and $serial serially"
             }
             var parallel = true
             measurements.compare(name, { parallel = it }) {
-                if (parallel) Interactions.runWave(wave, null) else ticks.forEach(Runnable::run)
+                if (parallel) interactions.runWave(wave) else ticks.forEach(Runnable::run)
             }
-            check(!Interactions.active) { "$name left the entity wave active" }
+            check(!interactions.isActive) { "$name left the entity wave active" }
         }
     }
 

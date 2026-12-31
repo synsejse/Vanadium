@@ -1,5 +1,6 @@
 package com.synsenetwork.vanadium.diagnostics
 
+import com.synsenetwork.vanadium.concurrent.Interactions
 import com.synsenetwork.vanadium.tick.RegionGrid
 import com.synsenetwork.vanadium.tick.Stage
 import com.synsenetwork.vanadium.tick.TickScheduler
@@ -21,7 +22,7 @@ class WatchdogReportTest {
         try {
             WaveDiagnostics({}, System::nanoTime, false).use { diagnostics ->
                 diagnostics.configure(60_000, true)
-                val scheduler = TickScheduler(pool, 2, null)
+                val scheduler = TickScheduler(pool, Interactions(pool), 2, null)
                 scheduler.setDiagnostics(diagnostics)
                 val grid = RegionGrid(Stage.BLOCK_ENTITY)
                 grid.selectWorld("test:hung")
@@ -64,7 +65,7 @@ class WatchdogReportTest {
         val pool = WorkerPool(1)
         val caller = Executors.newSingleThreadExecutor { Thread(it, "watchdog-caller") }
         try {
-            val scheduler = TickScheduler(pool, 2, null)
+            val scheduler = TickScheduler(pool, Interactions(pool), 2, null)
             val before = WatchdogReport.details(scheduler, Thread.getAllStackTraces()).toMap()
             assertEquals("no stage begun yet", before["Wave"])
             scheduler.begin(RegionGrid(Stage.CHUNK))

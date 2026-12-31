@@ -11,6 +11,9 @@ public interface InteractionAccess {
     /** Pushes from other entities' ticks that this entity has not applied yet. */
     ImpulseSlot vanadium$impulse();
 
+    /** Pushes this entity, which the caller owns, without having it sent to clients before its next regular update. */
+    void vanadium$pushQuietly(double x, double y, double z);
+
     /** Consecutive flat-wave ticks of this entity that ended in an error. */
     int vanadium$failedTicks();
 

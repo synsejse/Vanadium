@@ -1,11 +1,11 @@
 package com.synsenetwork.vanadium.integration
 
 import com.synsenetwork.vanadium.concurrent.InteractionAccess
-import com.synsenetwork.vanadium.concurrent.Interactions
 import com.synsenetwork.vanadium.concurrent.Interactions.Write
 import com.synsenetwork.vanadium.integration.Races.Companion.ORIGIN
 import com.synsenetwork.vanadium.integration.Races.Companion.await
 import com.synsenetwork.vanadium.integration.Races.Companion.awaitWriter
+import com.synsenetwork.vanadium.live.interactions
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -57,12 +57,12 @@ internal object MidTickChecks {
         add(pig, boat)
         wave(listOf(
             tick(pig) {
-                check(Interactions.enter(victim, Write.HURT)) { "the victim needs no scope" }
+                check(interactions.enter(victim, Write.HURT)) { "the victim needs no scope" }
                 try {
                     hitting.countDown()
                     await(aboard)
                 } finally {
-                    Interactions.exit()
+                    interactions.exit()
                 }
                 waited.set(boatDone.get())
             },
@@ -92,12 +92,12 @@ internal object MidTickChecks {
         }
         val pig = object : Pig(EntityTypes.PIG, level) {
             override fun rideTick() {
-                check(Interactions.enter(victim, Write.HURT)) { "the victim needs no scope" }
+                check(interactions.enter(victim, Write.HURT)) { "the victim needs no scope" }
                 try {
                     hitting.countDown()
                     await(refused)
                 } finally {
-                    Interactions.exit()
+                    interactions.exit()
                 }
                 ownsItself.set(isOwned(this) && !isOwned(boat))
             }

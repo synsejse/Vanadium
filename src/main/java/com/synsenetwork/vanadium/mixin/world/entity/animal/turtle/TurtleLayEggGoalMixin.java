@@ -3,6 +3,7 @@ package com.synsenetwork.vanadium.mixin.world.entity.animal.turtle;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Cancellable;
+import com.synsenetwork.vanadium.VanadiumServer;
 import com.synsenetwork.vanadium.concurrent.Interactions;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.Level;
@@ -19,7 +20,8 @@ public abstract class TurtleLayEggGoalMixin {
                     + "Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;)Z"))
     private boolean vanadium$layInFreeSpot(Level level, BlockPos pos, BlockState eggs, Operation<Boolean> original,
             @Cancellable CallbackInfo ci) {
-        boolean scoped = Interactions.active && Interactions.enterShared(Interactions.Write.BLOCK);
+        VanadiumServer vanadium = VanadiumServer.instance();
+        boolean scoped = vanadium != null && vanadium.interactions().enterShared(Interactions.Write.BLOCK);
         try {
             if (scoped && !level.isEmptyBlock(pos)) {
                 ci.cancel();
@@ -28,7 +30,7 @@ public abstract class TurtleLayEggGoalMixin {
             return original.call(level, pos, eggs);
         } finally {
             if (scoped) {
-                Interactions.exit();
+                vanadium.interactions().exit();
             }
         }
     }

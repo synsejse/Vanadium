@@ -1,6 +1,6 @@
 package com.synsenetwork.vanadium.coldexplosion
 
-import com.synsenetwork.vanadium.concurrent.Interactions
+import com.synsenetwork.vanadium.live.interactions
 import com.synsenetwork.vanadium.tick.CurrentWave
 import java.util.concurrent.ConcurrentLinkedQueue
 import jdk.jfr.Category
@@ -54,7 +54,7 @@ object ExplosionLog {
         val end = System.nanoTime()
         val state = pending.get()
         val route = when {
-            !Interactions.active -> Route.OUTSIDE_ENTITY_WAVE
+            !interactions.isActive -> Route.OUTSIDE_ENTITY_WAVE
             CurrentWave.isWorkerThread() -> Route.ENTITY_WAVE_WORKER
             else -> Route.ENTITY_WAVE_CALLER
         }
@@ -80,7 +80,7 @@ object ExplosionLog {
         pending.get()
         ColdExplosionEvent().let { it.begin(); it.end() }
         Record(null, 0, "", Route.OUTSIDE_ENTITY_WAVE, 0, 0).route.name
-        Interactions.active
+        interactions.isActive
         CurrentWave.isWorkerThread()
         net.minecraft.world.entity.EntityType.getKey(net.minecraft.world.entity.EntityTypes.CREEPER)
     }

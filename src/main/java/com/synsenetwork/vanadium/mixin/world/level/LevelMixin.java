@@ -45,12 +45,13 @@ public abstract class LevelMixin {
     private boolean vanadium$setBlock(BlockPos pos, BlockState state, int flags, int limit,
                                       Operation<Boolean> original) {
         Arrivals.beforeChange();
-        boolean scoped = Interactions.active && Interactions.enterShared(Interactions.Write.BLOCK);
+        VanadiumServer vanadium = VanadiumServer.instance();
+        boolean scoped = vanadium != null && vanadium.interactions().enterShared(Interactions.Write.BLOCK);
         try {
             return original.call(pos, state, flags, limit);
         } finally {
             if (scoped) {
-                Interactions.exit();
+                vanadium.interactions().exit();
             }
         }
     }
@@ -60,12 +61,13 @@ public abstract class LevelMixin {
     private boolean vanadium$destroyBlock(BlockPos pos, boolean dropResources, Entity breaker, int limit,
                                           Operation<Boolean> original) {
         Arrivals.beforeChange();
-        boolean scoped = Interactions.active && Interactions.enterShared(Interactions.Write.BLOCK);
+        VanadiumServer vanadium = VanadiumServer.instance();
+        boolean scoped = vanadium != null && vanadium.interactions().enterShared(Interactions.Write.BLOCK);
         try {
             return original.call(pos, dropResources, breaker, limit);
         } finally {
             if (scoped) {
-                Interactions.exit();
+                vanadium.interactions().exit();
             }
         }
     }

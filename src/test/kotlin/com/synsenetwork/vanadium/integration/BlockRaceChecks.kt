@@ -5,6 +5,7 @@ import com.synsenetwork.vanadium.integration.Races.Companion.AREA
 import com.synsenetwork.vanadium.integration.Races.Companion.ORIGIN
 import com.synsenetwork.vanadium.integration.Races.Companion.RACERS
 import com.synsenetwork.vanadium.integration.Races.Companion.busy
+import com.synsenetwork.vanadium.live.interactions
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
 import net.minecraft.server.level.ServerLevel
@@ -248,12 +249,12 @@ internal object BlockRaceChecks {
 
     /** The others wait for it as they would for an explosion. */
     private fun Races.putStone(pos: BlockPos) {
-        check(Interactions.enterShared(Interactions.Write.BLOCK)) { "not in a tick" }
+        check(interactions.enterShared(Interactions.Write.BLOCK)) { "not in a tick" }
         try {
             busy()
             level.setBlock(pos, Blocks.STONE.defaultBlockState(), 3)
         } finally {
-            Interactions.exit()
+            interactions.exit()
         }
     }
 

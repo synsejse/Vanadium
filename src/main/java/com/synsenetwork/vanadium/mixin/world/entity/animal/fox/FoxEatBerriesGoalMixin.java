@@ -2,6 +2,7 @@ package com.synsenetwork.vanadium.mixin.world.entity.animal.fox;
 
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.synsenetwork.vanadium.VanadiumServer;
 import com.synsenetwork.vanadium.concurrent.Interactions;
 import net.minecraft.world.entity.PathfinderMob;
 import net.minecraft.world.entity.ai.goal.MoveToBlockGoal;
@@ -19,7 +20,8 @@ public abstract class FoxEatBerriesGoalMixin extends MoveToBlockGoal {
 
     @WrapMethod(method = "onReachedTarget")
     private void vanadium$pickOnce(Operation<Void> original) {
-        boolean scoped = Interactions.active && Interactions.enterShared(Interactions.Write.BLOCK);
+        VanadiumServer vanadium = VanadiumServer.instance();
+        boolean scoped = vanadium != null && vanadium.interactions().enterShared(Interactions.Write.BLOCK);
         try {
             if (scoped && !this.isValidTarget(this.mob.level(), this.blockPos)) {
                 return;
@@ -28,7 +30,7 @@ public abstract class FoxEatBerriesGoalMixin extends MoveToBlockGoal {
             original.call();
         } finally {
             if (scoped) {
-                Interactions.exit();
+                vanadium.interactions().exit();
             }
         }
     }

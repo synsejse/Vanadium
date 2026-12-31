@@ -57,7 +57,7 @@ class OwnerLocksTest {
             pool.shutdownNow()
         }
         assertEquals(0, violations.get(), "a foreign write overlapped its target's owner")
-        assertEquals(0L, locks.timeouts.get() + locks.cycles.get())
+        assertEquals(0L, locks.timeouts() + locks.cycles())
         assertFalse(a.isLocked || b.isLocked)
     }
 
@@ -126,7 +126,7 @@ class OwnerLocksTest {
             pool.shutdownNow()
         }
         assertEquals(listOf("owner done", "write"), order)
-        assertEquals(0L, locks.timeouts.get() + locks.cycles.get())
+        assertEquals(0L, locks.timeouts() + locks.cycles())
     }
 
     @Test
@@ -177,7 +177,7 @@ class OwnerLocksTest {
                     locks.beginOwn(context, own)
                     bothRunning.await(10, TimeUnit.SECONDS)
                     repeat(2_000) {
-                        locks.enterPair(context, other, ownFirst)
+                        if (ownFirst) locks.enterPair(context, own, other) else locks.enterPair(context, other, own)
                         if (inside.incrementAndGet() != 1 || !own.isHeldByCurrentThread || !other.isHeldByCurrentThread) {
                             overlapped.incrementAndGet()
                         }
@@ -194,7 +194,7 @@ class OwnerLocksTest {
             pool.shutdownNow()
         }
         assertEquals(0, overlapped.get(), "two pair scopes on the same pair overlapped")
-        assertEquals(0L, locks.cycles.get() + locks.timeouts.get())
+        assertEquals(0L, locks.cycles() + locks.timeouts())
         assertFalse(a.isLocked || b.isLocked)
     }
 
@@ -222,8 +222,8 @@ class OwnerLocksTest {
         } finally {
             pool.shutdownNow()
         }
-        assertTrue(locks.cycles.get() in 1L..2L, "cycles=${locks.cycles.get()}")
-        assertEquals(0L, locks.timeouts.get())
+        assertTrue(locks.cycles() in 1L..2L, "cycles=${locks.cycles()}")
+        assertEquals(0L, locks.timeouts())
         assertFalse(x.isLocked || y.isLocked)
     }
 
@@ -234,7 +234,7 @@ class OwnerLocksTest {
         val held = CountDownLatch(1)
         val release = CountDownLatch(1)
         val holder = Thread {
-            stuck.lock()
+            check(stuck.tryLock())
             held.countDown()
             release.await(30, TimeUnit.SECONDS)
             stuck.unlock()
@@ -245,8 +245,8 @@ class OwnerLocksTest {
             val context = OwnerLocks.Context()
             locks.beginOwn(context, own)
             locks.enterForeign(context, stuck)
-            assertEquals(1L, locks.timeouts.get())
-            assertEquals(0L, locks.cycles.get())
+            assertEquals(1L, locks.timeouts())
+            assertEquals(0L, locks.cycles())
             assertFalse(stuck.isHeldByCurrentThread)
             locks.exitForeign(context) // Must not unlock a lock it never got.
             assertTrue(own.isHeldByCurrentThread && stuck.isLocked)
@@ -269,8 +269,8 @@ class OwnerLocksTest {
         val pool = Executors.newFixedThreadPool(waiters + 1)
         try {
             val owner = pool.submit {
-                shared.lock()
-                shared.lock() // Reentrant hold must stay locked until final unlock.
+                check(shared.tryLock())
+                check(shared.tryLock()) // Reentrant hold must stay locked until final unlock.
                 ownerReady.countDown()
                 check(releaseOwner.await(10, TimeUnit.SECONDS))
                 shared.unlock()
@@ -307,7 +307,7 @@ class OwnerLocksTest {
         }
         assertEquals(waiters, completed.get())
         assertEquals(1, interruptedObserved.get(), "interrupt status was not preserved across wait")
-        assertEquals(0L, locks.cycles.get() + locks.timeouts.get())
+        assertEquals(0L, locks.cycles() + locks.timeouts())
         assertFalse(shared.isLocked)
         assertFalse(shared.hasQueuedThreads())
     }
@@ -341,8 +341,8 @@ class OwnerLocksTest {
         workers.forEach { it.join(15_000) }
         assertEquals(null, failure.get())
         assertTrue(workers.none { it.isAlive })
-        assertTrue(locks.cycles.get() in 1L..2L, "cycles=${locks.cycles.get()}")
-        assertEquals(0L, locks.timeouts.get())
+        assertTrue(locks.cycles() in 1L..2L, "cycles=${locks.cycles()}")
+        assertEquals(0L, locks.timeouts())
         assertFalse(x.isLocked || y.isLocked)
     }
 }

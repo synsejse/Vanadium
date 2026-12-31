@@ -4,6 +4,7 @@ import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Cancellable;
+import com.synsenetwork.vanadium.VanadiumServer;
 import com.synsenetwork.vanadium.concurrent.Interactions;
 import net.minecraft.world.entity.ai.goal.LlamaFollowCaravanGoal;
 import net.minecraft.world.entity.animal.equine.Llama;
@@ -23,7 +24,8 @@ public abstract class LlamaFollowCaravanGoalMixin {
                     + "Lnet/minecraft/world/entity/animal/equine/Llama;)V"))
     private void vanadium$joinFreeEnd(Llama llama, Llama end, Operation<Void> original,
                                       @Cancellable CallbackInfoReturnable<Boolean> cir) {
-        boolean scoped = Interactions.active && Interactions.enterPair(end, Interactions.Write.PAIR);
+        VanadiumServer vanadium = VanadiumServer.instance();
+        boolean scoped = vanadium != null && vanadium.interactions().enterPair(end, Interactions.Write.PAIR);
         try {
             if (scoped && end.hasCaravanTail()) {
                 cir.setReturnValue(false);
@@ -32,7 +34,7 @@ public abstract class LlamaFollowCaravanGoalMixin {
             }
         } finally {
             if (scoped) {
-                Interactions.exitPair();
+                vanadium.interactions().exitPair();
             }
         }
     }
@@ -40,7 +42,8 @@ public abstract class LlamaFollowCaravanGoalMixin {
     /** Vanilla reads each llama's head twice and fails when that llama leaves the caravan in between. */
     @WrapMethod(method = "firstIsLeashed")
     private boolean vanadium$firstIsLeashed(Llama llama, int counter, Operation<Boolean> original) {
-        if (!Interactions.active) {
+        VanadiumServer vanadium = VanadiumServer.instance();
+        if (vanadium == null || !vanadium.interactions().isActive()) {
             return original.call(llama, counter);
         }
 

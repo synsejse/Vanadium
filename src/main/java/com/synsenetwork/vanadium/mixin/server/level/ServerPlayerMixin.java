@@ -4,8 +4,8 @@ import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.synsenetwork.vanadium.Vanadium;
+import com.synsenetwork.vanadium.VanadiumServer;
 import com.synsenetwork.vanadium.chunk.Arrivals;
-import com.synsenetwork.vanadium.concurrent.Interactions;
 import com.synsenetwork.vanadium.io.MapFiles;
 import com.synsenetwork.vanadium.tick.CurrentWave;
 import net.minecraft.core.BlockPos;
@@ -53,7 +53,9 @@ public abstract class ServerPlayerMixin {
         if (original.call(menu, player)) {
             return true;
         }
-        if (!Interactions.active) {
+
+        VanadiumServer vanadium = VanadiumServer.instance();
+        if (vanadium == null || !vanadium.interactions().isActive()) {
             return false;
         }
 

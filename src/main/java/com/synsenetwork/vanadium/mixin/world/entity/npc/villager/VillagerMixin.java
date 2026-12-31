@@ -2,6 +2,7 @@ package com.synsenetwork.vanadium.mixin.world.entity.npc.villager;
 
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.synsenetwork.vanadium.VanadiumServer;
 import com.synsenetwork.vanadium.concurrent.Interactions;
 import com.synsenetwork.vanadium.tick.CurrentWave;
 import net.minecraft.server.level.ServerLevel;
@@ -18,12 +19,13 @@ public abstract class VillagerMixin {
      */
     @WrapMethod(method = "gossip")
     private void vanadium$gossip(ServerLevel level, Villager target, long time, Operation<Void> original) {
-        boolean scoped = Interactions.active && Interactions.enterPair(target, Interactions.Write.PAIR);
+        VanadiumServer vanadium = VanadiumServer.instance();
+        boolean scoped = vanadium != null && vanadium.interactions().enterPair(target, Interactions.Write.PAIR);
         try {
             original.call(level, target, time);
         } finally {
             if (scoped) {
-                Interactions.exitPair();
+                vanadium.interactions().exitPair();
             }
         }
     }

@@ -2,6 +2,7 @@ package com.synsenetwork.vanadium.mixin.world.entity;
 
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.synsenetwork.vanadium.VanadiumServer;
 import com.synsenetwork.vanadium.concurrent.Interactions;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.damagesource.DamageSource;
@@ -63,14 +64,15 @@ public abstract class HurtServerMixin {
     private boolean vanadium$hurtOneAtATime(ServerLevel level, DamageSource source, float damage,
                                             Operation<Boolean> original) {
         Entity self = (Entity) (Object) this;
-        if (!Interactions.active || !Interactions.enter(self, Interactions.Write.HURT)) {
+        VanadiumServer vanadium = VanadiumServer.instance();
+        if (vanadium == null || !vanadium.interactions().enter(self, Interactions.Write.HURT)) {
             return original.call(level, source, damage);
         }
 
         try {
             return !self.isRemoved() && original.call(level, source, damage);
         } finally {
-            Interactions.exit();
+            vanadium.interactions().exit();
         }
     }
 }
