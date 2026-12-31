@@ -441,9 +441,11 @@ final class WorkerPoolTest {
 
     @Test
     void queuedWorkFailureDoesNotHideAWaveFailure() {
-        AtomicBoolean once = new AtomicBoolean();
+        // The caller and the worker wait here for each other, so neither can take both tasks.
+        CyclicBarrier bothTaken = new CyclicBarrier(2);
         Runnable task = () -> {
-            if (!CurrentWave.isWorkerThread() && once.compareAndSet(false, true)) {
+            await(bothTaken);
+            if (!CurrentWave.isWorkerThread()) {
                 CurrentWave.runAfterParallelWave(() -> {
                     throw new IllegalStateException("queued failure");
                 });

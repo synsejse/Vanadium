@@ -139,9 +139,7 @@ final class CrowdGridTest {
 
     /** One that leaves its section and comes back. */
     private static final class Churner extends Fake {
-        private volatile boolean gone;
-
-        /** Bumped after every removal and before every add, by the entity's writer. */
+        /** Bumped after every removal and before every add, by the entity's writer: odd while it is certainly gone. */
         private final AtomicInteger changes = new AtomicInteger();
 
         private Churner(AABB box) {
@@ -149,20 +147,18 @@ final class CrowdGridTest {
         }
 
         private void leaveOrReturn(Section section) {
-            if (this.gone) {
+            if (this.isRemoved()) {
                 this.changes.incrementAndGet();
-                this.gone = false;
                 section.add(this);
             } else {
                 section.remove(this);
-                this.gone = true;
                 this.changes.incrementAndGet();
             }
         }
 
         @Override
         public boolean isRemoved() {
-            return this.gone;
+            return this.changes.get() % 2 == 1;
         }
     }
 
@@ -290,7 +286,7 @@ final class CrowdGridTest {
         private static final AABB ONE_CELL = new AABB(-5.9, 50.2, 36.2, -4.1, 51.8, 37.8);
         private static final AABB TWO_CELLS = new AABB(-5.9, 50.2, 36.2, -2.1, 51.8, 37.8);
 
-        /** A churner that was gone before a query, and its {@link Churner#changes} then. */
+        /** A churner that was gone before a query, and its {@link Churner#changes} then, an odd number. */
         private record Gone(Churner churner, int changes) {
         }
 
@@ -314,7 +310,7 @@ final class CrowdGridTest {
         /** All of the above. */
         private final List<Fake> staying = new ArrayList<>();
 
-        /** These leave {@link #a} and come back. */
+        /** These leave {@link #a} and come back; half of them always to a place in the box. */
         private final List<Churner> churners = new ArrayList<>();
 
         /** Those that wander through the box and between {@link #a} and {@link #b}, then the {@link #churners}. */
@@ -348,7 +344,8 @@ final class CrowdGridTest {
                 this.wandering.add(new Fake(randomBox(random)));
             }
             this.crossersInA.addAll(this.wandering);
-            for (int i = 0; i < 20; i++) {
+            for (int i = 0; i < 10; i++) {
+                this.churners.add(new Churner(near(i)));
                 this.churners.add(new Churner(randomBox(random)));
             }
             this.wandering.addAll(this.churners);
@@ -481,8 +478,9 @@ final class CrowdGridTest {
             // Removed before the query started, and not touched until it ended: must not come back.
             List<Gone> gone = new ArrayList<>();
             for (Churner churner : this.churners) {
-                if (churner.gone) {
-                    gone.add(new Gone(churner, churner.changes.get()));
+                int changes = churner.changes.get();
+                if (changes % 2 == 1) {
+                    gone.add(new Gone(churner, changes));
                 }
             }
 
@@ -790,7 +788,7 @@ final class CrowdGridTest {
             }
         }
         for (Churner churner : traffic.churners) {
-            if (churner.gone) {
+            if (churner.isRemoved()) {
                 assertNull(churner.vanadium$crowd());
             }
         }
