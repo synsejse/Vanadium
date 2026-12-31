@@ -45,8 +45,8 @@ public final class ScheduledTickStage {
     public record Source<T>(ServerLevel level, LevelTicks<T> ticks, long time, BiConsumer<BlockPos, T> ticker) {
         /** {@code LevelTicksMixin} adds the interface to the class after compilation, with the same type parameter. */
         @SuppressWarnings("unchecked")
-        private ScheduledTickAccess<T> access() {
-            return (ScheduledTickAccess<T>) this.ticks;
+        private LevelTicksAccess<T> access() {
+            return (LevelTicksAccess<T>) this.ticks;
         }
     }
 

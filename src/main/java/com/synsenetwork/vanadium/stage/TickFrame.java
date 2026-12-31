@@ -44,7 +44,7 @@ import java.util.function.Consumer;
  * <p>One per server, on its thread. With Vanadium disabled vanilla's own loop runs and this keeps no state
  * ({@link #stop}).
  */
-public final class Frame {
+public final class TickFrame {
     /**
      * The share of a tick kept free after the frame, for tracking and sending what happened, and for what the server
      * does while it waits: player input, chunk loading and saving.
@@ -91,7 +91,7 @@ public final class Frame {
     /** Which level goes first where they do not share a wave. The first has the most time. */
     private int turn;
 
-    public Frame(MinecraftServer server, TickScheduler scheduler, Interactions interactions) {
+    public TickFrame(MinecraftServer server, TickScheduler scheduler, Interactions interactions) {
         this.server = server;
         this.scheduler = scheduler;
         this.scheduledTicks = new ScheduledTickStage(scheduler);

@@ -29,18 +29,18 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-final class PersistentTickTasksTest {
+final class EntityTickTasksTest {
     /** The ids of the members that a tick ran, in order: the serial ones, then the wave's. */
     private record Ticked(List<Integer> serial, List<Integer> wave) {
     }
 
-    /** As {@link PersistentTickTasks.TickList#participants}. */
+    /** As {@link EntityTickTasks.TickList#participants}. */
     @FunctionalInterface
     private interface ParticipantChoice {
         int choose(int members, double longestNanos);
     }
 
-    /** As {@link PersistentTickTasks.TickList#runWave}. */
+    /** As {@link EntityTickTasks.TickList#runWave}. */
     @FunctionalInterface
     private interface WaveRunner {
         void run(List<? extends Runnable> groups, int members, int participants, @Nullable WaveHomes homes);
@@ -80,12 +80,12 @@ final class PersistentTickTasksTest {
     }
 
     /** A tick list whose membership is a concurrent set, like vanilla's map after Vanadium's replacement. */
-    private static final class Fixture implements PersistentTickTasks.TickList<Item> {
+    private static final class Fixture implements EntityTickTasks.TickList<Item> {
         private final Set<Item> members = ConcurrentHashMap.newKeySet();
 
         /** Advanced by each member's {@link Item#cost} as it ticks, so group times are exact. */
         private final AtomicLong clock = new AtomicLong();
-        private final PersistentTickTasks<Item> tasks = new PersistentTickTasks<>(this, this.clock::get);
+        private final EntityTickTasks<Item> tasks = new EntityTickTasks<>(this, this.clock::get);
         private Object rulesKey = new Object();
         private int fixedChecks;
         private int passengerChecks;
@@ -188,7 +188,7 @@ final class PersistentTickTasksTest {
 
         /** One dispatch with these participants and this wave runner, without homes and without a deadline. */
         private void dispatch(ParticipantChoice participants, Consumer<Item> body, WaveRunner runWave) {
-            this.dispatch(participants, 0, PersistentTickTasks.NO_DEADLINE, body, runWave);
+            this.dispatch(participants, 0, EntityTickTasks.NO_DEADLINE, body, runWave);
         }
 
         private void dispatch(ParticipantChoice participants, int homes, long deadline, Consumer<Item> body,
@@ -214,7 +214,7 @@ final class PersistentTickTasksTest {
         }
 
         private Ticked tick(int participants, int homes) {
-            return this.tick(participants, homes, PersistentTickTasks.NO_DEADLINE, null);
+            return this.tick(participants, homes, EntityTickTasks.NO_DEADLINE, null);
         }
 
         /** One tick that has only this long. */
@@ -229,7 +229,7 @@ final class PersistentTickTasksTest {
          */
         private Ticked tick(int participants, int homes, long deadline, @Nullable Consumer<Item> during) {
             Ticked ticked = new Ticked(new ArrayList<>(), new ArrayList<>());
-            boolean limited = deadline != PersistentTickTasks.NO_DEADLINE;
+            boolean limited = deadline != EntityTickTasks.NO_DEADLINE;
             this.inWave = false;
             this.groups.clear();
             this.cells.clear();
@@ -317,7 +317,7 @@ final class PersistentTickTasksTest {
         assertEquals(new Ticked(List.of(), List.of(0, 1, 2)), fixture.tick());
 
         // Added and removed while the wave runs: the running tick keeps its snapshot.
-        Ticked ticked = fixture.tick(4, 0, PersistentTickTasks.NO_DEADLINE, item -> {
+        Ticked ticked = fixture.tick(4, 0, EntityTickTasks.NO_DEADLINE, item -> {
             if (item.id == 0) {
                 fixture.add(items.get(3));
                 fixture.remove(items.get(1));
@@ -633,7 +633,7 @@ final class PersistentTickTasksTest {
     }
 
     private static void assertLearned(Fixture fixture, String kind, double mean, double costliest) {
-        PersistentTickTasks.Kind learned = fixture.tasks.learnedKind(kind);
+        EntityTickTasks.Kind learned = fixture.tasks.learnedKind(kind);
         assertEquals(mean, learned.nanosPerTask(), 1e-9, kind + " mean");
         assertEquals(costliest, learned.longestNanos(), 1e-9, kind + " costliest");
     }
@@ -792,7 +792,7 @@ final class PersistentTickTasksTest {
             fixture.dispatch((_, longest) -> {
                 seen.add(longest);
                 return 3;
-            }, 3, PersistentTickTasks.NO_DEADLINE, fixture::spend, (groups, _, _, homes) -> {
+            }, 3, EntityTickTasks.NO_DEADLINE, fixture::spend, (groups, _, _, homes) -> {
                 assertEquals(3, homes.homes());
                 groups.forEach(Runnable::run);
             });

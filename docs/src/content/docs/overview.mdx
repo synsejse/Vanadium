@@ -31,7 +31,7 @@ tocHeading: 'Subsystems'
 <Side tone="vanadium" label="Vanadium">
 <Term>A frame that ends on time, and queues for the rest</Term>
 
-- **One frame (`Frame`):** each stage runs once, for all dimensions together.
+- **One frame (`TickFrame`):** each stage runs once, for all dimensions together.
 - **Time budget (`TaskPace`, `TaskTurns`):** mobs, block entities, chunk ticks and spawning that do not fit take turns over the next ticks. Players and projectiles always tick.
 - **Input on arrival (`PlayerInput`):** answered between ticks, as soon as it comes.
 - **Between ticks (`SpareTimeQueue`):** chunk loading, joins and travel share the time, and an autosave fills the gaps in half-millisecond slices.
@@ -42,7 +42,7 @@ tocHeading: 'Subsystems'
 
 </Compare>
 
-<CodeCompare title="The tick loop" files={[{"name": "Frame.java", "href": "https://github.com/synsejse/Vanadium/blob/dev/src/main/java/com/synsenetwork/vanadium/stage/Frame.java"}, {"name": "Arrivals.java", "href": "https://github.com/synsejse/Vanadium/blob/dev/src/main/java/com/synsenetwork/vanadium/chunk/Arrivals.java"}]}>
+<CodeCompare title="The tick loop" files={[{"name": "TickFrame.java", "href": "https://github.com/synsejse/Vanadium/blob/dev/src/main/java/com/synsenetwork/vanadium/stage/TickFrame.java"}, {"name": "Arrivals.java", "href": "https://github.com/synsejse/Vanadium/blob/dev/src/main/java/com/synsenetwork/vanadium/chunk/Arrivals.java"}]}>
 
 ```java title="Vanilla"
 // Each level to its end, then the next one

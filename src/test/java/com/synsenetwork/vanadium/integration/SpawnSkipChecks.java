@@ -4,7 +4,7 @@ import com.synsenetwork.vanadium.live.Reflection;
 import com.synsenetwork.vanadium.live.Threads;
 import com.synsenetwork.vanadium.spawning.SpawnCounts;
 import com.synsenetwork.vanadium.spawning.SpawnPreparation;
-import com.synsenetwork.vanadium.stage.ChunkTickAccess;
+import com.synsenetwork.vanadium.stage.ChunkStageAccess;
 import net.minecraft.server.level.ServerChunkCache;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
@@ -172,7 +172,7 @@ final class SpawnSkipChecks {
 
     /** Whether the last tick skipped its count. */
     private boolean isDeferred() {
-        return Reflection.get(DEFERRED, ((ChunkTickAccess) this.source).vanadium$chunkStage().spawnCounts()) != null;
+        return Reflection.get(DEFERRED, ((ChunkStageAccess) this.source).vanadium$chunkStage().spawnCounts()) != null;
     }
 
     /** What the last tick stored, without the read that would make it count. */

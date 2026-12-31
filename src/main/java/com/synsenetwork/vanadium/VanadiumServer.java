@@ -11,7 +11,7 @@ import com.synsenetwork.vanadium.diagnostics.WaveDiagnostics;
 import com.synsenetwork.vanadium.io.AsyncPlayerIo;
 import com.synsenetwork.vanadium.locate.AsyncLocate;
 import com.synsenetwork.vanadium.network.PlayerInput;
-import com.synsenetwork.vanadium.stage.Frame;
+import com.synsenetwork.vanadium.stage.TickFrame;
 import com.synsenetwork.vanadium.tick.ServerSpin;
 import com.synsenetwork.vanadium.tick.SpareTimeQueue;
 import com.synsenetwork.vanadium.tick.TickScheduler;
@@ -36,7 +36,7 @@ public final class VanadiumServer {
     private final Interactions interactions;
     private final WaveDiagnostics diagnostics = new WaveDiagnostics(Vanadium.LOGGER::warn);
     private final TickScheduler scheduler;
-    private final Frame frame;
+    private final TickFrame frame;
     private final TrackingStage tracking;
     private final SpareTimeQueue spareTime = new SpareTimeQueue();
     private final ServerSpin serverSpin = new ServerSpin();
@@ -65,7 +65,7 @@ public final class VanadiumServer {
         this.pool = new WorkerPool(workers);
         this.interactions = new Interactions(this.pool);
         this.scheduler = new TickScheduler(this.pool, this.diagnostics, config.isolation);
-        this.frame = new Frame(server, this.scheduler, this.interactions);
+        this.frame = new TickFrame(server, this.scheduler, this.interactions);
         this.tracking = new TrackingStage(server, this.scheduler);
         this.arrivals = new Arrivals(server, this.spareTime);
         this.playerInput = new PlayerInput(server);
@@ -110,7 +110,7 @@ public final class VanadiumServer {
         return this.scheduler;
     }
 
-    public Frame frame() {
+    public TickFrame frame() {
         return this.frame;
     }
 

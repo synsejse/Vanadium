@@ -64,8 +64,8 @@ Paths below are relative to `com/synsenetwork/vanadium/` under `src/main/java/`.
   scheduler, caller-participating spin-then-park worker pool (`WorkerPool`, `WorkBatch`), whether the calling thread is
   in a wave (`CurrentWave`); the time budget's arithmetic (`TaskPace`, `TaskTurns`), the queue of work between ticks
   (`SpareTimeQueue`), and work that ends at a missing chunk instead of waiting (`TickAttempt`).
-- `stage/`: `Frame` replaces vanilla's loop over the levels: each step once, for all of them, within the frame's
-  time. What each stage queues: `EntityStage`/`PersistentTickTasks` (entity wave) and `ScheduledTickStage`, one per
+- `stage/`: `TickFrame` replaces vanilla's loop over the levels: each step once, for all of them, within the frame's
+  time. What each stage queues: `EntityStage`/`EntityTickTasks` (entity wave) and `ScheduledTickStage`, one per
   frame; `ChunkStage` (spawning and chunk ticks) and `BlockEntityStage`, one per level, created at their vanilla
   owner's `<init>` RETURN. Stage mixins are thin hooks that forward to them. `LevelCrash` is the crash report of what
   fails in a level.
@@ -139,9 +139,9 @@ Paths below are relative to `com/synsenetwork/vanadium/` under `src/main/java/`.
   Check `vanadium.ChunkWait` events in a recording after touching anything that reads blocks far away.
 - A frame ticks all levels, one step after the other, through one shared scheduler. Enqueue/reset operations
   belong to the server thread; workers read/run regions only within a wave.
-- A stage ends when its part of the frame is over (`Frame.Part`). What it leaves must be able to wait: it takes turns
-  (`TaskTurns`), has a deadline (`PersistentTickTasks`) or stays in vanilla's queue, and the next frame begins with it.
-  Players, projectiles and what carries them always tick.
+- A stage ends when its part of the frame is over (`TickFrame.Part`). What it leaves must be able to wait: it takes
+  turns (`TaskTurns`), has a deadline (`EntityTickTasks`) or stays in vanilla's queue, and the next frame begins with
+  it. Players, projectiles and what carries them always tick.
 - Create a fresh scheduler/pool per server lifecycle and close the pool after the final wave.
 - Entities, players included, tick in one flat wave with no regions: any two entity ticks may overlap,
   however close and in whichever level. A tick owns its vehicle tree; pushes go to the target's inbox; every other write to
@@ -326,7 +326,7 @@ comes before all others, and on tick paths the last one does.
 - **Avoid micro-methods**: Splitting along real phases is fine, but do not fragment code into helpers of one or two
   lines with a single use that force jumping around to read linear flow. Keep trivial steps inline.
 - **Split long methods at their phases**: A body that assembles a wave, runs it and learns from it is three methods
-  named for that, called in order from a short one (`PersistentTickTasks.dispatch`). A helper that needs eight
+  named for that, called in order from a short one (`EntityTickTasks.dispatch`). A helper that needs eight
   parameters to carry the locals of the loop it was cut from is no phase: leave the loop and move out the step with few
   inputs.
 - **Lifecycle methods return nothing**: `begin`, `run`, `end` and `close` do the work of their step. A value that the

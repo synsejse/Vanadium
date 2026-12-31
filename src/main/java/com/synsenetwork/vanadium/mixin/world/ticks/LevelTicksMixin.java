@@ -5,7 +5,7 @@ import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.synsenetwork.vanadium.collections.ConcurrentLongLongMap;
 import com.synsenetwork.vanadium.collections.ConcurrentLongObjectMap;
-import com.synsenetwork.vanadium.stage.ScheduledTickAccess;
+import com.synsenetwork.vanadium.stage.LevelTicksAccess;
 import it.unimi.dsi.fastutil.longs.Long2LongMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
 import it.unimi.dsi.fastutil.objects.Object2IntOpenCustomHashMap;
@@ -46,7 +46,7 @@ import java.util.function.LongPredicate;
  * reads a lazily built immutable wave index without taking the {@code LevelTicks} monitor.
  */
 @Mixin(LevelTicks.class)
-public abstract class LevelTicksMixin<T> implements ScheduledTickAccess<T> {
+public abstract class LevelTicksMixin<T> implements LevelTicksAccess<T> {
     @Unique
     private static final int VANADIUM$STATE_PENDING = 0;
 
@@ -271,7 +271,7 @@ public abstract class LevelTicksMixin<T> implements ScheduledTickAccess<T> {
             return;
         }
 
-        ((ScheduledTickAccess<T>) source).vanadium$syncWaveLists();
+        ((LevelTicksAccess<T>) source).vanadium$syncWaveLists();
         synchronized (this) {
             original.call(source, area, offset);
         }

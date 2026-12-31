@@ -12,7 +12,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** Tick lists in one concurrent map each, whose changes reach {@code PersistentTickTasks}. */
+/** Tick lists in one concurrent map each, whose changes reach {@code EntityTickTasks}. */
 @Mixin(EntityTickList.class)
 public abstract class EntityTickListMixin {
     @Shadow

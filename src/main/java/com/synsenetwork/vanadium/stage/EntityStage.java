@@ -47,10 +47,10 @@ import java.util.function.Consumer;
 /**
  * The ENTITY stage: every level's entities in one wave with no regions. Each task owns its entity
  * ({@link Interactions}) and runs what vanilla's {@code ServerLevel.tick} does for it. Tasks persist across ticks
- * ({@link PersistentTickTasks}): the levels' tick lists report adds and removes ({@code EntityTickListMixin}), so an
+ * ({@link EntityTickTasks}): the levels' tick lists report adds and removes ({@code EntityTickListMixin}), so an
  * unchanged server dispatches without visiting its entities.
  */
-public final class EntityStage implements PersistentTickTasks.TickList<Entity> {
+public final class EntityStage implements EntityTickTasks.TickList<Entity> {
     /** Whether the entity wave has homes ({@link WaveHomes}); false claims it in list order. */
     private static final boolean HOMES = DeveloperProperties.flag("vanadium.entityHomes", true);
 
@@ -70,7 +70,7 @@ public final class EntityStage implements PersistentTickTasks.TickList<Entity> {
     private final MinecraftServer server;
     private final TickScheduler scheduler;
     private final Interactions interactions;
-    private final PersistentTickTasks<Entity> tasks = new PersistentTickTasks<>(this);
+    private final EntityTickTasks<Entity> tasks = new EntityTickTasks<>(this);
 
     // Kept as objects: a reference made per entity would allocate.
     private final Consumer<Entity> tickNonPassenger =
@@ -85,13 +85,13 @@ public final class EntityStage implements PersistentTickTasks.TickList<Entity> {
         this.interactions = interactions;
     }
 
-    public PersistentTickTasks<Entity> tasks() {
+    public EntityTickTasks<Entity> tasks() {
         return this.tasks;
     }
 
     /**
      * Runs this tick's entities: serial-rule entities inline, in order, then the rest as one wave, entity types with
-     * the costliest ticks first ({@link PersistentTickTasks}), on as many threads as finish the rest while the longest
+     * the costliest ticks first ({@link EntityTickTasks}), on as many threads as finish the rest while the longest
      * tick runs ({@link TickScheduler#flatParticipants}). The wave has a home per possible participant
      * ({@link WaveHomes}): each thread ticks the same entities from tick to tick, so their data stays in its core's
      * caches.
@@ -99,7 +99,7 @@ public final class EntityStage implements PersistentTickTasks.TickList<Entity> {
      * <p>When the game does not run ({@code /tick freeze}, between {@code /tick step}s), only players and vehicles
      * carrying one tick ({@code TickRateManager.isEntityFrozen}), so a wave would wake workers only to check each
      * entity. The tick lists are then visited on this thread, as vanilla does and as with parallel entities off, and
-     * the tasks drop their state until the next normal tick ({@link PersistentTickTasks#stop}).
+     * the tasks drop their state until the next normal tick ({@link EntityTickTasks#stop}).
      *
      * <p>After {@code nanos} ({@link Long#MAX_VALUE} for no limit) only what {@link #canWait} says no to still ticks.
      */
@@ -116,7 +116,7 @@ public final class EntityStage implements PersistentTickTasks.TickList<Entity> {
         }
 
         int homes = HOMES ? this.scheduler.workerCount() + 1 : 0;
-        long deadline = nanos == Long.MAX_VALUE ? PersistentTickTasks.NO_DEADLINE : System.nanoTime() + nanos;
+        long deadline = nanos == Long.MAX_VALUE ? EntityTickTasks.NO_DEADLINE : System.nanoTime() + nanos;
         this.tasks.dispatch(config.serialEntities(), homes, deadline);
 
         this.scheduler.recordCarriedOver(Stage.ENTITY, this.tasks.waiting());

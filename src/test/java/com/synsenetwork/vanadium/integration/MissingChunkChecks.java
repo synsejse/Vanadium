@@ -9,7 +9,7 @@ import com.synsenetwork.vanadium.live.TestPlayer;
 import com.synsenetwork.vanadium.live.Threads;
 import com.synsenetwork.vanadium.stage.BlockEntityStage;
 import com.synsenetwork.vanadium.stage.ChunkStage;
-import com.synsenetwork.vanadium.stage.ChunkTickAccess;
+import com.synsenetwork.vanadium.stage.ChunkStageAccess;
 import com.synsenetwork.vanadium.stage.ScheduledTickStage;
 import com.synsenetwork.vanadium.tick.TaskPace;
 import com.synsenetwork.vanadium.tick.TickAttempt;
@@ -259,7 +259,7 @@ final class MissingChunkChecks {
         ChunkPos start = this.untracked(40_000, 40_000);
         LevelChunk chunk = new LevelChunk(this.level, new ChunkPos(-100_000, 7));
         chunk.addReferenceForStructure(this.mineshaft(), start.pack());
-        ChunkStage stage = ((ChunkTickAccess) this.level.getChunkSource()).vanadium$chunkStage();
+        ChunkStage stage = ((ChunkStageAccess) this.level.getChunkSource()).vanadium$chunkStage();
         inWave(pool, () -> check(!Reflection.<Boolean>call(FIND_STRUCTURE_STARTS, stage, chunk),
                 "a chunk may spawn with a structure start missing"));
 

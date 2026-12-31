@@ -30,7 +30,7 @@ import java.util.function.Consumer;
 
 /**
  * One server level's part of the BLOCK_ENTITY stage: what {@code Level.tickBlockEntities} queues for the wave of all
- * levels ({@link Frame#blockEntities}), created with the level.
+ * levels ({@link TickFrame#blockEntities}), created with the level.
  *
  * <p>A ticker runs in the wave only when parallel block entities are on, it ticks a block entity directly (not a
  * removed or rebound wrapper), and no serial type rule names it. Every other ticker ticks inline on the server thread,
@@ -44,7 +44,7 @@ public final class BlockEntityStage {
 
     /** The level's active ticker list, which only the server thread changes, at {@link #begin}. */
     private final List<TickingBlockEntity> tickers;
-    private final Frame frame;
+    private final TickFrame frame;
     private final TickScheduler scheduler;
 
     /** Registrations from any thread, also during a wave; they join {@link #tickers} at the next {@link #begin}. */
@@ -55,7 +55,7 @@ public final class BlockEntityStage {
     private long lastChunk;
     private boolean lastReady;
 
-    public BlockEntityStage(ServerLevel level, List<TickingBlockEntity> tickers, Frame frame,
+    public BlockEntityStage(ServerLevel level, List<TickingBlockEntity> tickers, TickFrame frame,
                             TickScheduler scheduler) {
         this.level = level;
         this.tickers = tickers;

@@ -7,7 +7,7 @@ import com.synsenetwork.vanadium.live.LiveServer;
 import com.synsenetwork.vanadium.live.Reflection;
 import com.synsenetwork.vanadium.stage.BlockEntityStage;
 import com.synsenetwork.vanadium.stage.ChunkStage;
-import com.synsenetwork.vanadium.stage.ChunkTickAccess;
+import com.synsenetwork.vanadium.stage.ChunkStageAccess;
 import com.synsenetwork.vanadium.tick.RegionGrid;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerChunkCache;
@@ -189,7 +189,7 @@ final class StageDispatchChecks {
     }
 
     private void checkSpawning(SpawningCase tested, LevelChunk chunk, NaturalSpawner.SpawnState state) {
-        RegionGrid grid = Reflection.get(SPAWNING, ((ChunkTickAccess) this.source).vanadium$chunkStage());
+        RegionGrid grid = Reflection.get(SPAWNING, ((ChunkStageAccess) this.source).vanadium$chunkStage());
         Dispatch ran = this.dispatch(grid, () ->
                 Reflection.call(TICK_SPAWNING_CHUNK, this.source, chunk, List.of(MobCategory.MONSTER), state));
         check(ran.equals(tested.expected), "enabled=" + tested.enabled + " parallelSpawning=" + tested.parallelSpawning

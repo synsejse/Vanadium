@@ -132,7 +132,7 @@ public final class TickProfile {
         return this.ticks.size == MAX_SAMPLES;
     }
 
-    /** One step of the frame ({@code Frame.run}): its waves and what the server thread does around them. */
+    /** One step of the frame ({@code TickFrame.run}): its waves and what the server thread does around them. */
     public void recordPhase(String phase, long nanos) {
         this.phases.computeIfAbsent(phase, _ -> new Samples()).add(nanos);
     }

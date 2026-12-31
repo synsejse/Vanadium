@@ -127,7 +127,7 @@ public final class ChunkStage {
 
     private final ParallelChunkCache cache;
     private final ServerLevel level;
-    private final Frame frame;
+    private final TickFrame frame;
     private final TickScheduler scheduler;
 
     /** The spawn count {@code tickChunks} makes before spawning, skipped while nothing can use it. */
@@ -163,7 +163,7 @@ public final class ChunkStage {
     /** Of the simulation levels; at 0 there are none. */
     private long version;
 
-    public ChunkStage(ParallelChunkCache cache, ServerLevel level, Frame frame, TickScheduler scheduler) {
+    public ChunkStage(ParallelChunkCache cache, ServerLevel level, TickFrame frame, TickScheduler scheduler) {
         this.cache = cache;
         this.level = level;
         this.frame = frame;
@@ -189,7 +189,7 @@ public final class ChunkStage {
     public NaturalSpawner.SpawnState countMobs(int spawningChunks, NaturalSpawner.ChunkGetter chunks,
                                                LocalMobCapCalculator caps) {
         NaturalSpawner.SpawnState state = this.spawnCounts.prepare(spawningChunks, chunks, caps);
-        this.spawningTurns.begin(this.frame.timeFor(Frame.Part.SPAWNING));
+        this.spawningTurns.begin(this.frame.timeFor(TickFrame.Part.SPAWNING));
         return state;
     }
 
@@ -263,7 +263,7 @@ public final class ChunkStage {
 
         this.tickSpeed = this.level.getGameRules().get(GameRules.RANDOM_TICK_SPEED);
         long began = System.nanoTime();
-        this.chunkTurns.begin(this.frame.timeFor(Frame.Part.CHUNK_TICKS));
+        this.chunkTurns.begin(this.frame.timeFor(TickFrame.Part.CHUNK_TICKS));
         this.refresh();
         for (int i = 0; i < this.usedChunkTasks; i++) {
             if (this.chunkTurns.next()) {

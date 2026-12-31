@@ -9,7 +9,7 @@ import com.synsenetwork.vanadium.VanadiumServer;
 import com.synsenetwork.vanadium.chunk.ParallelChunkCache;
 import com.synsenetwork.vanadium.spawning.SpawnCounts;
 import com.synsenetwork.vanadium.stage.ChunkStage;
-import com.synsenetwork.vanadium.stage.ChunkTickAccess;
+import com.synsenetwork.vanadium.stage.ChunkStageAccess;
 import net.minecraft.server.level.ChunkHolder;
 import net.minecraft.server.level.ChunkMap;
 import net.minecraft.server.level.ServerChunkCache;
@@ -39,7 +39,7 @@ import java.util.function.Consumer;
 
 /** Hooks of the level's SPAWNING and CHUNK stages ({@link ChunkStage}), and a chunk cache without shared arrays. */
 @Mixin(ServerChunkCache.class)
-public abstract class ServerChunkCacheMixin implements ChunkTickAccess {
+public abstract class ServerChunkCacheMixin implements ChunkStageAccess {
     @Shadow
     @Final
     ServerLevel level;

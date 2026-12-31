@@ -48,7 +48,7 @@ import java.util.function.LongSupplier;
  *
  * <p>Not thread-safe apart from {@link #changed}; {@link #dispatch} and {@link #stop} belong to the server thread.
  */
-public final class PersistentTickTasks<E> {
+public final class EntityTickTasks<E> {
     /** A {@link #dispatch} without a deadline: every member ticks. */
     static final long NO_DEADLINE = Long.MAX_VALUE;
 
@@ -217,13 +217,13 @@ public final class PersistentTickTasks<E> {
 
         @Override
         public void run() {
-            TickList<E> list = PersistentTickTasks.this.list;
-            long began = PersistentTickTasks.this.clock.getAsLong();
-            boolean late = began > PersistentTickTasks.this.deadline;
+            TickList<E> list = EntityTickTasks.this.list;
+            long began = EntityTickTasks.this.clock.getAsLong();
+            boolean late = began > EntityTickTasks.this.deadline;
             int waiting = 0;
             Throwable failure = null;
             for (int i = this.start; i < this.end; i++) {
-                E item = PersistentTickTasks.this.order[i].item;
+                E item = EntityTickTasks.this.order[i].item;
                 if (late && list.canWait(item)) {
                     waiting++;
                     continue;
@@ -237,8 +237,8 @@ public final class PersistentTickTasks<E> {
                     }
                 }
             }
-            PersistentTickTasks.this.groupNanos[this.index] = PersistentTickTasks.this.clock.getAsLong() - began;
-            PersistentTickTasks.this.groupWaiting[this.index] = waiting;
+            EntityTickTasks.this.groupNanos[this.index] = EntityTickTasks.this.clock.getAsLong() - began;
+            EntityTickTasks.this.groupWaiting[this.index] = waiting;
 
             if (failure != null) {
                 Throwables.throwIfUnchecked(failure);
@@ -322,12 +322,12 @@ public final class PersistentTickTasks<E> {
     /** Members that the last dispatch had no time for. */
     private int waiting;
 
-    PersistentTickTasks(TickList<E> list) {
+    EntityTickTasks(TickList<E> list) {
         this(list, System::nanoTime);
     }
 
     /** For checks: {@code clock} is what groups are timed with, in nanoseconds. */
-    PersistentTickTasks(TickList<E> list, LongSupplier clock) {
+    EntityTickTasks(TickList<E> list, LongSupplier clock) {
         this.list = list;
         this.clock = clock;
     }

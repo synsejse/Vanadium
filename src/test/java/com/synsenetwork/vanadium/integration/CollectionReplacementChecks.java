@@ -8,7 +8,7 @@ import com.synsenetwork.vanadium.collections.ConcurrentLongObjectMap;
 import com.synsenetwork.vanadium.concurrent.PerThreadRandomSource;
 import com.synsenetwork.vanadium.live.Reflection;
 import com.synsenetwork.vanadium.stage.BlockEntityStage;
-import com.synsenetwork.vanadium.stage.ChunkTickAccess;
+import com.synsenetwork.vanadium.stage.ChunkStageAccess;
 import it.unimi.dsi.fastutil.longs.Long2ByteMap;
 import it.unimi.dsi.fastutil.longs.Long2LongMap;
 import net.minecraft.core.BlockPos;
@@ -104,7 +104,7 @@ final class CollectionReplacementChecks {
         if (!(level.getRandom() instanceof PerThreadRandomSource)) {
             this.failures.add(name + " draws random numbers from " + level.getRandom().getClass());
         }
-        if (((ChunkTickAccess) level.getChunkSource()).vanadium$chunkStage() == null) {
+        if (((ChunkStageAccess) level.getChunkSource()).vanadium$chunkStage() == null) {
             this.failures.add(name + " has no chunk stage");
         }
         this.checkTickingChunks(name, (ParallelChunkCache) level.getChunkSource());

@@ -3,8 +3,8 @@ package com.synsenetwork.vanadium.integration;
 import com.synsenetwork.vanadium.Vanadium;
 import com.synsenetwork.vanadium.concurrent.Interactions;
 import com.synsenetwork.vanadium.live.LiveServer;
-import com.synsenetwork.vanadium.stage.ChunkTickAccess;
-import com.synsenetwork.vanadium.stage.PersistentTickTasks;
+import com.synsenetwork.vanadium.stage.ChunkStageAccess;
+import com.synsenetwork.vanadium.stage.EntityTickTasks;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongSet;
 import net.minecraft.core.BlockPos;
@@ -97,7 +97,7 @@ final class EntityCollectionChecks {
     private final ServerLevel level;
     private final MinecraftServer server;
     private final Interactions interactions = LiveServer.vanadium().interactions();
-    private final PersistentTickTasks<Entity> tasks = LiveServer.vanadium().frame().entities().tasks();
+    private final EntityTickTasks<Entity> tasks = LiveServer.vanadium().frame().entities().tasks();
     private final Spawner spawner;
     private final Probe plain;
     private final ArmorStand stand;
@@ -166,7 +166,7 @@ final class EntityCollectionChecks {
         ServerChunkCache source = this.level.getChunkSource();
         LongSet visited = new LongOpenHashSet();
         source.chunkMap.getDistanceManager().forEachEntityTickingChunk(visited::add);
-        long[] positions = ((ChunkTickAccess) source).vanadium$chunkStage().cachedPositions();
+        long[] positions = ((ChunkStageAccess) source).vanadium$chunkStage().cachedPositions();
         LongSet cached = new LongOpenHashSet(positions);
         check(cached.size() == positions.length, "the chunk stage ticks a chunk twice");
         return cached.equals(visited) && cached.contains(CHUNK.pack()) == expected;
