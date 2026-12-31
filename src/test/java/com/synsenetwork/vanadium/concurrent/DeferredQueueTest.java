@@ -16,7 +16,6 @@ import java.util.function.Consumer;
 
 import static com.synsenetwork.vanadium.live.Threads.await;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
 final class DeferredQueueTest {
@@ -50,9 +49,12 @@ final class DeferredQueueTest {
         finish(threads, release);
         assertEquals(0, rounds);
         inline.assertEachOnce(0, 30);
-        assertEquals(0, queue.pending());
-        // A second drain finds nothing: the lists were emptied, not re-applied.
-        assertEquals(0, queue.drain(item -> fail("re-applied " + item), item -> fail("re-applied " + item), null));
+        assertNothingLeft(queue);
+    }
+
+    /** The lists were emptied, not re-applied. */
+    private static void assertNothingLeft(DeferredQueue<Integer> queue) {
+        assertEquals(0, queue.drain(item -> fail("left " + item), item -> fail("left " + item), null));
     }
 
     /**
@@ -65,7 +67,7 @@ final class DeferredQueueTest {
         for (int i = 0; i < threads; i++) {
             int first = i * perThread;
             Thread worker = new Thread(() -> {
-                DeferredQueue.Local<Integer> local = queue.register(Thread.currentThread());
+                DeferredQueue.Local<Integer> local = queue.register();
                 for (int item = first; item < first + perThread; item++) {
                     local.add(item);
                 }
@@ -123,7 +125,7 @@ final class DeferredQueueTest {
         CountDownLatch release = new CountDownLatch(1);
         List<Thread> threads = fill(queue, 2, 40, release);
         ThreadLocal<DeferredQueue.Local<Integer>> locals =
-                ThreadLocal.withInitial(() -> queue.register(Thread.currentThread()));
+                ThreadLocal.withInitial(() -> queue.register());
         Applied parallel = new Applied();
         Applied inline = new Applied();
         try (WorkerPool pool = new WorkerPool(3)) {
@@ -138,13 +140,13 @@ final class DeferredQueueTest {
         finish(threads, release);
         parallel.assertEachOnce(0, 80);
         inline.assertEachOnce(1_000, 1_020);
-        assertEquals(0, queue.pending());
+        assertNothingLeft(queue);
     }
 
     @Test
     void parallelRoundsAreBounded() {
         DeferredQueue<Integer> queue = new DeferredQueue<>(2, 4);
-        DeferredQueue.Local<Integer> local = queue.register(null);
+        DeferredQueue.Local<Integer> local = queue.register();
         for (int item = 0; item < 8; item++) {
             local.add(item);
         }
@@ -154,27 +156,6 @@ final class DeferredQueueTest {
                 slices -> slices.forEach(Runnable::run));
         assertEquals(4, rounds);
         assertEquals(8, inlineApplied.get());
-        assertEquals(0, queue.pending());
-    }
-
-    @Test
-    void listsOfFinishedThreadsArePruned() {
-        DeferredQueue<Integer> queue = new DeferredQueue<>();
-        DeferredQueue.Local<Integer> caller = queue.register(null);
-        CountDownLatch release = new CountDownLatch(1);
-        finish(fill(queue, 3, 1, release), release);
-        assertEquals(4, queue.registered());
-
-        Applied inline = new Applied();
-        // Takes their items, leaving the lists empty.
-        queue.drain(inline, _ -> fail("parallel"), null);
-        // Prunes the empty lists of dead threads.
-        queue.drain(inline, _ -> fail("parallel"), null);
-        inline.assertEachOnce(0, 3);
-        assertEquals(1, queue.registered(), "only the caller's list remains");
-
-        caller.add(7);
-        queue.drain(inline, _ -> fail("parallel"), null);
-        assertTrue(inline.counts.containsKey(7));
+        assertNothingLeft(queue);
     }
 }

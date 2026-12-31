@@ -1,6 +1,5 @@
 package com.synsenetwork.vanadium.concurrent;
 
-import com.synsenetwork.vanadium.tick.TickThread;
 import org.jspecify.annotations.Nullable;
 
 import java.lang.invoke.MethodHandles;
@@ -185,15 +184,12 @@ public final class OwnerLocks {
 
         /** The lock each open scope took, by depth; null where its wait gave up. */
         private @Nullable Lock[] held = new Lock[4];
-
-        /** The lock this thread is currently parked waiting for, read by other threads' look for a cycle. */
-        private volatile @Nullable Lock waitingFor;
     }
 
     private final long timeoutNanos;
     private final Lock shared = new Lock();
 
-    /** What waiting threads wait for whose context is not on a {@link TickThread}. */
+    /** What each parked thread waits for, read by others' look for a cycle. */
     private final ConcurrentHashMap<Thread, Lock> waiting = new ConcurrentHashMap<>();
     private final AtomicLong cycles = new AtomicLong();
     private final AtomicLong timeouts = new AtomicLong();
@@ -219,7 +215,7 @@ public final class OwnerLocks {
         }
 
         context.ownLock = lock;
-        context.ownHeld = this.acquire(context, lock);
+        context.ownHeld = this.acquire(lock);
     }
 
     void endOwn(Context context) {
@@ -239,7 +235,7 @@ public final class OwnerLocks {
         releaseOwn(context);
         context.ownLock = lock;
         if (context.depth == 0) {
-            context.ownHeld = this.acquire(context, lock);
+            context.ownHeld = this.acquire(lock);
         }
     }
 
@@ -269,7 +265,7 @@ public final class OwnerLocks {
         if (context.depth == context.held.length) {
             context.held = Arrays.copyOf(context.held, context.depth * 2);
         }
-        context.held[context.depth++] = this.acquire(context, lock) ? lock : null;
+        context.held[context.depth++] = this.acquire(lock) ? lock : null;
     }
 
     /** Closes the innermost scope; closing the last takes the owner's lock back. */
@@ -285,7 +281,7 @@ public final class OwnerLocks {
             context.held[depth] = null;
         }
         if (depth == 0 && context.ownLock != null) {
-            context.ownHeld = this.acquire(context, context.ownLock);
+            context.ownHeld = this.acquire(context.ownLock);
         }
     }
 
@@ -298,7 +294,7 @@ public final class OwnerLocks {
     }
 
     /** Whether the thread has {@code lock} now. Not if it gave up waiting. */
-    private boolean acquire(Context context, Lock lock) {
+    private boolean acquire(Lock lock) {
         if (lock.tryLock()) {
             return true;
         }
@@ -310,16 +306,12 @@ public final class OwnerLocks {
                 return true;
             }
         }
-        return this.await(context, lock);
+        return this.await(lock);
     }
 
-    private boolean await(Context context, Lock lock) {
+    private boolean await(Lock lock) {
         Thread current = Thread.currentThread();
-        boolean onWorker = current instanceof TickThread worker && worker.context == context;
-        context.waitingFor = lock;
-        if (!onWorker) {
-            this.waiting.put(current, lock);
-        }
+        this.waiting.put(current, lock);
 
         Waiter waiter = null;
         boolean interrupted = false;
@@ -365,10 +357,7 @@ public final class OwnerLocks {
             if (waiter != null) {
                 lock.deactivateWaiter(waiter);
             }
-            context.waitingFor = null;
-            if (!onWorker) {
-                this.waiting.remove(current);
-            }
+            this.waiting.remove(current);
             if (interrupted) {
                 current.interrupt();
             }
@@ -385,7 +374,7 @@ public final class OwnerLocks {
                 return true;
             }
 
-            Lock waited = this.waitedForBy(holder);
+            Lock waited = this.waiting.get(holder);
             // A holder that is not waiting will release in its own time.
             if (waited == null) {
                 return false;
@@ -394,15 +383,5 @@ public final class OwnerLocks {
             holder = waited.owner;
         }
         return false;
-    }
-
-    private @Nullable Lock waitedForBy(Thread thread) {
-        if (thread instanceof TickThread worker && worker.context instanceof Context context) {
-            Lock waited = context.waitingFor;
-            if (waited != null) {
-                return waited;
-            }
-        }
-        return this.waiting.get(thread);
     }
 }

@@ -102,6 +102,7 @@ final class DeveloperPropertiesTest {
     void retiredPropertiesAreTheRemovedOverrides() {
         assertEquals(Set.of("vanadium.idleWorkers", "vanadium.workerSpinMicros", "vanadium.callerSpinMicros",
                 "vanadium.serverSpinMicros", "vanadium.callerWakes", "vanadium.prewake", "vanadium.prewakeLeadMicros",
-                "vanadium.prewakeGraceMicros", "vanadium.spawnParticipants"), DeveloperProperties.RETIRED.keySet());
+                "vanadium.prewakeGraceMicros", "vanadium.spawnParticipants", "vanadium.interactionTimeoutMillis"),
+                DeveloperProperties.RETIRED.keySet());
     }
 }

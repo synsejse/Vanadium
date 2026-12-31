@@ -28,7 +28,7 @@ public final class DeveloperProperties {
         retired.put("vanadium.idleWorkers",
                 "set idleWorkers in config/vanadium.toml or with /vanadium set idleWorkers");
         for (String name : List.of("workerSpinMicros", "callerSpinMicros", "serverSpinMicros", "callerWakes", "prewake",
-                "prewakeLeadMicros", "prewakeGraceMicros", "spawnParticipants")) {
+                "prewakeLeadMicros", "prewakeGraceMicros", "spawnParticipants", "interactionTimeoutMillis")) {
             retired.put("vanadium." + name, null);
         }
         return Collections.unmodifiableMap(retired);

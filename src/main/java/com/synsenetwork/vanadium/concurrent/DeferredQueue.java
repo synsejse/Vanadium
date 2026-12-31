@@ -27,14 +27,8 @@ final class DeferredQueue<T> {
 
     /** One thread's list. */
     static final class Local<T> {
-        /** Null: never pruned (a caller's list, which may be used on any thread). */
-        private final @Nullable Thread owner;
         private ArrayList<T> items = new ArrayList<>();
         private ArrayList<T> spare = new ArrayList<>();
-
-        private Local(@Nullable Thread owner) {
-            this.owner = owner;
-        }
 
         /** Called only by the owning thread during a wave. */
         void add(T item) {
@@ -66,25 +60,11 @@ final class DeferredQueue<T> {
         this.parallelFrom = parallelFrom;
     }
 
-    /** A list for {@code owner}'s items. Rare: once per thread. */
-    Local<T> register(@Nullable Thread owner) {
-        Local<T> local = new Local<>(owner);
+    /** A list for one thread's items. Rare: once per thread. */
+    Local<T> register() {
+        Local<T> local = new Local<>();
         this.locals.add(local);
         return local;
-    }
-
-    /** Registered lists, those of finished threads that have not been pruned yet included; for tests. */
-    int registered() {
-        return this.locals.size();
-    }
-
-    /** Items added since the last drain; for tests, between waves only. */
-    int pending() {
-        int pending = 0;
-        for (Local<T> local : this.locals) {
-            pending += local.items.size();
-        }
-        return pending;
     }
 
     /**
@@ -127,9 +107,6 @@ final class DeferredQueue<T> {
         for (Local<T> local : this.locals) {
             ArrayList<T> items = local.items;
             if (items.isEmpty()) {
-                if (local.owner != null && !local.owner.isAlive()) {
-                    this.locals.remove(local);
-                }
                 continue;
             }
 

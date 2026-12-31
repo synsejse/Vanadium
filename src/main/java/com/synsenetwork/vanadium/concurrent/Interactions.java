@@ -35,8 +35,8 @@ import java.util.function.Consumer;
  * so outside the flat wave every hook does nothing.
  */
 public final class Interactions {
-    private static final long LOCK_TIMEOUT_NANOS = TimeUnit.MILLISECONDS.toNanos(
-            DeveloperProperties.integer("vanadium.interactionTimeoutMillis", 100, 1, 60_000));
+    /** So long a write waits for another entity's lock before it goes on without. */
+    private static final long LOCK_TIMEOUT_NANOS = TimeUnit.MILLISECONDS.toNanos(100);
 
     /** Foreign writes are logged by kind every so many waves, for measurements; 0 disables. */
     private static final long LOG_EVERY_WAVES =
@@ -73,7 +73,7 @@ public final class Interactions {
 
     /** The server thread while it runs a wave, and its context then. */
     private volatile @Nullable Thread caller;
-    private final Context callerContext = new Context(this.impulses.register(null));
+    private final Context callerContext = new Context(this.impulses.register());
 
     private final LongAdder[] counts = new LongAdder[Write.values().length];
     private final LongAdder skippedTicks = new LongAdder();
@@ -461,7 +461,7 @@ public final class Interactions {
         }
 
         if (worker.context == null) {
-            worker.context = new Context(this.impulses.register(worker));
+            worker.context = new Context(this.impulses.register());
         }
         return (Context) worker.context;
     }

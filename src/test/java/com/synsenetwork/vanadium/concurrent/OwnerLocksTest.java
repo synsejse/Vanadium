@@ -1,8 +1,6 @@
 package com.synsenetwork.vanadium.concurrent;
 
 import com.synsenetwork.vanadium.live.Threads;
-import com.synsenetwork.vanadium.tick.TickThread;
-import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
 import java.time.Duration;
@@ -18,13 +16,11 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
 
 import static com.synsenetwork.vanadium.live.Threads.await;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -369,40 +365,5 @@ final class OwnerLocksTest {
         assertEquals(0, locks.cycles() + locks.timeouts());
         assertFalse(shared.isLocked());
         assertFalse(shared.hasQueuedThreads());
-    }
-
-    @Test
-    void tickThreadWorkersDetectCyclesViaContextWaitingFor() {
-        OwnerLocks locks = new OwnerLocks(TIMEOUT_NANOS);
-        OwnerLocks.Lock x = new OwnerLocks.Lock();
-        OwnerLocks.Lock y = new OwnerLocks.Lock();
-        CyclicBarrier bothHolding = new CyclicBarrier(2);
-        AtomicReference<@Nullable Throwable> failure = new AtomicReference<>();
-        List<TickThread> workers = new ArrayList<>();
-
-        for (int i = 0; i < 2; i++) {
-            OwnerLocks.Lock first = i == 0 ? x : y;
-            OwnerLocks.Lock second = i == 0 ? y : x;
-            TickThread worker = new TickThread("OwnerLocksTest-Worker-" + i) {
-                @Override
-                public void run() {
-                    OwnerLocks.Context own = new OwnerLocks.Context();
-                    this.context = own;
-                    try {
-                        writeNested(locks, own, first, second, bothHolding);
-                    } catch (Throwable t) {
-                        failure.compareAndSet(null, t);
-                    }
-                }
-            };
-            worker.start();
-            workers.add(worker);
-        }
-
-        for (TickThread worker : workers) {
-            Threads.join(worker, Duration.ofSeconds(15));
-        }
-        assertNull(failure.get());
-        assertReleasedByTheCycleCheck(locks, x, y);
     }
 }
