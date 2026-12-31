@@ -102,7 +102,7 @@ Paths below are relative to `com/synsenetwork/vanadium/` under `src/main/kotlin/
 - `mixin/VanadiumMixinPlugin.java`: the Mixin config plugin: ASM synchronization of `SyncAllMixin` targets, the
   per-thread `randValue` rewrite (`RandValueMixin`) and the optional POI hook checks; it matches mixins by name.
 - `compat/C2ME.java`: MixinSquared cancellation of two C2ME thread-detection mixins.
-- `compat/LithiumCompat.kt` (what the mixins of Lithium's classes share), `compat/Lithium.java` (MixinSquared
+- `compat/LithiumCompat.java` (what the mixins of Lithium's classes share), `compat/Lithium.java` (MixinSquared
   canceller), `mixin/compat/lithium/` (mixins of Lithium classes): Lithium support (required,
   compiled against the pinned jar); `lithium:options` in `fabric.mod.json` disables the Lithium options whose
   job Vanadium does itself. Compatibility mixins of vanilla classes follow the vanilla package:
