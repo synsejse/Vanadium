@@ -112,7 +112,7 @@ public abstract class ServerChunkCacheMixin implements ChunkTickAccess {
                     + "Lnet/minecraft/world/level/chunk/LevelChunk;"
                     + "Lnet/minecraft/world/level/NaturalSpawner$SpawnState;Ljava/util/List;)V"))
     private void vanadium$spawn(ServerLevel level, LevelChunk chunk, NaturalSpawner.SpawnState info,
-                                  List<MobCategory> categories) {
+                                List<MobCategory> categories) {
         this.vanadium$chunkStage.spawn(chunk, categories, info);
     }
 

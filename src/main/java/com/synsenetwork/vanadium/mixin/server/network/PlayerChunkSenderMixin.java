@@ -35,7 +35,7 @@ public abstract class PlayerChunkSenderMixin {
             target = "Lnet/minecraft/server/network/PlayerChunkSender;collectChunksToSend("
                     + "Lnet/minecraft/server/level/ChunkMap;Lnet/minecraft/world/level/ChunkPos;)Ljava/util/List;"))
     private List<LevelChunk> vanadium$preparePackets(PlayerChunkSender sender, ChunkMap map, ChunkPos pos,
-                                           Operation<List<LevelChunk>> original) {
+                                                     Operation<List<LevelChunk>> original) {
         List<LevelChunk> chunks = original.call(sender, map, pos);
         VanadiumServer vanadium = VanadiumServer.instance();
         ChunkPacketPreparation batch = ChunkPacketPreparation.current();

@@ -19,7 +19,7 @@ public abstract class ServerTickRateManagerMixin {
     @WrapWithCondition(method = "finishTickSprint", at = @At(value = "INVOKE",
             target = "Lnet/minecraft/commands/CommandSourceStack;sendSuccess(Ljava/util/function/Supplier;Z)V"))
     private boolean vanadium$muteReportOfBenchmark(CommandSourceStack source, Supplier<Component> feedback,
-                                                    boolean broadcastToOps) {
+                                                   boolean broadcastToOps) {
         VanadiumServer vanadium = VanadiumServer.instance();
         return vanadium == null || !vanadium.benchmark().isActive();
     }

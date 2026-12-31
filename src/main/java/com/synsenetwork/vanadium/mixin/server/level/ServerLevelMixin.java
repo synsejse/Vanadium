@@ -155,10 +155,9 @@ public abstract class ServerLevelMixin implements BlockChangesAccess, PlayerPosi
                     + "IIZLnet/minecraft/world/level/entity/ChunkStatusUpdateListener;)"
                     + "Lnet/minecraft/server/level/ServerChunkCache;"))
     private ServerChunkCache vanadium$createChunkCache(ServerLevel world, LevelStorageSource.LevelStorageAccess session,
-                                              DataFixer dataFixer, StructureTemplateManager structureTemplateManager,
-                                              Executor workerExecutor, ChunkGenerator chunkGenerator, int viewDistance,
-                                              int simulationDistance, boolean dsync,
-                                              ChunkStatusUpdateListener chunkStatusChangeListener) {
+            DataFixer dataFixer, StructureTemplateManager structureTemplateManager, Executor workerExecutor,
+            ChunkGenerator chunkGenerator, int viewDistance, int simulationDistance, boolean dsync,
+            ChunkStatusUpdateListener chunkStatusChangeListener) {
         VanadiumServer vanadium = Objects.requireNonNull(VanadiumServer.instance(), "a level needs a running server");
         return new ParallelChunkCache(world, session, dataFixer, structureTemplateManager, workerExecutor,
                 chunkGenerator, viewDistance, simulationDistance, dsync, chunkStatusChangeListener,
