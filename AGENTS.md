@@ -1,7 +1,7 @@
 # Working on Vanadium
 
-Vanadium is a Fabric mod for Java 25, targeting **Minecraft 26.3 with official unobfuscated names**. The mod is written
-in Java, as all new code is; its tests are still Kotlin and wait to be rewritten.
+Vanadium is a Fabric mod for Java 25, targeting **Minecraft 26.3 with official unobfuscated names**. The mod, its tests
+and its build logic are written in Java.
 Read `README.md`, `docs/src/content/docs/development.mdx`, and `docs/src/content/docs/architecture.mdx` before changing tick paths.
 Version sources are `gradle.properties`, `build.gradle.kts`, and `gradle/wrapper/gradle-wrapper.properties`.
 Verification conventions and typed tasks live in `buildSrc/`; Loom's pinned version comes from `gradle.properties`.
@@ -119,9 +119,11 @@ Paths below are relative to `com/synsenetwork/vanadium/` under `src/main/java/`.
 - `docs/`: the documentation site (Astro, TypeScript only, Tailwind; pages are MDX in `docs/src/content/docs/`).
   `cd docs && npm run format && npm run check && npm run build` after changing it (Prettier, 120 columns); see the documentation-site section of
   [development.mdx](docs/src/content/docs/development.mdx#documentation-site).
-- `src/test/kotlin/`: JUnit 5 unit tests (`kotlin.test`), benchmarks, and the live test mods
-  (`integration/`, `featurebench/`, `mixedbench/`, `crowdbench/`, `coldexplosion/`, shared `live/` with the in-process
-  `TestPlayer` and the TCP client `BotClient`); `src/test/java/` holds only the cold-explosion observer's test mixin.
+- `src/test/java/`: JUnit 5 unit tests in the packages of what they test, benchmarks (`bench/`, and next to what needs
+  package-private access), and the live test mods: `integration/` (`ServerIntegrationChecks` runs a class of checks per
+  feature), `featurebench/`, `mixedbench/`, `crowdbench/`, `coldexplosion/`, and what they share in `live/`: the
+  in-process `TestPlayer`, the TCP client `BotClient`, `LiveServer`, and `Checks`, `Threads` and `Reflection`, which unit
+  tests use too.
 
 ## Concurrency rules
 

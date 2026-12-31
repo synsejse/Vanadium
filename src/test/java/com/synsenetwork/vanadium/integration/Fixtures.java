@@ -1,0 +1,94 @@
+package com.synsenetwork.vanadium.integration;
+
+import com.mojang.authlib.GameProfile;
+import com.synsenetwork.vanadium.Vanadium;
+import com.synsenetwork.vanadium.concurrent.InteractionAccess;
+import com.synsenetwork.vanadium.concurrent.OwnerLocks;
+import com.synsenetwork.vanadium.config.VanadiumConfig;
+import com.synsenetwork.vanadium.live.Reflection;
+import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ClientInformation;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.entity.EntitySectionStorage;
+import net.minecraft.world.level.entity.PersistentEntitySectionManager;
+
+import java.lang.reflect.Field;
+import java.util.UUID;
+import java.util.concurrent.TimeUnit;
+import java.util.function.BooleanSupplier;
+import java.util.function.Supplier;
+
+import static com.synsenetwork.vanadium.live.Checks.check;
+
+/** What several of the live checks need, mostly on the server thread between waves. */
+final class Fixtures {
+    private static final Field ENTITY_MANAGER = Reflection.field(ServerLevel.class, "entityManager");
+
+    private static final Field SECTION_STORAGE =
+            Reflection.field(PersistentEntitySectionManager.class, "sectionStorage");
+
+    private static final long LOADING_SECONDS = 60;
+    private static final long WRITER_SECONDS = 10;
+
+    private Fixtures() {
+    }
+
+    /** Runs the action once the chunk at the position ticks entities, and keeps it loaded until then. */
+    static void withTickingChunk(ServerLevel level, BlockPos pos, Runnable action) {
+        ChunkPos chunk = ChunkPos.containing(pos);
+        level.setChunkForced(chunk.x(), chunk.z(), true);
+        try {
+            awaitChunks(level, () -> level.isPositionEntityTicking(pos), () -> "chunk " + chunk + " did not load");
+            action.run();
+        } finally {
+            level.setChunkForced(chunk.x(), chunk.z(), false);
+        }
+    }
+
+    /** Runs what the level's chunk system has to do until the condition holds, and fails if that takes a minute. */
+    static void awaitChunks(ServerLevel level, BooleanSupplier condition, Supplier<String> failure) {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(LOADING_SECONDS);
+        level.getChunkSource().mainThreadProcessor.managedBlock(() ->
+                System.nanoTime() >= deadline || condition.getAsBoolean());
+        check(condition.getAsBoolean(), failure);
+    }
+
+    /** A player without a connection, whom the level does not know. */
+    static ServerPlayer player(ServerLevel level, String name) {
+        return new ServerPlayer(level.getServer(), level, new GameProfile(UUID.randomUUID(), name),
+                ClientInformation.createDefault());
+    }
+
+    static PersistentEntitySectionManager<Entity> entityManager(ServerLevel level) {
+        return Reflection.get(ENTITY_MANAGER, level);
+    }
+
+    static EntitySectionStorage<Entity> sectionStorage(ServerLevel level) {
+        return Reflection.get(SECTION_STORAGE, entityManager(level));
+    }
+
+    /** Returns when another thread waits for the entity's tick to end. */
+    static void awaitWriter(Entity entity) {
+        OwnerLocks.Lock lock = ((InteractionAccess) entity).vanadium$tickLock();
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(WRITER_SECONDS);
+        while (!lock.hasQueuedThreads()) {
+            check(System.nanoTime() < deadline, () -> "nobody waited for the tick of " + entity);
+            Thread.onSpinWait();
+        }
+    }
+
+    /** What the calls give with {@code fastPaths} off, so vanilla's own methods: the reference for a fast path. */
+    static <T> T withVanillaPaths(Supplier<T> calls) {
+        VanadiumConfig config = Vanadium.config();
+        check(config.fastPaths, "fastPaths is already off");
+        config.fastPaths = false;
+        try {
+            return calls.get();
+        } finally {
+            config.fastPaths = true;
+        }
+    }
+}
