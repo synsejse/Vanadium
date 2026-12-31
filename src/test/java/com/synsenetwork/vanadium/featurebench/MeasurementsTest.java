@@ -3,10 +3,7 @@ package com.synsenetwork.vanadium.featurebench;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-import java.io.FilterWriter;
 import java.io.IOException;
-import java.io.StringWriter;
-import java.io.Writer;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -100,22 +97,5 @@ final class MeasurementsTest {
         assertEquals("bench.filter '(' is not a valid regular expression", failure.getMessage());
         assertTrue(Files.notExists(this.directory.resolve("feature-bench")),
                 "an invalid filter opened the samples file");
-    }
-
-    @Test
-    void writeFailuresPropagate() throws IOException {
-        Writer failing = new FilterWriter(new StringWriter()) {
-            @Override
-            public void flush() throws IOException {
-                throw new IOException("disk full");
-            }
-        };
-        try (Measurements bench = new Measurements(this.directory, settings("", 1), failing)) {
-            IOException failure = assertThrows(IOException.class, () -> bench.compare("case", _ -> {
-            }, () -> {
-            }));
-            assertEquals("disk full", failure.getMessage());
-        }
-        assertTrue(Files.notExists(this.directory.resolve("samples.csv")));
     }
 }

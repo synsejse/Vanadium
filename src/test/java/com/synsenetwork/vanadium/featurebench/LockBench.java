@@ -4,66 +4,24 @@ import com.synsenetwork.vanadium.concurrent.Interactions;
 import com.synsenetwork.vanadium.live.LiveServer;
 import com.synsenetwork.vanadium.live.Reflection;
 import com.synsenetwork.vanadium.tick.WorkerPool;
-import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
-import net.minecraft.world.level.Level;
-import net.minecraft.world.level.redstone.CollectingNeighborUpdater;
 
 import java.io.IOException;
-import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.CopyOnWriteArrayList;
-import java.util.function.Consumer;
 
 import static com.synsenetwork.vanadium.live.Checks.check;
 
-/** What item merges and neighbour updates pay for being safe on several threads. */
+/** What item merges pay for being safe on several threads. */
 final class LockBench {
     private static final Method TRY_TO_MERGE = Reflection.method(ItemEntity.class, "tryToMerge", ItemEntity.class);
 
-    private static final Method ADD_AND_RUN = Reflection.method(CollectingNeighborUpdater.class, "addAndRun",
-            BlockPos.class, CollectingNeighborUpdater.NeighborUpdates.class);
-
-    private static final Field ADDED_THIS_LAYER = Reflection.field(CollectingNeighborUpdater.class, "addedThisLayer");
-
     /** How often an item tries to merge in one tick. */
     private static final int MERGES = 128;
-
-    /** The last update of a cascade. */
-    private static final class Leaf implements CollectingNeighborUpdater.NeighborUpdates {
-        private long completed;
-
-        @Override
-        public boolean runNext(Level level) {
-            this.completed++;
-            return false;
-        }
-
-        @Override
-        public void forEachUpdatedPos(Consumer<BlockPos> output) {
-        }
-    }
-
-    /** An update that leads to so many others, all in one layer. */
-    private record Root(CollectingNeighborUpdater updater, Leaf leaf, int width)
-            implements CollectingNeighborUpdater.NeighborUpdates {
-        @Override
-        public boolean runNext(Level level) {
-            for (int i = 0; i < this.width; i++) {
-                Reflection.call(ADD_AND_RUN, this.updater, BlockPos.ZERO, this.leaf);
-            }
-            return false;
-        }
-
-        @Override
-        public void forEachUpdatedPos(Consumer<BlockPos> output) {
-        }
-    }
 
     private final ServerLevel level;
     private final WorkerPool pool;
@@ -133,25 +91,6 @@ final class LockBench {
     private static void runSerially(List<Runnable> ticks) {
         for (Runnable tick : ticks) {
             tick.run();
-        }
-    }
-
-    /**
-     * An update leads to a layer of others. On: the updater collects them in vanilla's plain list, which is enough
-     * because each thread has an updater of its own ({@code CollectingNeighborUpdaterMixin}). Off: in a list that
-     * several threads could share.
-     */
-    void neighbors() throws IOException {
-        for (int width : new int[]{6, 256}) {
-            CollectingNeighborUpdater updater = new CollectingNeighborUpdater(this.level, 10_000);
-            List<CollectingNeighborUpdater.NeighborUpdates> plain = new ArrayList<>();
-            List<CollectingNeighborUpdater.NeighborUpdates> shared = new CopyOnWriteArrayList<>();
-            Leaf leaf = new Leaf();
-            Root root = new Root(updater, leaf, width);
-            this.measurements.compare("neighbor-queue-width-" + width,
-                    on -> Reflection.set(ADDED_THIS_LAYER, updater, on ? plain : shared),
-                    () -> Reflection.call(ADD_AND_RUN, updater, BlockPos.ZERO, root));
-            this.measurements.keep(leaf);
         }
     }
 }

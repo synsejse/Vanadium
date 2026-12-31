@@ -69,21 +69,12 @@ final class Measurements implements AutoCloseable {
     /** The latest result, kept so that the JIT can't leave out the work that made it. */
     private volatile @Nullable Object kept;
 
-    /** Writes {@code samples.csv} into the output folder. */
+    /** @param output the folder for {@code samples.csv} and the recordings */
     Measurements(Path output, Settings settings) throws IOException {
-        this(output, settings, null);
-    }
-
-    /**
-     * @param output  the folder for the recordings
-     * @param samples where the samples go; null for {@code samples.csv} in the output folder
-     */
-    Measurements(Path output, Settings settings, @Nullable Writer samples) throws IOException {
         this.output = output;
         this.settings = settings;
         this.filter = pattern(settings.filter());
-        this.samples = samples != null ? samples
-                : Files.newBufferedWriter(Files.createDirectories(output).resolve("samples.csv"));
+        this.samples = Files.newBufferedWriter(Files.createDirectories(output).resolve("samples.csv"));
         FixtureOutput.line(this.samples,
                 "case,enabled,round,operations,wall_ns,caller_cpu_ns,worker_cpu_ns,allocated_bytes");
         this.threads.setThreadCpuTimeEnabled(true);

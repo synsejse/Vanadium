@@ -43,7 +43,6 @@ public final class FeatureBench implements ModInitializer {
             LockBench locks = new LockBench(server.overworld(), pool, measurements);
             chunkWork.spawning();
             locks.items();
-            locks.neighbors();
             chunkWork.packets();
             profile(scheduler, measurements, 0);
             profile(scheduler, measurements, 2000);
