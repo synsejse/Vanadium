@@ -8,7 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** Collections installed in place of other mods' concretely typed maps. */
-final class CompatMapsTest {
+final class SynchronizedLongReferenceOpenHashMapTest {
     @Test
     void synchronizedReferenceMapBasics() {
         SynchronizedLongReferenceOpenHashMap<String> map = new SynchronizedLongReferenceOpenHashMap<>();

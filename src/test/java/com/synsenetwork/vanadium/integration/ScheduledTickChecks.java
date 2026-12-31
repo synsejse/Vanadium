@@ -37,7 +37,7 @@ import static com.synsenetwork.vanadium.live.Checks.check;
 import static com.synsenetwork.vanadium.live.Threads.await;
 
 /** Exercises transformed vanilla classes, and the scheduled-tick stage on a list of its own. */
-final class TickSafetyChecks {
+final class ScheduledTickChecks {
     private static final Field BLOCK_EVENTS = Reflection.field(ServerLevel.class, "blockEvents");
     private static final Method LEGACY_NEXT = Reflection.method(LegacyRandomSource.class, "next", int.class);
 
@@ -53,7 +53,7 @@ final class TickSafetyChecks {
     private final ServerLevel level;
     private final VanadiumConfig config = Vanadium.config();
 
-    TickSafetyChecks(ServerLevel level) {
+    ScheduledTickChecks(ServerLevel level) {
         this.level = level;
     }
 

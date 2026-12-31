@@ -11,7 +11,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-final class TickTimingTest {
+final class WindowTimingTest {
     private static final long MS = 1_000_000;
     private static final long BOUNDARY = 1_000 * MS;
     private static final int FIRST_ID = 101;

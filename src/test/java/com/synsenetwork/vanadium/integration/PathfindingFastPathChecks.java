@@ -47,7 +47,7 @@ import static com.synsenetwork.vanadium.live.Checks.check;
  * off ({@link Fixtures#withVanillaPaths}: vanilla's own methods with Lithium's mixins). Last come path types that a mod
  * registers with Fabric.
  */
-final class PathfindingParityChecks {
+final class PathfindingFastPathChecks {
     private static final Field LAST_SEARCH = Reflection.field(PathTypeTable.class, "lastSearch");
 
     /** The middle of the arena, on its floor. Chunks meet to the west and to the north of it, and sections below. */
@@ -89,7 +89,7 @@ final class PathfindingParityChecks {
     private final IronGolem golem;
     private final List<Mob> mobs;
 
-    PathfindingParityChecks(ServerLevel level) {
+    PathfindingFastPathChecks(ServerLevel level) {
         this.level = level;
         this.adult = Fixtures.create(this.level, EntityTypes.VILLAGER);
         this.baby = Fixtures.create(this.level, EntityTypes.VILLAGER);

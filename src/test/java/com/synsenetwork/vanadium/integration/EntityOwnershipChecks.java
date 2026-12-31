@@ -30,7 +30,7 @@ import static com.synsenetwork.vanadium.live.Checks.check;
 import static com.synsenetwork.vanadium.live.Threads.await;
 
 /** Entities ticking in one wave with no isolation: what they do to each other stays whole and never deadlocks. */
-final class FlatEntityChecks {
+final class EntityOwnershipChecks {
     /** So many leftover pushes are worth a parallel wave. */
     private static final int PARALLEL_DRAIN_FROM = 128;
 
@@ -48,7 +48,7 @@ final class FlatEntityChecks {
     private final Races races;
     private final EntityOwnership ownership = LiveServer.vanadium().ownership();
 
-    FlatEntityChecks(ServerLevel level) {
+    EntityOwnershipChecks(ServerLevel level) {
         this.level = level;
         this.races = new Races(level);
     }
@@ -66,7 +66,7 @@ final class FlatEntityChecks {
         });
         long failed = this.ownership.skippedTicks() - skipped;
         check(failed == 3, "failed ticks were not counted: " + failed);
-        check(!this.ownership.isActive(), "interaction hooks stayed active after the waves");
+        check(!this.ownership.isActive(), "ownership stayed active after the waves");
         this.checkSerialRules();
     }
 
@@ -235,7 +235,7 @@ final class FlatEntityChecks {
                 .anyMatch(NoSuchElementException.class::isInstance),
                 "an entity failing three ticks in a row did not stop the wave: " + failure);
         check(healthyTicks.get() == 5, "a failed tick disturbed another entity's ticks: " + healthyTicks);
-        check(!this.ownership.isActive(), "a failed wave left the hooks active");
+        check(!this.ownership.isActive(), "ownership stayed active after a failed wave");
     }
 
     /** What stops a wave of these ticks, null if it comes to its end. */

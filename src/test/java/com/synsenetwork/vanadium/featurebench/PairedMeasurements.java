@@ -25,7 +25,7 @@ import java.util.regex.PatternSyntaxException;
  * Paired steady-state measurements of a feature that is off and on; JFR runs separately from the timing samples. Write
  * errors throw, and {@link #requireSelection} fails a run whose {@code bench.filter} selected no case.
  */
-final class Measurements implements AutoCloseable {
+final class PairedMeasurements implements AutoCloseable {
     /** Off, then on. */
     private static final boolean[] ARMS = {false, true};
     private static final double WARMUP_SECONDS = 2;
@@ -70,7 +70,7 @@ final class Measurements implements AutoCloseable {
     private volatile @Nullable Object kept;
 
     /** @param output the folder for {@code samples.csv} and the recordings */
-    Measurements(Path output, Settings settings) throws IOException {
+    PairedMeasurements(Path output, Settings settings) throws IOException {
         this.output = output;
         this.settings = settings;
         this.filter = pattern(settings.filter());

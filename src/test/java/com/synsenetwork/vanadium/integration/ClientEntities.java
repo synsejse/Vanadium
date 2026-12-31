@@ -55,7 +55,7 @@ import static com.synsenetwork.vanadium.live.Checks.check;
  * does not have, which hides a server's mistakes; here they fail, except for the few that vanilla sends whether it has
  * them or not.
  */
-final class ClientWorld implements TrackedWaypointManager {
+final class ClientEntities implements TrackedWaypointManager {
     // These packets do not tell whose they are, except by looking the entity up in a level.
     private static final Field MOVED = Reflection.field(ClientboundMoveEntityPacket.class, "entityId");
     private static final Field TURNED = Reflection.field(ClientboundRotateHeadPacket.class, "entityId");
@@ -159,7 +159,7 @@ final class ClientWorld implements TrackedWaypointManager {
     private final List<Integer> soundingEntities = new ArrayList<>();
 
     /** @param name what the failures call it */
-    ClientWorld(String name, TestPlayer client) {
+    ClientEntities(String name, TestPlayer client) {
         this.name = name;
         this.client = client;
         this.camera = client.player().getId();

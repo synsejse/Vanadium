@@ -38,7 +38,7 @@ import static com.synsenetwork.vanadium.live.Checks.check;
  * {@code EntityFluidInteraction.getFluidHeight} and {@code LivingEntity.hasLineOfSight} against vanilla's own methods
  * ({@link Fixtures#withVanillaPaths}).
  */
-final class EntityHotPathChecks {
+final class EntityFastPathChecks {
     private static final ChunkPos CHUNK = new ChunkPos(40, -40);
     private static final BlockPos ORIGIN = CHUNK.getMiddleBlockPosition(150);
     private static final BlockState AIR = Blocks.AIR.defaultBlockState();
@@ -82,7 +82,7 @@ final class EntityHotPathChecks {
 
     private final ServerLevel level;
 
-    EntityHotPathChecks(ServerLevel level) {
+    EntityFastPathChecks(ServerLevel level) {
         this.level = level;
     }
 

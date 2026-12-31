@@ -31,7 +31,7 @@ import static com.synsenetwork.vanadium.live.Checks.check;
  * tick, removed ones stop, serial-rule changes (config edits, reload, mounting) move an entity between the wave and the
  * serial path, the disabled path and re-enabling work, and an entity whose chunk stops ticking leaves the wave.
  */
-final class EntityCollectionChecks {
+final class EntityTickTaskChecks {
     private static final ChunkPos CHUNK = new ChunkPos(48, -48);
     private static final BlockPos CENTER = CHUNK.getMiddleBlockPosition(0);
 
@@ -44,13 +44,13 @@ final class EntityCollectionChecks {
         final List<ProbeTick> ticks = Collections.synchronizedList(new ArrayList<>());
 
         Probe() {
-            super(EntityTypes.PIG, EntityCollectionChecks.this.level);
+            super(EntityTypes.PIG, EntityTickTaskChecks.this.level);
         }
 
         @Override
         public void tick() {
-            this.ticks.add(new ProbeTick(EntityCollectionChecks.this.server.getTickCount(),
-                    EntityCollectionChecks.this.ownership.isActive()));
+            this.ticks.add(new ProbeTick(EntityTickTaskChecks.this.server.getTickCount(),
+                    EntityTickTaskChecks.this.ownership.isActive()));
             super.tick();
         }
 
@@ -82,10 +82,10 @@ final class EntityCollectionChecks {
 
         private void spawnChild() {
             Probe spawned = new Probe();
-            this.childSpawnedAt = EntityCollectionChecks.this.server.getTickCount();
-            this.isChildFromWave = EntityCollectionChecks.this.ownership.isActive();
+            this.childSpawnedAt = EntityTickTaskChecks.this.server.getTickCount();
+            this.isChildFromWave = EntityTickTaskChecks.this.ownership.isActive();
             spawned.setPos(this.getX() + 2, this.getY(), this.getZ());
-            check(EntityCollectionChecks.this.level.addFreshEntity(spawned), "could not spawn from the wave");
+            check(EntityTickTaskChecks.this.level.addFreshEntity(spawned), "could not spawn from the wave");
             this.child = spawned;
         }
 
@@ -105,7 +105,7 @@ final class EntityCollectionChecks {
     /** The server's tick when the three were added. */
     private int addedAt;
 
-    EntityCollectionChecks(ServerLevel level) {
+    EntityTickTaskChecks(ServerLevel level) {
         this.level = level;
         this.server = level.getServer();
         this.spawner = new Spawner();

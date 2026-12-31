@@ -168,7 +168,7 @@ final class FrameChecks {
     }
 
     private void checkOrder() {
-        check(this.ownership.unprotectedWrites() == this.unprotected, "an interaction ran unprotected");
+        check(this.ownership.unprotectedWrites() == this.unprotected, "a foreign write ran unprotected");
         for (Fixture fixture : this.fixtures) {
             Identifier name = fixture.level.dimension().identifier();
             FurnaceBlockEntity furnace =

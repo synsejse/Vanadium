@@ -9,7 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
-final class LongByteMapVersionTest {
+final class ConcurrentLongByteMapTest {
     private final ConcurrentLongByteMap map = ConcurrentLongByteMap.versioned();
 
     /** What the map's version was after the last step. */

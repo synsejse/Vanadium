@@ -34,11 +34,11 @@ public final class ServerIntegrationChecks implements ModInitializer {
         run("MissingChunkChecks", () -> new MissingChunkChecks(level).run());
         run("LithiumChecks", () -> new LithiumChecks(level).run());
         run("PoiChecks", () -> new PoiChecks(level).run());
-        run("FlatEntityChecks", () -> new FlatEntityChecks(level).run());
+        run("EntityOwnershipChecks", () -> new EntityOwnershipChecks(level).run());
         run("SectionMoveChecks", () -> new SectionMoveChecks(level).run());
-        run("TickSafetyChecks", () -> new TickSafetyChecks(level).run());
+        run("ScheduledTickChecks", () -> new ScheduledTickChecks(level).run());
         run("NavigationChecks", () -> new NavigationChecks(level).run());
-        run("PathfindingParityChecks", () -> new PathfindingParityChecks(level).run());
+        run("PathfindingFastPathChecks", () -> new PathfindingFastPathChecks(level).run());
         run("PlayerPositionsChecks", () -> new PlayerPositionsChecks(level).run());
         run("OutboxChecks", () -> new OutboxChecks(level).run());
         run("SpawnChecks", () -> new SpawnChecks(level).run());
@@ -52,7 +52,7 @@ public final class ServerIntegrationChecks implements ModInitializer {
         run("ChunkPacketChecks", () -> new ChunkPacketChecks(level).run());
         run("MapFileChecks", () -> new MapFileChecks(level).run());
         // Last: its forced chunk changes tickets.
-        run("EntityHotPathChecks", () -> new EntityHotPathChecks(level).run());
+        run("EntityFastPathChecks", () -> new EntityFastPathChecks(level).run());
 
         System.out.println("LIVE_CHECKS_DONE elapsedMs=" + (System.nanoTime() - start) / 1_000_000);
     }
@@ -71,7 +71,7 @@ public final class ServerIntegrationChecks implements ModInitializer {
 
         // First: its downgrades should not meet the entity fixtures' waves.
         ticked.phase("PoiUnloadChecks", new PoiUnloadChecks(level)::schedule);
-        ticked.phase("EntityCollectionChecks", new EntityCollectionChecks(level)::schedule);
+        ticked.phase("EntityTickTaskChecks", new EntityTickTaskChecks(level)::schedule);
         ticked.phase("CrowdChecks", new CrowdChecks(level)::schedule);
         ticked.phase("SpawnSkipChecks", new SpawnSkipChecks(level)::schedule);
         // Before players join: it freezes the server, then turns parallel entities and tracking off so that nothing
@@ -84,8 +84,8 @@ public final class ServerIntegrationChecks implements ModInitializer {
         ticked.phase("LoginChecks", new LoginChecks(server)::schedule);
         ticked.phase("HeldInputChecks", new HeldInputChecks(level)::schedule);
         ticked.phase("ArrivalChecks", new ArrivalChecks(level)::schedule);
-        JourneyChecks journeys = new JourneyChecks(level);
-        ticked.phase("JourneyChecks", journeys::schedule);
+        InterruptedArrivalChecks interrupted = new InterruptedArrivalChecks(level);
+        ticked.phase("InterruptedArrivalChecks", interrupted::schedule);
         ticked.phase("BetweenTicksChecks", new BetweenTicksChecks(level)::schedule);
         ticked.phase("AutosaveChecks", new AutosaveChecks(level)::schedule);
         ticked.phase("AsyncLocateChecks", new AsyncLocateChecks(level)::schedule);
@@ -97,7 +97,7 @@ public final class ServerIntegrationChecks implements ModInitializer {
         ticked.phase("ReportChecks", new ReportChecks(server)::schedule);
 
         ticked.start(() -> {
-            journeys.searchUntilStopped();
+            interrupted.searchUntilStopped();
             LiveServer.finish(server, "integration", 2);
         });
     }

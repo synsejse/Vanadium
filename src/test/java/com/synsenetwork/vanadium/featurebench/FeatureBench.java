@@ -35,12 +35,12 @@ public final class FeatureBench implements ModInitializer {
     private static void measure(MinecraftServer server) throws IOException {
         int workers = FixtureProperties.integer("vanadium.bench.workers");
         try (WorkerPool pool = new WorkerPool(workers);
-             Measurements measurements = new Measurements(OUTPUT, Measurements.Settings.ofRun())) {
+             PairedMeasurements measurements = new PairedMeasurements(OUTPUT, PairedMeasurements.Settings.ofRun())) {
             TickScheduler scheduler = new TickScheduler(pool, new WaveWatchdog(System.out::println), ISOLATION);
             Vanadium.config().enabled = true;
 
             SpawnPacketBench chunkWork = new SpawnPacketBench(server.overworld(), scheduler, measurements);
-            LockBench locks = new LockBench(server.overworld(), pool, measurements);
+            ItemMergeBench locks = new ItemMergeBench(server.overworld(), pool, measurements);
             chunkWork.spawning();
             locks.items();
             chunkWork.packets();
@@ -70,7 +70,7 @@ public final class FeatureBench implements ModInitializer {
      *
      * @param work rounds of arithmetic in each task
      */
-    private static void profile(TickScheduler scheduler, Measurements measurements, int work) throws IOException {
+    private static void profile(TickScheduler scheduler, PairedMeasurements measurements, int work) throws IOException {
         long[] output = new long[CELLS];
         Runnable[] tasks = new Runnable[CELLS];
         for (int i = 0; i < CELLS; i++) {

@@ -88,14 +88,14 @@ final class TrackingChecks {
     private static final int NARROW_RANGE = 16;
 
     /** A client, and what it knows. */
-    private record Viewer(TestPlayer client, ClientWorld world) {
+    private record Viewer(TestPlayer client, ClientEntities entities) {
         ServerPlayer player() {
             return this.client.player();
         }
     }
 
     /** A mob in the client's view, and how often the client had heard of it when it began to walk. */
-    private record Walker(Pig mob, ClientWorld.Seen seen, int moves, int ticks) {
+    private record Walker(Pig mob, ClientEntities.Seen seen, int moves, int ticks) {
     }
 
     /** Somebody who looks into the given direction. */
@@ -260,10 +260,10 @@ final class TrackingChecks {
         });
 
         checks.then("tracking: the crowd starts to walk", () -> {
-            ClientWorld world = this.viewers.getFirst().world;
+            ClientEntities entities = this.viewers.getFirst().entities;
             for (Pig mob : this.mobs) {
-                if (!mob.isPassenger() && !mob.isVehicle() && world.ids().contains(mob.getId())) {
-                    ClientWorld.Seen seen = world.get(mob.getId());
+                if (!mob.isPassenger() && !mob.isVehicle() && entities.ids().contains(mob.getId())) {
+                    ClientEntities.Seen seen = entities.get(mob.getId());
                     this.walkers.add(new Walker(mob, seen, seen.moves(), seen.ticks()));
                 }
             }
@@ -286,16 +286,16 @@ final class TrackingChecks {
         });
 
         checks.then("tracking: how often the client heard of the walkers, and where it has them", () -> {
-            this.compareRates(this.viewers.getFirst().world);
+            this.compareRates(this.viewers.getFirst().entities);
             this.comparePositions(this.viewers.getFirst());
         });
     }
 
-    private void compareRates(ClientWorld world) {
+    private void compareRates(ClientEntities entities) {
         for (Walker walker : this.walkers) {
             Pig mob = walker.mob;
             // Whoever walked out of view and maybe back is new to the client.
-            if (!world.ids().contains(mob.getId()) || world.get(mob.getId()) != walker.seen) {
+            if (!entities.ids().contains(mob.getId()) || entities.get(mob.getId()) != walker.seen) {
                 continue;
             }
 
@@ -313,9 +313,9 @@ final class TrackingChecks {
     private void scheduleNewcomers(TickedChecks checks) {
         checks.then("tracking: a new mob is heard, and another is gone in the same tick", () -> {
             Viewer viewer = this.viewers.getFirst();
-            viewer.world.read();
-            viewer.world.sounds().clear();
-            viewer.world.soundingEntities().clear();
+            viewer.entities.read();
+            viewer.entities.sounds().clear();
+            viewer.entities.soundingEntities().clear();
             this.loud = this.joinBeside(viewer);
             this.sound(this.loud);
             // Honey particles, which no mob here shows by itself.
@@ -326,25 +326,25 @@ final class TrackingChecks {
         });
 
         checks.then("tracking: the client heard of both", () -> {
-            ClientWorld world = this.viewers.getFirst().world;
-            world.read();
+            ClientEntities entities = this.viewers.getFirst().entities;
+            entities.read();
             for (Pig mob : List.of(this.loud, this.brief)) {
-                check(world.ids().contains(mob.getId())
-                        && world.get(mob.getId()).events().equals(List.of(EntityEvent.HONEY_SLIDE)),
+                check(entities.ids().contains(mob.getId())
+                        && entities.get(mob.getId()).events().equals(List.of(EntityEvent.HONEY_SLIDE)),
                         "the client missed what " + mob + " did in its first tick");
             }
             Vec3 from = this.loud.position();
-            check(world.sounds().stream().anyMatch(at -> at.distanceTo(from) < 0.5),
-                    "nothing sounded at " + from + ", but at " + world.sounds());
+            check(entities.sounds().stream().anyMatch(at -> at.distanceTo(from) < 0.5),
+                    "nothing sounded at " + from + ", but at " + entities.sounds());
             this.sound(this.loud);
         });
 
         checks.then("tracking: one has left, the other's sounds follow it", () -> {
-            ClientWorld world = this.viewers.getFirst().world;
-            world.read();
-            check(!world.ids().contains(this.brief.getId()), "an entity that is gone stayed");
-            check(world.soundingEntities().equals(List.of(this.loud.getId())),
-                    "sounds came from " + world.soundingEntities() + ", not from " + this.loud);
+            ClientEntities entities = this.viewers.getFirst().entities;
+            entities.read();
+            check(!entities.ids().contains(this.brief.getId()), "an entity that is gone stayed");
+            check(entities.soundingEntities().equals(List.of(this.loud.getId())),
+                    "sounds came from " + entities.soundingEntities() + ", not from " + this.loud);
         });
 
         checks.then("tracking: a player watches through a new mob, and another one mounts one", () -> {
@@ -361,13 +361,13 @@ final class TrackingChecks {
 
         checks.then("tracking: their clients know whom", () -> {
             for (Viewer viewer : this.viewers) {
-                viewer.world.read();
+                viewer.entities.read();
             }
             Viewer watching = this.viewers.getFirst();
             Viewer riding = this.viewers.get(1);
-            check(watching.world.camera() == this.watched.getId(),
-                    "the client watches through " + watching.world.camera() + ", not " + this.watched);
-            check(riding.world.get(this.mount.getId()).effects().equals(Set.of(MobEffects.SPEED)),
+            check(watching.entities.camera() == this.watched.getId(),
+                    "the client watches through " + watching.entities.camera() + ", not " + this.watched);
+            check(riding.entities.get(this.mount.getId()).effects().equals(Set.of(MobEffects.SPEED)),
                     "the client does not know its mount's effects");
             watching.player().setCamera(null);
             watching.player().setGameMode(GameType.CREATIVE);
@@ -436,9 +436,9 @@ final class TrackingChecks {
     }
 
     private boolean seesNarrow() {
-        ClientWorld world = this.viewers.getFirst().world;
-        world.read();
-        return world.ids().contains(this.narrow.getId());
+        ClientEntities entities = this.viewers.getFirst().entities;
+        entities.read();
+        return entities.ids().contains(this.narrow.getId());
     }
 
     private List<ChunkPos> area() {
@@ -526,7 +526,7 @@ final class TrackingChecks {
         String name = VIEWER + this.viewers.size();
         TestPlayer client = TestPlayer.joinRecording(this.level, name, this.somewhere(1));
         client.player().setGameMode(GameType.CREATIVE);
-        this.viewers.add(new Viewer(client, new ClientWorld(name, client)));
+        this.viewers.add(new Viewer(client, new ClientEntities(name, client)));
     }
 
     private void churn() {
@@ -662,12 +662,12 @@ final class TrackingChecks {
 
     /** Whether the viewer's client has its chunks, and with them what is around it. */
     private static boolean seesCrowd(Viewer viewer) {
-        return viewer.player().connection.hasClientLoaded() && viewer.world.ids().size() > MOBS_IN_VIEW;
+        return viewer.player().connection.hasClientLoaded() && viewer.entities.ids().size() > MOBS_IN_VIEW;
     }
 
     private boolean seesEverything(Viewer viewer) {
         for (Entity entity : this.level.getAllEntities()) {
-            if (shouldSee(viewer.player(), entity, 0) && !viewer.world.ids().contains(entity.getId())) {
+            if (shouldSee(viewer.player(), entity, 0) && !viewer.entities.ids().contains(entity.getId())) {
                 return false;
             }
         }
@@ -691,16 +691,16 @@ final class TrackingChecks {
     }
 
     private void compare(Viewer viewer) {
-        ClientWorld world = viewer.world;
-        world.read();
+        ClientEntities entities = viewer.entities;
+        entities.read();
         ServerPlayer player = viewer.player();
         String who = "round " + this.round + ": " + player.getScoreboardName();
         int known = 0;
         for (Entity entity : this.level.getAllEntities()) {
-            if (world.ids().contains(entity.getId())) {
+            if (entities.ids().contains(entity.getId())) {
                 known++;
                 check(shouldSee(player, entity, EntitySlice.MARGIN), () -> who + " still has " + entity);
-                ClientWorld.Seen seen = world.get(entity.getId());
+                ClientEntities.Seen seen = entities.get(entity.getId());
                 check(seen.announced() && !seen.dismissed(), () ->
                         "round " + this.round + ": no mod heard that " + player.getScoreboardName() + " has " + entity);
             } else if (shouldSee(player, entity, 0)) {
@@ -709,15 +709,15 @@ final class TrackingChecks {
                         () -> who + " lacks " + entity);
             }
         }
-        check(known == world.ids().size(), () -> who + " has entities that are gone: " + this.gone(world));
+        check(known == entities.ids().size(), () -> who + " has entities that are gone: " + this.gone(entities));
         this.compareWaypoints(viewer);
     }
 
-    private List<String> gone(ClientWorld world) {
+    private List<String> gone(ClientEntities entities) {
         List<String> gone = new ArrayList<>();
-        for (int id : world.ids()) {
+        for (int id : entities.ids()) {
             if (this.level.getEntity(id) == null) {
-                ClientWorld.Seen seen = world.get(id);
+                ClientEntities.Seen seen = entities.get(id);
                 gone.add(id + " (" + seen.type() + " at " + seen.position() + ")");
             }
         }
@@ -726,7 +726,7 @@ final class TrackingChecks {
 
     private void compareWaypoints(Viewer viewer) {
         ServerPlayer player = viewer.player();
-        Map<UUID, TrackedWaypoint> waypoints = viewer.world.waypoints();
+        Map<UUID, TrackedWaypoint> waypoints = viewer.entities.waypoints();
         boolean isShown = this.level.getGameRules().get(GameRules.LOCATOR_BAR);
         int known = 0;
         for (WaypointTransmitter transmitter : this.level.getWaypointManager().transmitters()) {
@@ -790,27 +790,27 @@ final class TrackingChecks {
     }
 
     private void comparePositions(Viewer viewer) {
-        ClientWorld world = viewer.world;
+        ClientEntities entities = viewer.entities;
         int compared = 0;
         for (Pig mob : this.mobs) {
-            if (!world.ids().contains(mob.getId())) {
+            if (!entities.ids().contains(mob.getId())) {
                 continue;
             }
 
-            ClientWorld.Seen seen = world.get(mob.getId());
+            ClientEntities.Seen seen = entities.get(mob.getId());
             check(Mth.packDegrees(seen.yRot()) == Mth.packDegrees(mob.getYRot())
                     && Mth.packDegrees(seen.headRot()) == Mth.packDegrees(mob.yHeadRot),
                     mob + " faces " + mob.getYRot() + " and looks to " + mob.yHeadRot + ", on the client "
                             + seen.yRot() + " and " + seen.headRot());
             Entity vehicle = mob.getVehicle();
             // At the edge of a client's range it may know only one of the two.
-            if (vehicle != null && !world.ids().contains(vehicle.getId())) {
+            if (vehicle != null && !entities.ids().contains(vehicle.getId())) {
                 continue;
             }
 
             Integer ridden = vehicle == null ? null : vehicle.getId();
-            check(Objects.equals(world.vehicle(mob.getId()), ridden),
-                    mob + " rides " + ridden + ", on the client " + world.vehicle(mob.getId()));
+            check(Objects.equals(entities.vehicle(mob.getId()), ridden),
+                    mob + " rides " + ridden + ", on the client " + entities.vehicle(mob.getId()));
             // A client moves passengers with their vehicle.
             if (vehicle != null) {
                 continue;

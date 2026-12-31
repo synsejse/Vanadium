@@ -18,7 +18,7 @@ import java.util.List;
 import static com.synsenetwork.vanadium.live.Checks.check;
 
 /** What item merges pay for being safe on several threads. */
-final class LockBench {
+final class ItemMergeBench {
     private static final Method TRY_TO_MERGE = Reflection.method(ItemEntity.class, "tryToMerge", ItemEntity.class);
 
     /** How often an item tries to merge in one tick. */
@@ -26,13 +26,13 @@ final class LockBench {
 
     private final ServerLevel level;
     private final WorkerPool pool;
-    private final Measurements measurements;
+    private final PairedMeasurements measurements;
     private final EntityOwnership ownership = LiveServer.vanadium().ownership();
 
     /** Whether the items tick in a wave. */
     private boolean parallel;
 
-    LockBench(ServerLevel level, WorkerPool pool, Measurements measurements) {
+    ItemMergeBench(ServerLevel level, WorkerPool pool, PairedMeasurements measurements) {
         this.level = level;
         this.pool = pool;
         this.measurements = measurements;

@@ -39,9 +39,9 @@ final class SpawnPacketBench {
 
     private final ServerLevel level;
     private final TickScheduler scheduler;
-    private final Measurements measurements;
+    private final PairedMeasurements measurements;
 
-    SpawnPacketBench(ServerLevel level, TickScheduler scheduler, Measurements measurements) {
+    SpawnPacketBench(ServerLevel level, TickScheduler scheduler, PairedMeasurements measurements) {
         this.level = level;
         this.scheduler = scheduler;
         this.measurements = measurements;

@@ -15,23 +15,23 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
-final class MeasurementsTest {
+final class PairedMeasurementsTest {
     @TempDir
     Path directory;
 
     /** Cases of a few microseconds, without recordings. */
-    private static Measurements.Settings settings(String filter, int rounds) {
-        return new Measurements.Settings(filter, rounds, 0.0001, false);
+    private static PairedMeasurements.Settings settings(String filter, int rounds) {
+        return new PairedMeasurements.Settings(filter, rounds, 0.0001, false);
     }
 
-    private Measurements measurements(String filter, int rounds) throws IOException {
-        return new Measurements(this.directory.resolve("feature-bench"), settings(filter, rounds));
+    private PairedMeasurements measurements(String filter, int rounds) throws IOException {
+        return new PairedMeasurements(this.directory.resolve("feature-bench"), settings(filter, rounds));
     }
 
     @Test
     void selectedCaseWritesAlternatingPairs() throws IOException {
         List<Boolean> arms = new ArrayList<>();
-        try (Measurements bench = this.measurements("chosen", 4)) {
+        try (PairedMeasurements bench = this.measurements("chosen", 4)) {
             bench.compare("skipped", _ -> fail("an unselected case ran"), () -> {
             });
             bench.compare("chosen", arms::add, () -> {
@@ -63,7 +63,7 @@ final class MeasurementsTest {
     @Test
     void emptyFilterSelectsEveryCase() throws IOException {
         List<String> ran = new ArrayList<>();
-        try (Measurements bench = this.measurements("", 2)) {
+        try (PairedMeasurements bench = this.measurements("", 2)) {
             for (String name : List.of("a", "b")) {
                 bench.compare(name, _ -> {
                 }, () -> {
@@ -79,7 +79,7 @@ final class MeasurementsTest {
 
     @Test
     void unmatchedFilterFailsNamingTheCases() throws IOException {
-        try (Measurements bench = this.measurements("nav.*", 2)) {
+        try (PairedMeasurements bench = this.measurements("nav.*", 2)) {
             for (String name : List.of("tracking-8-players-256-mobs", "spawning")) {
                 bench.compare(name, _ -> fail("an unselected case ran"), () -> {
                 });

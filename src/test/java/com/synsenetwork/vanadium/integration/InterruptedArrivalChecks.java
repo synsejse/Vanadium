@@ -49,7 +49,7 @@ import static com.synsenetwork.vanadium.live.Checks.check;
  * them, saves them or removes them, they leave the game, or the other side cannot be loaded. They may have entered it
  * on the move, or on the way to what they were about to hit. And to a player who waits for the place to respawn.
  */
-final class JourneyChecks {
+final class InterruptedArrivalChecks {
     private static final BlockPos ANCHOR = new BlockPos(40_008, 200, 40_008);
     private static final int CARGO = 5;
     private static final int CHANGE_SECONDS = 10;
@@ -143,7 +143,7 @@ final class JourneyChecks {
     /** Of the search that never ends. */
     private int steps;
 
-    JourneyChecks(ServerLevel level) {
+    InterruptedArrivalChecks(ServerLevel level) {
         this.level = level;
         this.nether = Objects.requireNonNull(level.getServer().getLevel(Level.NETHER), "no Nether");
         this.ground = level.getRespawnData().pos().atY(240);
@@ -153,7 +153,7 @@ final class JourneyChecks {
     }
 
     void schedule(TickedChecks checks) {
-        checks.then("journeys: two players and some pigs gather", () -> {
+        checks.then("interrupted: two players and some pigs gather", () -> {
             Fixtures.fillFloor(this.level, this.ground.below(), 3, Blocks.STONE);
             for (ChunkPos chunk : this.chunks) {
                 this.level.setChunkForced(chunk.x(), chunk.z(), true);
@@ -176,7 +176,7 @@ final class JourneyChecks {
             this.mount = this.floatingPig(this.ground.offset(4, 4, 0));
         });
 
-        checks.awaitAsync("journeys: the players have loaded", 150, () ->
+        checks.awaitAsync("interrupted: the players have loaded", 150, () ->
                 this.rider.player().connection.hasClientLoaded() && this.leaver.player().connection.hasClientLoaded()
                         && this.level.isPositionEntityTicking(this.ground));
         this.schedulePortals(checks);
@@ -184,7 +184,7 @@ final class JourneyChecks {
         this.scheduleRespawn(checks);
         this.scheduleClient(checks);
 
-        checks.then("journeys: clean up", () -> {
+        checks.then("interrupted: clean up", () -> {
             for (Pig pig : this.pigs()) {
                 pig.discard();
             }
@@ -206,7 +206,7 @@ final class JourneyChecks {
     }
 
     private void schedulePortals(TickedChecks checks) {
-        checks.then("journeys: they set out, one player on a pig", () -> {
+        checks.then("interrupted: they set out, one player on a pig", () -> {
             check(this.rider.player().startRiding(this.mount, true, false), "the player cannot ride");
             for (Pig pig : this.pigs()) {
                 pig.setAsInsidePortal(pig == this.turnedAway ? this.broken : this.gate, pig.blockPosition());
@@ -216,10 +216,10 @@ final class JourneyChecks {
         });
 
         // The one who is turned away is not among those who ask the gate, but the leaver is.
-        checks.awaitAsync("journeys: the other side is not there for any of them", 40, () ->
+        checks.awaitAsync("interrupted: the other side is not there for any of them", 40, () ->
                 this.gate.asked == this.pigs().size() && this.broken.asked == 1);
 
-        checks.then("journeys: all of them wait", () -> {
+        checks.then("interrupted: all of them wait", () -> {
             for (Pig pig : this.pigs()) {
                 check(isTravelling(pig), pig + " does not wait");
                 this.ticks.put(pig, pig.tickCount);
@@ -239,7 +239,7 @@ final class JourneyChecks {
             this.leaver.close();
         });
 
-        checks.then("journeys: the other side is there, or cannot be loaded", () -> {
+        checks.then("interrupted: the other side is there, or cannot be loaded", () -> {
             for (Map.Entry<Entity, Integer> entry : this.ticks.entrySet()) {
                 check(entry.getKey().tickCount == entry.getValue(), entry.getKey() + " ticked on the way");
             }
@@ -247,14 +247,15 @@ final class JourneyChecks {
             this.broken.loaded.completeExceptionally(new IllegalStateException("a test's portal leads nowhere"));
         });
 
-        checks.awaitAsync("journeys: nobody waits any more", 40, () ->
-                this.pigs().stream().noneMatch(JourneyChecks::isTravelling) && !isTravelling(this.leaver.player()));
-        checks.then("journeys: everybody is where they should be", this::checkArrivals);
+        checks.awaitAsync("interrupted: nobody waits any more", 40, () ->
+                this.pigs().stream().noneMatch(InterruptedArrivalChecks::isTravelling)
+                        && !isTravelling(this.leaver.player()));
+        checks.then("interrupted: everybody is where they should be", this::checkArrivals);
         // Not necessarily in the next tick, which may be out of time.
-        checks.awaitAsync("journeys: who stayed goes on", 20, () ->
+        checks.awaitAsync("interrupted: who stayed goes on", 20, () ->
                 this.moved.tickCount > this.ticks.get(this.moved)
                         && this.turnedAway.tickCount > this.ticks.get(this.turnedAway));
-        checks.then("journeys: the rider gets off", () -> this.rider.player().stopRiding());
+        checks.then("interrupted: the rider gets off", () -> this.rider.player().stopRiding());
     }
 
     private void checkArrivals() {
@@ -305,7 +306,7 @@ final class JourneyChecks {
     private void scheduleMoving(TickedChecks checks) {
         BlockPos stand = this.ground.offset(0, 3, 2);
 
-        checks.then("journeys: a minecart and TNT fall through portals, a pearl and an arrow fly into them", () -> {
+        checks.then("interrupted: a minecart and TNT fall through portals, a pearl and an arrow fly into them", () -> {
             this.target = this.floatingPig(stand);
             MinecartChest cart = new MinecartChest(EntityTypes.CHEST_MINECART, this.level);
             cart.setItem(0, new ItemStack(Items.STONE, CARGO));
@@ -327,10 +328,10 @@ final class JourneyChecks {
             }
         });
 
-        checks.awaitAsync("journeys: the other side is not there for any of these", 40, () ->
+        checks.awaitAsync("interrupted: the other side is not there for any of these", 40, () ->
                 this.passages.stream().allMatch(passage -> passage.gate.asked == 1));
 
-        checks.then("journeys: they wait where they have come to", () -> {
+        checks.then("interrupted: they wait where they have come to", () -> {
             for (Passage passage : this.passages) {
                 Entity traveller = passage.traveller;
                 check(isTravelling(traveller) && !traveller.position().equals(passage.entered),
@@ -341,10 +342,10 @@ final class JourneyChecks {
             }
         });
 
-        checks.awaitAsync("journeys: these have left", 40, () ->
+        checks.awaitAsync("interrupted: these have left", 40, () ->
                 this.passages.stream().noneMatch(passage -> isTravelling(passage.traveller)));
 
-        checks.then("journeys: they have arrived without hitting anything", () -> {
+        checks.then("interrupted: they have arrived without hitting anything", () -> {
             List<Entity> arrived = this.passages.stream().map(passage -> this.arrived(passage.traveller)).toList();
             check(this.target.position().equals(Vec3.atBottomCenterOf(stand)),
                     "the pearl took its owner to " + this.target.position());
@@ -361,10 +362,10 @@ final class JourneyChecks {
     /** The search looks at the anchor without using it. Then the respawn takes one charge. */
     private void scheduleRespawn(TickedChecks checks) {
         ChunkPos anchor = ChunkPos.containing(ANCHOR);
-        checks.awaitAsync("journeys: the respawn anchor's chunk is unloaded", 300, () ->
+        checks.awaitAsync("interrupted: the respawn anchor's chunk is unloaded", 300, () ->
                 !Fixtures.isLoaded(this.nether, anchor));
 
-        checks.then("journeys: a player dies, and there is no place to respawn", () -> {
+        checks.then("interrupted: a player dies, and there is no place to respawn", () -> {
             this.dead = (Player) this.rider.player();
             this.dead.setRespawnPosition(new ServerPlayer.RespawnConfig(
                     LevelData.RespawnData.of(Level.NETHER, ANCHOR, 0, 0), false), false);
@@ -374,19 +375,19 @@ final class JourneyChecks {
             this.rider.respawn();
         });
 
-        checks.awaitAsync("journeys: they stay on the death screen, and leave the level", 60, () ->
+        checks.awaitAsync("interrupted: they stay on the death screen, and leave the level", 60, () ->
                 this.dead.isRemoved());
 
-        checks.then("journeys: they are still dead, and try again", () -> {
+        checks.then("interrupted: they are still dead, and try again", () -> {
             check(this.rider.player() == this.dead && this.dead.isDeadOrDying(), "they are back");
             check(!this.nether.players().contains(this.dead), this.dead + " is still a player of " + this.nether);
             this.dead.lost = false;
             this.rider.respawn();
         });
 
-        checks.awaitAsync("journeys: they respawn", 400, () -> this.rider.player() != this.dead);
+        checks.awaitAsync("interrupted: they respawn", 400, () -> this.rider.player() != this.dead);
 
-        checks.then("journeys: they stand at the anchor, which has lost one charge", () -> {
+        checks.then("interrupted: they stand at the anchor, which has lost one charge", () -> {
             ServerPlayer player = this.rider.player();
             BlockPos at = player.blockPosition();
             check(player.level() == this.nether && at.distManhattan(ANCHOR) <= 3,
@@ -398,7 +399,7 @@ final class JourneyChecks {
 
     /** An integrated server's client changes blocks of its own level, also while the server thread searches. */
     private void scheduleClient(TickedChecks checks) {
-        checks.then("journeys: another thread changes a block during a search, and while one is prepared", () -> {
+        checks.then("interrupted: another thread changes a block during a search, and while one is prepared", () -> {
             this.arrivals.search(this::changeElsewhere, _ -> {
             }, failure -> {
                 throw failure;
@@ -406,8 +407,8 @@ final class JourneyChecks {
             this.arrivals.prepare(this::changeElsewhere);
         });
 
-        checks.awaitAsync("journeys: both have ended", 40, () -> this.undisturbed.size() == 2);
-        checks.then("journeys: that thread's change was none of theirs", () ->
+        checks.awaitAsync("interrupted: both have ended", 40, () -> this.undisturbed.size() == 2);
+        checks.then("interrupted: that thread's change was none of theirs", () ->
                 check(!this.undisturbed.contains(false), "undisturbed: " + this.undisturbed));
     }
 
