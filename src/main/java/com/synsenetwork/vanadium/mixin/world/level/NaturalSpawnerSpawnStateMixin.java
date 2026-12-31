@@ -1,6 +1,6 @@
 package com.synsenetwork.vanadium.mixin.world.level;
 
-import com.synsenetwork.vanadium.spawning.ConcurrentMobCategoryCounts;
+import com.synsenetwork.vanadium.spawning.SpawnChargeCache;
 import com.synsenetwork.vanadium.spawning.SpawnStateAccess;
 import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
 import net.minecraft.core.BlockPos;
@@ -30,8 +30,8 @@ import java.util.concurrent.atomic.AtomicIntegerArray;
 /**
  * Lock-free read path for {@link NaturalSpawner.SpawnState}, replacing whole-class synchronization in
  * {@code SyncAllMixin}. Parallel spawning workers read global/local caps and potential charges without taking
- * a shared monitor; per-thread charge caching avoids racing on {@code lastCheckedPos/Type/Charge}, and only
- * the rare {@code afterSpawn} update synchronizes the fastutil {@code mobCategoryCounts} view.
+ * a shared monitor; a {@link SpawnChargeCache} per thread avoids racing on {@code lastCheckedPos/Type/Charge}, and
+ * only the rare {@code afterSpawn} update synchronizes the fastutil {@code mobCategoryCounts} view.
  */
 @Mixin(NaturalSpawner.SpawnState.class)
 public abstract class NaturalSpawnerSpawnStateMixin implements SpawnStateAccess {
@@ -112,19 +112,17 @@ public abstract class NaturalSpawnerSpawnStateMixin implements SpawnStateAccess 
      */
     @Overwrite
     private boolean canSpawn(EntityType<?> type, Level level, BlockPos pos, ChunkAccess chunk) {
-        ConcurrentMobCategoryCounts.SpawnChargeCache cache = ConcurrentMobCategoryCounts.chargeCache();
-        cache.pos = pos;
-        cache.type = type;
+        SpawnChargeCache cache = SpawnChargeCache.get();
         MobSpawnSettings.MobSpawnCost cost = level.environmentAttributes()
                 .getValue(EnvironmentAttributes.NATURAL_MOB_SPAWNS, pos)
                 .getMobSpawnCost(type);
         if (cost == null) {
-            cache.charge = 0.0;
+            cache.set(type, pos, 0.0);
             return true;
         }
 
         double charge = cost.charge();
-        cache.charge = charge;
+        cache.set(type, pos, charge);
         return this.spawnPotential.getPotentialEnergyChange(pos, charge) <= cost.energyBudget();
     }
 
@@ -136,10 +134,10 @@ public abstract class NaturalSpawnerSpawnStateMixin implements SpawnStateAccess 
     private void afterSpawn(Mob mob, ChunkAccess chunk) {
         EntityType<?> type = mob.getType();
         BlockPos pos = mob.blockPosition();
-        ConcurrentMobCategoryCounts.SpawnChargeCache cache = ConcurrentMobCategoryCounts.chargeCache();
+        SpawnChargeCache cache = SpawnChargeCache.get();
         double charge;
-        if (pos.equals(cache.pos) && type == cache.type) {
-            charge = cache.charge;
+        if (cache.isFor(type, pos)) {
+            charge = cache.charge();
         } else {
             MobSpawnSettings.MobSpawnCost cost = mob.level().environmentAttributes()
                     .getValue(EnvironmentAttributes.NATURAL_MOB_SPAWNS, pos)

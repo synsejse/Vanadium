@@ -20,11 +20,11 @@ tocHeading: 'Sections'
 | `network`            | What players send (`PlayerInput`, `HeldInput`) and what they are sent (`Outbox`, `FrameEncoder`).                                                                                                 |
 | `tracking`           | Which player sees which entity and what they hear of it (`EntityTracker`), and the locator bar (`LocatorBar`).                                                                                    |
 | `navigation`         | Block changes that walking mobs react to (`BlockChanges`), path-type cache and exact pathfinding fast paths with pooled nodes.                                                                    |
-| `spawning`           | Mob counting, lazy count state and lock-free category counts (`ConcurrentMobCategoryCounts`).                                                                                                     |
+| `spawning`           | Mob counting (`SpawnPreparation`), lazy count state (`SpawnCounts`), mob caps from where the players are (`SnapshotMobCaps`) and lock-free category counts (`ConcurrentMobCategoryCounts`).       |
 | `io`                 | Player files, the user cache and maps, read and written in the background (`AsyncPlayerIo`, `MapFiles`).                                                                                          |
 | `diagnostics`        | Tick profiles, JFR events, wave watchdog, crash-report section, benchmarks, summaries and result files.                                                                                           |
 | `collections`        | Fastutil-compatible adapters over JDK/JCTools collections, and village storage by chunk column (`SectionColumns`).                                                                                |
-| `compat`             | What the mixins of Lithium's classes share; C2ME and Lithium mixin cancellation (Java).                                                                                                           |
+| `compat`             | What the mixins of Lithium's classes share, C2ME's filter for counted mobs (`C2MEFilter`), and C2ME and Lithium mixin cancellation (Java).                                                        |
 | `commands`, `config` | Brigadier commands, TOML configuration, live options, serial-type rules and JVM properties.                                                                                                       |
 | `mixin`              | Java integration with vanilla, C2ME and Lithium, each mixin in its target class's official package (`mixin/server/level/ServerLevelMixin`); Lithium-class mixins in `mixin/compat/lithium`.       |
 

@@ -61,7 +61,7 @@ class ChunkStage(
     private val scheduler: TickScheduler,
 ) {
     /** The spawn count `tickChunks` makes before spawning, skipped while nothing can use it. */
-    val spawnCounts = SpawnCounts(level, cache.chunkMap, scheduler)
+    val spawnCounts = SpawnCounts(level, scheduler)
 
     private val spawning = RegionGrid(Stage.SPAWNING)
     private val spawningTurns = Turns(200)

@@ -66,7 +66,7 @@ internal object SpawnChecks {
 
         val worldReference = NaturalSpawner.createState(289, level, chunks, caps())
         val sharedCaps = caps()
-        val worldCounted = SpawnPreparation.count(VanadiumServer.instance()!!.scheduler(), 289, level, chunks, sharedCaps, map)
+        val worldCounted = SpawnPreparation.count(VanadiumServer.instance()!!.scheduler(), 289, level, chunks, sharedCaps)
         check(worldReference.mobCategoryCounts == worldCounted.mobCategoryCounts, "world/C2ME filter changed counts")
         check(worldCounted.localMobCapCalculator.playersNearChunk === sharedCaps.playersNearChunk,
             "parallel spawn count did not share playersNearChunk cache")
@@ -81,7 +81,7 @@ internal object SpawnChecks {
         val previous = Vanadium.config().parallelSpawning
         try {
             Vanadium.config().parallelSpawning = false
-            val serial = SpawnCounts(level, map, VanadiumServer.instance()!!.scheduler()).prepare(289, chunks, caps())
+            val serial = SpawnCounts(level, VanadiumServer.instance()!!.scheduler()).prepare(289, chunks, caps())
             check(worldReference.mobCategoryCounts == serial.mobCategoryCounts, "spawn fallback changed counts")
         } finally {
             Vanadium.config().parallelSpawning = previous

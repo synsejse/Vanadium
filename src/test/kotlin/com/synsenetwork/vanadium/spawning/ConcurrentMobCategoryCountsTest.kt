@@ -70,8 +70,8 @@ class ConcurrentMobCategoryCountsTest {
         val worker = object : TickThread("SpawnChargeCacheTest-Worker") {
             override fun run() {
                 try {
-                    val first = ConcurrentMobCategoryCounts.chargeCache()
-                    val second = ConcurrentMobCategoryCounts.chargeCache()
+                    val first = SpawnChargeCache.get()
+                    val second = SpawnChargeCache.get()
                     assertSame(first, second)
                     assertNotNull(spawnChargeCache)
                 } catch (t: Throwable) {

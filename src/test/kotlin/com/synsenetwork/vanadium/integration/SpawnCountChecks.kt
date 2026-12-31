@@ -142,7 +142,7 @@ internal object SpawnCountChecks {
             }
         }
         // The production entry point, on the live scheduler.
-        same(reference, SpawnPreparation.count(VanadiumServer.instance()!!.scheduler(), 289, level, chunks, caps(), level.chunkSource.chunkMap).also {
+        same(reference, SpawnPreparation.count(VanadiumServer.instance()!!.scheduler(), 289, level, chunks, caps()).also {
             // Its job calculators ask the chunk map, which knows no fake players: compare only player-independent fields.
             it.localMobCapCalculator.playerMobCounts.clear()
             it.localMobCapCalculator.playersNearChunk.clear()

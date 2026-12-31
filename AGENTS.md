@@ -89,7 +89,8 @@ Paths below are relative to `com/synsenetwork/vanadium/` under `src/main/kotlin/
   thread), and the locator bar (`LocatorBar`).
 - `navigation/`: block changes for walking mobs (`BlockChanges`), path-type cache, exact walk/finder fast paths.
 - `io/`: player files, the user cache and maps, read and written in the background.
-- `spawning/`: spawn counting and lazy count state.
+- `spawning/`: spawn counting (`SpawnPreparation`), lazy count state (`SpawnCounts`) and the mob caps per player
+  (`SnapshotMobCaps`).
 - `diagnostics/`: tick profiles, JFR events, wave watchdog, crash-report section, benchmark capture, summaries, and result files.
 - `mixin/`: each mixin and accessor sits in its target class's package relative to `net.minecraft`
   (`ServerLevel` → `mixin/server/level/ServerLevelMixin`); a nested class's mixin uses the outer class's
@@ -103,7 +104,8 @@ Paths below are relative to `com/synsenetwork/vanadium/` under `src/main/kotlin/
     replacements) sits with its vanilla target.
 - `mixin/VanadiumMixinPlugin.java`: the Mixin config plugin: ASM synchronization of `SyncAllMixin` targets, the
   per-thread `randValue` rewrite (`RandValueMixin`) and the optional POI hook checks; it matches mixins by name.
-- `compat/C2ME.java`: MixinSquared cancellation of two C2ME thread-detection mixins.
+- `compat/C2ME.java`: MixinSquared cancellation of two C2ME thread-detection mixins; `compat/C2MEFilter.java`: its
+  filter around the entities that count for spawning.
 - `compat/LithiumCompat.java` (what the mixins of Lithium's classes share), `compat/Lithium.java` (MixinSquared
   canceller), `mixin/compat/lithium/` (mixins of Lithium classes): Lithium support (required,
   compiled against the pinned jar); `lithium:options` in `fabric.mod.json` disables the Lithium options whose
