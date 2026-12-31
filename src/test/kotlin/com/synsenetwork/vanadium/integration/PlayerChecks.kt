@@ -138,6 +138,12 @@ internal object PlayerChecks {
                     pairedWith(test, other.player.id) && pairedWith(test, pig.id)
             }
         }
+        // Their clients answered where the server placed them before their first tick, which is no move.
+        checks.then("neither was put back while they joined") {
+            for (test in listOf(first, second)) {
+                check(test.placed == 1L) { "the server placed ${test.player.gameProfile.name} ${test.placed} times" }
+            }
+        }
         checks.then("start observing client movement") { second.packets.clear() }
         checks.until("client movement crosses a chunk boundary") {
             check(first.player.tickCount > playerTick) { "registered player did not receive real ticks" }

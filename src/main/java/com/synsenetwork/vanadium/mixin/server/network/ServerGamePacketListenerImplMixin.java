@@ -7,6 +7,7 @@ import com.synsenetwork.vanadium.Vanadium;
 import com.synsenetwork.vanadium.VanadiumServer;
 import com.synsenetwork.vanadium.network.HeldInput;
 import com.synsenetwork.vanadium.network.PlayerConnectionAccess;
+import com.synsenetwork.vanadium.network.PlayerInput;
 import com.synsenetwork.vanadium.tick.Attempt;
 import net.minecraft.network.Connection;
 import net.minecraft.network.protocol.game.ServerboundClientCommandPacket;
@@ -97,6 +98,16 @@ public abstract class ServerGamePacketListenerImplMixin extends ServerCommonPack
                                           CommonListenerCookie cookie, CallbackInfo ci) {
         VanadiumServer vanadium = Objects.requireNonNull(VanadiumServer.instance(), "a player needs a running server");
         this.vanadium$heldInput = new HeldInput((ServerGamePacketListenerImpl) (Object) this, vanadium.playerInput());
+    }
+
+    /**
+     * In vanilla a new player ticks before their first packet is handled, and that tick notes where their moves start.
+     * Here ({@link PlayerInput}) their client's answer to where it was placed can come first: measured from 0, 0, 0 it
+     * would be too far a move, for which the client is placed again.
+     */
+    @Inject(method = "<init>", at = @At("RETURN"))
+    private void vanadium$startWherePlaced(CallbackInfo ci) {
+        this.resetPosition();
     }
 
     @Override
