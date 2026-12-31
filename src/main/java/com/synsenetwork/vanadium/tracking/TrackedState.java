@@ -32,7 +32,7 @@ import java.util.List;
  * What an {@link EntityTracker} keeps for one entity besides vanilla's tracker. The watchers ({@code seenBy}) change
  * only on the server thread, outside waves; workers read them in every wave.
  */
-public final class Tracked {
+public final class TrackedState {
     /** Above vanilla's limit, so the next update carries the absolute position. */
     private static final int FORCE_TELEPORT = 1 << 16;
 
@@ -73,7 +73,7 @@ public final class Tracked {
     private @Nullable List<Packet<?>> kept;
 
     /** Collects this entity's changes at the moment, so that its broadcasts become that slice's frames. */
-    private @Nullable Slice collecting;
+    private @Nullable EntitySlice collecting;
 
     /** The position whose changes were collected last. */
     private @Nullable Vec3 position;
@@ -81,7 +81,7 @@ public final class Tracked {
     /** The last one that was made. */
     private volatile @Nullable Spawn spawn;
 
-    public Tracked(ChunkMap.TrackedEntity tracker, ServerLevel level) {
+    public TrackedState(ChunkMap.TrackedEntity tracker, ServerLevel level) {
         this.tracker = tracker;
         this.level = level;
     }
@@ -116,7 +116,7 @@ public final class Tracked {
 
     /** Takes a broadcast about this entity; false when it has to go to each watcher itself. */
     public boolean capture(Packet<?> packet) {
-        Slice slice = this.collecting;
+        EntitySlice slice = this.collecting;
         if (slice != null) {
             return slice.append(packet);
         }
@@ -161,7 +161,7 @@ public final class Tracked {
     }
 
     /** Has the entity's changes since the last time broadcast into {@code slice}. */
-    void collect(Slice slice) {
+    void collect(EntitySlice slice) {
         this.position = this.entity().position();
         this.collecting = slice;
         try {

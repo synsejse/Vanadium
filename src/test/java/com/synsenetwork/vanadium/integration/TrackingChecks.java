@@ -1,11 +1,11 @@
 package com.synsenetwork.vanadium.integration;
 
 import com.synsenetwork.vanadium.live.TestPlayer;
+import com.synsenetwork.vanadium.tracking.EntitySlice;
 import com.synsenetwork.vanadium.tracking.EntityTracker;
 import com.synsenetwork.vanadium.tracking.EntityTrackerAccess;
-import com.synsenetwork.vanadium.tracking.Slice;
-import com.synsenetwork.vanadium.tracking.Tracked;
-import com.synsenetwork.vanadium.tracking.TrackedAccess;
+import com.synsenetwork.vanadium.tracking.TrackedEntityAccess;
+import com.synsenetwork.vanadium.tracking.TrackedState;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.protocol.common.ServerboundClientInformationPacket;
 import net.minecraft.server.level.ChunkMap;
@@ -149,7 +149,7 @@ final class TrackingChecks {
 
     /** An entity that is seen from {@link #NARROW_RANGE} only, and that no level has. */
     private Pig narrow;
-    private Tracked narrowTracked;
+    private TrackedState narrowTracked;
 
     TrackingChecks(ServerLevel level) {
         this.level = level;
@@ -397,23 +397,23 @@ final class TrackingChecks {
             ChunkMap map = this.level.getChunkSource().chunkMap;
             ChunkMap.TrackedEntity tracked =
                     map.new TrackedEntity(this.narrow, NARROW_RANGE, UpdateInterval.periodic(PIG_INTERVAL), true);
-            this.narrowTracked = ((TrackedAccess) tracked).vanadium$tracked();
+            this.narrowTracked = ((TrackedEntityAccess) tracked).vanadium$trackedState();
             this.tracker.add(this.narrowTracked);
         });
 
         checks.then("tracking: it is in range, and moves a little out of it", () -> {
             check(this.seesNarrow(), "an entity in range was not spawned");
-            this.placeNarrow(NARROW_RANGE + Slice.MARGIN - 2);
+            this.placeNarrow(NARROW_RANGE + EntitySlice.MARGIN - 2);
         });
 
         checks.then("tracking: it stays, and moves on", () -> {
             check(this.seesNarrow(), "an entity just out of range did not stay");
-            this.placeNarrow(NARROW_RANGE + Slice.MARGIN + 2);
+            this.placeNarrow(NARROW_RANGE + EntitySlice.MARGIN + 2);
         });
 
         checks.then("tracking: it is gone, and comes nearer", () -> {
             check(!this.seesNarrow(), "an entity out of range stayed");
-            this.placeNarrow(-NARROW_RANGE - Slice.MARGIN + 2);
+            this.placeNarrow(-NARROW_RANGE - EntitySlice.MARGIN + 2);
         });
 
         checks.then("tracking: it is still gone, and comes back", () -> {
@@ -699,7 +699,7 @@ final class TrackingChecks {
         for (Entity entity : this.level.getAllEntities()) {
             if (world.ids().contains(entity.getId())) {
                 known++;
-                check(shouldSee(player, entity, Slice.MARGIN), () -> who + " still has " + entity);
+                check(shouldSee(player, entity, EntitySlice.MARGIN), () -> who + " still has " + entity);
                 ClientWorld.Seen seen = world.get(entity.getId());
                 check(seen.announced() && !seen.dismissed(), () ->
                         "round " + this.round + ": no mod heard that " + player.getScoreboardName() + " has " + entity);

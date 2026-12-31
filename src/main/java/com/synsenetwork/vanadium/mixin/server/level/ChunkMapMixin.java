@@ -10,7 +10,7 @@ import com.synsenetwork.vanadium.entity.PlayerPositionsAccess;
 import com.synsenetwork.vanadium.tick.CurrentWave;
 import com.synsenetwork.vanadium.tracking.EntityTracker;
 import com.synsenetwork.vanadium.tracking.EntityTrackerAccess;
-import com.synsenetwork.vanadium.tracking.TrackedAccess;
+import com.synsenetwork.vanadium.tracking.TrackedEntityAccess;
 import com.synsenetwork.vanadium.tracking.TrackingStage;
 import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
 import it.unimi.dsi.fastutil.longs.Long2LongMap;
@@ -142,13 +142,13 @@ public abstract class ChunkMapMixin implements EntityTrackerAccess {
     @Redirect(method = "addEntity", at = @At(value = "INVOKE",
             target = "Lnet/minecraft/server/level/ChunkMap$TrackedEntity;updatePlayers(Ljava/util/List;)V"))
     private void vanadium$startTracking(ChunkMap.TrackedEntity tracker, List<ServerPlayer> players) {
-        this.vanadium$tracker.add(((TrackedAccess) tracker).vanadium$tracked());
+        this.vanadium$tracker.add(((TrackedEntityAccess) tracker).vanadium$trackedState());
     }
 
     @Redirect(method = "removeEntity", at = @At(value = "INVOKE",
             target = "Lnet/minecraft/server/level/ChunkMap$TrackedEntity;broadcastRemoved()V"))
     private void vanadium$stopTracking(ChunkMap.TrackedEntity tracker) {
-        this.vanadium$tracker.remove(((TrackedAccess) tracker).vanadium$tracked());
+        this.vanadium$tracker.remove(((TrackedEntityAccess) tracker).vanadium$trackedState());
     }
 
     /**

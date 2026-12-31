@@ -20,7 +20,7 @@ import org.jspecify.annotations.Nullable;
  * Up to 64 entities whose changes are collected by one job into one buffer, in slot order: a player who sees
  * neighbouring slots gets their frames with one copy. A {@code long} has one bit for each slot.
  */
-public final class Slice implements Runnable {
+public final class EntitySlice implements Runnable {
     /** In blocks. Vanilla looks again only when one of the two enters another section, which has the same effect. */
     public static final int MARGIN = 16;
 
@@ -30,7 +30,7 @@ public final class Slice implements Runnable {
     private final ServerLevel level;
     private final PlayFrames format;
     private final DistanceManager tickets;
-    private final @Nullable Tracked[] entities = new Tracked[SIZE];
+    private final @Nullable TrackedState[] entities = new TrackedState[SIZE];
 
     /** Slots with an entity in the level, and those that wait for the views to let go of a removed one. */
     private long occupied;
@@ -56,7 +56,7 @@ public final class Slice implements Runnable {
     private final int[] ends = new int[SIZE];
     private long filled;
 
-    Slice(ServerLevel level, PlayFrames format) {
+    EntitySlice(ServerLevel level, PlayFrames format) {
         this.level = level;
         this.format = format;
         this.tickets = level.getChunkSource().chunkMap.getDistanceManager();
@@ -71,7 +71,7 @@ public final class Slice implements Runnable {
     }
 
     /** Puts {@code tracked} into the lowest free slot and returns that. */
-    int assign(Tracked tracked) {
+    int assign(TrackedState tracked) {
         int index = Long.numberOfTrailingZeros(~(this.occupied | this.retiring));
         this.entities[index] = tracked;
         this.occupied |= 1L << index;
@@ -95,8 +95,8 @@ public final class Slice implements Runnable {
     }
 
     /** What is in slot {@code index}, which is occupied or retired. */
-    Tracked get(int index) {
-        Tracked tracked = this.entities[index];
+    TrackedState get(int index) {
+        TrackedState tracked = this.entities[index];
         if (tracked == null) {
             throw new IllegalStateException("a used slot without an entity");
         }
@@ -131,7 +131,7 @@ public final class Slice implements Runnable {
         }
     }
 
-    private void collect(int index, Tracked tracked) {
+    private void collect(int index, TrackedState tracked) {
         Entity entity = tracked.entity();
         ChunkMap.TrackedEntity tracker = tracked.tracker();
         this.locate(index, entity, tracker);

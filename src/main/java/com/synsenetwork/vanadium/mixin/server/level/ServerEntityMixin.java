@@ -75,7 +75,7 @@ public abstract class ServerEntityMixin {
 
     /**
      * Vanilla warns. Here it is meant: one that came and went within a tick appears for one
-     * ({@code Tracked.leftTraces}).
+     * ({@code TrackedState.leftTraces}).
      */
     @ModifyExpressionValue(method = "sendPairingData", at = @At(value = "INVOKE",
             target = "Lnet/minecraft/world/entity/Entity;isRemoved()Z"))

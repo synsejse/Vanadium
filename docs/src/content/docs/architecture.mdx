@@ -311,7 +311,7 @@ Tracking tells players what changed about the entities they see. It is the last 
 
 `EntityTracker` replaces the scans in `ChunkMap.tick`, `move`, `addEntity` and `removeEntity`. During the tick nothing is kept up to date; entities that come and go are only queued. Then two flat waves run:
 
-1. **Tracking**, one task per `Slice` of 64 entities. It notes where they are and has the changes of every watched one (vanilla's `ServerEntity.sendChanges`) encoded once, into one buffer in slot order.
+1. **Tracking**, one task per `EntitySlice` of 64 entities. It notes where they are and has the changes of every watched one (vanilla's `ServerEntity.sendChanges`) encoded once, into one buffer in slot order.
 2. **Output**, one task per player (`View`). It tests the entities against the player's view, spawns what came into range, removes what left, and copies the frames of everything else the player sees into one buffer for that player, neighbouring slots with one copy.
 
 Then the server thread updates who watches whom (`seenBy`) and calls what vanilla and mods do when a player begins or stops to see an entity (`startSeenByPlayer`, Fabric's `EntityTrackingEvents`). What they send follows the entity's spawn.
