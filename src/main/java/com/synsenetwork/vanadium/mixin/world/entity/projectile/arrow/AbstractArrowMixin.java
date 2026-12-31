@@ -3,9 +3,9 @@ package com.synsenetwork.vanadium.mixin.world.entity.projectile.arrow;
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
-import com.synsenetwork.vanadium.VanadiumServer;
 import com.synsenetwork.vanadium.chunk.TravellerAccess;
 import com.synsenetwork.vanadium.concurrent.Interactions;
+import com.synsenetwork.vanadium.concurrent.OwnershipScope;
 import com.synsenetwork.vanadium.mixin.world.entity.projectile.ProjectileTravelMixin;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
@@ -29,17 +29,10 @@ public abstract class AbstractArrowMixin {
      */
     @WrapMethod(method = "playerTouch")
     private void vanadium$pickupOnce(Player player, Operation<Void> original) {
-        VanadiumServer vanadium = VanadiumServer.instance();
-        if (vanadium != null && vanadium.interactions().enterPair((Entity) (Object) this, Interactions.Write.PAIR)) {
-            try {
-                if (!((Entity) (Object) this).isRemoved() && player.isAlive()) {
-                    original.call(player);
-                }
-            } finally {
-                vanadium.interactions().exitPair();
+        try (OwnershipScope scope = OwnershipScope.enterPair((Entity) (Object) this, Interactions.Write.PAIR)) {
+            if (scope == null || !((Entity) (Object) this).isRemoved() && player.isAlive()) {
+                original.call(player);
             }
-        } else {
-            original.call(player);
         }
     }
 }

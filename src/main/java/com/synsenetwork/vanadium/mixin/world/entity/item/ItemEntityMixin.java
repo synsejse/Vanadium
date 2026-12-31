@@ -2,8 +2,8 @@ package com.synsenetwork.vanadium.mixin.world.entity.item;
 
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
-import com.synsenetwork.vanadium.VanadiumServer;
 import com.synsenetwork.vanadium.concurrent.Interactions;
+import com.synsenetwork.vanadium.concurrent.OwnershipScope;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
 import org.spongepowered.asm.mixin.Mixin;
@@ -16,17 +16,10 @@ import org.spongepowered.asm.mixin.Mixin;
 public abstract class ItemEntityMixin {
     @WrapMethod(method = "tryToMerge")
     private void vanadium$mergeOnce(ItemEntity other, Operation<Void> original) {
-        VanadiumServer vanadium = VanadiumServer.instance();
-        if (vanadium != null && vanadium.interactions().enterPair(other, Interactions.Write.PAIR)) {
-            try {
-                if (((ItemEntity) (Object) this).isMergable() && other.isMergable()) {
-                    original.call(other);
-                }
-            } finally {
-                vanadium.interactions().exitPair();
+        try (OwnershipScope scope = OwnershipScope.enterPair(other, Interactions.Write.PAIR)) {
+            if (scope == null || ((ItemEntity) (Object) this).isMergable() && other.isMergable()) {
+                original.call(other);
             }
-        } else {
-            original.call(other);
         }
     }
 
@@ -37,17 +30,10 @@ public abstract class ItemEntityMixin {
     @WrapMethod(method = "playerTouch")
     private void vanadium$pickUpOnce(Player player, Operation<Void> original) {
         ItemEntity self = (ItemEntity) (Object) this;
-        VanadiumServer vanadium = VanadiumServer.instance();
-        if (vanadium != null && vanadium.interactions().enterPair(self, Interactions.Write.PAIR)) {
-            try {
-                if (!self.isRemoved() && player.isAlive()) {
-                    original.call(player);
-                }
-            } finally {
-                vanadium.interactions().exitPair();
+        try (OwnershipScope scope = OwnershipScope.enterPair(self, Interactions.Write.PAIR)) {
+            if (scope == null || !self.isRemoved() && player.isAlive()) {
+                original.call(player);
             }
-        } else {
-            original.call(player);
         }
     }
 }

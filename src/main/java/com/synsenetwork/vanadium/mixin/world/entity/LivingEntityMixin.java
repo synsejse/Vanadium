@@ -6,6 +6,7 @@ import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.synsenetwork.vanadium.Vanadium;
 import com.synsenetwork.vanadium.VanadiumServer;
 import com.synsenetwork.vanadium.concurrent.Interactions;
+import com.synsenetwork.vanadium.concurrent.OwnershipScope;
 import com.synsenetwork.vanadium.entity.LineOfSightFastPath;
 import com.synsenetwork.vanadium.tick.CurrentWave;
 import net.minecraft.core.Holder;
@@ -63,14 +64,8 @@ public abstract class LivingEntityMixin extends Entity {
     @WrapMethod(method = "hurtServer")
     private boolean vanadium$hurtServer(ServerLevel level, DamageSource source, float damage,
                                         Operation<Boolean> original) {
-        VanadiumServer vanadium = VanadiumServer.instance();
-        boolean scoped = vanadium != null && vanadium.interactions().enter(this, Interactions.Write.HURT);
-        try {
+        try (OwnershipScope _ = OwnershipScope.enter(this, Interactions.Write.HURT)) {
             return original.call(level, source, damage);
-        } finally {
-            if (scoped) {
-                vanadium.interactions().exit();
-            }
         }
     }
 
@@ -78,14 +73,8 @@ public abstract class LivingEntityMixin extends Entity {
     @WrapMethod(method = "knockback(DDDLnet/minecraft/world/damagesource/DamageSource;FZ)V")
     private void vanadium$knockback(double power, double x, double z, DamageSource source, float damage,
                                     boolean comesFromEffect, Operation<Void> original) {
-        VanadiumServer vanadium = VanadiumServer.instance();
-        boolean scoped = vanadium != null && vanadium.interactions().enter(this, Interactions.Write.VELOCITY);
-        try {
+        try (OwnershipScope _ = OwnershipScope.enter(this, Interactions.Write.VELOCITY)) {
             original.call(power, x, z, source, damage, comesFromEffect);
-        } finally {
-            if (scoped) {
-                vanadium.interactions().exit();
-            }
         }
     }
 
@@ -118,42 +107,25 @@ public abstract class LivingEntityMixin extends Entity {
                 return change.get();
             }
         }
-        boolean scoped = vanadium.interactions().enter(this, Interactions.Write.OTHER);
-        try {
+        try (OwnershipScope _ = OwnershipScope.enter(this, Interactions.Write.OTHER)) {
             return change.get();
-        } finally {
-            if (scoped) {
-                vanadium.interactions().exit();
-            }
         }
     }
 
     /** Two of the wither's victims dying on one block: the first plants the rose, the second drops its own. */
     @WrapMethod(method = "createWitherRose")
     private void vanadium$createWitherRose(LivingEntity killer, Operation<Void> original) {
-        VanadiumServer vanadium = VanadiumServer.instance();
-        boolean scoped = vanadium != null && killer instanceof WitherBoss
-                && vanadium.interactions().enterShared(Interactions.Write.BLOCK);
-        try {
+        boolean plants = killer instanceof WitherBoss;
+        try (OwnershipScope _ = plants ? OwnershipScope.enterShared(Interactions.Write.BLOCK) : null) {
             original.call(killer);
-        } finally {
-            if (scoped) {
-                vanadium.interactions().exit();
-            }
         }
     }
 
     /** Projectiles attribute hits back to their shooter while both may tick in the same flat wave. */
     @WrapMethod(method = "setLastHurtMob")
     private void vanadium$setLastHurtMob(Entity target, Operation<Void> original) {
-        VanadiumServer vanadium = VanadiumServer.instance();
-        boolean scoped = vanadium != null && vanadium.interactions().enter(this, Interactions.Write.OTHER);
-        try {
+        try (OwnershipScope _ = OwnershipScope.enter(this, Interactions.Write.OTHER)) {
             original.call(target);
-        } finally {
-            if (scoped) {
-                vanadium.interactions().exit();
-            }
         }
     }
 

@@ -2,8 +2,8 @@ package com.synsenetwork.vanadium.mixin.world.level.block.entity;
 
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
-import com.synsenetwork.vanadium.VanadiumServer;
 import com.synsenetwork.vanadium.concurrent.Interactions;
+import com.synsenetwork.vanadium.concurrent.OwnershipScope;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.block.entity.SculkShriekerBlockEntity;
@@ -19,14 +19,8 @@ public abstract class SculkShriekerBlockEntityMixin {
      */
     @WrapMethod(method = "tryShriek")
     private void vanadium$warnOneAtATime(ServerLevel level, @Nullable ServerPlayer player, Operation<Void> original) {
-        VanadiumServer vanadium = VanadiumServer.instance();
-        boolean scoped = vanadium != null && vanadium.interactions().enterShared(Interactions.Write.EVENT);
-        try {
+        try (OwnershipScope _ = OwnershipScope.enterShared(Interactions.Write.EVENT)) {
             original.call(level, player);
-        } finally {
-            if (scoped) {
-                vanadium.interactions().exit();
-            }
         }
     }
 }

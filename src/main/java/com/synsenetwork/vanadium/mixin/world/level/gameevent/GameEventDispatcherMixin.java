@@ -2,8 +2,8 @@ package com.synsenetwork.vanadium.mixin.world.level.gameevent;
 
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
-import com.synsenetwork.vanadium.VanadiumServer;
 import com.synsenetwork.vanadium.concurrent.Interactions;
+import com.synsenetwork.vanadium.concurrent.OwnershipScope;
 import net.minecraft.world.level.gameevent.GameEvent;
 import net.minecraft.world.level.gameevent.GameEventDispatcher;
 import org.spongepowered.asm.mixin.Mixin;
@@ -20,15 +20,9 @@ import java.util.List;
 public abstract class GameEventDispatcherMixin {
     @WrapMethod(method = "handleGameEventMessagesInQueue")
     private void vanadium$deliver(List<GameEvent.ListenerInfo> messages, Operation<Void> original) {
-        VanadiumServer vanadium = VanadiumServer.instance();
-        boolean scoped = vanadium != null && messages.getFirst().gameEvent().is(GameEvent.ENTITY_DIE.key())
-                && vanadium.interactions().enterShared(Interactions.Write.EVENT);
-        try {
+        boolean death = messages.getFirst().gameEvent().is(GameEvent.ENTITY_DIE.key());
+        try (OwnershipScope _ = death ? OwnershipScope.enterShared(Interactions.Write.EVENT) : null) {
             original.call(messages);
-        } finally {
-            if (scoped) {
-                vanadium.interactions().exit();
-            }
         }
     }
 }

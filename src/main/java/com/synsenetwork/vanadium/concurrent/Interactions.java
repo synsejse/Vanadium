@@ -21,18 +21,16 @@ import java.util.function.Consumer;
  *
  * <p>Every entity tick owns its vehicle tree for the tick ({@link #tick}), whichever that is after the entity has got
  * on or off a vehicle ({@link #followVehicle}). Anything it changes on another tree is a foreign write: mixins at the
- * mutation points call {@link #enter} and {@link #exit}, which follow {@link OwnerLocks}, so the write waits for the
- * target's own tick and nothing else. Operations two entities start on each other (merging, breeding) own both through
- * {@link #enterPair}. Block changes and other writes to state that entity ticks share call {@link #enterShared} and run
- * one at a time. Pushes, by far the most frequent foreign write in a crowd, never wait: {@link #deferPush} adds them to
- * the target's inbox and the target applies them when it next owns itself, or the wave's end does. Reads of other
- * entities take no lock, as between regions.
+ * mutation points open an {@link OwnershipScope}, which follows {@link OwnerLocks}, so the write waits for the target's
+ * own tick and nothing else. Operations two entities start on each other (merging, breeding) own both. Block changes
+ * and other writes to state that entity ticks share run one at a time. Pushes, by far the most frequent foreign write
+ * in a crowd, never wait: {@link #deferPush} adds them to the target's inbox and the target applies them when it next
+ * owns itself, or the wave's end does. Reads of other entities take no lock, as between regions.
  *
  * <p>What a tick creates is its own until it is in the level. A scope would leave the tick's entity open to others
  * while it drops something: a burning shulker box was picked up between losing its contents and disappearing.
  *
- * <p>Whoever opens a scope closes it in a {@code finally}, if one was opened. A thread that ticks no entity needs none,
- * so outside the flat wave every hook does nothing.
+ * <p>A thread that ticks no entity needs no scope, so outside the flat wave every hook does nothing.
  */
 public final class Interactions {
     /** So long a write waits for another entity's lock before it goes on without. */
@@ -68,6 +66,9 @@ public final class Interactions {
     private final WorkerPool pool;
     private final OwnerLocks locks = new OwnerLocks(LOCK_TIMEOUT_NANOS);
     private final DeferredQueue<Entity> impulses = new DeferredQueue<>();
+
+    private final OwnershipScope scope = this::exit;
+    private final OwnershipScope pairScope = this::exitPair;
 
     private volatile boolean active;
 
@@ -316,27 +317,22 @@ public final class Interactions {
         }
     }
 
-    /**
-     * Before a write to {@code target}: true when the caller must pair it with {@link #exit}, having taken the target's
-     * tree exclusively. That is the case for another tick's entity, and for the caller's own tree while it is inside a
-     * foreign scope (its lock is released there). False for the caller's own tree otherwise, for what its tick has
-     * created, and for threads not ticking an entity.
-     */
-    public boolean enter(Entity target, Write write) {
+    /** {@link OwnershipScope#enter}. The caller's own tree is open to others while it is inside a foreign scope. */
+    @Nullable OwnershipScope enter(Entity target, Write write) {
         Context context = this.context();
         if (context == null || context.self == null || target == context.self && context.depth == 0) {
-            return false;
+            return null;
         }
 
         Entity targetRoot = target.getRootVehicle();
         if (creator(targetRoot) == context.self) {
-            return false;
+            return null;
         }
 
         OwnerLocks.Lock lock = lock(targetRoot);
         boolean owned = context.depth == 0 ? targetRoot == context.root : lock.isHeldByCurrentThread();
         if (owned) {
-            return false;
+            return null;
         }
 
         if (targetRoot != context.root) {
@@ -344,7 +340,7 @@ public final class Interactions {
         }
         this.locks.enterForeign(context, lock);
         if (target.getRootVehicle() == targetRoot) {
-            return true;
+            return this.scope;
         }
 
         // It got on or off a vehicle while this thread waited.
@@ -352,44 +348,36 @@ public final class Interactions {
         return this.enter(target, write);
     }
 
-    /**
-     * Before a write to world state that entity ticks share (blocks, explosions, listeners): such writes run one at a
-     * time. Pair with {@link #exit} when true.
-     */
-    public boolean enterShared(Write write) {
+    /** {@link OwnershipScope#enterShared}. */
+    @Nullable OwnershipScope enterShared(Write write) {
         Context context = this.context();
         if (context == null || context.self == null) {
-            return false;
+            return null;
         }
 
         this.counts[write.ordinal()].increment();
         this.locks.enterForeign(context, null);
-        return true;
+        return this.scope;
     }
 
-    public void exit() {
+    private void exit() {
         Context context = this.context();
         this.locks.exitForeign(context);
         this.followRoot(context);
     }
 
-    /**
-     * Before an operation between the ticking entity and {@code other} that {@code other}'s tick may start in reverse
-     * in the same instant (two items merging, two parents breeding, a mob taking an item that is merging): true when
-     * the caller now owns both trees and must call {@link #exitPair}. Both sides queue in id order, so the second sees
-     * what the first did; the caller rechecks the operation's condition inside.
-     */
-    public boolean enterPair(Entity other, Write write) {
+    /** {@link OwnershipScope#enterPair}. Both sides queue in id order, so the second sees what the first did. */
+    @Nullable OwnershipScope enterPair(Entity other, Write write) {
         Context context = this.context();
         if (context == null || context.self == null) {
-            return false;
+            return null;
         }
 
         this.followRoot(context);
         Entity root = context.root;
         Entity otherRoot = other.getRootVehicle();
         if (otherRoot == root || creator(otherRoot) == context.self) {
-            return false;
+            return null;
         }
 
         this.counts[write.ordinal()].increment();
@@ -399,14 +387,14 @@ public final class Interactions {
             this.locks.enterPair(context, lock(otherRoot), lock(root));
         }
         if (other.getRootVehicle() == otherRoot && context.self.getRootVehicle() == root) {
-            return true;
+            return this.pairScope;
         }
 
         this.exitPair();
         return this.enterPair(other, write);
     }
 
-    public void exitPair() {
+    private void exitPair() {
         Context context = this.context();
         this.locks.exitForeign(context);
         this.locks.exitForeign(context);

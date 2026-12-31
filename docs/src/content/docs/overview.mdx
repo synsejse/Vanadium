@@ -148,8 +148,8 @@ Every entity freely reads and mutates neighboring entities (push velocity, comba
 
 - **Self-ownership (`OwnerLocks`):** A tick holds its own vehicle tree's lock from start to finish, so normal self-mutations take no extra locks.
 - **Push inbox (`ImpulseSlot`):** Pushes add three doubles into a lock-free spin-guarded slot with zero `Vec3` allocation and drain at the target's tick or post-wave.
-- **Foreign scopes (`Interactions`):** Writing to another entity releases the caller's own lock first, then acquires the target's lock, breaking A/B deadlock cycles.
-- **Pairwise scopes (`enterPair`):** Item merges, XP merges, breeding, and gossip lock both entities in ID order and recheck state inside.
+- **Foreign scopes (`OwnershipScope.enter`):** Writing to another entity releases the caller's own lock first, then acquires the target's lock, breaking A/B deadlock cycles.
+- **Pairwise scopes (`OwnershipScope.enterPair`):** Item merges, XP merges, breeding, and gossip lock both entities in ID order and recheck state inside.
 - **Cache locality (`WaveHomes`):** Spread-out waves pin each entity slice to a home worker, cutting cross-socket cache transfers roughly 5×.
 
 </Side>
@@ -176,13 +176,10 @@ void tryMerge(ItemEntity a, ItemEntity b) {
 other.impulseSlot().add(dx, 0, dz);
 
 // Locks min(id) then max(id), rechecks both inside
-interactions.enterPair(other, Write.PAIR);
-try {
+try (OwnershipScope _ = OwnershipScope.enterPair(other, Write.PAIR)) {
     if (this.isMergable() && other.isMergable()) {
         this.mergeWith(other);
     }
-} finally {
-    interactions.exitPair();
 }
 ```
 

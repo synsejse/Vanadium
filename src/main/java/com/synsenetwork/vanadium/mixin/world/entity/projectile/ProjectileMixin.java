@@ -2,8 +2,8 @@ package com.synsenetwork.vanadium.mixin.world.entity.projectile;
 
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
-import com.synsenetwork.vanadium.VanadiumServer;
 import com.synsenetwork.vanadium.concurrent.Interactions;
+import com.synsenetwork.vanadium.concurrent.OwnershipScope;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityReference;
 import net.minecraft.world.entity.projectile.Projectile;
@@ -29,28 +29,15 @@ public abstract class ProjectileMixin {
             boolean byAttack,
             Vec3 scale,
             Operation<Boolean> original) {
-        VanadiumServer vanadium = VanadiumServer.instance();
-        boolean scoped = vanadium != null
-                && vanadium.interactions().enter((Entity) (Object) this, Interactions.Write.OTHER);
-        try {
+        try (OwnershipScope _ = OwnershipScope.enter((Entity) (Object) this, Interactions.Write.OTHER)) {
             return original.call(deflection, entity, newOwner, byAttack, scale);
-        } finally {
-            if (scoped) {
-                vanadium.interactions().exit();
-            }
         }
     }
 
     @WrapMethod(method = "onHitBlock")
     private void vanadium$onHitBlock(BlockHitResult hitResult, Operation<Void> original) {
-        VanadiumServer vanadium = VanadiumServer.instance();
-        boolean scoped = vanadium != null && vanadium.interactions().enterShared(Interactions.Write.BLOCK);
-        try {
+        try (OwnershipScope _ = OwnershipScope.enterShared(Interactions.Write.BLOCK)) {
             original.call(hitResult);
-        } finally {
-            if (scoped) {
-                vanadium.interactions().exit();
-            }
         }
     }
 }

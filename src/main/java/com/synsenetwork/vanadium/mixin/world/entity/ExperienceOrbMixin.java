@@ -4,6 +4,7 @@ import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.synsenetwork.vanadium.VanadiumServer;
 import com.synsenetwork.vanadium.concurrent.Interactions;
+import com.synsenetwork.vanadium.concurrent.OwnershipScope;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.ExperienceOrb;
 import net.minecraft.world.entity.player.Player;
@@ -32,34 +33,20 @@ public abstract class ExperienceOrbMixin {
 
     @WrapMethod(method = "merge")
     private void vanadium$merge(ExperienceOrb other, Operation<Void> original) {
-        VanadiumServer vanadium = VanadiumServer.instance();
-        if (vanadium != null && vanadium.interactions().enterPair(other, Interactions.Write.PAIR)) {
-            try {
-                if (!other.isRemoved() && !((ExperienceOrb) (Object) this).isRemoved()) {
-                    original.call(other);
-                }
-            } finally {
-                vanadium.interactions().exitPair();
+        try (OwnershipScope scope = OwnershipScope.enterPair(other, Interactions.Write.PAIR)) {
+            if (scope == null || !other.isRemoved() && !((ExperienceOrb) (Object) this).isRemoved()) {
+                original.call(other);
             }
-        } else {
-            original.call(other);
         }
     }
 
     @WrapMethod(method = "playerTouch")
     private void vanadium$pickUpOnce(Player player, Operation<Void> original) {
         ExperienceOrb self = (ExperienceOrb) (Object) this;
-        VanadiumServer vanadium = VanadiumServer.instance();
-        if (vanadium != null && vanadium.interactions().enterPair(self, Interactions.Write.PAIR)) {
-            try {
-                if (!self.isRemoved() && player.isAlive()) {
-                    original.call(player);
-                }
-            } finally {
-                vanadium.interactions().exitPair();
+        try (OwnershipScope scope = OwnershipScope.enterPair(self, Interactions.Write.PAIR)) {
+            if (scope == null || !self.isRemoved() && player.isAlive()) {
+                original.call(player);
             }
-        } else {
-            original.call(player);
         }
     }
 
@@ -76,8 +63,7 @@ public abstract class ExperienceOrbMixin {
         int id = level.getRandom().nextInt(ExperienceOrb.ORB_GROUPS_PER_AREA);
         for (ExperienceOrb orb : level.getEntities(EntityTypeTest.forClass(ExperienceOrb.class),
                 AABB.ofSize(pos, 1, 1, 1), found -> canMerge(found, id, value))) {
-            boolean scoped = vanadium.interactions().enter(orb, Interactions.Write.OTHER);
-            try {
+            try (OwnershipScope _ = OwnershipScope.enter(orb, Interactions.Write.OTHER)) {
                 if (!canMerge(orb, id, value)) {
                     continue;
                 }
@@ -86,10 +72,6 @@ public abstract class ExperienceOrbMixin {
                 grown.count++;
                 grown.age = 0;
                 return true;
-            } finally {
-                if (scoped) {
-                    vanadium.interactions().exit();
-                }
             }
         }
         return false;

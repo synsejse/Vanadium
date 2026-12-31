@@ -81,8 +81,9 @@ Paths below are relative to `com/synsenetwork/vanadium/` under `src/main/java/`.
   (`HeldInput`), and what they are sent, batched and encoded once (`Outbox`, `FrameEncoder`).
 - `collections/`: fastutil-compatible adapters over JDK/JCTools collections (`BackingMap`), including the concrete
   subtypes above.
-- `concurrent/`: entity ownership for the flat entity wave (`Interactions`, `OwnerLocks`, `ImpulseSlot` /
-  `DeferredQueue` inboxes, `StableDistance`), POI claims (`PoiClaims`), striped locks and per-thread random sources.
+- `concurrent/`: entity ownership for the flat entity wave (`Interactions`, `OwnershipScope`, `OwnerLocks`,
+  `ImpulseSlot` / `DeferredQueue` inboxes, `StableDistance`), POI claims (`PoiClaims`), striped locks and per-thread
+  random sources.
 - `tracking/`: who sees which entity and what they hear of it (`TrackingStage`; `EntityTracker`: a wave with a task per
   slice of entities, then one with a task per player; a task writes nothing but its slice or its player's view, and
   what vanilla's and mods' code keeps of it, such as watcher sets and tracking events, follows on the server
@@ -141,8 +142,8 @@ Paths below are relative to `com/synsenetwork/vanadium/` under `src/main/java/`.
 - Create a fresh scheduler/pool per server lifecycle and close the pool after the final wave.
 - Entities, players included, tick in one flat wave with no regions: any two entity ticks may overlap,
   however close and in whichever level. A tick owns its vehicle tree; pushes go to the target's inbox; every other write to
-  another tree, to blocks or to listeners must run inside an `Interactions` scope (`enter`/`enterShared`
-  with the `Interactions.Write` it makes … `exit` in a `finally`). When adding or auditing entity code, look for writes to an entity that is not `this` and
+  another tree, to blocks or to listeners must run inside an `OwnershipScope`, opened in a `try` with resources
+  (`enter`/`enterShared` with the `Interactions.Write` it makes). When adding or auditing entity code, look for writes to an entity that is not `this` and
   for pairwise check-then-act (both sides run the same logic in one tick): give the whole operation a
   pair scope (`enterPair`) and recheck its condition inside. The same goes for a block: an entity that gets or spends
   something for changing a block rechecks the block inside `enterShared` around that change. Each such operation has a race in the

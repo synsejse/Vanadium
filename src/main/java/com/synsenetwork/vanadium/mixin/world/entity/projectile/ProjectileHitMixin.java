@@ -2,8 +2,8 @@ package com.synsenetwork.vanadium.mixin.world.entity.projectile;
 
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
-import com.synsenetwork.vanadium.VanadiumServer;
 import com.synsenetwork.vanadium.concurrent.Interactions;
+import com.synsenetwork.vanadium.concurrent.OwnershipScope;
 import net.minecraft.world.entity.projectile.arrow.AbstractArrow;
 import net.minecraft.world.entity.projectile.hurtingprojectile.SmallFireball;
 import net.minecraft.world.phys.EntityHitResult;
@@ -18,14 +18,8 @@ import org.spongepowered.asm.mixin.Mixin;
 public abstract class ProjectileHitMixin {
     @WrapMethod(method = "onHitEntity")
     private void vanadium$hitOneAtATime(EntityHitResult hit, Operation<Void> original) {
-        VanadiumServer vanadium = VanadiumServer.instance();
-        boolean scoped = vanadium != null && vanadium.interactions().enter(hit.getEntity(), Interactions.Write.HURT);
-        try {
+        try (OwnershipScope _ = OwnershipScope.enter(hit.getEntity(), Interactions.Write.HURT)) {
             original.call(hit);
-        } finally {
-            if (scoped) {
-                vanadium.interactions().exit();
-            }
         }
     }
 }

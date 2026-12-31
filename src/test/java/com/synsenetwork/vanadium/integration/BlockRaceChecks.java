@@ -1,7 +1,7 @@
 package com.synsenetwork.vanadium.integration;
 
 import com.synsenetwork.vanadium.concurrent.Interactions;
-import com.synsenetwork.vanadium.live.LiveServer;
+import com.synsenetwork.vanadium.concurrent.OwnershipScope;
 import com.synsenetwork.vanadium.live.Reflection;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -368,13 +368,10 @@ final class BlockRaceChecks {
 
     /** The others wait for it as they would for an explosion. */
     private void putStone(BlockPos pos) {
-        Interactions interactions = LiveServer.vanadium().interactions();
-        check(interactions.enterShared(Interactions.Write.BLOCK), "not in a tick");
-        try {
+        try (OwnershipScope scope = OwnershipScope.enterShared(Interactions.Write.BLOCK)) {
+            check(scope != null, "not in a tick");
             this.races.busy();
             this.level.setBlock(pos, Blocks.STONE.defaultBlockState(), Block.UPDATE_ALL);
-        } finally {
-            interactions.exit();
         }
     }
 

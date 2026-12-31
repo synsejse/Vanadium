@@ -39,7 +39,7 @@ const scenarios: Record<string, Scenario> = {
       ['v', 'Step 2', 'Stack #11 is already discarded and skipped.'],
     ],
     vanadium: [
-      ['n', 'Core 1+2', 'Both stacks enter Interactions.enterPair(#10, #11), locking lower ID #10 then #11.'],
+      ['n', 'Core 1+2', 'Both stacks enter OwnershipScope.enterPair(#10, #11), locking lower ID #10 then #11.'],
       ['ok', 'Winner', 'Core 1 acquires both locks, merges counts, discards #11, releases both locks.'],
       ['ok', 'Recheck', 'Core 2 enters, rechecks isAlive(), sees #11 is already dead, and exits cleanly.'],
     ],

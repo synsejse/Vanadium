@@ -3,6 +3,7 @@ package com.synsenetwork.vanadium.integration;
 import com.synsenetwork.vanadium.concurrent.InteractionAccess;
 import com.synsenetwork.vanadium.concurrent.Interactions;
 import com.synsenetwork.vanadium.concurrent.OwnerLocks;
+import com.synsenetwork.vanadium.concurrent.OwnershipScope;
 import com.synsenetwork.vanadium.live.LiveServer;
 import com.synsenetwork.vanadium.live.Reflection;
 import net.minecraft.core.BlockPos;
@@ -85,12 +86,10 @@ final class MidTickChecks {
         this.add(boat);
         this.races.wave(List.of(
                 this.races.tick(pig, () -> {
-                    check(this.interactions.enter(victim, Interactions.Write.HURT), "the victim needs no scope");
-                    try {
+                    try (OwnershipScope scope = OwnershipScope.enter(victim, Interactions.Write.HURT)) {
+                        check(scope != null, "the victim needs no scope");
                         hitting.countDown();
                         await(aboard);
-                    } finally {
-                        this.interactions.exit();
                     }
                     waited.set(isBoatDone.get());
                 }),
@@ -123,13 +122,10 @@ final class MidTickChecks {
         Pig pig = new Pig(EntityTypes.PIG, this.level) {
             @Override
             public void rideTick() {
-                Interactions interactions = MidTickChecks.this.interactions;
-                check(interactions.enter(victim, Interactions.Write.HURT), "the victim needs no scope");
-                try {
+                try (OwnershipScope scope = OwnershipScope.enter(victim, Interactions.Write.HURT)) {
+                    check(scope != null, "the victim needs no scope");
                     hitting.countDown();
                     await(refused);
-                } finally {
-                    interactions.exit();
                 }
                 ownsItself.set(isOwned(this) && !isOwned(boat));
             }
