@@ -3,7 +3,7 @@ package com.synsenetwork.vanadium.mixin.server.level;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.synsenetwork.vanadium.VanadiumServer;
-import com.synsenetwork.vanadium.chunk.ParallelChunkCache;
+import com.synsenetwork.vanadium.chunk.LoadedChunkCache;
 import com.synsenetwork.vanadium.collections.ConcurrentIntObjectMap;
 import com.synsenetwork.vanadium.entity.PlayerPositions;
 import com.synsenetwork.vanadium.entity.PlayerPositionsAccess;
@@ -152,7 +152,7 @@ public abstract class ChunkMapMixin implements EntityTrackerAccess {
     }
 
     /**
-     * The ticking chunks from {@link ParallelChunkCache} and the players from {@link PlayerPositions}, without a chunk
+     * The ticking chunks from {@link LoadedChunkCache} and the players from {@link PlayerPositions}, without a chunk
      * holder or a walk through the player map for each chunk.
      */
     @WrapMethod(method = "collectSpawningChunks")
@@ -163,7 +163,7 @@ public abstract class ChunkMapMixin implements EntityTrackerAccess {
             return;
         }
 
-        ParallelChunkCache cache = (ParallelChunkCache) this.level.getChunkSource();
+        LoadedChunkCache cache = (LoadedChunkCache) this.level.getChunkSource();
         LongIterator candidates = this.getDistanceManager().getSpawnCandidateChunks();
         while (candidates.hasNext()) {
             long packed = candidates.nextLong();

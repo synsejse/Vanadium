@@ -1,7 +1,7 @@
 package com.synsenetwork.vanadium.chunk;
 
 /** Any entity. */
-public interface TravellerAccess {
+public interface PortalTravelAccess {
     /**
      * Whether it has entered a portal whose other side is still loading. It does not tick until it arrives there, and
      * nothing hurts it, as if the server had waited.

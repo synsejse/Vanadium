@@ -32,7 +32,7 @@ import java.util.stream.Stream;
  * <p>Server thread only, outside waves, except for {@link #isSearching} and {@link #beforeChange}. Searches take turns
  * in the server's spare time, so that many who arrive together do not make one long tick.
  */
-public final class Arrivals {
+public final class ArrivalSearches {
     /** Ends a search that only prepares: everything it needs is there. */
     private static final class Prepared extends RuntimeException {
         private Prepared() {
@@ -71,7 +71,7 @@ public final class Arrivals {
         }
 
         private void inSpareTime(Runnable work) {
-            Arrivals.this.spareTime.addUrgent(() -> {
+            ArrivalSearches.this.spareTime.addUrgent(() -> {
                 try {
                     work.run();
                 } catch (RuntimeException e) {
@@ -95,7 +95,7 @@ public final class Arrivals {
                 earlier.request().get();
             }
             this.requests.add(missing);
-            Arrivals.this.load(missing, failure -> {
+            ArrivalSearches.this.load(missing, failure -> {
                 if (failure == null) {
                     this.enqueue();
                 } else {
@@ -108,8 +108,8 @@ public final class Arrivals {
 
         /** What was missing, or null when the search is over. */
         private @Nullable NotLoadedException attempt() {
-            Search<?> outer = Arrivals.this.current;
-            Arrivals.this.current = this;
+            Search<?> outer = ArrivalSearches.this.current;
+            ArrivalSearches.this.current = this;
             this.searching = true;
             try {
                 return TickAttempt.run(Search::findAndArrive, this);
@@ -117,7 +117,7 @@ public final class Arrivals {
                 return null;
             } finally {
                 this.searching = false;
-                Arrivals.this.current = outer;
+                ArrivalSearches.this.current = outer;
             }
         }
 
@@ -162,7 +162,7 @@ public final class Arrivals {
     /** The search whose step is running. */
     private @Nullable Search<?> current;
 
-    public Arrivals(MinecraftServer server, SpareTimeQueue spareTime) {
+    public ArrivalSearches(MinecraftServer server, SpareTimeQueue spareTime) {
         this.server = server;
         this.spareTime = spareTime;
     }
@@ -226,7 +226,7 @@ public final class Arrivals {
             return;
         }
 
-        ParallelChunkCache chunks = (ParallelChunkCache) level.getChunkSource();
+        LoadedChunkCache chunks = (LoadedChunkCache) level.getChunkSource();
         if (Stream.of(areas).allMatch(area -> chunks.isThere(center, area))) {
             return;
         }

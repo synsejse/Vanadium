@@ -1,8 +1,8 @@
 package com.synsenetwork.vanadium.integration;
 
 import com.mojang.authlib.GameProfile;
-import com.synsenetwork.vanadium.chunk.Arrivals;
-import com.synsenetwork.vanadium.chunk.TravellerAccess;
+import com.synsenetwork.vanadium.chunk.ArrivalSearches;
+import com.synsenetwork.vanadium.chunk.PortalTravelAccess;
 import com.synsenetwork.vanadium.live.LiveServer;
 import com.synsenetwork.vanadium.live.TestPlayer;
 import com.synsenetwork.vanadium.tick.TickAttempt;
@@ -45,9 +45,9 @@ import java.util.concurrent.TimeUnit;
 import static com.synsenetwork.vanadium.live.Checks.check;
 
 /**
- * What can happen to those who wait for the other side of a portal ({@link Arrivals}): somebody moves them, hits them,
- * saves them or removes them, they leave the game, or the other side cannot be loaded. They may have entered it on the
- * move, or on the way to what they were about to hit. And to a player who waits for the place to respawn.
+ * What can happen to those who wait for the other side of a portal ({@link ArrivalSearches}): somebody moves them, hits
+ * them, saves them or removes them, they leave the game, or the other side cannot be loaded. They may have entered it
+ * on the move, or on the way to what they were about to hit. And to a player who waits for the place to respawn.
  */
 final class JourneyChecks {
     private static final BlockPos ANCHOR = new BlockPos(40_008, 200, 40_008);
@@ -106,7 +106,7 @@ final class JourneyChecks {
 
     private final ServerLevel level;
     private final ServerLevel nether;
-    private final Arrivals arrivals = LiveServer.vanadium().arrivals();
+    private final ArrivalSearches arrivals = LiveServer.vanadium().arrivals();
     private final BlockPos ground;
 
     /** Where the pigs are. They still have to tick once both players are gone. */
@@ -295,7 +295,7 @@ final class JourneyChecks {
     }
 
     private static boolean isTravelling(Entity entity) {
-        return ((TravellerAccess) entity).vanadium$isTravelling();
+        return ((PortalTravelAccess) entity).vanadium$isTravelling();
     }
 
     /**

@@ -7,7 +7,7 @@ import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.synsenetwork.vanadium.Vanadium;
 import com.synsenetwork.vanadium.VanadiumServer;
-import com.synsenetwork.vanadium.chunk.ParallelChunkCache;
+import com.synsenetwork.vanadium.chunk.LoadedChunkCache;
 import com.synsenetwork.vanadium.concurrent.ImpulseSlot;
 import com.synsenetwork.vanadium.concurrent.InteractionAccess;
 import com.synsenetwork.vanadium.concurrent.Interactions;
@@ -102,7 +102,7 @@ public abstract class EntityMixin implements InteractionAccess, CrowdAccess {
     /** A chunk that is still loading counts as unloaded here: whoever asks would wait for it next. */
     @WrapMethod(method = "touchingUnloadedChunk")
     private boolean vanadium$touchingUnloadedChunk(Operation<Boolean> original) {
-        if (this.level().getChunkSource() instanceof ParallelChunkCache chunks) {
+        if (this.level().getChunkSource() instanceof LoadedChunkCache chunks) {
             return !chunks.isLoaded(this.getBoundingBox());
         }
         return original.call();

@@ -1,6 +1,6 @@
 package com.synsenetwork.vanadium;
 
-import com.synsenetwork.vanadium.chunk.Arrivals;
+import com.synsenetwork.vanadium.chunk.ArrivalSearches;
 import com.synsenetwork.vanadium.concurrent.Interactions;
 import com.synsenetwork.vanadium.config.VanadiumConfig;
 import com.synsenetwork.vanadium.config.WorkerCount;
@@ -40,7 +40,7 @@ public final class VanadiumServer {
     private final TrackingStage tracking;
     private final SpareTimeQueue spareTime = new SpareTimeQueue();
     private final ServerSpin serverSpin = new ServerSpin();
-    private final Arrivals arrivals;
+    private final ArrivalSearches arrivals;
     private final PlayerInput playerInput;
     private final AsyncLocate asyncLocate;
     private final AsyncPlayerIo asyncPlayerIo;
@@ -67,7 +67,7 @@ public final class VanadiumServer {
         this.scheduler = new TickScheduler(this.pool, this.diagnostics, config.isolation);
         this.frame = new TickFrame(server, this.scheduler, this.interactions);
         this.tracking = new TrackingStage(server, this.scheduler);
-        this.arrivals = new Arrivals(server, this.spareTime);
+        this.arrivals = new ArrivalSearches(server, this.spareTime);
         this.playerInput = new PlayerInput(server);
         this.asyncLocate = new AsyncLocate(server, server::isStopped, workers);
         this.asyncPlayerIo = new AsyncPlayerIo(server);
@@ -126,7 +126,7 @@ public final class VanadiumServer {
         return this.serverSpin;
     }
 
-    public Arrivals arrivals() {
+    public ArrivalSearches arrivals() {
         return this.arrivals;
     }
 

@@ -1,7 +1,7 @@
 package com.synsenetwork.vanadium.stage;
 
 import com.synsenetwork.vanadium.Vanadium;
-import com.synsenetwork.vanadium.chunk.TravellerAccess;
+import com.synsenetwork.vanadium.chunk.PortalTravelAccess;
 import com.synsenetwork.vanadium.concurrent.Interactions;
 import com.synsenetwork.vanadium.config.DeveloperProperties;
 import com.synsenetwork.vanadium.config.VanadiumConfig;
@@ -133,7 +133,7 @@ public final class EntityStage implements EntityTickTasks.TickList<Entity> {
             return;
         }
 
-        TravellerAccess traveller = (TravellerAccess) entity;
+        PortalTravelAccess traveller = (PortalTravelAccess) entity;
         if (traveller.vanadium$isTravelling()) {
             return;
         }

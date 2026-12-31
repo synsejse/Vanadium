@@ -13,7 +13,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-final class PlayerDistancesTest {
+final class NearestPlayerDistancesTest {
     private static final int RANGE = 8;
     private static final int FAR = 10;
     private static final int SIDE = 2 * RANGE + 1;
@@ -22,13 +22,13 @@ final class PlayerDistancesTest {
     /** How many are in a chunk. */
     private final Map<Long, Integer> players = new HashMap<>();
     private final ConcurrentLongByteMap levels = new ConcurrentLongByteMap();
-    private final PlayerDistances distances;
+    private final NearestPlayerDistances distances;
     private int writes;
     private int range = RANGE;
 
-    PlayerDistancesTest() {
+    NearestPlayerDistancesTest() {
         this.levels.defaultReturnValue((byte) FAR);
-        this.distances = new PlayerDistances(this.levels, RANGE, this::write);
+        this.distances = new NearestPlayerDistances(this.levels, RANGE, this::write);
     }
 
     private void write(long chunk, int distance) {

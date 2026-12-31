@@ -3,7 +3,7 @@ package com.synsenetwork.vanadium.mixin.world.level.chunk;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.synsenetwork.vanadium.Vanadium;
-import com.synsenetwork.vanadium.chunk.ParallelChunkCache;
+import com.synsenetwork.vanadium.chunk.LoadedChunkCache;
 import com.synsenetwork.vanadium.collections.ConcurrentIntObjectMap;
 import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
 import net.minecraft.server.level.ServerLevel;
@@ -19,7 +19,7 @@ import org.spongepowered.asm.mixin.injection.ModifyVariable;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
- * Publishes loaded and ticking chunks to {@link ParallelChunkCache}, and keeps listener registries usable from several
+ * Publishes loaded and ticking chunks to {@link LoadedChunkCache}, and keeps listener registries usable from several
  * threads.
  */
 @Mixin(value = LevelChunk.class, priority = 1100) // After Lithium: targets its merged listener-map setter.
@@ -65,19 +65,19 @@ public abstract class LevelChunkMixin {
     @Inject(method = "setLoaded", at = @At("TAIL"))
     private void vanadium$publishLoaded(boolean loaded, CallbackInfo ci) {
         if (this.level instanceof ServerLevel serverLevel) {
-            ((ParallelChunkCache) serverLevel.getChunkSource()).setLoaded((LevelChunk) (Object) this, loaded);
+            ((LoadedChunkCache) serverLevel.getChunkSource()).setLoaded((LevelChunk) (Object) this, loaded);
         }
     }
 
     /**
-     * Tracks C2ME's block-ticking flag in {@link ParallelChunkCache} so hot callers
+     * Tracks C2ME's block-ticking flag in {@link LoadedChunkCache} so hot callers
      * ({@code ChunkMap.collectSpawningChunks}, {@code ChunkStage}, {@code isPositionTicking}) read a lock-free
      * map instead of C2ME's {@code getTickingChunk()} future wrapper.
      */
     @Inject(method = "c2me$setBlockTicking", at = @At("TAIL"))
     private void vanadium$publishBlockTicking(boolean ticking, CallbackInfo ci) {
         if (this.level instanceof ServerLevel serverLevel) {
-            ((ParallelChunkCache) serverLevel.getChunkSource()).setBlockTicking((LevelChunk) (Object) this, ticking);
+            ((LoadedChunkCache) serverLevel.getChunkSource()).setBlockTicking((LevelChunk) (Object) this, ticking);
         }
     }
 }

@@ -1,6 +1,6 @@
 package com.synsenetwork.vanadium.integration;
 
-import com.synsenetwork.vanadium.chunk.TravellerAccess;
+import com.synsenetwork.vanadium.chunk.PortalTravelAccess;
 import com.synsenetwork.vanadium.live.LiveServer;
 import com.synsenetwork.vanadium.live.TestPlayer;
 import net.minecraft.core.BlockPos;
@@ -315,7 +315,7 @@ final class ArrivalChecks {
     }
 
     private static boolean isTravelling(Entity entity) {
-        return ((TravellerAccess) entity).vanadium$isTravelling();
+        return ((PortalTravelAccess) entity).vanadium$isTravelling();
     }
 
     private static boolean isThere(ServerLevel level, BlockPos pos) {

@@ -1,7 +1,7 @@
 package com.synsenetwork.vanadium.mixin.world.entity.projectile;
 
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
-import com.synsenetwork.vanadium.chunk.TravellerAccess;
+import com.synsenetwork.vanadium.chunk.PortalTravelAccess;
 import net.minecraft.world.entity.projectile.FireworkRocketEntity;
 import net.minecraft.world.entity.projectile.ShulkerBullet;
 import net.minecraft.world.entity.projectile.ThrowableProjectile;
@@ -21,6 +21,6 @@ public abstract class ProjectileTravelMixin {
     /** An arrow hits in {@code stepMoveAndHit}. In its {@code tick} it only asks whether it still lies there. */
     @ModifyExpressionValue(method = {"tick", "stepMoveAndHit"}, at = @At(value = "INVOKE", target = "isAlive()Z"))
     private boolean vanadium$hitNothingOnTheWay(boolean alive) {
-        return alive && !((TravellerAccess) this).vanadium$isTravelling();
+        return alive && !((PortalTravelAccess) this).vanadium$isTravelling();
     }
 }

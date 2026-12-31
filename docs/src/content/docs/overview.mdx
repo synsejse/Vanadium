@@ -35,14 +35,14 @@ tocHeading: 'Subsystems'
 - **Time budget (`TaskPace`, `TaskTurns`):** mobs, block entities, chunk ticks and spawning that do not fit take turns over the next ticks. Players and projectiles always tick.
 - **Input on arrival (`PlayerInput`):** answered between ticks, as soon as it comes.
 - **Between ticks (`SpareTimeQueue`):** chunk loading, joins and travel share the time, and an autosave fills the gaps in half-millisecond slices.
-- **Arrivals (`Arrivals`):** only the traveller waits for the chunks at the other end.
+- **Arrivals (`ArrivalSearches`):** only the traveller waits for the chunks at the other end.
 - **Missing chunks (`TickAttempt`):** a tick that reads a block that is not loaded ends there, and starts over once the chunk has come.
 
 </Side>
 
 </Compare>
 
-<CodeCompare title="The tick loop" files={[{"name": "TickFrame.java", "href": "https://github.com/synsejse/Vanadium/blob/dev/src/main/java/com/synsenetwork/vanadium/stage/TickFrame.java"}, {"name": "Arrivals.java", "href": "https://github.com/synsejse/Vanadium/blob/dev/src/main/java/com/synsenetwork/vanadium/chunk/Arrivals.java"}]}>
+<CodeCompare title="The tick loop" files={[{"name": "TickFrame.java", "href": "https://github.com/synsejse/Vanadium/blob/dev/src/main/java/com/synsenetwork/vanadium/stage/TickFrame.java"}, {"name": "ArrivalSearches.java", "href": "https://github.com/synsejse/Vanadium/blob/dev/src/main/java/com/synsenetwork/vanadium/chunk/ArrivalSearches.java"}]}>
 
 ```java title="Vanilla"
 // Each level to its end, then the next one
@@ -435,7 +435,7 @@ return type;
 <Side tone="vanilla" label="Before">
 <Term>Status lookups and shared world monitors</Term>
 
-- **Structure lookups:** `ParallelChunkCache` only returned lock-free hits for `ChunkStatus.FULL`, sending every `STRUCTURE_STARTS` and `STRUCTURE_REFERENCES` lookup straight into C2ME's synchronized `ItemHolder`.
+- **Structure lookups:** `LoadedChunkCache` only returned lock-free hits for `ChunkStatus.FULL`, sending every `STRUCTURE_STARTS` and `STRUCTURE_REFERENCES` lookup straight into C2ME's synchronized `ItemHolder`.
 - **Spawning &amp; randoms:** Contended locks on `SpawnState`, `LocalMobCapCalculator`, `Level.random`, `Level.randValue`, and `CollectingNeighborUpdater`.
 
 </Side>
@@ -443,7 +443,7 @@ return type;
 <Side tone="vanadium" label="Vanadium">
 <Term>Wait-free status reads and thread-owned state</Term>
 
-- **`ParallelChunkCache`:** Published full chunks in `NonBlockingHashMapLong` satisfy every `ChunkStatus` lock-free; border proto-chunks outside loaded chunks cache per spawning wave (`beginStructureWave` / `endStructureWave`).
+- **`LoadedChunkCache`:** Published full chunks in `NonBlockingHashMapLong` satisfy every `ChunkStatus` lock-free; border proto-chunks outside loaded chunks cache per spawning wave (`beginStructureWave` / `endStructureWave`).
 - **No waiting for a chunk:** A task that needs one that is not loaded ends (`TickAttempt`); the chunk loads in the background, and the task starts over once it is there. No chunk work runs during a wave, so no worker waits for the server thread.
 - **Lock-free spawning &amp; world state:** mob caps from where the players are (`PlayerMobCaps`), lazy mob counting when `spawn_mobs` is false, per-thread `PerThreadRandomSource` / `randValue` / `CollectingNeighborUpdater`, scratch-sorted `StableDistance` sensors, and players' positions noted once per frame for every mob that asks who is nearest (`PlayerPositions`).
 
@@ -453,7 +453,7 @@ return type;
 
 <ContentionLab />
 
-<CodeCompare title="Lock-free status satisfaction and wave-scoped border proto cache" files={[{"name": "ParallelChunkCache.java", "href": "https://github.com/synsejse/Vanadium/blob/dev/src/main/java/com/synsenetwork/vanadium/chunk/ParallelChunkCache.java"}, {"name": "PlayerMobCaps.java", "href": "https://github.com/synsejse/Vanadium/blob/dev/src/main/java/com/synsenetwork/vanadium/spawning/PlayerMobCaps.java"}, {"name": "PerThreadRandomSource.java", "href": "https://github.com/synsejse/Vanadium/blob/dev/src/main/java/com/synsenetwork/vanadium/concurrent/PerThreadRandomSource.java"}]}>
+<CodeCompare title="Lock-free status satisfaction and wave-scoped border proto cache" files={[{"name": "LoadedChunkCache.java", "href": "https://github.com/synsejse/Vanadium/blob/dev/src/main/java/com/synsenetwork/vanadium/chunk/LoadedChunkCache.java"}, {"name": "PlayerMobCaps.java", "href": "https://github.com/synsejse/Vanadium/blob/dev/src/main/java/com/synsenetwork/vanadium/spawning/PlayerMobCaps.java"}, {"name": "PerThreadRandomSource.java", "href": "https://github.com/synsejse/Vanadium/blob/dev/src/main/java/com/synsenetwork/vanadium/concurrent/PerThreadRandomSource.java"}]}>
 
 ```java title="Before"
 // Non-FULL status requests bypassed the concurrent map

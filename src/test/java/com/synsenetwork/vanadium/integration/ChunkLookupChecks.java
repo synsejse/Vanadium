@@ -1,7 +1,7 @@
 package com.synsenetwork.vanadium.integration;
 
 import com.synsenetwork.vanadium.Vanadium;
-import com.synsenetwork.vanadium.chunk.ParallelChunkCache;
+import com.synsenetwork.vanadium.chunk.LoadedChunkCache;
 import com.synsenetwork.vanadium.config.VanadiumConfig;
 import com.synsenetwork.vanadium.live.Reflection;
 import com.synsenetwork.vanadium.live.Threads;
@@ -43,7 +43,7 @@ final class ChunkLookupChecks {
 
     void run() {
         this.checkLongSimulationDistance();
-        check(this.source instanceof ParallelChunkCache, "parallel chunk cache was not installed");
+        check(this.source instanceof LoadedChunkCache, "parallel chunk cache was not installed");
         // Untracked positions distinguish setLoaded publication from vanilla holder lookup.
         LevelChunk first = new LevelChunk(this.level, new ChunkPos(-100000, -1));
         List<LevelChunk> chunks = List.of(first, new LevelChunk(this.level, new ChunkPos(-1, -100000)),

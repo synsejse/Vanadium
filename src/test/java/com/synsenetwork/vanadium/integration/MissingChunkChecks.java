@@ -2,7 +2,7 @@ package com.synsenetwork.vanadium.integration;
 
 import com.mojang.authlib.GameProfile;
 import com.synsenetwork.vanadium.VanadiumServer;
-import com.synsenetwork.vanadium.chunk.ParallelChunkCache;
+import com.synsenetwork.vanadium.chunk.LoadedChunkCache;
 import com.synsenetwork.vanadium.live.LiveServer;
 import com.synsenetwork.vanadium.live.Reflection;
 import com.synsenetwork.vanadium.live.TestPlayer;
@@ -167,7 +167,7 @@ final class MissingChunkChecks {
     }
 
     private final ServerLevel level;
-    private final ParallelChunkCache chunks;
+    private final LoadedChunkCache chunks;
     private TestPlayer client;
 
     /** One for each of the three that watch. */
@@ -183,8 +183,8 @@ final class MissingChunkChecks {
 
     MissingChunkChecks(ServerLevel level) {
         this.level = level;
-        check(level.getChunkSource() instanceof ParallelChunkCache, "parallel chunk cache was not installed");
-        this.chunks = (ParallelChunkCache) level.getChunkSource();
+        check(level.getChunkSource() instanceof LoadedChunkCache, "parallel chunk cache was not installed");
+        this.chunks = (LoadedChunkCache) level.getChunkSource();
     }
 
     void run() {

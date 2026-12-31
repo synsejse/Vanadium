@@ -183,7 +183,7 @@ final class AsyncLocateChecks {
     }
 
     private Answers locateAll() {
-        // The Nether has real ungenerated chunks and fortresses, exercising ParallelChunkCache.getChunkForSearch.
+        // The Nether has real ungenerated chunks and fortresses, exercising LoadedChunkCache.getChunkForSearch.
         return new Answers(locate(this.level, "poi minecraft:armorer"), locate(this.level, "biome " + this.biome),
                 locate(this.nether, "structure minecraft:fortress"),
                 locate(this.level, "structure #minecraft:mineshaft"),

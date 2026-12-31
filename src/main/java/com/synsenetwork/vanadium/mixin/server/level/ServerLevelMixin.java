@@ -6,7 +6,7 @@ import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.mojang.datafixers.DataFixer;
 import com.synsenetwork.vanadium.Vanadium;
 import com.synsenetwork.vanadium.VanadiumServer;
-import com.synsenetwork.vanadium.chunk.ParallelChunkCache;
+import com.synsenetwork.vanadium.chunk.LoadedChunkCache;
 import com.synsenetwork.vanadium.concurrent.Interactions;
 import com.synsenetwork.vanadium.entity.PlayerPositions;
 import com.synsenetwork.vanadium.entity.PlayerPositionsAccess;
@@ -151,7 +151,7 @@ public abstract class ServerLevelMixin implements BlockChangesAccess, PlayerPosi
             ChunkGenerator chunkGenerator, int viewDistance, int simulationDistance, boolean dsync,
             ChunkStatusUpdateListener chunkStatusChangeListener) {
         VanadiumServer vanadium = Objects.requireNonNull(VanadiumServer.instance(), "a level needs a running server");
-        return new ParallelChunkCache(world, session, dataFixer, structureTemplateManager, workerExecutor,
+        return new LoadedChunkCache(world, session, dataFixer, structureTemplateManager, workerExecutor,
                 chunkGenerator, viewDistance, simulationDistance, dsync, chunkStatusChangeListener,
                 vanadium.arrivals(), vanadium.asyncLocate());
     }

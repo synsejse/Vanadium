@@ -2,7 +2,7 @@ package com.synsenetwork.vanadium.stage;
 
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.synsenetwork.vanadium.Vanadium;
-import com.synsenetwork.vanadium.chunk.ParallelChunkCache;
+import com.synsenetwork.vanadium.chunk.LoadedChunkCache;
 import com.synsenetwork.vanadium.collections.ConcurrentLongByteMap;
 import com.synsenetwork.vanadium.config.VanadiumConfig;
 import com.synsenetwork.vanadium.spawning.SpawnCounts;
@@ -125,7 +125,7 @@ public final class ChunkStage {
         }
     }
 
-    private final ParallelChunkCache cache;
+    private final LoadedChunkCache cache;
     private final ServerLevel level;
     private final TickFrame frame;
     private final TickScheduler scheduler;
@@ -163,7 +163,7 @@ public final class ChunkStage {
     /** Of the simulation levels; at 0 there are none. */
     private long version;
 
-    public ChunkStage(ParallelChunkCache cache, ServerLevel level, TickFrame frame, TickScheduler scheduler) {
+    public ChunkStage(LoadedChunkCache cache, ServerLevel level, TickFrame frame, TickScheduler scheduler) {
         this.cache = cache;
         this.level = level;
         this.frame = frame;

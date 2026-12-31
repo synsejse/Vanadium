@@ -18,7 +18,7 @@ import java.util.function.LongPredicate;
  * <p>The map holds what is known, its default value for all other chunks, and changes only through {@link #write}. It
  * may be read at any time; the rest holds this object's monitor.
  */
-public final class PlayerDistances {
+public final class NearestPlayerDistances {
     private final Long2ByteMap distances;
 
     /** Sets a chunk's distance; the map's default value forgets it. */
@@ -41,7 +41,7 @@ public final class PlayerDistances {
     private volatile boolean hasChanges;
 
     /** The range is {@code farthest} at first. */
-    public PlayerDistances(Long2ByteMap distances, int farthest, LongIntBiConsumer write) {
+    public NearestPlayerDistances(Long2ByteMap distances, int farthest, LongIntBiConsumer write) {
         this.distances = distances;
         this.write = write;
         this.farthest = farthest;

@@ -42,14 +42,14 @@ import java.util.function.Function;
  * Finds loaded full chunks without a lock, on any thread. One that is missing ends the {@link TickAttempt} that needs
  * it; for anything else the server thread waits as in vanilla.
  */
-public final class ParallelChunkCache extends ServerChunkCache {
+public final class LoadedChunkCache extends ServerChunkCache {
     /** Around a full chunk that a {@link TickAttempt} lacks: what it reads next is mostly in a neighbour. */
     private static final int MISSED_RADIUS = 1;
 
     /** How often a search in the background asks for a chunk that is gone again before it has come. */
     private static final int SEARCH_REQUESTS = 3;
 
-    private final Arrivals arrivals;
+    private final ArrivalSearches arrivals;
     private final AsyncLocate asyncLocate;
 
     /** Full chunks published by {@code LevelChunk.setLoaded}; removal matches the published instance. */
@@ -70,10 +70,11 @@ public final class ParallelChunkCache extends ServerChunkCache {
     private final NonBlockingHashMapLong<ChunkAccess> waveStructureChunks = new NonBlockingHashMapLong<>();
     private volatile boolean structureWaveActive;
 
-    public ParallelChunkCache(ServerLevel level, LevelStorageSource.LevelStorageAccess storage, DataFixer dataFixer,
+    public LoadedChunkCache(ServerLevel level, LevelStorageSource.LevelStorageAccess storage, DataFixer dataFixer,
                               StructureTemplateManager structureManager, Executor workerExecutor,
                               ChunkGenerator generator, int viewDistance, int simulationDistance, boolean syncWrites,
-                              ChunkStatusUpdateListener statusListener, Arrivals arrivals, AsyncLocate asyncLocate) {
+                              ChunkStatusUpdateListener statusListener, ArrivalSearches arrivals,
+                              AsyncLocate asyncLocate) {
         super(level, storage, dataFixer, structureManager, workerExecutor, generator, viewDistance, simulationDistance,
                 syncWrites, statusListener);
         this.arrivals = arrivals;

@@ -2,7 +2,7 @@ package com.synsenetwork.vanadium.mixin.world.level.levelgen;
 
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
-import com.synsenetwork.vanadium.chunk.ParallelChunkCache;
+import com.synsenetwork.vanadium.chunk.LoadedChunkCache;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.levelgen.PhantomSpawner;
 import net.minecraft.world.phys.AABB;
@@ -28,6 +28,6 @@ public abstract class PhantomSpawnerMixin {
         }
 
         AABB surroundings = new AABB(player.blockPosition()).inflate(VANADIUM$REACH);
-        return !((ParallelChunkCache) player.level().getChunkSource()).isLoaded(surroundings);
+        return !((LoadedChunkCache) player.level().getChunkSource()).isLoaded(surroundings);
     }
 }

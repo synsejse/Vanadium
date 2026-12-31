@@ -1,6 +1,6 @@
 package com.synsenetwork.vanadium.integration;
 
-import com.synsenetwork.vanadium.chunk.ParallelChunkCache;
+import com.synsenetwork.vanadium.chunk.LoadedChunkCache;
 import com.synsenetwork.vanadium.collections.ConcurrentIntObjectMap;
 import com.synsenetwork.vanadium.collections.ConcurrentLongByteMap;
 import com.synsenetwork.vanadium.collections.ConcurrentLongLongMap;
@@ -107,7 +107,7 @@ final class CollectionReplacementChecks {
         if (((ChunkStageAccess) level.getChunkSource()).vanadium$chunkStage() == null) {
             this.failures.add(name + " has no chunk stage");
         }
-        this.checkTickingChunks(name, (ParallelChunkCache) level.getChunkSource());
+        this.checkTickingChunks(name, (LoadedChunkCache) level.getChunkSource());
         BlockEntityStage stage = Reflection.get(blockEntityStage(), level);
         if (stage == null) {
             this.failures.add(name + " has no block-entity stage");
@@ -118,7 +118,7 @@ final class CollectionReplacementChecks {
         this.checkScheduledTicks(name + " fluid ticks", level.getFluidTicks());
     }
 
-    private void checkTickingChunks(String name, ParallelChunkCache cache) {
+    private void checkTickingChunks(String name, LoadedChunkCache cache) {
         for (long pos : cache.loadedChunkPositions()) {
             ChunkHolder holder = cache.getVisibleChunkIfPresent(pos);
             LevelChunk expected = holder == null ? null : holder.getTickingChunk();

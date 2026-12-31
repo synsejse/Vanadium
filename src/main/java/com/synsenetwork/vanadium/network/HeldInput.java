@@ -1,8 +1,8 @@
 package com.synsenetwork.vanadium.network;
 
 import com.synsenetwork.vanadium.Vanadium;
-import com.synsenetwork.vanadium.chunk.ParallelChunkCache;
-import com.synsenetwork.vanadium.chunk.TravellerAccess;
+import com.synsenetwork.vanadium.chunk.LoadedChunkCache;
+import com.synsenetwork.vanadium.chunk.PortalTravelAccess;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.common.ServerboundClientInformationPacket;
@@ -68,7 +68,7 @@ public final class HeldInput {
         }
 
         Entity vehicle = player.getRootVehicle();
-        if (((TravellerAccess) vehicle).vanadium$isTravelling()) {
+        if (((PortalTravelAccess) vehicle).vanadium$isTravelling()) {
             return true;
         }
         if (player.isSpectator()) {
@@ -154,7 +154,7 @@ public final class HeldInput {
     }
 
     private static boolean isLoadingAt(Entity entity, double x, double z) {
-        return ((ParallelChunkCache) entity.level().getChunkSource())
+        return ((LoadedChunkCache) entity.level().getChunkSource())
                 .isLoading(entity.getBoundingBox().move(x - entity.getX(), 0.0, z - entity.getZ()));
     }
 

@@ -6,7 +6,7 @@ import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.synsenetwork.vanadium.Vanadium;
 import com.synsenetwork.vanadium.VanadiumServer;
-import com.synsenetwork.vanadium.chunk.ParallelChunkCache;
+import com.synsenetwork.vanadium.chunk.LoadedChunkCache;
 import com.synsenetwork.vanadium.spawning.SpawnCounts;
 import com.synsenetwork.vanadium.stage.ChunkStage;
 import com.synsenetwork.vanadium.stage.ChunkStageAccess;
@@ -61,7 +61,7 @@ public abstract class ServerChunkCacheMixin implements ChunkStageAccess {
         this.chunkHoldersToBroadcast = ConcurrentHashMap.newKeySet();
         VanadiumServer vanadium = Objects.requireNonNull(VanadiumServer.instance(), "a level needs a running server");
         this.vanadium$chunkStage = new ChunkStage(
-                (ParallelChunkCache) (Object) this, this.level, vanadium.frame(), vanadium.scheduler());
+                (LoadedChunkCache) (Object) this, this.level, vanadium.frame(), vanadium.scheduler());
     }
 
     @Override
@@ -120,7 +120,7 @@ public abstract class ServerChunkCacheMixin implements ChunkStageAccess {
      */
     @WrapMethod(method = "getFullChunk")
     private void vanadium$getFullChunk(long pos, Consumer<LevelChunk> output, Operation<Void> original) {
-        LevelChunk loaded = ((ParallelChunkCache) (Object) this).getChunkNow(pos);
+        LevelChunk loaded = ((LoadedChunkCache) (Object) this).getChunkNow(pos);
         if (loaded != null) {
             output.accept(loaded);
             return;
@@ -137,7 +137,7 @@ public abstract class ServerChunkCacheMixin implements ChunkStageAccess {
 
     /**
      * Vanilla's four-entry cache stores positions, statuses and chunks in three parallel non-volatile arrays that
-     * {@code getChunk} scans without synchronization; {@link ParallelChunkCache} already serves loaded FULL chunks and
+     * {@code getChunk} scans without synchronization; {@link LoadedChunkCache} already serves loaded FULL chunks and
      * spawning-wave structure chunks lock-free. Skipping writes after {@code <init>}'s initial {@code clearCache()}
      * leaves the arrays immutable ({@code INVALID_CHUNK_POS}/null), removing both the {@code storeInCache} monitor and
      * torn parallel-array reads on misses.

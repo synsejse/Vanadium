@@ -1,6 +1,6 @@
 package com.synsenetwork.vanadium.integration;
 
-import com.synsenetwork.vanadium.chunk.ParallelChunkCache;
+import com.synsenetwork.vanadium.chunk.LoadedChunkCache;
 import com.synsenetwork.vanadium.collections.ConcurrentIntObjectMap;
 import com.synsenetwork.vanadium.collections.SectionColumns;
 import com.synsenetwork.vanadium.live.Reflection;
@@ -174,7 +174,7 @@ final class LithiumChecks {
 
     /** Every published full chunk reached Lithium's load callbacks, whichever C2ME path loaded it. */
     private void checkChunkTracking() {
-        long[] loaded = ((ParallelChunkCache) this.level.getChunkSource()).loadedChunkPositions();
+        long[] loaded = ((LoadedChunkCache) this.level.getChunkSource()).loadedChunkPositions();
         LongSet tracked = this.gameEventDispatchers().loadedChunks();
         check(loaded.length > 0, "no loaded chunks to compare");
         long[] missing = LongStream.of(loaded).filter(chunk -> !tracked.contains(chunk)).toArray();

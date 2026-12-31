@@ -73,8 +73,8 @@ Paths below are relative to `com/synsenetwork/vanadium/` under `src/main/java/`.
   sections (every write to an entity's box or section must keep them in step: see its invariant); adding, moving
   and removing an entity hold its section's lock (`EntitySectionIndex.LOCKS`);
   `PlayerPositions`, the players a frame's steps ask about.
-- `chunk/`: chunk cache (`ParallelChunkCache`), server-thread load routing, travel and respawning (`Arrivals`),
-  players' distances to chunks (`PlayerDistances`), chunk packet preparation.
+- `chunk/`: chunk cache (`LoadedChunkCache`), server-thread load routing, travel and respawning (`ArrivalSearches`),
+  players' distances to chunks (`NearestPlayerDistances`), chunk packet preparation.
 - `locate/`: searches for structures, biomes and points of interest in the background (`AsyncLocate`), and what comes
   of them (`LocateAnswer`, `ExplorerMap`, `EyesOfEnder`).
 - `network/`: what players send, handled as it arrives (`PlayerInput`) or held while their surroundings load
@@ -134,7 +134,7 @@ Paths below are relative to `com/synsenetwork/vanadium/` under `src/main/java/`.
 ## Concurrency rules
 
 - Nobody waits for what somebody else needs. The server thread must not wait for a chunk, a file or another
-  thread's long work: whoever needs it waits alone (`Arrivals`, `HeldInput`), and the work runs between ticks
+  thread's long work: whoever needs it waits alone (`ArrivalSearches`, `HeldInput`), and the work runs between ticks
   (`SpareTimeQueue`) or on a background pool. `getChunk` without loading never waits for a chunk that is still loading.
   Check `vanadium.ChunkWait` events in a recording after touching anything that reads blocks far away.
 - A frame ticks all levels, one step after the other, through one shared scheduler. Enqueue/reset operations

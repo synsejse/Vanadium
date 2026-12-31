@@ -2,7 +2,7 @@ package com.synsenetwork.vanadium.mixin.world.level;
 
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
-import com.synsenetwork.vanadium.chunk.ParallelChunkCache;
+import com.synsenetwork.vanadium.chunk.LoadedChunkCache;
 import com.synsenetwork.vanadium.tick.CurrentWave;
 import com.synsenetwork.vanadium.tick.TickAttempt;
 import net.minecraft.world.level.ChunkPos;
@@ -34,7 +34,7 @@ public abstract class StructureManagerMixin {
             return original.call(level, x, z, status);
         }
 
-        ParallelChunkCache chunks = (ParallelChunkCache) level.getChunkSource();
+        LoadedChunkCache chunks = (LoadedChunkCache) level.getChunkSource();
         ChunkAccess chunk = chunks.getChunk(x, z, status, false);
         if (chunk == null) {
             CurrentWave.runAfterParallelWave(() -> chunks.loadForAWhile(ChunkPos.pack(x, z), status));

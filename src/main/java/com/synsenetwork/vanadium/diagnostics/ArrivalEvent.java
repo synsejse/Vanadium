@@ -7,7 +7,7 @@ import jdk.jfr.Label;
 import jdk.jfr.Name;
 import jdk.jfr.StackTrace;
 
-/** The search for the place where somebody arrives ({@code Arrivals}), from its start to its end. */
+/** The search for the place where somebody arrives ({@code ArrivalSearches}), from its start to its end. */
 @Name("vanadium.Arrival")
 @Label("Vanadium Arrival")
 @Category("Vanadium")

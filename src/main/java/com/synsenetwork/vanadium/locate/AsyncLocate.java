@@ -19,7 +19,7 @@ import java.util.function.Consumer;
  * everybody waits.
  *
  * <p>It owns the threads. A chunk that a search needs is requested by the server thread, which does not wait for it
- * ({@code ParallelChunkCache.getChunk}).
+ * ({@code LoadedChunkCache.getChunk}).
  */
 public final class AsyncLocate {
     private static final int MAX_THREADS = 4;
