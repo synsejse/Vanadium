@@ -28,8 +28,8 @@ import java.util.stream.Stream;
  * waits with it. Here the search is an {@link Attempt} that starts over once the missing chunk has come, so only who
  * travels waits.
  *
- * <p>Server thread only, outside waves. Searches take turns in the server's spare time, so that many who arrive
- * together do not make one long tick.
+ * <p>Server thread only, outside waves, except for {@link #isSearching} and {@link #beforeChange}. Searches take turns
+ * in the server's spare time, so that many who arrive together do not make one long tick.
  */
 public final class Arrivals {
     /** Ends a search that only prepares: everything it needs is there. */
@@ -165,9 +165,10 @@ public final class Arrivals {
         this.spareTime = spareTime;
     }
 
-    /** Whether the running {@link Attempt} is a search. */
+    /** Whether the running {@link Attempt} is a search. Any thread. */
     public boolean isSearching() {
-        return this.current != null && this.current.searching;
+        Search<?> search = this.ownSearch();
+        return search != null && search.searching;
     }
 
     /**
@@ -198,9 +199,12 @@ public final class Arrivals {
         }
     }
 
-    /** A search that changes something must not start over: from here on it waits for chunks as vanilla does. */
+    /**
+     * A search that changes something must not start over: from here on it waits for chunks as vanilla does. Any
+     * thread.
+     */
     public void beforeChange() {
-        Search<?> search = this.current;
+        Search<?> search = this.ownSearch();
         if (search == null || !search.searching) {
             return;
         }
@@ -243,6 +247,15 @@ public final class Arrivals {
      */
     public @Nullable BlockPos spawnPlace(ServerLevel level, BlockPos around) {
         return this.current == null ? null : this.current.spawnPlace(level, around);
+    }
+
+    /**
+     * The search whose step the calling thread runs, or null. Others ask while the server thread searches, too: an
+     * integrated server's client changes the blocks of its own level.
+     */
+    private @Nullable Search<?> ownSearch() {
+        Search<?> search = this.current;
+        return search != null && this.server.isSameThread() ? search : null;
     }
 
     private static boolean isEnabled() {

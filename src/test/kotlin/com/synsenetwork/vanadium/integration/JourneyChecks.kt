@@ -6,6 +6,7 @@ import com.synsenetwork.vanadium.chunk.TravellerAccess
 import com.synsenetwork.vanadium.live.TestPlayer
 import com.synsenetwork.vanadium.tick.Attempt
 import java.util.concurrent.CompletableFuture
+import java.util.concurrent.TimeUnit
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents
 import net.minecraft.core.BlockPos
 import net.minecraft.network.protocol.game.ServerboundClientCommandPacket
@@ -94,6 +95,7 @@ internal class JourneyChecks private constructor(private val level: ServerLevel)
         schedulePortals(checks, pigs)
         scheduleMoving(checks)
         scheduleRespawn(checks)
+        scheduleClient(checks)
         checks.then("journeys: clean up") {
             pigs.forEach { it.discard() }
             rider.close()
@@ -223,6 +225,25 @@ internal class JourneyChecks private constructor(private val level: ServerLevel)
             check(rider.player.level() === nether && at.distManhattan(ANCHOR) <= 3) { "they are at $at in ${rider.player.level()}" }
             val charge = nether.getBlockState(ANCHOR).getValue(RespawnAnchorBlock.CHARGE)
             check(charge == 1) { "of two charges, $charge are left" }
+        }
+    }
+
+    /** An integrated server's client changes blocks of its own level, also while the server thread searches. */
+    private fun scheduleClient(checks: TickedChecks) {
+        val arrivals = VanadiumServer.instance()!!.arrivals()
+        val undisturbed = ArrayList<Boolean>()
+        val changeElsewhere = {
+            val change = CompletableFuture.runAsync { arrivals.beforeChange() }
+            val failed = change.handle { _, failure -> failure != null }.get(10, TimeUnit.SECONDS)
+            undisturbed.add(!failed && arrivals.isSearching)
+        }
+        checks.then("journeys: another thread changes a block during a search, and while one is prepared") {
+            arrivals.search(changeElsewhere, {}, { throw it })
+            arrivals.prepare(changeElsewhere)
+        }
+        checks.awaitAsync("journeys: both have ended", 40) { undisturbed.size == 2 }
+        checks.then("journeys: that thread's change was none of theirs") {
+            check(undisturbed.all { it }) { "undisturbed: $undisturbed" }
         }
     }
 
