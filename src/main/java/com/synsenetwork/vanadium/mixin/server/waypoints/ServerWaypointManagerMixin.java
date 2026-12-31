@@ -93,7 +93,7 @@ public abstract class ServerWaypointManagerMixin implements LocatorBarAccess {
      */
     @Overwrite
     public void remakeConnections(WaypointTransmitter waypoint) {
-        if (this.vanadium$locatorBar.getTransmitters().contains(waypoint)) {
+        if (this.vanadium$locatorBar.transmitters().contains(waypoint)) {
             this.vanadium$locatorBar.track(waypoint);
         }
     }
@@ -104,6 +104,6 @@ public abstract class ServerWaypointManagerMixin implements LocatorBarAccess {
      */
     @Overwrite
     public Set<WaypointTransmitter> transmitters() {
-        return this.vanadium$locatorBar.getTransmitters();
+        return this.vanadium$locatorBar.transmitters();
     }
 }
