@@ -25,7 +25,6 @@
     "server.dedicated.ServerWatchdogMixin",
     "server.level.ChunkHolderMixin",
     "server.level.ChunkMapMixin",
-    "server.level.DistanceManagerMixin",
     "server.level.FixedPlayerDistanceChunkTrackerMixin",
     "server.level.PlayerTicketTrackerMixin",
     "server.level.ServerChunkCacheMixin",

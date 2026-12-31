@@ -2,6 +2,7 @@ package com.synsenetwork.vanadium.chunk;
 
 import it.unimi.dsi.fastutil.longs.Long2ByteMap;
 import it.unimi.dsi.fastutil.longs.LongArrayList;
+import it.unimi.dsi.fastutil.longs.LongIntBiConsumer;
 import it.unimi.dsi.fastutil.longs.LongIterator;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import net.minecraft.world.level.ChunkPos;
@@ -14,18 +15,14 @@ import java.util.function.LongPredicate;
  * are just rings. The chunks that have a certain player as the nearest one reach that player without a gap, so the
  * first ring without such a chunk ends the work: in a crowd a player's step costs next to nothing.
  *
- * <p>The map holds what is known, its default value for all other chunks, and changes only through {@link Write}. It
+ * <p>The map holds what is known, its default value for all other chunks, and changes only through {@link #write}. It
  * may be read at any time; the rest holds this object's monitor.
  */
 public final class PlayerDistances {
-    /** Sets a chunk's distance; the map's default value forgets it. */
-    @FunctionalInterface
-    public interface Write {
-        void set(long chunk, int distance);
-    }
-
     private final Long2ByteMap distances;
-    private final Write write;
+
+    /** Sets a chunk's distance; the map's default value forgets it. */
+    private final LongIntBiConsumer write;
 
     /** The largest range. */
     private final int farthest;
@@ -44,7 +41,7 @@ public final class PlayerDistances {
     private volatile boolean hasChanges;
 
     /** The range is {@code farthest} at first. */
-    public PlayerDistances(Long2ByteMap distances, int farthest, Write write) {
+    public PlayerDistances(Long2ByteMap distances, int farthest, LongIntBiConsumer write) {
         this.distances = distances;
         this.write = write;
         this.farthest = farthest;
@@ -97,7 +94,7 @@ public final class PlayerDistances {
 
         this.range = next;
         for (long chunk : this.distances.keySet().toLongArray()) {
-            this.write.set(chunk, this.far);
+            this.write.accept(chunk, this.far);
         }
         LongIterator players = this.occupied.iterator();
         while (players.hasNext()) {
@@ -111,7 +108,7 @@ public final class PlayerDistances {
             for (int i = 0; i < ringSize(ring); i++) {
                 long at = onRing(chunk, ring, i);
                 if (this.distances.get(at) > ring) {
-                    this.write.set(at, ring);
+                    this.write.accept(at, ring);
                     nearer = true;
                 }
             }
@@ -142,7 +139,7 @@ public final class PlayerDistances {
                 nearest = true;
                 int next = this.distanceToNear(at);
                 if (next != ring) {
-                    this.write.set(at, next);
+                    this.write.accept(at, next);
                 }
             }
             if (!nearest) {

@@ -3,6 +3,7 @@ package com.synsenetwork.vanadium.collections;
 import it.unimi.dsi.fastutil.longs.AbstractLong2ByteMap;
 import it.unimi.dsi.fastutil.longs.AbstractLongSet;
 import it.unimi.dsi.fastutil.longs.Long2ByteMap;
+import it.unimi.dsi.fastutil.longs.LongByteBiConsumer;
 import it.unimi.dsi.fastutil.longs.LongIterator;
 import it.unimi.dsi.fastutil.longs.LongSet;
 import it.unimi.dsi.fastutil.objects.AbstractObjectSet;
@@ -23,11 +24,6 @@ import java.util.concurrent.atomic.AtomicLong;
  * written maps (simulation levels): every write increments one shared counter.
  */
 public final class ConcurrentLongByteMap extends AbstractLong2ByteMap {
-    /** For {@link #forEachEntry}. */
-    public interface EntryConsumer {
-        void accept(long key, byte value);
-    }
-
     /** The keys without boxing. Removals are changes of the map. */
     private final class KeySet extends AbstractLongSet {
         @Override
@@ -145,10 +141,6 @@ public final class ConcurrentLongByteMap extends AbstractLong2ByteMap {
         return new ConcurrentLongByteMap(new AtomicLong());
     }
 
-    public boolean isVersioned() {
-        return this.writes != null;
-    }
-
     /** Advances after every write that may have changed an entry; requires a {@link #versioned} map. */
     public long version() {
         if (this.writes == null) {
@@ -215,13 +207,14 @@ public final class ConcurrentLongByteMap extends AbstractLong2ByteMap {
         this.changed();
     }
 
-    public void forEachEntry(EntryConsumer consumer) {
+    @Override
+    public void forEach(LongByteBiConsumer consumer) {
         NonBlockingHashMapLong<Byte>.IteratorLong keys = this.backing.new IteratorLong();
         while (keys.hasNext()) {
             long key = keys.nextLong();
             Byte value = this.backing.get(key);
             if (value != null) {
-                consumer.accept(key, value);
+                consumer.accept(key, value.byteValue());
             }
         }
     }

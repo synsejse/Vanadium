@@ -189,7 +189,7 @@ JCTools `NonBlockingHashMapLong` owns primitive-key storage and resizing for loa
 
 Fastutil field types require small adapters. Where the field is typed by a fastutil interface the adapter extends fastutil's `Abstract*` base:
 
-- `ConcurrentLongByteMap` adapts JCTools to `Long2ByteMap`, preserving default-return values and fastutil views. Its direct visitor uses primitive-key iteration.
+- `ConcurrentLongByteMap` adapts JCTools to `Long2ByteMap`, preserving default-return values and fastutil views. Its `forEach` goes over the primitive keys.
 - `ConcurrentLongObjectMap`, `ConcurrentIntObjectMap` and `ConcurrentLongLongMap` adapt JCTools `NonBlockingHashMapLong` (constructed with `opt_for_space = true` and `3×` expected-entry sizing in `BackingMaps` to avoid premature resize storms): point reads and writes are lock-free and never box keys, while the compute and merge family serializes per-stripe on misses and updates so mapping functions stay atomic. Packed long keys go through Murmur3's bijective finalizer (`PackedPositionKeys`) so packed chunk and section coordinates do not cluster on the low hash bits; views decode original keys.
 - `SectionColumns` holds a `SectionStorage`'s sections (points of interest) by chunk column, and answers Lithium's question which sections of a column hold any. A column is one immutable object that a write replaces, and those without points, nearly all, share one: loading such a column is a single write. With vanilla's write per section, and one more in Lithium's index, the terrain around 20 players who had just arrived took the server thread 1.4 s. A column that is being loaded or unloaded section by section does not count as loaded.
 

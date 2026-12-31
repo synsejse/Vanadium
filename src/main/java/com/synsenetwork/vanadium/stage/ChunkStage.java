@@ -13,15 +13,13 @@ import com.synsenetwork.vanadium.tick.RegionGrid;
 import com.synsenetwork.vanadium.tick.Stage;
 import com.synsenetwork.vanadium.tick.TickScheduler;
 import com.synsenetwork.vanadium.tick.Turns;
-import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
-import it.unimi.dsi.fastutil.longs.LongConsumer;
 import it.unimi.dsi.fastutil.longs.LongIterator;
 import it.unimi.dsi.fastutil.longs.LongSet;
 import net.minecraft.server.level.ChunkLevel;
 import net.minecraft.server.level.ChunkMap;
-import net.minecraft.server.level.DistanceManager;
 import net.minecraft.server.level.ServerChunkCache;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.SimulationChunkTracker;
 import net.minecraft.world.entity.MobCategory;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.LocalMobCapCalculator;
@@ -32,7 +30,6 @@ import net.minecraft.world.level.gamerules.GameRules;
 import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
 import java.util.function.Consumer;
@@ -68,11 +65,6 @@ public final class ChunkStage {
     /** Chunks that spawn, and that tick, however little time there is. */
     private static final int LEAST_SPAWNING_CHUNKS = 200;
     private static final int LEAST_TICKING_CHUNKS = 500;
-
-    private static final int INITIAL_CAPACITY = 256;
-
-    /** The {@link #version} of positions that come from a map without versions. */
-    private static final long UNVERSIONED = Long.MIN_VALUE;
 
     /**
      * One chunk's spawning-pass task: optionally runs inhabited-time/thunder and spawn-eligibility checks
@@ -138,11 +130,8 @@ public final class ChunkStage {
      * vanilla, which shuffles only the separate spawning pass.
      */
     private final class ChunkTask implements Runnable {
-        private final long pos;
-
-        private ChunkTask(long pos) {
-            this.pos = pos;
-        }
+        /** Packed. */
+        private long pos;
 
         @Override
         public void run() {
@@ -164,9 +153,9 @@ public final class ChunkStage {
     private final RegionGrid spawning = new RegionGrid(Stage.SPAWNING);
     private final Turns spawningTurns = new Turns(LEAST_SPAWNING_CHUNKS);
 
-    /** Reused from tick to tick; the running one uses the first {@link #spawnCount}. */
+    /** Reused; the running tick has the first {@link #usedSpawnTasks}. */
     private final List<SpawnTask> spawnTasks = new ArrayList<>();
-    private int spawnCount;
+    private int usedSpawnTasks;
 
     /** What the running tick's {@code tickSpawningChunk}s were called with. Written before the wave, read in it. */
     private NaturalSpawner.@Nullable SpawnState spawnState;
@@ -184,15 +173,12 @@ public final class ChunkStage {
     /** The random tick speed, which vanilla too reads once for all chunks. Written before the wave, read in it. */
     private int tickSpeed;
 
-    /** The entity-ticking positions and their tasks, {@link #count} of them in visit order, as of {@link #version}. */
-    private long[] positions = new long[INITIAL_CAPACITY];
-    private @Nullable ChunkTask[] tasks = new ChunkTask[INITIAL_CAPACITY];
-    private int count;
-    private long version = UNVERSIONED;
+    /** Reused; the first {@link #usedChunkTasks} are those of the entity-ticking positions as of {@link #version}. */
+    private final List<ChunkTask> chunkTasks = new ArrayList<>();
+    private int usedChunkTasks;
 
-    /** The same tasks by position, and an empty map for the next {@link #rebuild}. */
-    private Long2ObjectOpenHashMap<ChunkTask> byPosition = new Long2ObjectOpenHashMap<>();
-    private Long2ObjectOpenHashMap<ChunkTask> spare = new Long2ObjectOpenHashMap<>();
+    /** Of the simulation levels; at 0 there are none. */
+    private long version;
 
     public ChunkStage(ParallelChunkCache cache, ServerLevel level, Frame frame, TickScheduler scheduler) {
         this.cache = cache;
@@ -258,22 +244,22 @@ public final class ChunkStage {
                                       NaturalSpawner.SpawnState state) {
         this.spawnCategories = categories;
         this.spawnState = state;
-        if (this.spawnCount == this.spawnTasks.size()) {
+        if (this.usedSpawnTasks == this.spawnTasks.size()) {
             this.spawnTasks.add(new SpawnTask());
         }
-        SpawnTask task = this.spawnTasks.get(this.spawnCount++);
+        SpawnTask task = this.spawnTasks.get(this.usedSpawnTasks++);
         task.chunk = chunk;
         this.spawning.enqueue(chunk.getPos().x(), chunk.getPos().z(), task);
         return task;
     }
 
     private void clearSpawning() {
-        for (int i = 0; i < this.spawnCount; i++) {
+        for (int i = 0; i < this.usedSpawnTasks; i++) {
             SpawnTask task = this.spawnTasks.get(i);
             task.chunk = null;
             task.withThunder = false;
         }
-        this.spawnCount = 0;
+        this.usedSpawnTasks = 0;
         this.spawnCategories = List.of();
         this.spawnState = null;
     }
@@ -297,10 +283,10 @@ public final class ChunkStage {
         long began = System.nanoTime();
         this.chunkTurns.begin(this.frame.timeFor(Frame.Part.CHUNK_TICKS));
         this.refresh();
-        for (int i = 0; i < this.count; i++) {
+        for (int i = 0; i < this.usedChunkTasks; i++) {
             if (this.chunkTurns.next()) {
-                long pos = this.positions[i];
-                this.chunkTicks.enqueue(ChunkPos.getX(pos), ChunkPos.getZ(pos), this.tasks[i]);
+                ChunkTask task = this.chunkTasks.get(i);
+                this.chunkTicks.enqueue(ChunkPos.getX(task.pos), ChunkPos.getZ(task.pos), task);
             }
         }
         this.scheduler.run(this.chunkTicks);
@@ -360,58 +346,32 @@ public final class ChunkStage {
         }
     }
 
-    /** Brings the cached positions up to date with the simulation levels. */
+    /** Brings the chunk tasks up to date with the simulation levels. */
     private void refresh() {
-        DistanceManager distances = this.cache.chunkMap.getDistanceManager();
-        if (!(distances.simulationChunkTracker.chunks instanceof ConcurrentLongByteMap levels)
-                || !levels.isVersioned()) {
-            this.version = UNVERSIONED;
-            this.rebuild(distances::forEachEntityTickingChunk);
+        SimulationChunkTracker tracker = this.cache.chunkMap.getDistanceManager().simulationChunkTracker;
+        ConcurrentLongByteMap levels = (ConcurrentLongByteMap) tracker.chunks;
+        // Version first: a write during the scan leaves the cache stale, and the next tick scans again.
+        long current = levels.version();
+        if (current == this.version) {
             return;
         }
 
-        // Version first: a write during the scan leaves the cache stale, and the next tick rebuilds it.
-        long current = levels.version();
-        if (current != this.version) {
-            this.version = current;
-            this.rebuild(visit -> levels.forEachEntry((pos, level) -> {
-                if (ChunkLevel.isEntityTicking(level)) {
-                    visit.accept(pos);
-                }
-            }));
-        }
-    }
-
-    /** Caches the positions that {@code scan} visits. Those that were there before keep their tasks. */
-    private void rebuild(Consumer<LongConsumer> scan) {
-        Long2ObjectOpenHashMap<ChunkTask> previous = this.byPosition;
-        Long2ObjectOpenHashMap<ChunkTask> next = this.spare;
-        this.count = 0;
-        scan.accept(pos -> {
-            if (next.containsKey(pos)) {
+        this.version = current;
+        this.usedChunkTasks = 0;
+        levels.forEach((pos, level) -> {
+            if (!ChunkLevel.isEntityTicking(level)) {
                 return;
             }
 
-            ChunkTask task = previous.remove(pos);
-            if (task == null) {
-                task = new ChunkTask(pos);
+            if (this.usedChunkTasks == this.chunkTasks.size()) {
+                this.chunkTasks.add(new ChunkTask());
             }
-            next.put(pos, task);
-            if (this.count == this.positions.length) {
-                this.positions = Arrays.copyOf(this.positions, this.count * 2);
-                this.tasks = Arrays.copyOf(this.tasks, this.count * 2);
-            }
-            this.positions[this.count] = pos;
-            this.tasks[this.count++] = task;
+            this.chunkTasks.get(this.usedChunkTasks++).pos = pos;
         });
-        Arrays.fill(this.tasks, this.count, this.tasks.length, null);
-        previous.clear();
-        this.byPosition = next;
-        this.spare = previous;
     }
 
     /** Current entity-ticking positions, in visit order. For checks; server thread. */
     public long[] cachedPositions() {
-        return Arrays.copyOf(this.positions, this.count);
+        return this.chunkTasks.stream().limit(this.usedChunkTasks).mapToLong(task -> task.pos).toArray();
     }
 }

@@ -108,7 +108,7 @@ final class ConcurrentMapsTest {
         assertEquals(keys, visited);
 
         Set<Long> direct = new HashSet<>();
-        bytes.forEachEntry((key, value) -> {
+        bytes.forEach((key, value) -> {
             assertEquals(2, value);
             direct.add(key);
         });

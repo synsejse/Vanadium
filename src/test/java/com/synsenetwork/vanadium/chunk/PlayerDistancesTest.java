@@ -89,7 +89,7 @@ final class PlayerDistancesTest {
 
     private void check(String message) {
         Map<Long, Integer> actual = new HashMap<>();
-        this.levels.forEachEntry((chunk, distance) -> actual.put(chunk, (int) distance));
+        this.levels.forEach((chunk, distance) -> actual.put(chunk, (int) distance));
         assertEquals(this.expected(), actual, message);
     }
 
