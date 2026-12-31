@@ -13,14 +13,15 @@ import java.util.concurrent.locks.StampedLock;
  * Lithium keeps one map of chunk game-event dispatchers per world. Entities with moving vibration listeners
  * update it on workers while every game event reads it. Writes take a shared write lock; reads are
  * optimistic and retry under a read lock if a write overlapped them (a torn read may throw or miss).
- * Chunk load and unload callbacks write it between waves.
+ * Chunk load and unload callbacks write it between waves. Without one of the hooks, which a newer Lithium may bring
+ * about, the server doesn't start.
  */
 @Mixin(GameEventDispatcherStorage.class)
 public abstract class GameEventDispatcherStorageMixin {
     @Unique
     private static final StampedLock VANADIUM$LOCK = new StampedLock();
 
-    @WrapMethod(method = {"addChunk", "replace"})
+    @WrapMethod(method = {"addChunk", "replace"}, require = 2)
     private void vanadium$putChunk(long pos, Int2ObjectMap<?> dispatchers, Operation<Void> original) {
         long stamp = VANADIUM$LOCK.writeLock();
         try {
