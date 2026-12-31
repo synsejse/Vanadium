@@ -3,8 +3,11 @@ package com.synsenetwork.vanadium.integration;
 import com.synsenetwork.vanadium.concurrent.Interactions;
 import com.synsenetwork.vanadium.concurrent.OwnershipScope;
 import com.synsenetwork.vanadium.live.Reflection;
+import it.unimi.dsi.fastutil.shorts.ShortSet;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.SectionPos;
+import net.minecraft.server.level.ChunkHolder;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
@@ -37,6 +40,7 @@ import net.minecraft.world.entity.npc.villager.Villager;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
@@ -44,6 +48,7 @@ import net.minecraft.world.level.block.CropBlock;
 import net.minecraft.world.level.block.SweetBerryBushBlock;
 import net.minecraft.world.level.block.entity.BrushableBlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.chunk.LevelChunk;
 
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
@@ -52,16 +57,25 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static com.synsenetwork.vanadium.integration.Races.AREA;
 import static com.synsenetwork.vanadium.integration.Races.ORIGIN;
 import static com.synsenetwork.vanadium.integration.Races.RACERS;
 import static com.synsenetwork.vanadium.live.Checks.check;
 
-/** Entities that change one block in the same instant: what the block holds goes to one of them ({@link Races}). */
+/**
+ * Entities that change one block in the same instant: what the block holds goes to one of them. Regions that change
+ * blocks of one section: none of the changes is missed ({@link Races}).
+ */
 final class BlockRaceChecks {
     /** {@code adjustedTickDelay(30)} for a goal that doesn't tick every tick. */
     private static final int BEE_GROWS_ONCE_IN = 15;
+
+    /** Blocks that each region changes. */
+    private static final int CHANGES = 64;
+    private static final Field CHANGED_BLOCKS = Reflection.field(ChunkHolder.class, "changedBlocksPerSection");
     private static final Field GOAL_POS = Reflection.field(MoveToBlockGoal.class, "blockPos");
     private static final Field LAY_EGG_COUNTER = Reflection.field(Turtle.class, "layEggCounter");
     private static final Field BURIED = Reflection.field(BrushableBlockEntity.class, "item");
@@ -104,6 +118,7 @@ final class BlockRaceChecks {
             this.races.race("frogSpawn", this::frogSpawn);
             this.races.race("snowTrail", this::snowTrail);
             this.races.race("brushing", this::brushing);
+            this.races.race("changedBlocks", this::changedBlocks);
         });
         System.out.println("BLOCK_RACE_CHECKS_PASSED");
     }
@@ -384,6 +399,27 @@ final class BlockRaceChecks {
         this.races.together(this.races.racers(EntityTypes.PIG), pig ->
                 sand.brush(this.level.getGameTime(), this.level, pig, Direction.UP, new ItemStack(Items.BRUSH)));
         return this.races.dropped(Items.DIAMOND) == 1 && this.level.getBlockState(ORIGIN).is(Blocks.SAND);
+    }
+
+    /** Several regions change blocks of one section: players will hear of all of them, and one region was the first. */
+    private boolean changedBlocks() {
+        ChunkHolder holder = Objects.requireNonNull(
+                this.level.getChunkSource().getVisibleChunkIfPresent(ChunkPos.pack(ORIGIN)));
+        LevelChunk chunk = this.level.getChunkAt(ORIGIN);
+        holder.broadcastChanges(chunk);
+        SectionPos section = SectionPos.of(ORIGIN);
+        AtomicInteger first = new AtomicInteger();
+        this.races.inRegions(racer -> {
+            for (int i = 0; i < CHANGES; i++) {
+                if (holder.blockChanged(section.relativeToBlockPos((short) (i * RACERS + racer)))) {
+                    first.incrementAndGet();
+                }
+            }
+        });
+        ShortSet[] changed = Reflection.get(CHANGED_BLOCKS, holder);
+        int heard = changed[this.level.getSectionIndex(ORIGIN.getY())].size();
+        holder.broadcastChanges(chunk);
+        return first.get() == 1 && heard == CHANGES * RACERS;
     }
 
     /**

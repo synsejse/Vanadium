@@ -27,7 +27,6 @@ public final class ServerIntegrationChecks implements ModInitializer {
         long start = System.nanoTime();
         ServerLevel level = server.overworld();
         run("ConfigChecks.run", () -> new ConfigChecks(server).run());
-        run("checkBlocks", () -> new BlockPacketChecks(level).run());
         run("checkDirty", () -> new DirtyChunkChecks(level).run());
         run("CollectionReplacementChecks.run", () -> new CollectionReplacementChecks(level).run());
         run("ChunkLookupChecks.run", () -> new ChunkLookupChecks(level).run());
