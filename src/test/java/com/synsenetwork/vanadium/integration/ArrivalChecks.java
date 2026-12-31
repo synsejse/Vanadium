@@ -106,7 +106,7 @@ final class ArrivalChecks {
             this.level.setBlock(entrance, Blocks.NETHER_PORTAL.defaultBlockState(),
                     Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
             for (int i = 0; i < 2; i++) {
-                this.pair.add(floatingPig(this.level, entrance));
+                this.pair.add(Fixtures.floating(this.level, EntityTypes.PIG, Vec3.atBottomCenterOf(entrance)));
             }
         });
 
@@ -130,14 +130,6 @@ final class ArrivalChecks {
     private long countPortalBlocks(BlockPos exit) {
         return this.nether.getPoiManager().getInSquare(type -> type.is(PoiTypes.NETHER_PORTAL), exit,
                 PORTAL_SEARCH_RADIUS, PoiManager.Occupancy.ANY).count();
-    }
-
-    private static Pig floatingPig(ServerLevel level, BlockPos pos) {
-        Pig pig = Fixtures.create(level, EntityTypes.PIG);
-        pig.setNoGravity(true);
-        pig.setPos(Vec3.atBottomCenterOf(pos));
-        check(level.addFreshEntity(pig), "the pig was not added");
-        return pig;
     }
 
     private void scheduleEndPortal(TickedChecks checks) {
@@ -302,7 +294,7 @@ final class ArrivalChecks {
     private void scheduleGateway(TickedChecks checks) {
         checks.then("arrivals: a pig enters a new gateway", () -> {
             this.end.setBlockAndUpdate(GATEWAY, Blocks.END_GATEWAY.defaultBlockState());
-            this.pig = floatingPig(this.end, GATEWAY);
+            this.pig = Fixtures.floating(this.end, EntityTypes.PIG, Vec3.atBottomCenterOf(GATEWAY));
         });
 
         checks.awaitAsync("arrivals: the pig comes out far away", 600, () -> {

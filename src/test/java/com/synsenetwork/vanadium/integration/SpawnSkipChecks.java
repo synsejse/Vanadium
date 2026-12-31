@@ -15,6 +15,7 @@ import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.LocalMobCapCalculator;
 import net.minecraft.world.level.NaturalSpawner;
 import net.minecraft.world.level.gamerules.GameRules;
+import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
 
 import java.lang.reflect.Field;
@@ -88,11 +89,7 @@ final class SpawnSkipChecks {
 
         checks.then("spawn skip cleanup", () -> {
             this.setSpawnMobs(this.previousRule);
-            for (Entity entity : this.entities) {
-                if (!entity.isRemoved()) {
-                    entity.discard();
-                }
-            }
+            this.entities.forEach(Entity::discard);
             for (ChunkPos chunk : this.area) {
                 this.level.setChunkForced(chunk.x(), chunk.z(), false);
             }
@@ -114,26 +111,20 @@ final class SpawnSkipChecks {
             ChunkPos chunk = this.area.get(i % this.area.size());
             check(this.level.getChunk(chunk.x(), chunk.z()).getPos().equals(chunk), "fixture chunk " + chunk);
             EntityType<?> type = types.get(i % types.size());
-            Entity entity = Fixtures.create(this.level, type);
-            entity.setPos(chunk.getMinBlockX() + random.nextDouble(16), 120 + random.nextDouble(60),
-                    chunk.getMinBlockZ() + random.nextDouble(16));
-            entity.setNoGravity(true);
-            if (entity instanceof Mob mob) {
-                mob.setNoAi(true);
-                if (i % 13 == 0) {
-                    mob.setPersistenceRequired();
-                }
+            Entity entity = Fixtures.floating(this.level, type, new Vec3(chunk.getMinBlockX() + random.nextDouble(16),
+                    120 + random.nextDouble(60), chunk.getMinBlockZ() + random.nextDouble(16)));
+            if (i % 13 == 0 && entity instanceof Mob mob) {
+                mob.setPersistenceRequired();
             }
-            check(this.level.addFreshEntity(entity), "fixture " + type + " was not added");
             this.entities.add(entity);
         }
     }
 
     private boolean isFixtureSimulated() {
-        Predicate<Entity> filter = SpawnCountChecks.c2meFilter(SpawnPreparation.capture(0, this.level, this.chunks,
-                new LocalMobCapCalculator(this.source.chunkMap)));
+        Predicate<Entity> isSimulated = SpawnCountChecks.simulated(SpawnPreparation.capture(0, this.level, this.chunks,
+                new LocalMobCapCalculator(this.source.chunkMap))).predicate();
         return this.entities.stream().allMatch(entity ->
-                this.level.getEntity(entity.getId()) == entity && (filter == null || filter.test(entity)));
+                this.level.getEntity(entity.getId()) == entity && isSimulated.test(entity));
     }
 
     private void checkCounted() {

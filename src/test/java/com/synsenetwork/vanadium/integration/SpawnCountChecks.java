@@ -1,6 +1,9 @@
 package com.synsenetwork.vanadium.integration;
 
 import com.mojang.datafixers.util.Pair;
+import com.synsenetwork.vanadium.Vanadium;
+import com.synsenetwork.vanadium.compat.C2MEFilter;
+import com.synsenetwork.vanadium.config.VanadiumConfig;
 import com.synsenetwork.vanadium.diagnostics.WaveDiagnostics;
 import com.synsenetwork.vanadium.entity.ColumnScan;
 import com.synsenetwork.vanadium.entity.PlayerPositions;
@@ -9,6 +12,7 @@ import com.synsenetwork.vanadium.live.LiveServer;
 import com.synsenetwork.vanadium.live.Reflection;
 import com.synsenetwork.vanadium.spawning.LocalMobCapAccess;
 import com.synsenetwork.vanadium.spawning.PlayerMobCaps;
+import com.synsenetwork.vanadium.spawning.SpawnCounts;
 import com.synsenetwork.vanadium.spawning.SpawnPreparation;
 import com.synsenetwork.vanadium.tick.TickScheduler;
 import com.synsenetwork.vanadium.tick.WorkerPool;
@@ -32,7 +36,7 @@ import net.minecraft.world.level.NaturalSpawner;
 import net.minecraft.world.level.PotentialCalculator;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.biome.Biomes;
-import org.jspecify.annotations.Nullable;
+import net.minecraft.world.phys.Vec3;
 
 import java.lang.reflect.Field;
 import java.util.ArrayList;
@@ -69,9 +73,6 @@ final class SpawnCountChecks {
 
     /** So many blocks from the center, a player is near the chunks of the center's row and of all beyond it. */
     private static final int HALF_AWAY = 120;
-
-    /** C2ME's filter around the entities that count: only those in chunks that it simulates do. */
-    private static final String C2ME_FILTER = "com.ishland.c2me.base.common.util.FilteringIterable";
 
     private static final Field CHARGE_POS = Reflection.field(PotentialCalculator.PointCharge.class, "pos");
     private static final Field CHARGE = Reflection.field(PotentialCalculator.PointCharge.class, "charge");
@@ -135,11 +136,7 @@ final class SpawnCountChecks {
             this.compare();
         } finally {
             ((PlayerPositionsAccess) this.level).vanadium$setPlayerPositions(null);
-            for (Entity entity : this.entities) {
-                if (!entity.isRemoved()) {
-                    entity.discard();
-                }
-            }
+            this.entities.forEach(Entity::discard);
             for (ChunkPos chunk : forced) {
                 this.level.setChunkForced(chunk.x(), chunk.z(), false);
             }
@@ -160,17 +157,11 @@ final class SpawnCountChecks {
             // Several entities share a section; one dense section in the center holds a job's worth.
             ChunkPos chunk = i % 5 == 0 ? this.center : chunks.get(random.nextInt(chunks.size()));
             EntityType<?> type = types.get(i % types.size());
-            Entity entity = Fixtures.create(this.level, type);
-            entity.setPos(chunk.getMinBlockX() + random.nextDouble(16), this.blockY + random.nextDouble(-20, 20),
-                    chunk.getMinBlockZ() + random.nextDouble(16));
-            entity.setNoGravity(true);
-            if (entity instanceof Mob mob) {
-                mob.setNoAi(true);
-                if (i % 11 == 0) {
-                    mob.setPersistenceRequired();
-                }
+            Entity entity = Fixtures.floating(this.level, type, new Vec3(chunk.getMinBlockX() + random.nextDouble(16),
+                    this.blockY + random.nextDouble(-20, 20), chunk.getMinBlockZ() + random.nextDouble(16)));
+            if (i % 11 == 0 && entity instanceof Mob mob) {
+                mob.setPersistenceRequired();
             }
-            check(this.level.addFreshEntity(entity), "fixture " + type + " was not added");
             this.entities.add(entity);
         }
     }
@@ -183,20 +174,15 @@ final class SpawnCountChecks {
         NaturalSpawner.SpawnState reference =
                 NaturalSpawner.createState(CHUNK_COUNT, this.level, chunks, this.caps());
 
-        // The captured input is Lithium's sliceable section iteration, possibly inside C2ME's filter. The reference
-        // count went through it, so each column's entity count (the next split's weights) is known.
-        Iterable<Entity> captured = SpawnPreparation.capture(CHUNK_COUNT, this.level, chunks, this.caps());
-        Object scan = isC2meFilter(captured)
-                ? Reflection.get(Reflection.field(captured.getClass(), "delegate"), captured)
-                : captured;
-        check(scan instanceof ColumnScan<?>, () -> "spawn count input " + captured.getClass().getName()
-                + " is not the sliceable section iteration");
-        ColumnScan<?> columns = (ColumnScan<?>) scan;
-        long scanned = columns.weight();
+        // The captured input is Lithium's sliceable section iteration inside C2ME's filter. The reference count went
+        // through it, so each column's entity count (the next split's weights) is known.
+        C2MEFilter captured = simulated(SpawnPreparation.capture(CHUNK_COUNT, this.level, chunks, this.caps()));
+        check(captured.entities() instanceof ColumnScan<?>, () -> "spawn count input "
+                + captured.entities().getClass().getName() + " is not the sliceable section iteration");
+        long scanned = ((ColumnScan<?>) captured.entities()).weight();
         check(scanned >= this.entities.size() && scanned >= 1024,
                 "only " + scanned + " entities in accessible sections");
-        Predicate<Entity> filter = c2meFilter(captured);
-        this.checkReference(reference, filter);
+        this.checkReference(reference, captured.predicate());
 
         for (int workers : new int[]{1, 3, 8}) {
             try (WorkerPool pool = new WorkerPool(workers)) {
@@ -212,6 +198,22 @@ final class SpawnCountChecks {
                 this.level, chunks, this.caps());
         same(reference, live, "entry point");
         sameNearPlayers(reference, live, "entry point");
+        this.compareSerial(reference, chunks);
+    }
+
+    /**
+     * The stage's own way with the option off, on a count state of its own: the level's notes which counts it skips.
+     */
+    private void compareSerial(NaturalSpawner.SpawnState reference, NaturalSpawner.ChunkGetter chunks) {
+        VanadiumConfig config = Vanadium.config();
+        boolean previous = config.parallelSpawning;
+        config.parallelSpawning = false;
+        try {
+            same(reference, new SpawnCounts(this.level, LiveServer.vanadium().scheduler())
+                    .prepare(CHUNK_COUNT, chunks, this.caps()), "parallelSpawning off");
+        } finally {
+            config.parallelSpawning = previous;
+        }
     }
 
     private LocalMobCapCalculator caps() {
@@ -256,13 +258,10 @@ final class SpawnCountChecks {
     }
 
     /** The fixture reaches every part of the serial count that the parallel ones are compared with. */
-    private void checkReference(NaturalSpawner.SpawnState reference, @Nullable Predicate<Entity> filter) {
-        List<Entity> simulated = this.entities;
-        if (filter != null) {
-            simulated = this.entities.stream().filter(filter).toList();
-            check(!simulated.isEmpty() && simulated.size() < this.entities.size(),
-                    "fixture entities do not span simulated (" + simulated.size() + ") and unsimulated chunks");
-        }
+    private void checkReference(NaturalSpawner.SpawnState reference, Predicate<Entity> isSimulated) {
+        List<Entity> simulated = this.entities.stream().filter(isSimulated).toList();
+        check(!simulated.isEmpty() && simulated.size() < this.entities.size(),
+                "fixture entities do not span simulated (" + simulated.size() + ") and unsimulated chunks");
         long countable = simulated.stream().filter(SpawnCountChecks::isCounted).count();
         check(reference.mobCategoryCounts.values().intStream().sum() >= countable,
                 "serial reference missed fixture entities: " + reference.mobCategoryCounts);
@@ -300,15 +299,9 @@ final class SpawnCountChecks {
         };
     }
 
-    /** Which entities C2ME lets count, or null if it filters none. */
-    static @Nullable Predicate<Entity> c2meFilter(Iterable<Entity> source) {
-        return isC2meFilter(source)
-                ? Reflection.get(Reflection.field(source.getClass(), "predicate"), source)
-                : null;
-    }
-
-    private static boolean isC2meFilter(Iterable<Entity> source) {
-        return source.getClass().getName().equals(C2ME_FILTER);
+    /** C2ME's filter around the entities that count: only those in chunks that it simulates do. */
+    static C2MEFilter simulated(Iterable<Entity> captured) {
+        return Objects.requireNonNull(C2MEFilter.of(captured), () -> captured.getClass() + " is not C2ME's filter");
     }
 
     private static void sameNearPlayers(NaturalSpawner.SpawnState expected, NaturalSpawner.SpawnState actual,

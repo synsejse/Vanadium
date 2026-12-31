@@ -198,12 +198,7 @@ final class JourneyChecks {
     }
 
     private Pig floatingPig(BlockPos pos) {
-        Pig pig = new Pig(EntityTypes.PIG, this.level);
-        pig.setNoAi(true);
-        pig.setNoGravity(true);
-        pig.setPos(Vec3.atBottomCenterOf(pos));
-        check(this.level.addFreshEntity(pig), "the pig was not added");
-        return pig;
+        return Fixtures.floating(this.level, EntityTypes.PIG, Vec3.atBottomCenterOf(pos));
     }
 
     private List<Pig> pigs() {

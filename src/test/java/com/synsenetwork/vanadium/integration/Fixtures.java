@@ -19,10 +19,12 @@ import net.minecraft.server.network.ServerGamePacketListenerImpl;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.Mob;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.entity.EntitySectionStorage;
 import net.minecraft.world.level.entity.PersistentEntitySectionManager;
+import net.minecraft.world.phys.Vec3;
 
 import java.lang.reflect.Field;
 import java.util.Objects;
@@ -81,6 +83,18 @@ final class Fixtures {
     /** An entity that is not in the level yet. */
     static <T extends Entity> T create(ServerLevel level, EntityType<T> type) {
         return Objects.requireNonNull(type.create(level, EntitySpawnReason.COMMAND), () -> "no " + type);
+    }
+
+    /** An entity in the level that stays where it is, without gravity and AI. */
+    static <T extends Entity> T floating(ServerLevel level, EntityType<T> type, Vec3 at) {
+        T entity = create(level, type);
+        entity.setPos(at);
+        entity.setNoGravity(true);
+        if (entity instanceof Mob mob) {
+            mob.setNoAi(true);
+        }
+        check(level.addFreshEntity(entity), () -> type + " was not added");
+        return entity;
     }
 
     /** A player without a connection, whom the level does not know. */

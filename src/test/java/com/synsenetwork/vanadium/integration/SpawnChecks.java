@@ -1,11 +1,8 @@
 package com.synsenetwork.vanadium.integration;
 
-import com.synsenetwork.vanadium.Vanadium;
-import com.synsenetwork.vanadium.config.VanadiumConfig;
 import com.synsenetwork.vanadium.entity.PlayerPositions;
 import com.synsenetwork.vanadium.entity.PlayerPositionsAccess;
 import com.synsenetwork.vanadium.live.LiveServer;
-import com.synsenetwork.vanadium.spawning.SpawnCounts;
 import com.synsenetwork.vanadium.spawning.SpawnPreparation;
 import com.synsenetwork.vanadium.tick.TickScheduler;
 import net.minecraft.core.BlockPos;
@@ -70,12 +67,6 @@ final class SpawnChecks {
         for (int size : new int[]{0, 256, 1023, 1024, 1025, MOBS}) {
             this.checkCount(mobs.subList(0, size));
         }
-
-        NaturalSpawner.SpawnState world =
-                NaturalSpawner.createState(CHUNK_COUNT, this.level, this.chunks, this.caps());
-        this.checkWorldCount(world);
-        NaturalSpawner.SpawnState parallel = this.checkParallelCount(mobs);
-        this.checkFallback(world);
         this.checkMerge();
     }
 
@@ -101,49 +92,15 @@ final class SpawnChecks {
         NaturalSpawner.SpawnState expected =
                 SpawnPreparation.createState(CHUNK_COUNT, this.level, mobs, this.chunks, this.caps());
         NaturalSpawner.SpawnState counted = this.count(mobs);
-        check(expected.mobCategoryCounts.equals(counted.mobCategoryCounts), "sized count differs at " + size);
+        SpawnCountChecks.same(expected, counted, "sized, " + size);
         long countable = mobs.stream().filter(mob -> !((Mob) mob).isPersistenceRequired()).count();
         check(counted.mobCategoryCounts.values().intStream().sum() == countable, "slice was not used at " + size);
 
-        NaturalSpawner.SpawnState unsized = this.count(new SinglePass(mobs));
-        check(expected.mobCategoryCounts.equals(unsized.mobCategoryCounts), "unsized count differs at " + size);
+        SpawnCountChecks.same(expected, this.count(new SinglePass(mobs)), "unsized, " + size);
     }
 
     private NaturalSpawner.SpawnState count(Iterable<Entity> mobs) {
         return SpawnPreparation.count(this.scheduler, CHUNK_COUNT, this.level, mobs, this.chunks, this.caps());
-    }
-
-    private void checkWorldCount(NaturalSpawner.SpawnState reference) {
-        NaturalSpawner.SpawnState counted =
-                SpawnPreparation.count(this.scheduler, CHUNK_COUNT, this.level, this.chunks, this.caps());
-        check(reference.mobCategoryCounts.equals(counted.mobCategoryCounts), "world/C2ME filter changed counts");
-    }
-
-    private NaturalSpawner.SpawnState checkParallelCount(List<Entity> mobs) {
-        NaturalSpawner.SpawnState reference =
-                SpawnPreparation.createState(CHUNK_COUNT, this.level, mobs, this.chunks, this.caps());
-        NaturalSpawner.SpawnState parallel = this.count(mobs);
-        check(reference.mobCategoryCounts.equals(parallel.mobCategoryCounts), "parallel spawn counts differ");
-        check(reference.getSpawnableChunkCount() == parallel.getSpawnableChunkCount(),
-                "spawnable chunk count changed");
-        BlockPos pos = new BlockPos(0, 100, 0);
-        check(reference.spawnPotential.getPotentialEnergyChange(pos, 1)
-                == parallel.spawnPotential.getPotentialEnergyChange(pos, 1), "spawn density changed");
-        return parallel;
-    }
-
-    /** The stage's fallback, on a count state of its own: the level's keeps its skipped-count bookkeeping. */
-    private void checkFallback(NaturalSpawner.SpawnState reference) {
-        VanadiumConfig config = Vanadium.config();
-        boolean previous = config.parallelSpawning;
-        try {
-            config.parallelSpawning = false;
-            NaturalSpawner.SpawnState serial =
-                    new SpawnCounts(this.level, this.scheduler).prepare(CHUNK_COUNT, this.chunks, this.caps());
-            check(reference.mobCategoryCounts.equals(serial.mobCategoryCounts), "spawn fallback changed counts");
-        } finally {
-            config.parallelSpawning = previous;
-        }
     }
 
     private void checkMerge() {

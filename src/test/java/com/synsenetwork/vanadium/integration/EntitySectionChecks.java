@@ -20,6 +20,7 @@ import net.minecraft.world.level.entity.EntitySection;
 import net.minecraft.world.level.entity.EntitySectionStorage;
 import net.minecraft.world.level.entity.EntityTypeTest;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 
 import java.lang.reflect.Field;
 import java.util.ArrayList;
@@ -27,7 +28,6 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
 import static com.synsenetwork.vanadium.live.Checks.check;
@@ -80,11 +80,7 @@ final class EntitySectionChecks {
             this.checkQueries();
             this.checkSpawnCounts();
         } finally {
-            for (Zombie zombie : this.zombies) {
-                if (!zombie.isRemoved()) {
-                    zombie.discard();
-                }
-            }
+            this.zombies.forEach(Entity::discard);
             for (ChunkPos chunk : CHUNKS) {
                 this.level.setChunkForced(chunk.x(), chunk.z(), false);
             }
@@ -96,12 +92,7 @@ final class EntitySectionChecks {
         for (double x : new double[]{-7.5, -0.5, 0.5, 9.5}) {
             for (double z : new double[]{-9.5, -0.5, 0.5, 6.5}) {
                 for (double y : new double[]{110, 114}) {
-                    Zombie zombie = Fixtures.create(this.level, EntityTypes.ZOMBIE);
-                    zombie.setPos(x, y, z);
-                    zombie.setNoGravity(true);
-                    zombie.setNoAi(true);
-                    check(this.level.addFreshEntity(zombie), "zombie was not added");
-                    this.zombies.add(zombie);
+                    this.zombies.add(Fixtures.floating(this.level, EntityTypes.ZOMBIE, new Vec3(x, y, z)));
                 }
             }
         }
@@ -118,9 +109,8 @@ final class EntitySectionChecks {
     }
 
     private boolean isSimulated() {
-        Predicate<Entity> filter = SpawnCountChecks.c2meFilter(
-                SpawnPreparation.capture(0, this.level, this.spawnChunks, this.caps()));
-        return filter == null || this.zombies.stream().allMatch(filter);
+        return this.zombies.stream().allMatch(SpawnCountChecks.simulated(
+                SpawnPreparation.capture(0, this.level, this.spawnChunks, this.caps())).predicate());
     }
 
     private LocalMobCapCalculator caps() {

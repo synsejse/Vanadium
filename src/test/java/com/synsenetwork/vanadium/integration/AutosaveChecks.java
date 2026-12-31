@@ -76,12 +76,8 @@ final class AutosaveChecks {
         checks.then("autosave: a player and a pig", () -> {
             Vec3 position = Vec3.atBottomCenterOf(this.level.getRespawnData().pos().atY(200));
             this.client = TestPlayer.joinRecording(this.level, "Saved", position, Player::new);
-            this.pig = new Pig(EntityTypes.PIG, this.level);
+            this.pig = Fixtures.floating(this.level, EntityTypes.PIG, position);
             this.pig.setPersistenceRequired();
-            this.pig.setNoAi(true);
-            this.pig.setNoGravity(true);
-            this.pig.setPos(position);
-            check(this.level.addFreshEntity(this.pig), "the pig was not added");
         });
 
         checks.then("autosave: saving is turned off halfway", () -> {
