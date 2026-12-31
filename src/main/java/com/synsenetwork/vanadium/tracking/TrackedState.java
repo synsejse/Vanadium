@@ -1,6 +1,7 @@
 package com.synsenetwork.vanadium.tracking;
 
 import com.synsenetwork.vanadium.network.FrameEncoder;
+import com.synsenetwork.vanadium.network.FrameFormat;
 import com.synsenetwork.vanadium.stage.LevelCrash;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.ByteBufUtil;
@@ -174,7 +175,7 @@ public final class TrackedState {
     }
 
     /** What makes this entity appear, the same for everyone it appears to in this tick. For the players' jobs. */
-    Spawn spawn(ServerPlayer player, PlayFrames format) {
+    Spawn spawn(ServerPlayer player, FrameFormat format) {
         Spawn current = this.spawn;
         if (current != null && current.tick == this.level.getServer().getTickCount()) {
             return current;
@@ -182,7 +183,7 @@ public final class TrackedState {
         return this.makeSpawn(player, format);
     }
 
-    private synchronized Spawn makeSpawn(ServerPlayer player, PlayFrames format) {
+    private synchronized Spawn makeSpawn(ServerPlayer player, FrameFormat format) {
         int tick = this.level.getServer().getTickCount();
         Spawn current = this.spawn;
         // Another player's job was faster.
@@ -197,9 +198,10 @@ public final class TrackedState {
         }
 
         ByteBuf out = Unpooled.buffer(MIN_SPAWN_BYTES);
-        int encoded = FrameEncoder.get().forEverybody(() -> {
+        FrameEncoder encoder = FrameEncoder.get();
+        int encoded = encoder.forEverybody(() -> {
             int count = 0;
-            while (count < packets.size() && format.encode(packets.get(count), out)) {
+            while (count < packets.size() && encoder.encode(packets.get(count), format, out)) {
                 count++;
             }
             return count;

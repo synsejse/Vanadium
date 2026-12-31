@@ -1,6 +1,8 @@
 package com.synsenetwork.vanadium.tracking;
 
 import com.synsenetwork.vanadium.network.ConnectionAccess;
+import com.synsenetwork.vanadium.network.FrameEncoder;
+import com.synsenetwork.vanadium.network.FrameFormat;
 import com.synsenetwork.vanadium.network.Outbox;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.ByteBufAllocator;
@@ -130,7 +132,7 @@ public final class EntityTracker {
             for (TrackedState tracked : this.departed) {
                 ids.add(tracked.entity().getId());
             }
-            EntityTracker.this.frames.append(new ClientboundRemoveEntitiesPacket(ids), out);
+            FrameEncoder.get().append(new ClientboundRemoveEntitiesPacket(ids), EntityTracker.this.format, out);
         }
 
         /** What changed about the entities that the client has, and the spawns of those that it should see as well. */
@@ -151,7 +153,7 @@ public final class EntityTracker {
                         continue;
                     }
 
-                    out.writeBytes(tracked.spawn(this.player, EntityTracker.this.frames).frames());
+                    out.writeBytes(tracked.spawn(this.player, EntityTracker.this.format).frames());
                     this.arrived.add(tracked);
                     this.known[i] |= 1L << index;
                 }
@@ -193,7 +195,7 @@ public final class EntityTracker {
                 return;
             }
 
-            outbox.sendFrames(out, EntityTracker.this.frames.threshold());
+            outbox.sendFrames(out, EntityTracker.this.format.threshold());
             outbox.flush();
         }
 
@@ -218,7 +220,7 @@ public final class EntityTracker {
     }
 
     private final ServerLevel level;
-    private final PlayFrames frames;
+    private final FrameFormat format;
     private final Queue<TrackedState> added = new ConcurrentLinkedQueue<>();
     private final Queue<TrackedState> removed = new ConcurrentLinkedQueue<>();
     private final List<EntitySlice> slices = new ArrayList<>();
@@ -236,7 +238,7 @@ public final class EntityTracker {
 
     public EntityTracker(ServerLevel level) {
         this.level = level;
-        this.frames = PlayFrames.of(level.getServer());
+        this.format = FrameFormat.ofPlayers(level.getServer());
     }
 
     /** Not a field: the level makes it later than its chunk map, which makes this tracker. */
@@ -280,7 +282,7 @@ public final class EntityTracker {
         this.takeAdded();
         this.retireRemoved();
         LocatorBar locatorBar = this.locatorBar();
-        locatorBar.prepare(this.level, this.frames);
+        locatorBar.prepare(this.level, this.format);
         if (this.views.isEmpty()) {
             return;
         }
@@ -313,7 +315,7 @@ public final class EntityTracker {
             index++;
         }
         if (index == this.slices.size()) {
-            this.slices.add(new EntitySlice(this.level, this.frames));
+            this.slices.add(new EntitySlice(this.level, this.format));
         }
         tracked.setSlot((index << SLICE_SHIFT) | this.slices.get(index).assign(tracked));
     }

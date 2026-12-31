@@ -1,6 +1,7 @@
 package com.synsenetwork.vanadium.tracking;
 
 import com.synsenetwork.vanadium.network.FrameEncoder;
+import com.synsenetwork.vanadium.network.FrameFormat;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
 import net.minecraft.core.BlockPos;
@@ -28,7 +29,7 @@ public final class EntitySlice implements Runnable {
     private static final int MIN_BYTES = 1 << 12;
 
     private final ServerLevel level;
-    private final PlayFrames format;
+    private final FrameFormat format;
     private final DistanceManager tickets;
     private final @Nullable TrackedState[] entities = new TrackedState[SIZE];
 
@@ -56,7 +57,7 @@ public final class EntitySlice implements Runnable {
     private final int[] ends = new int[SIZE];
     private long filled;
 
-    EntitySlice(ServerLevel level, PlayFrames format) {
+    EntitySlice(ServerLevel level, FrameFormat format) {
         this.level = level;
         this.format = format;
         this.tickets = level.getChunkSource().chunkMap.getDistanceManager();
@@ -169,7 +170,7 @@ public final class EntitySlice implements Runnable {
 
     /** Takes a change of the entity that is being collected; false when it cannot be sent as a frame. */
     boolean append(Packet<?> packet) {
-        return this.format.encode(packet, this.frames);
+        return FrameEncoder.get().encode(packet, this.format, this.frames);
     }
 
     /** The chunk slot {@code index}'s entity was in when its changes were collected. */
