@@ -57,7 +57,8 @@ kotlin {
 
 tasks.withType<JavaCompile>().configureEach {
     options.release = 25
-    options.compilerArgs.addAll(listOf("-Xlint:all", "-Werror"))
+    // Fastutil's collections could be serialized; nothing here ever is.
+    options.compilerArgs.addAll(listOf("-Xlint:all,-serial", "-Werror"))
 }
 
 tasks.processResources {

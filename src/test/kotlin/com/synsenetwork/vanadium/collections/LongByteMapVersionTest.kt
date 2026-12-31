@@ -8,13 +8,13 @@ import kotlin.test.assertNotEquals
 class LongByteMapVersionTest {
     @Test
     fun versionAdvancesOnlyWhenAnEntryMayChange() {
-        val map = ConcurrentLongByteMap(versioned = true)
+        val map = ConcurrentLongByteMap.versioned()
         map.defaultReturnValue(33)
-        var version = map.version
+        var version = map.version()
         fun changed(expected: Boolean, action: () -> Unit) {
             action()
-            if (expected) assertNotEquals(version, map.version) else assertEquals(version, map.version)
-            version = map.version
+            if (expected) assertNotEquals(version, map.version()) else assertEquals(version, map.version())
+            version = map.version()
         }
         changed(true) { map.put(1L, 31) }
         changed(false) { map.put(1L, 31) }
@@ -44,6 +44,6 @@ class LongByteMapVersionTest {
         assertEquals(0, map.size)
         changed(true) { map.clear() }
         assertEquals(33.toByte(), map.get(1L))
-        assertFailsWith<IllegalStateException> { ConcurrentLongByteMap().version }
+        assertFailsWith<IllegalStateException> { ConcurrentLongByteMap().version() }
     }
 }

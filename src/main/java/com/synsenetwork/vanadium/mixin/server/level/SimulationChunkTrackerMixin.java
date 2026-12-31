@@ -26,7 +26,7 @@ public abstract class SimulationChunkTrackerMixin {
      */
     @Inject(method = "<init>", at = @At("RETURN"))
     private void vanadium$install(CallbackInfo ci) {
-        ConcurrentLongByteMap replacement = new ConcurrentLongByteMap(true);
+        ConcurrentLongByteMap replacement = ConcurrentLongByteMap.versioned();
         replacement.defaultReturnValue(this.chunks.defaultReturnValue());
         this.chunks = replacement;
     }

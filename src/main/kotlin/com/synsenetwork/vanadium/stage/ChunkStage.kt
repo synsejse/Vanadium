@@ -286,7 +286,7 @@ class ChunkStage(private val cache: ServerChunkCache, private val level: ServerL
             .`vanadium$chunks`() as? ConcurrentLongByteMap
         if (levels != null && levels.isVersioned) {
             // Version first: a write during the scan leaves the cache stale, and the next tick rebuilds it.
-            val current = levels.version
+            val current = levels.version()
             if (current == version) return
             version = current
             rebuild { visit -> levels.forEachEntry { key, level -> if (ChunkLevel.isEntityTicking(level.toInt())) visit.accept(key) } }

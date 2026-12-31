@@ -41,7 +41,7 @@ public abstract class FixedPlayerDistanceChunkTrackerMixin extends ChunkTracker 
     /** Installed explicitly at constructor RETURN, copying vanilla's configured default level. */
     @Inject(method = "<init>", at = @At("RETURN"))
     private void vanadium$install(CallbackInfo ci) {
-        ConcurrentLongByteMap replacement = new ConcurrentLongByteMap(false);
+        ConcurrentLongByteMap replacement = new ConcurrentLongByteMap();
         replacement.defaultReturnValue(this.chunks.defaultReturnValue());
         this.chunks = replacement;
         this.vanadium$distances = new PlayerDistances(replacement, this.maxDistance, this::setLevel);
