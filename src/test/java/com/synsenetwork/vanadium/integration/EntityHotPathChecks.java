@@ -1,6 +1,7 @@
 package com.synsenetwork.vanadium.integration;
 
 import com.synsenetwork.vanadium.live.Reflection;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.FluidTags;
@@ -24,6 +25,7 @@ import net.minecraft.world.phys.Vec3;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -50,8 +52,33 @@ final class EntityHotPathChecks {
     private static final Method CHECK_INSIDE_BLOCKS = Reflection.method(Entity.class, "checkInsideBlocks", List.class,
             InsideBlockEffectApplier.StepBasedCollector.class);
 
+    private static final Field VISITED_BLOCKS = Reflection.field(Entity.class, "visitedBlocks");
     private static final Field STUCK_SPEED = Reflection.field(Entity.class, "stuckSpeedMultiplier");
     private static final Field FLUID_INTERACTION = Reflection.field(Entity.class, "fluidInteraction");
+
+    /** Notes in order which blocks act on an entity and at which step of its movement. */
+    private static final class Touches extends InsideBlockEffectApplier.StepBasedCollector {
+        private final List<String> seen = new ArrayList<>();
+
+        private Touches(Entity entity) {
+            Reflection.set(VISITED_BLOCKS, entity, new LongOpenHashSet() {
+                @Override
+                public boolean add(long pos) {
+                    boolean isNew = super.add(pos);
+                    if (isNew) {
+                        Touches.this.seen.add(BlockPos.of(pos).toShortString());
+                    }
+                    return isNew;
+                }
+            });
+        }
+
+        @Override
+        public void advanceStep(int step) {
+            this.seen.add("step " + step);
+            super.advanceStep(step);
+        }
+    }
 
     private final ServerLevel level;
 
@@ -197,16 +224,17 @@ final class EntityHotPathChecks {
         Entity expected = Fixtures.create(this.level, type);
         actual.setPos(to);
         expected.setPos(to);
-        InsideBlockEffectApplier.StepBasedCollector actualEffects = new InsideBlockEffectApplier.StepBasedCollector();
-        InsideBlockEffectApplier.StepBasedCollector expectedEffects =
-                new InsideBlockEffectApplier.StepBasedCollector();
-        Reflection.call(CHECK_INSIDE_BLOCKS, actual, List.of(movement), actualEffects);
+        Touches actualTouches = new Touches(actual);
+        Touches expectedTouches = new Touches(expected);
+        Reflection.call(CHECK_INSIDE_BLOCKS, actual, List.of(movement), actualTouches);
         Fixtures.withVanillaPaths(() ->
-                Reflection.call(CHECK_INSIDE_BLOCKS, expected, List.of(movement), expectedEffects));
-        actualEffects.applyAndClear(actual);
-        expectedEffects.applyAndClear(expected);
+                Reflection.call(CHECK_INSIDE_BLOCKS, expected, List.of(movement), expectedTouches));
+        actualTouches.applyAndClear(actual);
+        expectedTouches.applyAndClear(expected);
 
         String where = " mismatch for " + type + " sample=" + sample + " from=" + from + " to=" + to + ": actual=";
+        check(actualTouches.seen.equals(expectedTouches.seen), "checkInsideBlocks blocks" + where
+                + actualTouches.seen + " expected=" + expectedTouches.seen);
         check(actual.isInPowderSnow == expected.isInPowderSnow, "checkInsideBlocks isInPowderSnow" + where
                 + actual.isInPowderSnow + " expected=" + expected.isInPowderSnow);
         check(actual.getRemainingFireTicks() == expected.getRemainingFireTicks(), "checkInsideBlocks fireTicks" + where
