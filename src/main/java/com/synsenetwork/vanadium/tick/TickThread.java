@@ -35,7 +35,7 @@ public abstract class TickThread extends Thread {
     /** Multi-cell candidate buffer of {@link com.synsenetwork.vanadium.entity.CrowdGrid}. */
     public @Nullable Object crowdScratch;
 
-    /** Visited-block table of {@link com.synsenetwork.vanadium.entity.InsideBlockFastPath}. */
+    /** Visited-block table of {@link com.synsenetwork.vanadium.entity.InsideBlockSweep}. */
     public @Nullable Object insideBlockScratch;
 
     /** Spatial caches and node pool of {@link com.synsenetwork.vanadium.navigation.PathfindingFastPath}. */

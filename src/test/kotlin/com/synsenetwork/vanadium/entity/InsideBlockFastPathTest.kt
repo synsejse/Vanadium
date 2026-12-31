@@ -60,8 +60,8 @@ class InsideBlockFastPathTest {
 
     @Test
     fun scratchVisitedSetHandlesDuplicatesSpillAndWrap() {
-        val scratch = InsideBlockFastPath.Scratch()
-        scratch.resetVisited()
+        val scratch = InsideBlockSweep()
+        scratch.forgetVisited()
         // Fill past VISITED_MAX_LOAD to exercise overflow spill into LongOpenHashSet.
         for (i in 0 until 400) {
             val key = BlockPos.asLong(i - 200, (i % 16) - 8, i * 3 - 500)
@@ -69,32 +69,32 @@ class InsideBlockFastPathTest {
             assertFalse(scratch.addVisited(key), "duplicate insert of $i succeeded")
         }
         // Reset clears both table and overflow set.
-        scratch.resetVisited()
+        scratch.forgetVisited()
         val sample = BlockPos.asLong(0, 0, 0)
         assertTrue(scratch.addVisited(sample))
         assertFalse(scratch.addVisited(sample))
 
         // Generation wrap from -1 resets visitedGen to 0 and advances to 1.
-        scratch.visitedGen[0] = -1
-        scratch.gen = -1
-        scratch.resetVisited()
-        assertEquals(1, scratch.gen)
-        assertEquals(0, scratch.visitedGen[0])
+        scratch.visitedGenerations[0] = -1
+        scratch.generation = -1
+        scratch.forgetVisited()
+        assertEquals(1, scratch.generation)
+        assertEquals(0, scratch.visitedGenerations[0])
     }
 
     @Test
     fun scratchBorrowReusesAndIsolatesReentrancy() {
-        val outer = InsideBlockFastPath.borrowScratch()
-        assertTrue(outer.inUse)
-        val inner = InsideBlockFastPath.borrowScratch()
+        val outer = InsideBlockSweep.borrow()
+        assertTrue(outer.isInUse)
+        val inner = InsideBlockSweep.borrow()
         assertNotSame(outer, inner)
-        assertFalse(inner.inUse)
-        InsideBlockFastPath.releaseScratch(inner)
-        assertTrue(outer.inUse)
-        InsideBlockFastPath.releaseScratch(outer)
-        assertFalse(outer.inUse)
-        val reused = InsideBlockFastPath.borrowScratch()
+        assertFalse(inner.isInUse)
+        inner.release()
+        assertTrue(outer.isInUse)
+        outer.release()
+        assertFalse(outer.isInUse)
+        val reused = InsideBlockSweep.borrow()
         assertSame(outer, reused)
-        InsideBlockFastPath.releaseScratch(reused)
+        reused.release()
     }
 }

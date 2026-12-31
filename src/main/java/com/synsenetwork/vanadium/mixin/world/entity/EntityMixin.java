@@ -200,17 +200,9 @@ public abstract class EntityMixin implements InteractionAccess, CrowdAccess {
     }
 
     @Unique
-    @SuppressWarnings({"unchecked", "rawtypes"})
     private void vanadium$moveInCells(AABB bb, Operation<Void> original) {
-        CrowdGrid.Member member = this.vanadium$crowd;
-        if (member == null) {
-            original.call(bb);
-            return;
-        }
-
-        CrowdGrid grid = member.grid;
-        int range = grid.rangeOf(bb);
-        if (range == member.range || !grid.beginMove(member, range)) {
+        CrowdGrid.Member<?> member = this.vanadium$crowd;
+        if (member == null || !member.beginMove(bb)) {
             original.call(bb);
             return;
         }
@@ -218,7 +210,7 @@ public abstract class EntityMixin implements InteractionAccess, CrowdAccess {
         try {
             original.call(bb);
         } finally {
-            grid.endMove(member);
+            member.endMove();
         }
     }
 

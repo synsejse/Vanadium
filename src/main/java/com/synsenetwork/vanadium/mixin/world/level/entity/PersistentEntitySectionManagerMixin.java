@@ -110,6 +110,12 @@ public abstract class PersistentEntitySectionManagerMixin<T extends EntityAccess
 
     @Inject(method = "tick", at = @At("TAIL"))
     private void vanadium$refreshCrowdGrids(CallbackInfo ci) {
-        ((CrowdGridsAccess) this.sectionStorage).vanadium$refreshCrowds(Vanadium.config().crowdedSectionIndex);
+        CrowdGridsAccess crowds = (CrowdGridsAccess) this.sectionStorage;
+        VanadiumServer vanadium = VanadiumServer.instance();
+        if (vanadium != null && Vanadium.config().crowdedSectionIndex) {
+            crowds.vanadium$refreshCrowds(vanadium.interactions()::unprotectedWrites);
+        } else {
+            crowds.vanadium$clearCrowds();
+        }
     }
 }

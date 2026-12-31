@@ -64,7 +64,7 @@ class ColumnScanTest {
         val expected = reference(index)
         val scan = index.accessibleEntities()
         assertEquals(expected, scan.ids())
-        assertEquals(expected, scan.range(0, scan.size, null).ids())
+        assertEquals(expected, scan.range(0, scan.size(), null).ids())
         val iterator = index.accessibleEntities().iterator()
         repeat(expected.size) { iterator.next() } // next() without hasNext() still advances.
         assertFalse(iterator.hasNext())
@@ -76,7 +76,7 @@ class ColumnScanTest {
         assertEquals(accessible, expected.size)
         // Every column is in exactly one slot.
         val columns = index.chunksWithSections()
-        assertEquals(columns.size, index.accessibleEntities().size)
+        assertEquals(columns.size, index.accessibleEntities().size())
     }
 
     @Test
@@ -87,21 +87,21 @@ class ColumnScanTest {
         val expected = reference(index)
         val even = Predicate<EntityAccess> { ids.getValue(it) % 2 == 0 }
         val expectedEven = expected.filter { it % 2 == 0 }
-        for (parts in listOf(1, 2, 3, 7, 16, 25, 97, columns.size + 3)) {
+        for (parts in listOf(1, 2, 3, 7, 16, 25, 97, columns.size() + 3)) {
             val bounds = columns.split(parts, 2)
             val ranges = bounds.toList().zipWithNext()
             assertEquals(expected, ranges.flatMap { (from, to) -> columns.range(from, to, null).ids() }, "parts=$parts")
             assertEquals(expectedEven, ranges.flatMap { (from, to) -> columns.range(from, to, even).ids() }, "filtered parts=$parts")
         }
         repeat(200) {
-            val cuts = (List(random.nextInt(0, 12)) { random.nextInt(0, columns.size + 1) } + 0 + columns.size).sorted()
+            val cuts = (List(random.nextInt(0, 12)) { random.nextInt(0, columns.size() + 1) } + 0 + columns.size()).sorted()
             val pieces = cuts.zipWithNext().flatMap { (from, to) -> columns.range(from, to, null).ids() }
             assertEquals(expected, pieces, "cuts $cuts")
         }
         assertEquals(emptyList(), columns.range(5, 5, null).ids())
-        assertEquals(emptyList(), columns.range(columns.size, columns.size, null).ids())
+        assertEquals(emptyList(), columns.range(columns.size(), columns.size(), null).ids())
         assertEquals(emptyList(), EntitySectionIndex<EntityAccess>().accessibleEntities().ids())
-        assertEquals(0, EntitySectionIndex<EntityAccess>().accessibleEntities().size)
+        assertEquals(0, EntitySectionIndex<EntityAccess>().accessibleEntities().size())
     }
 
     @Test
@@ -111,21 +111,21 @@ class ColumnScanTest {
         val first = index.accessibleEntities()
         assertEquals(0L, first.weight(), "no scan has run yet")
         // A split before any scan still covers every column.
-        assertEquals(first.size, first.split(8, 2).last())
-        first.range(0, first.size / 2, null).ids()
-        first.range(first.size / 2, first.size, null).ids()
+        assertEquals(first.size(), first.split(8, 2).last())
+        first.range(0, first.size() / 2, null).ids()
+        first.range(first.size() / 2, first.size(), null).ids()
         val columns = index.accessibleEntities()
         assertEquals(expected.size.toLong(), columns.weight(), "two half scans saw every entity once")
-        val weights = (0 until columns.size).map { columns.range(it, it + 1, null).count() }
+        val weights = (0 until columns.size()).map { columns.range(it, it + 1, null).count() }
         for (parts in listOf(2, 3, 8, 37)) {
             val bounds = columns.split(parts, 2)
             assertEquals(0, bounds.first())
-            assertEquals(columns.size, bounds.last())
+            assertEquals(columns.size(), bounds.last())
             check(bounds.size - 1 in 1..parts) { "parts=$parts: ${bounds.size - 1} ranges" }
             for (i in 0 until bounds.size - 1) check(bounds[i] < bounds[i + 1]) { "parts=$parts: empty range at $i" }
             // Balanced up to one column: no range exceeds an equal share by more than the heaviest column.
             val cost = { from: Int, to: Int -> (from until to).sumOf { weights[it] + 2L } }
-            val total = cost(0, columns.size)
+            val total = cost(0, columns.size())
             val heaviest = weights.max() + 2L
             for (i in 0 until bounds.size - 1) {
                 val share = cost(bounds[i], bounds[i + 1])
@@ -151,9 +151,9 @@ class ColumnScanTest {
             if (it % 250 == 0) {
                 val chunks = live.map { k -> net.minecraft.world.level.ChunkPos.pack(SectionPos.x(k), SectionPos.z(k)) }.toSet()
                 val columns = index.accessibleEntities()
-                assertEquals(chunks.size, columns.size, "one slot per column")
+                assertEquals(chunks.size, columns.size(), "one slot per column")
                 // Every live section's entity, each once.
-                val scanned = columns.range(0, columns.size, null).ids()
+                val scanned = columns.range(0, columns.size(), null).ids()
                 assertEquals(scanned.size, scanned.toSet().size)
                 assertEquals(live.map { k -> ids.getValue(index[k]!!.entities.findFirst().get()) }.toSet(), scanned.toSet())
             }

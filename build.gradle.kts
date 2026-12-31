@@ -57,8 +57,9 @@ kotlin {
 
 tasks.withType<JavaCompile>().configureEach {
     options.release = 25
-    // Fastutil's collections could be serialized; nothing here ever is.
-    options.compilerArgs.addAll(listOf("-Xlint:all,-serial", "-Werror"))
+    // serial: fastutil's collections could be serialized; nothing here ever is.
+    // classfile: Guava's classes carry annotations of Error Prone, which isn't on the class path.
+    options.compilerArgs.addAll(listOf("-Xlint:all,-serial,-classfile", "-Werror"))
 }
 
 tasks.processResources {

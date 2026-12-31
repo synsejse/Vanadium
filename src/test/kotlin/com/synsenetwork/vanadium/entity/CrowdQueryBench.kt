@@ -1,8 +1,6 @@
-package com.synsenetwork.vanadium.bench
+package com.synsenetwork.vanadium.entity
 
 import com.sun.management.ThreadMXBean
-import com.synsenetwork.vanadium.entity.CrowdAccess
-import com.synsenetwork.vanadium.entity.CrowdGrid
 import net.minecraft.core.BlockPos
 import net.minecraft.core.SectionPos
 import net.minecraft.util.AbortableIterationConsumer
@@ -50,16 +48,14 @@ object CrowdQueryBench {
                 box = next
                 return
             }
-            val grid = member.grid
-            val range = grid.rangeOf(next)
-            if (range == member.range || !grid.beginMove(member, range)) {
+            if (!member.beginMove(next)) {
                 box = next
                 return
             }
             try {
                 box = next
             } finally {
-                grid.endMove(member)
+                member.endMove()
             }
         }
 
@@ -79,7 +75,7 @@ object CrowdQueryBench {
     private class Setup(n: Int, cells: Boolean) {
         val key = SectionPos.asLong(0, -4, 0) // Blocks y -64..-49; mobs stand at -60 as on a superflat world.
         val list = CopyOnWriteArrayList<EntityAccess>()
-        val grid = if (cells) CrowdGrid<EntityAccess>(key, 0L) else null
+        val grid = if (cells) CrowdGrid<EntityAccess>(key) { 0L } else null
         val mobs = List(n) { i ->
             val r = Random(i)
             Mob(box(r.nextDouble(0.3, 15.7), r.nextDouble(0.3, 15.7)))

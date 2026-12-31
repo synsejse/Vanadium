@@ -166,4 +166,4 @@ fun registerBench(name: String, summary: String, mainClass: String) = tasks.regi
 registerBench("benchScheduler", "Runs the scheduler micro-benchmark", "bench.SchedulerBench")
 registerBench("benchWorkerPool", "Compares small, large, balanced and uneven worker waves", "tick.WorkerPoolBench")
 registerBench("benchSectionIndex", "Compares entity section box queries on the column index and the previous two-map layout", "bench.SectionIndexBench")
-registerBench("benchCrowdQueries", "Compares push-sized queries in crowded entity sections: full scan against cells, with moving entities", "bench.CrowdQueryBench")
+registerBench("benchCrowdQueries", "Compares push-sized queries in crowded entity sections: full scan against cells, with moving entities", "entity.CrowdQueryBench")

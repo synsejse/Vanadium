@@ -1,6 +1,7 @@
 package com.synsenetwork.vanadium.integration
 
 import com.mojang.authlib.GameProfile
+import com.synsenetwork.vanadium.entity.ConspicuousItems
 import com.synsenetwork.vanadium.entity.PlayerPositions
 import com.synsenetwork.vanadium.entity.PlayerPositionsAccess
 import java.util.SplittableRandom
@@ -51,7 +52,7 @@ internal object PlayerPositionsChecks {
         )
         val access = level as PlayerPositionsAccess
         check(access.`vanadium$playerPositions`() == null, "positions outlived their frame")
-        check(!PlayerPositions.rangesVary, "an item already extends the range at which mobs see")
+        check(!ConspicuousItems.exist(), "an item already extends the range at which mobs see")
         val present = level.players().toList()
         level.players().addAll(players)
         var found = 0
@@ -61,7 +62,7 @@ internal object PlayerPositionsChecks {
                     // From three times as far.
                     val sign = ItemStack(Items.CARVED_PUMPKIN)
                     sign.set(DataComponents.MOB_VISIBILITY, MobVisibility(HolderSet.direct(zombie.typeHolder()), 3f))
-                    check(PlayerPositions.rangesVary, "nobody noticed an item that extends the range at which mobs see")
+                    check(ConspicuousItems.exist(), "nobody noticed an item that extends the range at which mobs see")
                     for (player in players) if (random.nextInt(3) == 0) player.setItemSlot(EquipmentSlot.HEAD, sign.copy())
                 }
                 val x = random.nextDouble(-50.0, 50.0)
@@ -92,7 +93,7 @@ internal object PlayerPositionsChecks {
                 found += answers.count { it is Player }
             }
         } finally {
-            PlayerPositions.rangesVary = false
+            ConspicuousItems.setExist(false)
             access.`vanadium$setPlayerPositions`(null)
             level.players().clear()
             level.players().addAll(present)

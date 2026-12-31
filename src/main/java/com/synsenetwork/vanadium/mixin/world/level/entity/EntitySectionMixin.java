@@ -27,6 +27,9 @@ import org.spongepowered.asm.mixin.Unique;
  */
 @Mixin(EntitySection.class)
 public abstract class EntitySectionMixin<T extends EntityAccess> implements CrowdSlotAccess<T> {
+    @Unique
+    private static final int VANADIUM$MIN_TYPED = 8;
+
     @Shadow
     @Final
     private ClassInstanceMultiMap<T> storage;
@@ -47,7 +50,7 @@ public abstract class EntitySectionMixin<T extends EntityAccess> implements Crow
     @WrapMethod(method = "add")
     private void vanadium$add(T entity, Operation<Void> original) {
         CrowdSlot<T> slot = this.vanadium$crowdSlot;
-        CrowdGrid<T> grid = slot == null ? null : slot.grid;
+        CrowdGrid<T> grid = slot == null ? null : slot.grid();
         if (grid == null) {
             original.call(entity);
             if (slot != null) {
@@ -65,7 +68,7 @@ public abstract class EntitySectionMixin<T extends EntityAccess> implements Crow
     @WrapMethod(method = "remove")
     private boolean vanadium$remove(T entity, Operation<Boolean> original) {
         CrowdSlot<T> slot = this.vanadium$crowdSlot;
-        CrowdGrid<T> grid = slot == null ? null : slot.grid;
+        CrowdGrid<T> grid = slot == null ? null : slot.grid();
         if (grid == null) {
             return original.call(entity);
         }
@@ -83,7 +86,7 @@ public abstract class EntitySectionMixin<T extends EntityAccess> implements Crow
     private Continuation vanadium$getEntities(AABB bb, AbortableIterationConsumer<T> entities,
                                               Operation<Continuation> original) {
         CrowdSlot<T> slot = this.vanadium$crowdSlot;
-        CrowdGrid<T> grid = slot == null ? null : slot.grid;
+        CrowdGrid<T> grid = slot == null ? null : slot.grid();
         if (grid != null && Vanadium.config().crowdedSectionIndex) {
             Continuation result = grid.query(bb, entities);
             if (result != null) {
@@ -99,7 +102,7 @@ public abstract class EntitySectionMixin<T extends EntityAccess> implements Crow
                                                                   AbortableIterationConsumer<? super U> consumer,
                                                                   Operation<Continuation> original) {
         CrowdSlot<T> slot = this.vanadium$crowdSlot;
-        CrowdGrid<T> grid = slot == null ? null : slot.grid;
+        CrowdGrid<T> grid = slot == null ? null : slot.grid();
         // Vanilla's empty-class shortcut is cheaper than any prefilter; sparse classes are cheap to scan anyway.
         if (grid != null && Vanadium.config().crowdedSectionIndex
                 && this.storage.find(type.getBaseClass()).size() >= VANADIUM$MIN_TYPED) {
@@ -110,7 +113,4 @@ public abstract class EntitySectionMixin<T extends EntityAccess> implements Crow
         }
         return original.call(type, bb, consumer);
     }
-
-    @Unique
-    private static final int VANADIUM$MIN_TYPED = 8;
 }

@@ -21,10 +21,8 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
-import java.util.function.LongSupplier
 import java.util.stream.Stream
 import kotlin.random.Random
-import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -57,16 +55,14 @@ class CrowdGridTest {
                 box = next
                 return
             }
-            val grid = member.grid
-            val range = grid.rangeOf(next)
-            if (range == member.range || !grid.beginMove(member, range)) {
+            if (!member.beginMove(next)) {
                 box = next
                 return
             }
             try {
                 box = next
             } finally {
-                grid.endMove(member)
+                member.endMove()
             }
         }
 
@@ -88,7 +84,10 @@ class CrowdGridTest {
     /** A section list plus its grid, updated as `EntitySectionMixin` does (copy-on-write list, as Vanadium's). */
     private class Section(key: Long) {
         val list = CopyOnWriteArrayList<EntityAccess>()
-        val grid = CrowdGrid<EntityAccess>(key, 0L)
+
+        /** Writes without their owner's lock. */
+        @Volatile var unprotected = 0L
+        val grid = CrowdGrid<EntityAccess>(key) { unprotected }
 
         fun add(entity: EntityAccess) = synchronized(grid) {
             list.add(entity)
@@ -111,11 +110,6 @@ class CrowdGridTest {
     }
 
     private val key = SectionPos.asLong(-1, 3, 2) // Blocks x -16..-1, y 48..63, z 32..47: negative on X.
-
-    @AfterTest
-    fun resetEpoch() {
-        CrowdGrid.unprotectedWrites = LongSupplier { 0L }
-    }
 
     private fun randomBox(random: Random, spread: Double = 4.0): AABB {
         val x = random.nextDouble(-16.0 - spread, spread)
@@ -235,16 +229,16 @@ class CrowdGridTest {
         val member = entity.`vanadium$crowd`() as CrowdGrid.Member<EntityAccess>
         val target = AABB(-3.5, 50.0, 45.0, -3.0, 51.0, 45.5)
         // beginMove only adds the target cells without opening seq: queries see exact live boxes throughout.
-        assertTrue(section.grid.beginMove(member, section.grid.rangeOf(target)))
+        assertTrue(member.beginMove(target))
         assertEquals(listOf<EntityAccess>(entity), collect { assertNotNull(section.grid.query(before, it)) })
         assertEquals(emptyList(), collect { assertNotNull(section.grid.query(after, it)) })
         entity.box = target
         assertEquals(listOf<EntityAccess>(entity), collect { assertNotNull(section.grid.query(after, it)) })
         assertEquals(emptyList(), collect { assertNotNull(section.grid.query(before, it)) })
-        section.grid.endMove(member)
+        member.endMove()
         assertEquals(listOf<EntityAccess>(entity), collect { section.grid.query(after, it)!! })
         assertEquals(emptyList(), collect { section.grid.query(before, it)!! })
-        CrowdGrid.unprotectedWrites = LongSupplier { 1L }
+        section.unprotected = 1L
         assertNull(section.grid.query(afterOneCell) { Continuation.CONTINUE }, "single-cell query validated past unprotected write")
         assertNull(section.grid.query(after) { Continuation.CONTINUE }, "multi-cell query validated past unprotected write")
     }
@@ -291,7 +285,7 @@ class CrowdGridTest {
         val entity = Fake(AABB(-15.5, 50.0, 33.0, -15.0, 51.0, 33.5))
         section.add(entity)
         section.add(entity)
-        assertTrue(section.grid.dead)
+        assertTrue(section.grid.isDead)
         assertNull(entity.`vanadium$crowd`())
         assertNull(section.grid.query(entity.box) { Continuation.CONTINUE })
     }
@@ -301,11 +295,14 @@ class CrowdGridTest {
         val threshold = CrowdGrids.THRESHOLD
         val crowds = CrowdGrids<EntityAccess>()
         val section = EntitySection(EntityAccess::class.java, Visibility.TICKING)
-        val slot = crowds.slot(section, key)
+        var unprotected = 0L
+        fun CrowdGrids<EntityAccess>.refresh(enabled: Boolean, sections: java.util.function.LongFunction<EntitySection<EntityAccess>?>) =
+            if (enabled) refresh({ unprotected }, sections) else clear()
+        val slot = CrowdSlot(section, key, crowds)
         val live = java.util.function.LongFunction<EntitySection<EntityAccess>?> { if (it == key) section else null }
         val entities = List(threshold) { Fake(AABB(-15.5 + it % 8, 50.0, 33.0 + it / 8, -15.0 + it % 8, 51.0, 33.5 + it / 8)) }
         fun add(entity: Fake) {
-            val grid = slot.grid
+            val grid = slot.grid()
             if (grid == null) {
                 section.add(entity)
                 slot.offer()
@@ -315,7 +312,7 @@ class CrowdGridTest {
             }
         }
         fun remove(entity: Fake) {
-            val grid = slot.grid ?: return run { section.remove(entity) }
+            val grid = slot.grid() ?: return run { section.remove(entity) }
             synchronized(grid) {
                 section.remove(entity)
                 grid.removeLocked(entity)
@@ -324,42 +321,42 @@ class CrowdGridTest {
         }
         entities.forEach(::add)
         crowds.refresh(true, live)
-        assertNull(slot.grid, "an unarmed storage queued a section")
+        assertNull(slot.grid(), "an unarmed storage queued a section")
         remove(entities.last())
         add(entities.last()) // Armed now: reaching the threshold queues it.
         crowds.refresh(true, live)
-        val grid = assertNotNull(slot.grid)
+        val grid = assertNotNull(slot.grid())
         assertTrue(entities.all { it.`vanadium$crowd`()?.grid === grid })
         assertEquals(1, crowds.indexedCount())
 
         // An unprotected write: the grid stops validating and is rebuilt at the next refresh.
-        CrowdGrid.unprotectedWrites = LongSupplier { 3L }
+        unprotected = 3L
         assertNull(grid.query(entities[0].box) { Continuation.CONTINUE })
         crowds.refresh(true, live)
-        val rebuilt = assertNotNull(slot.grid)
-        assertTrue(grid.dead && rebuilt !== grid && rebuilt.epoch == 3L)
+        val rebuilt = assertNotNull(slot.grid())
+        assertTrue(grid.isDead && rebuilt !== grid && !rebuilt.isOutdated)
         assertNotNull(rebuilt.query(entities[0].box) { Continuation.CONTINUE })
 
         // Shrinking below half drops it at once; growing back queues it again.
         val removed = entities.take(threshold - threshold / 2 + 1)
         removed.forEach(::remove)
-        assertNull(slot.grid)
-        assertTrue(rebuilt.dead)
+        assertNull(slot.grid())
+        assertTrue(rebuilt.isDead)
         assertTrue(entities.all { it.`vanadium$crowd`() == null })
         removed.forEach(::add)
         crowds.refresh(true, live)
-        assertNotNull(slot.grid)
+        assertNotNull(slot.grid())
 
         // Disabled: dropped; a section that left the storage is dropped too.
         crowds.refresh(false, live)
-        assertNull(slot.grid)
+        assertNull(slot.grid())
         assertEquals(0, crowds.indexedCount())
         remove(entities[0]); add(entities[0])
         crowds.refresh(true, live) // Not armed while disabled, so nothing was queued.
-        assertNull(slot.grid)
+        assertNull(slot.grid())
         remove(entities[0]); add(entities[0])
-        crowds.refresh(true) { null }
-        assertNull(slot.grid)
+        crowds.refresh(true, { null })
+        assertNull(slot.grid())
     }
 
     /**
@@ -508,6 +505,6 @@ class CrowdGridTest {
             for (entity in section.list) assertSame(section.grid, ((entity as Fake).`vanadium$crowd`())!!.grid)
         }
         for (entity in churners) if (entity.gone) assertNull(entity.`vanadium$crowd`())
-        assertFalse(a.grid.dead || b.grid.dead)
+        assertFalse(a.grid.isDead || b.grid.isDead)
     }
 }

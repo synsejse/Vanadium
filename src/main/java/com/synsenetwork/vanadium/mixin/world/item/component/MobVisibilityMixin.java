@@ -1,6 +1,6 @@
 package com.synsenetwork.vanadium.mixin.world.item.component;
 
-import com.synsenetwork.vanadium.entity.PlayerPositions;
+import com.synsenetwork.vanadium.entity.ConspicuousItems;
 import net.minecraft.core.HolderSet;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.item.component.MobVisibility;
@@ -16,7 +16,7 @@ public abstract class MobVisibilityMixin {
     private void vanadium$noteLongerRange(HolderSet<EntityType<?>> targetingEntityTypes, float visibility,
                                           CallbackInfo ci) {
         if (visibility > 1) {
-            PlayerPositions.rangesVary = true;
+            ConspicuousItems.setExist(true);
         }
     }
 }

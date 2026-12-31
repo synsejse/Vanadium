@@ -2,6 +2,7 @@ package com.synsenetwork.vanadium.mixin.world.level.entity;
 
 import com.synsenetwork.vanadium.entity.CrowdGrids;
 import com.synsenetwork.vanadium.entity.CrowdGridsAccess;
+import com.synsenetwork.vanadium.entity.CrowdSlot;
 import com.synsenetwork.vanadium.entity.CrowdSlotAccess;
 import com.synsenetwork.vanadium.entity.EntitySectionIndex;
 import it.unimi.dsi.fastutil.longs.Long2ObjectFunction;
@@ -24,6 +25,7 @@ import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 
 import java.util.Arrays;
+import java.util.function.LongSupplier;
 import java.util.stream.LongStream;
 import java.util.stream.Stream;
 
@@ -59,13 +61,13 @@ public abstract class EntitySectionStorageMixin<T extends EntityAccess>
     private final CrowdGrids<T> vanadium$crowds = new CrowdGrids<>();
 
     @Override
-    public CrowdGrids<?> vanadium$crowds() {
-        return this.vanadium$crowds;
+    public void vanadium$refreshCrowds(LongSupplier unprotectedWrites) {
+        this.vanadium$crowds.refresh(unprotectedWrites, this.vanadium$index::get);
     }
 
     @Override
-    public void vanadium$refreshCrowds(boolean enabled) {
-        this.vanadium$crowds.refresh(enabled, this.vanadium$index::get);
+    public void vanadium$clearCrowds() {
+        this.vanadium$crowds.clear();
     }
 
     /**
@@ -144,7 +146,7 @@ public abstract class EntitySectionStorageMixin<T extends EntityAccess>
         EntitySection<T> section = new EntitySection<>(this.entityClass, this.intialSectionVisibility.get(chunk));
         @SuppressWarnings("unchecked")
         CrowdSlotAccess<T> slot = (CrowdSlotAccess<T>) section;
-        slot.vanadium$setCrowdSlot(this.vanadium$crowds.slot(section, sectionKey));
+        slot.vanadium$setCrowdSlot(new CrowdSlot<>(section, sectionKey, this.vanadium$crowds));
         return section;
     }
 

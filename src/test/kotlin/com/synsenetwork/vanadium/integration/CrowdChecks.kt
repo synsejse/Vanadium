@@ -170,7 +170,7 @@ internal object CrowdChecks {
     @Suppress("UNCHECKED_CAST")
     private fun grid(level: ServerLevel, entity: Entity): CrowdGrid<Entity>? {
         val section = sectionStorage(level).getSection(SectionPos.asLong(entity.blockPosition())) ?: return null
-        return (section as CrowdSlotAccess<Entity>).`vanadium$crowdSlot`()?.grid
+        return (section as CrowdSlotAccess<Entity>).`vanadium$crowdSlot`()?.grid()
     }
 
     /** Between waves: nothing moves while both paths and brute force answer. */

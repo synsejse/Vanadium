@@ -147,7 +147,7 @@ internal object SpawnCountChecks {
             it.localMobCapCalculator.playerMobCounts.clear()
             it.localMobCapCalculator.playersNearChunk.clear()
         }, "entry point", players = false)
-        println("SPAWN_COUNT_CHECKS_PASSED entities=$scanned columns=${columns.size} filtered=${filter != null} " +
+        println("SPAWN_COUNT_CHECKS_PASSED entities=$scanned columns=${columns.size()} filtered=${filter != null} " +
             "charges=${reference.spawnPotential.charges.size} counts=${reference.mobCategoryCounts}")
     }
 
