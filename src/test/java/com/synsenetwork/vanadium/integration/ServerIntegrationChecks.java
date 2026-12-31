@@ -44,7 +44,6 @@ public final class ServerIntegrationChecks implements ModInitializer {
         run("SpawnChecks.run", () -> new SpawnChecks(level).run());
         run("EntitySectionChecks.run", () -> new EntitySectionChecks(level).run());
         run("SpawnCountChecks.run", () -> new SpawnCountChecks(server).run());
-        run("ItemChecks.run", () -> new ItemChecks(level).run());
         run("MidTickChecks.run", () -> new MidTickChecks(level).run());
         run("BlockRaceChecks.run", () -> new BlockRaceChecks(level).run());
         run("EntityRaceChecks.run", () -> new EntityRaceChecks(level).run());

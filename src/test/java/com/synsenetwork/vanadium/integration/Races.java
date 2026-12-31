@@ -41,7 +41,7 @@ import static com.synsenetwork.vanadium.live.Checks.check;
 
 /**
  * Rounds in which {@link #RACERS} ticks of one entity wave do something in the same instant, each on its own thread. A
- * round tells whether everything is there exactly once afterwards.
+ * round tells whether everything is there exactly once afterwards. Checks of the entity wave itself run single waves.
  */
 final class Races {
     static final int RACERS = 4;
@@ -53,13 +53,19 @@ final class Races {
 
     /** A barrier alone wakes the threads microseconds apart, longer than most of what they race for takes. */
     private static final class StartingLine {
-        private final CyclicBarrier arrived = new CyclicBarrier(RACERS);
+        private final int racers;
+        private final CyclicBarrier arrived;
         private final AtomicInteger awake = new AtomicInteger();
+
+        StartingLine(int racers) {
+            this.racers = racers;
+            this.arrived = new CyclicBarrier(racers);
+        }
 
         void await() {
             Threads.await(this.arrived);
             this.awake.incrementAndGet();
-            while (this.awake.get() < RACERS) {
+            while (this.awake.get() < this.racers) {
                 Thread.onSpinWait();
             }
         }
@@ -129,13 +135,17 @@ final class Races {
         }
     }
 
-    /** Ticks the racers, {@link #RACERS} of them, which all begin the body together. */
+    /** Ticks the racers, of which the first {@link #RACERS} begin the body together. */
     <T extends Entity> void together(List<T> racers, Consumer<T> body) {
-        StartingLine start = new StartingLine();
+        StartingLine start = new StartingLine(Math.min(RACERS, racers.size()));
         List<Runnable> ticks = new ArrayList<>();
-        for (T racer : racers) {
+        for (int i = 0; i < racers.size(); i++) {
+            T racer = racers.get(i);
+            boolean isAtTheLine = i < RACERS;
             ticks.add(this.tick(racer, () -> {
-                start.await();
+                if (isAtTheLine) {
+                    start.await();
+                }
                 body.accept(racer);
             }));
         }
@@ -164,7 +174,7 @@ final class Races {
      */
     void inRegions(IntConsumer body) {
         WorkerPool pool = Objects.requireNonNull(this.pool, "races only happen in run()");
-        StartingLine start = new StartingLine();
+        StartingLine start = new StartingLine(RACERS);
         List<Runnable> regions = new ArrayList<>();
         for (int i = 0; i < RACERS; i++) {
             int racer = i;
