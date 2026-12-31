@@ -1,6 +1,6 @@
 package com.synsenetwork.vanadium.chunk;
 
-/** Any entity. */
+/** An entity, which may be on its way through a portal. */
 public interface PortalTravelAccess {
     /**
      * Whether it has entered a portal whose other side is still loading. It does not tick until it arrives there, and

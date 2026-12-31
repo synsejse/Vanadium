@@ -52,7 +52,7 @@ Without SMT, one worker per core plus the server thread oversubscribes the cores
 
 ## Players in a crowd
 
-What 100 players feel who share 64×64 blocks with 1,000 mobs, on a six-core desktop processor. The [crowd benchmark](profiling#crowd-benchmark) connects them to a server at 20 TPS over real connections. `a413ce0` is the last commit whose ticks wait for chunks, joins and saves, and which encodes every packet anew for each player.
+What 100 players feel who share 64×64 blocks with 1,000 mobs, on a six-core desktop processor. The [crowd benchmark](profiling#crowd-benchmark) connects them to a server at 20 TPS over real connections. `a413ce0` is the last commit whose ticks wait for chunks, joins and saves, and which encodes every packet anew for each player. The column Vanadium is `4160775`.
 
 |                                           |    `a413ce0` |   Vanadium |
 | ----------------------------------------- | -----------: | ---------: |

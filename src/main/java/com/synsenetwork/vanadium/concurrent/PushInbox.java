@@ -25,7 +25,7 @@ public final class PushInbox {
         }
     }
 
-    /** What applies the pushes that a slot held. */
+    /** What applies the pushes that an inbox held. */
     @FunctionalInterface
     interface Receiver<T> {
         void push(T target, double x, double y, double z, boolean sync);
@@ -43,7 +43,7 @@ public final class PushInbox {
     }
 
     /**
-     * Adds a push. Returns whether the slot was empty: the caller then lists the entity for the end of the wave.
+     * Adds a push. Returns whether the inbox was empty: the caller then lists the entity for the end of the wave.
      *
      * @param sync whether clients have to hear of it at once
      */
@@ -63,7 +63,7 @@ public final class PushInbox {
     }
 
     /**
-     * Empties the slot, then hands what it held to {@code receiver}, outside the lock. Returns false if it held
+     * Empties the inbox, then hands what it held to {@code receiver}, outside the lock. Returns false if it held
      * nothing.
      *
      * @param target handed on, so that the receiver doesn't have to capture it

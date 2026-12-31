@@ -113,13 +113,10 @@ tickEntityTracking();
 ```
 
 ```java title="Vanadium"
-// Publish one immutable WorkBatch per stage
-int participants = participants(tasks.size(), estimatedNanos, longestNanos);
-if (participants <= 1) {
-    runInline(tasks);
-} else {
-    pool.runWave(tasks, participants);
-}
+// One wave per stage, on as many threads as its work pays for
+int participants = flatParticipants(tasks.size(), estimatedNanos, longestNanos);
+// With a single one, the server thread runs the tasks itself
+pool.runWave(tasks, participants);
 ```
 
 </CodeCompare>
@@ -176,7 +173,7 @@ void tryMerge(ItemEntity a, ItemEntity b) {
 other.pushInbox().add(dx, 0, dz);
 
 // Locks min(id) then max(id), rechecks both inside
-try (OwnershipScope _ = OwnershipScope.enterPair(other, Write.PAIR)) {
+try (OwnershipScope _ = OwnershipScope.enterPair(other, ForeignWrite.PAIR)) {
     if (this.isMergable() && other.isMergable()) {
         this.mergeWith(other);
     }
@@ -445,7 +442,7 @@ return type;
 
 - **`LoadedChunkCache`:** Published full chunks in `NonBlockingHashMapLong` satisfy every `ChunkStatus` lock-free; border proto-chunks outside loaded chunks cache per spawning wave (`beginStructureWave` / `endStructureWave`).
 - **No waiting for a chunk:** A task that needs one that is not loaded ends (`TickAttempt`); the chunk loads in the background, and the task starts over once it is there. No chunk work runs during a wave, so no worker waits for the server thread.
-- **Lock-free spawning &amp; world state:** mob caps from where the players are (`PlayerMobCaps`), lazy mob counting when `spawn_mobs` is false, per-thread `PerThreadRandomSource` / `randValue` / `CollectingNeighborUpdater`, scratch-sorted `DistanceSort` sensors, and players' positions noted once per frame for every mob that asks who is nearest (`PlayerPositions`).
+- **Lock-free spawning &amp; world state:** mob caps from where the players are (`PlayerMobCaps`), lazy mob counting when `spawn_mobs` is false, per-thread `PerThreadRandomSource` and `CollectingNeighborUpdater`, random ticks from the thread's own random numbers, scratch-sorted `DistanceSort` sensors, and players' positions, noted before a frame's chunk ticks and again before its entities, for every mob that asks who is nearest (`PlayerPositions`).
 
 </Side>
 

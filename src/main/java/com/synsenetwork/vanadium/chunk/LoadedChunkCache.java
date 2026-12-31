@@ -179,7 +179,7 @@ public final class LoadedChunkCache extends ServerChunkCache {
         return false;
     }
 
-    /** Packed positions of the published full chunks, for diagnostics and live checks. */
+    /** For the live checks: the packed positions of the published full chunks. */
     public long[] loadedChunkPositions() {
         return this.loadedChunks.keySetLong();
     }

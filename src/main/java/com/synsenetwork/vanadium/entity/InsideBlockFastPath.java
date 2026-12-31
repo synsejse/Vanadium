@@ -8,8 +8,7 @@ import java.util.List;
 
 /**
  * {@code Entity.checkInsideBlocks} by the thread's {@link InsideBlockSweep}. For the movements of a crowd vanilla's own
- * code takes 2.7 times as long and leaves 1.7 KB of garbage per check instead of 32 bytes (one thread of a Ryzen 5
- * 9600X, 2026-12-31).
+ * code takes 2.4 times as long and leaves 1.7 KB of garbage per check (one thread of a Ryzen 5 9600X, 2026-12-31).
  */
 public final class InsideBlockFastPath {
     /** {@code AABB.clip}'s tolerance. */

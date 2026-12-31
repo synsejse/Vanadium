@@ -26,8 +26,8 @@ const scenarios: Record<string, Scenario> = {
       ['v', 'Step 2', 'Server ticks Zombie and calls IronGolem.hurt() after Golem completes.'],
     ],
     vanadium: [
-      ['n', 'Core 1', 'Golem releases its own OwnerLock first, acquires Zombie lock, applies hurt().'],
-      ['n', 'Core 2', 'Zombie releases its own OwnerLock first, acquires Golem lock, applies hurt().'],
+      ['n', 'Core 1', 'Golem releases its own lock first, acquires Zombie lock, applies hurt().'],
+      ['n', 'Core 2', 'Zombie releases its own lock first, acquires Golem lock, applies hurt().'],
       ['ok', 'Result', 'Releasing own lock before entering a foreign scope eliminates the A/B deadlock cycle.'],
     ],
   },

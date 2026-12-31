@@ -4,8 +4,8 @@ import net.minecraft.world.level.chunk.ChunkAccess;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Direct primitive-coordinate chunk and block reads on {@code PathNavigationRegion}, without allocating
- * {@code EmptyLevelChunk} or {@code BlockPos}.
+ * Implemented by {@code PathNavigationRegion}: its chunks, null instead of vanilla's new {@code EmptyLevelChunk} where
+ * one is missing, and its level's height.
  */
 public interface PathNavigationRegionAccess {
     @Nullable ChunkAccess vanadium$getChunkOrNull(int chunkX, int chunkZ);

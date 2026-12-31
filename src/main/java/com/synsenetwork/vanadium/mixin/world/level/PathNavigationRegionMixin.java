@@ -15,8 +15,8 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
- * Direct primitive-coordinate chunk and block reads on {@link PathNavigationRegion} without {@code EmptyLevelChunk} or
- * {@code BlockPos} allocation.
+ * Hands out a region's chunks without making an {@code EmptyLevelChunk} for one that is missing, and keeps its level's
+ * height, which a search asks for with every block.
  */
 @Mixin(PathNavigationRegion.class)
 public abstract class PathNavigationRegionMixin implements PathNavigationRegionAccess {

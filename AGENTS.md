@@ -72,7 +72,8 @@ Paths below are relative to `com/synsenetwork/vanadium/` under `src/main/java/`.
 - `entity/`: lock-free entity section index; `CrowdGrid` cell grids prefilter box queries in crowded
   sections (every write to an entity's box or section must keep them in step: see its invariant); adding, moving
   and removing an entity hold its section's lock (`EntitySectionIndex.LOCKS`);
-  `PlayerPositions`, the players a frame's steps ask about.
+  `PlayerPositions`, the players a frame's steps ask about; which blocks an entity touches and whom it sees
+  (`InsideBlockFastPath`, `LineOfSightFastPath`, `ConspicuousItems`).
 - `chunk/`: chunk cache (`LoadedChunkCache`), server-thread load routing, travel and respawning (`ArrivalSearches`),
   players' distances to chunks (`NearestPlayerDistances`), chunk packet preparation.
 - `locate/`: searches for structures, biomes and points of interest in the background (`AsyncLocate`), and what comes
@@ -94,7 +95,7 @@ Paths below are relative to `com/synsenetwork/vanadium/` under `src/main/java/`.
 - `spawning/`: spawn counting (`ParallelSpawnCount`), lazy count state (`LevelSpawnCount`) and the mob caps per player
   (`PlayerMobCaps`).
 - `diagnostics/`: tick profiles, JFR events, wave watchdog, crash-report section, benchmark capture, summaries, and result files.
-- `mixin/`: each mixin and accessor sits in its target class's package relative to `net.minecraft`
+- `mixin/`: each mixin sits in its target class's package relative to `net.minecraft`
   (`ServerLevel` → `mixin/server/level/ServerLevelMixin`); a nested class's mixin uses the outer class's
   package, and a multi-target mixin uses its targets' deepest common package, or the `mixin/` root when they
   share none (`SyncAllMixin`, `RandValueMixin`). Class names stay as they are.
@@ -156,7 +157,7 @@ Paths below are relative to `com/synsenetwork/vanadium/` under `src/main/java/`.
   another lock or monitor that a scope's body can take: such a deadlock is only broken by the 100 ms
   timeout. Check the `cycles`/`timeouts` counts (`-Dvanadium.interactionLogWaves=N`) after touching
   interactions.
-- In region-scheduled stages (everything but entities), work in chunks within `isolation` chunks of
+- In region-scheduled stages (scheduled ticks, spawning, chunk ticks, block entities), work in chunks within `isolation` chunks of
   each other (Chebyshev distance) never runs concurrently; all tasks in a region run serially in enqueue order. Cheap regions are ordered by
   colour; heavy regions claim dynamically. Keep colouring proper and conflict lists symmetric. Maintain a full
   completion barrier between stages. Order between conflicting regions may vary between ticks.

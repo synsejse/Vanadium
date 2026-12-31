@@ -14,7 +14,7 @@ import java.util.function.Predicate;
  * @param predicate which of them count
  */
 public record C2MESpawnFilter(Iterable<Entity> entities, Predicate<Entity> predicate) {
-    /** Null when the mod is absent or its class has changed: then its filter is an iterable like any other. */
+    /** Null when C2ME's class has changed: then its filter is an iterable like any other. */
     private static final @Nullable Field DELEGATE = find("delegate");
     private static final @Nullable Field PREDICATE = find("predicate");
 

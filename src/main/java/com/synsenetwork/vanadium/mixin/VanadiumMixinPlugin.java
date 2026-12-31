@@ -19,9 +19,9 @@ import java.util.concurrent.ThreadLocalRandom;
 /**
  * Vanadium's Mixin config plugin. After every mixin has been applied to a target (so other mods' merged code is covered
  * too), it stamps ACC_SYNCHRONIZED on every instance method of the {@code SyncAllMixin} targets (non-thread-safe
- * helpers Vanadium touches from worker threads), gives each thread its own {@code Level.randValue} in the
- * {@code RandValueMixin} targets, and checks that the optional hook into Lithium's merged {@code takeAt} bound if that
- * method exists.
+ * helpers Vanadium touches from worker threads), replaces {@code Level.randValue} in the {@code RandValueMixin} targets
+ * by random numbers of each thread's own, and checks that the optional hook into Lithium's merged {@code takeAt} bound
+ * if that method exists.
  *
  * <p>Mixins are matched by class name: {@code VanadiumMixinPluginTest} checks the constants below against
  * {@code vanadium.mixins.json}.

@@ -61,7 +61,7 @@ public final class VanadiumConfig {
     @Comment("Run entity tracking (movement/data packets to watching players) in parallel")
     public boolean parallelTracking = true;
 
-    @Comment("Prepare chunk section packet data in parallel between world ticks")
+    @Comment("Prepare the chunk sections that players are sent in parallel, once the worlds have ticked")
     public boolean parallelChunkPackets = true;
 
     @Comment("Encode each player's packets in batches and write each batch at once, and encode a packet sent to "
@@ -81,8 +81,9 @@ public final class VanadiumConfig {
     public boolean crowdedSectionIndex = true;
 
     @Comment("Use Vanadium's own versions of pathfinding, line of sight, suffocation, block and fluid contact, the "
-            + "search for the nearest player and natural spawning: the same results as vanilla's without their "
-            + "per-call allocations, except that players are found where they were when the entities began to tick. "
+            + "search for the nearest player, the mob caps per player and the choice of chunks that spawn: the same "
+            + "results as vanilla's without their per-call allocations, except that players are found where they were "
+            + "when the entities began to tick. "
             + "false runs vanilla's code for them, including whatever other mods hook into it; try that first if a "
             + "modded mob or block misbehaves. Live next tick.")
     public boolean fastPaths = true;

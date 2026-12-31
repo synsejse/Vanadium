@@ -80,10 +80,7 @@ public final class EntityTickTasks<E> {
     /** Assumed cost per member before any kind was measured. */
     private static final double DEFAULT_NANOS = 50_000;
 
-    /**
-     * Unmeasured kinds first, so that they are measured alone, then by costliest member, costliest first. Ties keep
-     * their previous order (the sort is stable).
-     */
+    /** Unmeasured kinds first, so that they are measured alone, then by costliest member, costliest first. */
     private static final Comparator<Kind> BY_LONGEST = (a, b) -> a.longestNanos == 0 || b.longestNanos == 0
             ? Boolean.compare(a.longestNanos != 0, b.longestNanos != 0)
             : Double.compare(b.longestNanos, a.longestNanos);
