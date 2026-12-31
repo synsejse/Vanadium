@@ -37,31 +37,24 @@ final class MixinTargetsTest {
     private static final ClassLoader RESOURCES = MixinTargetsTest.class.getClassLoader();
 
     /**
-     * Methods the pinned C2ME release merges, by target internal name, as read from its nested
-     * {@code c2me-fabric-rewrites-chunk-system} jar ({@code MixinPointOfInterestStorage}, {@code MixinWorldChunk}).
-     * Live checks exercise the hooks into them.
+     * Names and descriptors of the methods the pinned C2ME release merges, by target internal name, as read from its
+     * nested {@code c2me-fabric-rewrites-chunk-system} jar ({@code MixinPointOfInterestStorage},
+     * {@code MixinWorldChunk}). Live checks exercise the hooks into them.
      */
-    private static final Map<String, List<MergedMethod>> C2ME_MERGED = Map.of(
+    private static final Map<String, List<String>> C2ME_MERGED = Map.of(
             "net/minecraft/world/entity/ai/village/poi/PoiManager",
-            List.of(new MergedMethod("c2me$shouldUnloadPoi", "(Lnet/minecraft/world/level/ChunkPos;)Z")),
+            List.of("c2me$shouldUnloadPoi(Lnet/minecraft/world/level/ChunkPos;)Z"),
             "net/minecraft/world/level/chunk/LevelChunk",
-            List.of(new MergedMethod("c2me$setBlockTicking", "(Z)V")));
+            List.of("c2me$setBlockTicking(Z)V"));
 
-    /** A method that another mod's mixin adds to its targets. */
-    private record MergedMethod(String name, String descriptor) {
-    }
-
-    /** Methods each Lithium mixin class adds to its targets, by target internal name. */
-    private final Map<String, List<MergedMethod>> lithiumMerged = new HashMap<>();
+    /** The same for each Lithium mixin class. */
+    private final Map<String, List<String>> lithiumMerged = new HashMap<>();
 
     MixinTargetsTest() throws IOException {
         for (String name : mixins("lithium.mixins.json")) {
             ClassNode mixin = read(name.replace('.', '/'));
             for (String target : targets(mixin)) {
-                List<MergedMethod> merged = this.lithiumMerged.computeIfAbsent(target, _ -> new ArrayList<>());
-                for (MethodNode method : mixin.methods) {
-                    merged.add(new MergedMethod(method.name, method.desc));
-                }
+                this.lithiumMerged.computeIfAbsent(target, _ -> new ArrayList<>()).addAll(methods(mixin));
             }
         }
     }
@@ -71,11 +64,15 @@ final class MixinTargetsTest {
         List<DynamicTest> tests = new ArrayList<>();
         for (String name : mixins("vanadium.mixins.json")) {
             ClassNode mixin = read(name.replace('.', '/'));
-            List<String> targets = targets(mixin);
+            List<ClassNode> targets = new ArrayList<>();
+            for (String target : targets(mixin)) {
+                targets.add(read(target));
+            }
+
             assertFalse(targets.isEmpty(), "No mixin targets: " + name);
-            for (String targetName : targets) {
-                ClassNode target = read(targetName);
-                tests.add(DynamicTest.dynamicTest(name + " -> " + target.name, () -> this.check(mixin, target)));
+            for (ClassNode target : targets) {
+                tests.add(DynamicTest.dynamicTest(
+                        name + " -> " + target.name, () -> this.check(mixin, target, targets)));
             }
         }
         return tests;
@@ -156,7 +153,8 @@ final class MixinTargetsTest {
         return null;
     }
 
-    private void check(ClassNode mixin, ClassNode target) throws IOException {
+    /** @param targets all of the mixin's */
+    private void check(ClassNode mixin, ClassNode target, List<ClassNode> targets) throws IOException {
         List<String> missing = new ArrayList<>();
         if (!hasSuperclass(target, mixin.superName)) {
             missing.add("superclass " + mixin.superName);
@@ -176,49 +174,59 @@ final class MixinTargetsTest {
                 if (needsMember && !hasMethod(target, method.name, method.desc)) {
                     missing.add(kind.toLowerCase(Locale.ROOT) + " " + method.name + method.desc);
                 }
-                for (Object selector : list(annotation, "method")) {
-                    this.checkInjection(target, method, kind, selector.toString(), missing);
+                List<?> selectors = list(annotation, "method");
+                for (Object selector : selectors) {
+                    // Each target may have a method of its own for one injection.
+                    if (targets.stream().noneMatch(other -> this.finds(other, selector.toString()))) {
+                        missing.add("injection " + selector);
+                    }
+                }
+                if (!selectors.isEmpty()
+                        && selectors.stream().noneMatch(selector -> this.finds(target, selector.toString()))) {
+                    missing.add("any injection of " + method.name);
+                }
+                if (kind.equals("WrapMethod")) {
+                    checkSignature(target, method, selectors, missing);
                 }
             }
         }
         assertTrue(missing.isEmpty(), String.join("\n", missing));
     }
 
-    /** Whether there is the method that an injection names, and whether what wraps it has the same signature. */
-    private void checkInjection(ClassNode target, MethodNode handler, String kind, String selector,
-                                List<String> missing) {
-        if (selector.contains("*")) {
-            return;
-        }
-
-        int parameters = selector.indexOf('(');
-        String name = parameters < 0 ? selector : selector.substring(0, parameters);
-        String descriptor = parameters < 0 ? null : selector.substring(parameters);
-        for (MethodNode method : target.methods) {
-            if (!method.name.equals(name) || descriptor != null && !method.desc.equals(descriptor)) {
-                continue;
-            }
-
-            if (kind.equals("WrapMethod") && !wrappedDescriptor(handler).equals(method.desc)) {
-                missing.add(handler.name + " wraps " + wrappedDescriptor(handler) + ", but " + selector + " is "
-                        + method.desc);
-            }
-            return;
-        }
-
-        List<MergedMethod> merged = new ArrayList<>(this.lithiumMerged.getOrDefault(target.name, List.of()));
-        merged.addAll(C2ME_MERGED.getOrDefault(target.name, List.of()));
-        if (merged.stream().noneMatch(method -> method.name().equals(name)
-                && (descriptor == null || method.descriptor().equals(descriptor)))) {
-            missing.add("injection " + selector);
-        }
+    /** Whether the target has the method that an injection names, by itself or from Lithium or C2ME. */
+    private boolean finds(ClassNode target, String selector) {
+        List<String> found = select(methods(target), selector);
+        found.addAll(select(this.lithiumMerged.getOrDefault(target.name, List.of()), selector));
+        found.addAll(select(C2ME_MERGED.getOrDefault(target.name, List.of()), selector));
+        return !found.isEmpty() || selector.contains("*");
     }
 
-    /** What a {@code @WrapMethod} handler takes the place of: its last parameter is the {@code Operation}. */
-    private static String wrappedDescriptor(MethodNode handler) {
+    /** A selector is a method's name, with or without its descriptor. */
+    private static List<String> select(List<String> methods, String selector) {
+        List<String> selected = new ArrayList<>();
+        for (String method : methods) {
+            if (method.equals(selector) || method.startsWith(selector + "(")) {
+                selected.add(method);
+            }
+        }
+        return selected;
+    }
+
+    private static List<String> methods(ClassNode node) {
+        return node.methods.stream().map(method -> method.name + method.desc).toList();
+    }
+
+    /** A {@code @WrapMethod} handler has the parameters of what it wraps, and the {@code Operation} after them. */
+    private static void checkSignature(ClassNode target, MethodNode handler, List<?> selectors, List<String> missing) {
         Type[] parameters = Type.getArgumentTypes(handler.desc);
-        return Type.getMethodDescriptor(Type.getReturnType(handler.desc),
+        String wrapped = Type.getMethodDescriptor(Type.getReturnType(handler.desc),
                 Arrays.copyOf(parameters, parameters.length - 1));
+        for (Object selector : selectors) {
+            List<String> selected = select(methods(target), selector.toString());
+            if (!selected.isEmpty() && selected.stream().noneMatch(method -> method.endsWith(wrapped))) {
+                missing.add(handler.name + " wraps " + wrapped + ", but there is " + selected);
+            }
+        }
     }
 
     private static boolean hasSuperclass(ClassNode target, String name) throws IOException {

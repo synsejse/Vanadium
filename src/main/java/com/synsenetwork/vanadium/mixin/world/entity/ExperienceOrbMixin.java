@@ -7,17 +7,13 @@ import com.synsenetwork.vanadium.concurrent.Interactions;
 import com.synsenetwork.vanadium.concurrent.OwnershipScope;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.ExperienceOrb;
-import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.entity.EntityTypeTest;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 
-/**
- * Two orbs can pick each other to merge into in the same tick, and several players can touch one. Each owns both sides
- * and is skipped when an orb is already gone, so its experience is given once.
- */
+/** Two orbs can pick each other to merge into in the same tick, or one that is just being picked up. */
 @Mixin(ExperienceOrb.class)
 public abstract class ExperienceOrbMixin {
     @Shadow
@@ -36,16 +32,6 @@ public abstract class ExperienceOrbMixin {
         try (OwnershipScope scope = OwnershipScope.enterPair(other, Interactions.Write.PAIR)) {
             if (scope == null || !other.isRemoved() && !((ExperienceOrb) (Object) this).isRemoved()) {
                 original.call(other);
-            }
-        }
-    }
-
-    @WrapMethod(method = "playerTouch")
-    private void vanadium$pickUpOnce(Player player, Operation<Void> original) {
-        ExperienceOrb self = (ExperienceOrb) (Object) this;
-        try (OwnershipScope scope = OwnershipScope.enterPair(self, Interactions.Write.PAIR)) {
-            if (scope == null || !self.isRemoved() && player.isAlive()) {
-                original.call(player);
             }
         }
     }

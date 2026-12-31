@@ -10,7 +10,6 @@ import com.synsenetwork.vanadium.concurrent.OwnershipScope;
 import com.synsenetwork.vanadium.entity.LineOfSightFastPath;
 import com.synsenetwork.vanadium.tick.CurrentWave;
 import net.minecraft.core.Holder;
-import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.effect.MobEffect;
@@ -37,10 +36,12 @@ public abstract class LivingEntityMixin extends Entity {
         super(type, world);
     }
 
-    /** Deaths are serialized per entity: two damage sources must not both run the death sequence. */
+    /** Whoever breaks a creaking's heart kills it past {@code hurtServer}, where every other death happens. */
     @WrapMethod(method = "die")
-    private synchronized void vanadium$die(DamageSource damageSource, Operation<Void> original) {
-        original.call(damageSource);
+    private void vanadium$die(DamageSource source, Operation<Void> original) {
+        try (OwnershipScope _ = OwnershipScope.enter(this, Interactions.Write.HURT)) {
+            original.call(source);
+        }
     }
 
     /** Who stays on the death screen leaves the level after a second. A level's players do not change during a wave. */
@@ -58,15 +59,6 @@ public abstract class LivingEntityMixin extends Entity {
                 original.call(dead, reason);
             }
         });
-    }
-
-    /** Damage from another entity's tick waits for this entity's own tick, then runs whole. */
-    @WrapMethod(method = "hurtServer")
-    private boolean vanadium$hurtServer(ServerLevel level, DamageSource source, float damage,
-                                        Operation<Boolean> original) {
-        try (OwnershipScope _ = OwnershipScope.enter(this, Interactions.Write.HURT)) {
-            return original.call(level, source, damage);
-        }
     }
 
     /** Works out the new velocity from the old one. */

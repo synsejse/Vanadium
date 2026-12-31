@@ -2,17 +2,14 @@ package com.synsenetwork.vanadium.mixin.world.entity;
 
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
-import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.synsenetwork.vanadium.concurrent.Interactions;
 import com.synsenetwork.vanadium.concurrent.OwnershipScope;
 import com.synsenetwork.vanadium.navigation.NavigationAccess;
-import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.ConversionParams;
 import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.navigation.PathNavigation;
-import net.minecraft.world.entity.item.ItemEntity;
 import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -20,7 +17,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** What a mob does to items and targets in the entity wave, and when it looks for block changes near its path. */
+/** When a mob looks for block changes near its path, and how it turns into another in the entity wave. */
 @Mixin(Mob.class)
 public abstract class MobMixin {
     @Shadow
@@ -31,22 +28,6 @@ public abstract class MobMixin {
             target = "Lnet/minecraft/world/entity/ai/navigation/PathNavigation;tick()V"))
     private void vanadium$lookForBlockChanges(CallbackInfo ci) {
         ((NavigationAccess) this.navigation).vanadium$lookForBlockChanges();
-    }
-
-    /**
-     * Several mobs can reach for one item in the same tick while the item merges into another. Whatever
-     * {@code pickUpItem} override runs, it owns the mob and the item, and is skipped when the item is
-     * already gone or empty, or the mob was killed while it waited.
-     */
-    @WrapOperation(method = "aiStep", at = @At(value = "INVOKE",
-            target = "Lnet/minecraft/world/entity/Mob;pickUpItem("
-                    + "Lnet/minecraft/server/level/ServerLevel;Lnet/minecraft/world/entity/item/ItemEntity;)V"))
-    private void vanadium$takeItemOnce(Mob mob, ServerLevel level, ItemEntity item, Operation<Void> original) {
-        try (OwnershipScope scope = OwnershipScope.enterPair(item, Interactions.Write.PAIR)) {
-            if (scope == null || mob.isAlive() && !item.isRemoved() && !item.getItem().isEmpty()) {
-                original.call(mob, level, item);
-            }
-        }
     }
 
     /**
