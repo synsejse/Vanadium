@@ -11,7 +11,6 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.ChunkSource;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.LevelChunkSection;
-import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.shapes.Shapes;
@@ -59,7 +58,7 @@ public final class LineOfSightFastPath {
 
     /** Between two entities in {@code level}, which {@link #usesDefaultClip}. */
     public static boolean hasLineOfSight(LivingEntity viewer, Level level, Entity target, ClipContext.Block block,
-                                         ClipContext.Fluid fluid, double targetY) {
+                                         double targetY) {
         double fromX = viewer.getX();
         double fromY = viewer.getEyeY();
         double fromZ = viewer.getZ();
@@ -95,7 +94,6 @@ public final class LineOfSightFastPath {
         ChunkSource chunks = level.getChunkSource();
         // The blocks of a debug level are in no section.
         boolean hasSections = !level.isDebug();
-        boolean hitsFluids = fluid != ClipContext.Fluid.NONE;
         int minY = level.getMinY();
         int maxY = level.getMaxY();
         int minSectionY = level.getMinSectionY();
@@ -148,18 +146,14 @@ public final class LineOfSightFastPath {
                     return false;
                 }
 
-                boolean partial = !cube && !shape.isEmpty();
-                FluidState fluidState = state.getFluidState();
-                boolean wet = hitsFluids && !fluidState.isEmpty() && fluid.canPick(fluidState);
-                if (from == null && (partial || wet)) {
-                    from = new Vec3(fromX, fromY, fromZ);
-                    to = new Vec3(toX, targetY, toZ);
-                }
-                if (partial && shape.clip(from, to, pos) != null) {
-                    return false;
-                }
-                if (wet && fluidState.getShape(level, pos).clip(from, to, pos) != null) {
-                    return false;
+                if (!cube && !shape.isEmpty()) {
+                    if (from == null) {
+                        from = new Vec3(fromX, fromY, fromZ);
+                        to = new Vec3(toX, targetY, toZ);
+                    }
+                    if (shape.clip(from, to, pos) != null) {
+                        return false;
+                    }
                 }
             }
 

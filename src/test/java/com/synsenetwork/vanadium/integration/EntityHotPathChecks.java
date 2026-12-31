@@ -305,8 +305,6 @@ final class EntityHotPathChecks {
                 Blocks.CAULDRON.defaultBlockState());
         List<ClipContext.Block> blockModes =
                 List.of(ClipContext.Block.COLLIDER, ClipContext.Block.VISUAL, ClipContext.Block.OUTLINE);
-        List<ClipContext.Fluid> fluidModes =
-                List.of(ClipContext.Fluid.NONE, ClipContext.Fluid.ANY, ClipContext.Fluid.SOURCE_ONLY);
 
         LivingEntity viewer = this.create(EntityTypes.ZOMBIE);
         LivingEntity target = this.create(EntityTypes.VILLAGER);
@@ -323,12 +321,11 @@ final class EntityHotPathChecks {
                 target.setPos(to.x, to.y - target.getEyeHeight(), to.z);
 
                 ClipContext.Block blockMode = blockModes.get(sample % blockModes.size());
-                ClipContext.Fluid fluidMode = fluidModes.get(sample / blockModes.size() % fluidModes.size());
                 boolean expected = Fixtures.withVanillaPaths(() ->
-                        viewer.hasLineOfSight(target, blockMode, fluidMode, to.y));
-                boolean actual = viewer.hasLineOfSight(target, blockMode, fluidMode, to.y);
+                        viewer.hasLineOfSight(target, blockMode, ClipContext.Fluid.NONE, to.y));
+                boolean actual = viewer.hasLineOfSight(target, blockMode, ClipContext.Fluid.NONE, to.y);
                 check(actual == expected, "hasLineOfSight mismatch round=" + round + " sample=" + sample + " block="
-                        + blockMode + " fluid=" + fluidMode + " from=" + from + " to=" + to + ": actual=" + actual
+                        + blockMode + " from=" + from + " to=" + to + ": actual=" + actual
                         + " expected=" + expected);
                 if (expected) {
                     clear++;

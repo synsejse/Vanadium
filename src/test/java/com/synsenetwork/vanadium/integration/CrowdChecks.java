@@ -5,7 +5,7 @@ import com.synsenetwork.vanadium.Vanadium;
 import com.synsenetwork.vanadium.entity.CrowdGrid;
 import com.synsenetwork.vanadium.entity.CrowdGrids;
 import com.synsenetwork.vanadium.entity.CrowdSlot;
-import com.synsenetwork.vanadium.entity.CrowdSlotAccess;
+import com.synsenetwork.vanadium.live.Reflection;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
 import net.minecraft.server.level.ServerLevel;
@@ -27,6 +27,7 @@ import net.minecraft.world.level.gamerules.GameRules;
 import net.minecraft.world.phys.AABB;
 import org.jspecify.annotations.Nullable;
 
+import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -51,6 +52,8 @@ final class CrowdChecks {
     private static final int WANDERING_MOBS = 48;
     private static final int PUSH_TICKS = 40;
     private static final int EARLY_TICKS = 4;
+
+    private static final Field CROWD_SLOT = Reflection.field(EntitySection.class, "vanadium$crowdSlot");
 
     /** Between the directions of two pigs that follow each other, in radians: no two have the same. */
     private static final double GOLDEN_ANGLE = 2.399963;
@@ -159,7 +162,6 @@ final class CrowdChecks {
     }
 
     /** Of the section that the crowd's first member is in. */
-    @SuppressWarnings("unchecked") // EntitySectionMixin adds the slot, for what the section holds.
     private @Nullable CrowdGrid<Entity> grid() {
         long key = SectionPos.asLong(this.crowd.getFirst().blockPosition());
         EntitySection<Entity> section = Fixtures.sectionStorage(this.level).getSection(key);
@@ -167,7 +169,7 @@ final class CrowdChecks {
             return null;
         }
 
-        CrowdSlot<Entity> slot = ((CrowdSlotAccess<Entity>) section).vanadium$crowdSlot();
+        CrowdSlot<Entity> slot = Reflection.get(CROWD_SLOT, section);
         return slot == null ? null : slot.grid();
     }
 

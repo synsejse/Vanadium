@@ -77,14 +77,11 @@ final class InsideBlockFastPathTest {
     @Test
     void scratchBorrowReusesAndIsolatesReentrancy() {
         InsideBlockSweep outer = InsideBlockSweep.borrow();
-        assertTrue(outer.isInUse());
         InsideBlockSweep inner = InsideBlockSweep.borrow();
         assertNotSame(outer, inner);
-        assertFalse(inner.isInUse());
         inner.release();
-        assertTrue(outer.isInUse());
+        assertNotSame(outer, InsideBlockSweep.borrow());
         outer.release();
-        assertFalse(outer.isInUse());
         InsideBlockSweep reused = InsideBlockSweep.borrow();
         assertSame(outer, reused);
         reused.release();

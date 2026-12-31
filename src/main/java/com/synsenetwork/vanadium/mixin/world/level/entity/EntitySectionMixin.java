@@ -38,11 +38,6 @@ public abstract class EntitySectionMixin<T extends EntityAccess> implements Crow
     private @Nullable CrowdSlot<T> vanadium$crowdSlot;
 
     @Override
-    public @Nullable CrowdSlot<T> vanadium$crowdSlot() {
-        return this.vanadium$crowdSlot;
-    }
-
-    @Override
     public void vanadium$setCrowdSlot(CrowdSlot<T> slot) {
         this.vanadium$crowdSlot = slot;
     }

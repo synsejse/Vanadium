@@ -32,18 +32,13 @@ public final class CrowdSlot<T extends EntityAccess> {
 
     /** After an add to the section while it has no grid. */
     public void offer() {
-        if (this.grid == null) {
-            this.crowds.offer(this);
-        }
+        this.crowds.offer(this);
     }
 
     /** After a removal under {@code grid}'s monitor: drops the grid when the section emptied out. */
     public void removedLocked(CrowdGrid<T> grid) {
         if (this.section.size() < CrowdGrids.THRESHOLD / 2) {
-            grid.dropLocked();
-            if (this.grid == grid) {
-                this.grid = null;
-            }
+            this.drop(grid);
         }
     }
 

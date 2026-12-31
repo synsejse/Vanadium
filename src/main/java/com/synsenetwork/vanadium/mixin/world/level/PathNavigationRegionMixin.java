@@ -4,10 +4,7 @@ import com.synsenetwork.vanadium.navigation.PathNavigationRegionAccess;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.PathNavigationRegion;
-import net.minecraft.world.level.block.Blocks;
-import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.ChunkAccess;
-import net.minecraft.world.level.chunk.LevelChunkSection;
 import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
@@ -68,41 +65,6 @@ public abstract class PathNavigationRegionMixin implements PathNavigationRegionA
             return null;
         }
         return row[zc];
-    }
-
-    @Override
-    public BlockState vanadium$getBlockState(int x, int y, int z) {
-        if (y < this.vanadium$minY || y > this.vanadium$maxY) {
-            return Blocks.AIR.defaultBlockState();
-        }
-
-        int xc = (x >> 4) - this.centerX;
-        if (xc < 0 || xc >= this.chunks.length) {
-            return Blocks.AIR.defaultBlockState();
-        }
-
-        ChunkAccess[] row = this.chunks[xc];
-        int zc = (z >> 4) - this.centerZ;
-        if (zc < 0 || zc >= row.length) {
-            return Blocks.AIR.defaultBlockState();
-        }
-
-        ChunkAccess chunk = row[zc];
-        if (chunk == null) {
-            return Blocks.AIR.defaultBlockState();
-        }
-
-        LevelChunkSection[] sections = chunk.getSections();
-        int sy = (y >> 4) - this.vanadium$minSectionY;
-        if (sy < 0 || sy >= sections.length) {
-            return Blocks.AIR.defaultBlockState();
-        }
-
-        LevelChunkSection section = sections[sy];
-        if (section == null || section.hasOnlyAir()) {
-            return Blocks.AIR.defaultBlockState();
-        }
-        return section.getBlockState(x & 15, y & 15, z & 15);
     }
 
     @Override

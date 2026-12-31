@@ -84,11 +84,6 @@ public final class WalkScratch {
         this.inUse = false;
     }
 
-    /** For tests. */
-    boolean isInUse() {
-        return this.inUse;
-    }
-
     /** Before the next search. */
     void forget() {
         this.generation++;

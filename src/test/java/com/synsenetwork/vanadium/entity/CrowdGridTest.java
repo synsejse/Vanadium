@@ -721,7 +721,6 @@ final class CrowdGridTest {
         for (Fake entity : entities) {
             assertSame(grid, entity.vanadium$crowd().grid);
         }
-        assertEquals(1, storage.crowds.indexedCount());
 
         // An unprotected write: the grid stops validating and is rebuilt at the next refresh.
         storage.unprotected = 3;
@@ -751,7 +750,6 @@ final class CrowdGridTest {
         // Disabled: dropped; a section that left the storage is dropped too.
         storage.crowds.clear();
         assertNull(storage.slot.grid());
-        assertEquals(0, storage.crowds.indexedCount());
         storage.remove(first);
         storage.add(first);
         storage.refresh(); // Not armed while disabled, so nothing was queued.

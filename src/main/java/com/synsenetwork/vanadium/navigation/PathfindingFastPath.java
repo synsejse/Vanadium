@@ -84,7 +84,7 @@ public final class PathfindingFastPath {
             return null;
         }
 
-        BlockState state = region.vanadium$getBlockState(x, y, z);
+        BlockState state = stateAt(region, x, y, z);
         if (mayModsDecide() && LandPathTypeRegistry.getPathTypeProvider(state.getBlock()) != null) {
             return null;
         }
@@ -150,6 +150,12 @@ public final class PathfindingFastPath {
         return chunk.getSection((y >> 4) - region.vanadium$minSectionY());
     }
 
+    /** Air outside of the region, too. */
+    private static BlockState stateAt(PathNavigationRegionAccess region, int x, int y, int z) {
+        ChunkAccess chunk = region.vanadium$getChunkOrNull(x >> 4, z >> 4);
+        return stateIn(chunk != null ? sectionAt(region, chunk, y) : null, x, y, z);
+    }
+
     private static BlockState stateIn(@Nullable LevelChunkSection section, int x, int y, int z) {
         if (section == null || section.hasOnlyAir()) {
             return Blocks.AIR.defaultBlockState();
@@ -200,7 +206,7 @@ public final class PathfindingFastPath {
 
                     BlockState state = inSection
                             ? section.getBlockState(localX + dx, localY + dy, localZ + dz)
-                            : region.vanadium$getBlockState(x + dx, y + dy, z + dz);
+                            : stateAt(region, x + dx, y + dy, z + dz);
                     if (state.isAir()) {
                         continue;
                     }

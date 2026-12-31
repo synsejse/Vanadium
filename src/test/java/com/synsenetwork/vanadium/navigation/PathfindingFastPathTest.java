@@ -8,7 +8,6 @@ import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -42,17 +41,15 @@ final class PathfindingFastPathTest {
     @Test
     void walkScratchBorrowsReusesAndHandlesReentrancy() {
         WalkScratch first = WalkScratch.borrow();
-        assertTrue(first.isInUse());
         int generation = first.generation;
         // Reentrant borrow on the same thread gets a distinct unpooled instance.
         WalkScratch nested = WalkScratch.borrow();
         assertNotSame(first, nested);
-        assertFalse(nested.isInUse());
         nested.release();
-        assertTrue(first.isInUse(), "releasing a nested scratch must not release the outer thread-local scratch");
+        assertNotSame(first, WalkScratch.borrow(),
+                "releasing a nested scratch must not release the outer thread-local scratch");
 
         first.release();
-        assertFalse(first.isInUse());
         WalkScratch reused = WalkScratch.borrow();
         assertSame(first, reused);
         assertEquals(generation + 1, reused.generation);

@@ -64,7 +64,7 @@ public final class CrowdGrid<T extends EntityAccess> {
     private static final long OPEN_MASK = (1L << OPEN_BITS) - 1;
     private static final long VERSION = 1L << OPEN_BITS;
 
-    /** A range without any cell: it covers none, and {@link #hull} with it leaves a range as it is. */
+    /** A range without any cell. */
     private static final int NO_RANGE = pack(7, 0, 3, 0, 7, 0);
 
     private static final Member<?>[] EMPTY = {};
@@ -354,7 +354,9 @@ public final class CrowdGrid<T extends EntityAccess> {
         try {
             member.removed = true;
             // The target is read first: a move that ends meanwhile sets the range before it takes the target back.
-            this.deleteAll(hull(member.target, member.range), NO_RANGE, member);
+            int target = member.target;
+            this.deleteAll(member.range, target, member);
+            this.deleteAll(target, NO_RANGE, member);
             member.detach();
         } finally {
             this.close();
@@ -796,13 +798,5 @@ public final class CrowdGrid<T extends EntityAccess> {
         return minX(outer) <= minX(inner) && maxX(outer) >= maxX(inner)
                 && minY(outer) <= minY(inner) && maxY(outer) >= maxY(inner)
                 && minZ(outer) <= minZ(inner) && maxZ(outer) >= maxZ(inner);
-    }
-
-    /** The smallest range that covers both. */
-    private static int hull(int a, int b) {
-        return pack(
-                Math.min(minX(a), minX(b)), Math.max(maxX(a), maxX(b)),
-                Math.min(minY(a), minY(b)), Math.max(maxY(a), maxY(b)),
-                Math.min(minZ(a), minZ(b)), Math.max(maxZ(a), maxZ(b)));
     }
 }

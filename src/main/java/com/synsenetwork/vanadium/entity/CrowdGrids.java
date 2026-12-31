@@ -39,17 +39,6 @@ public final class CrowdGrids<T extends EntityAccess> {
         }
     }
 
-    /** Sections indexed right now; for tests. */
-    int indexedCount() {
-        int count = 0;
-        for (CrowdSlot<T> slot : this.indexed) {
-            if (slot.grid() != null) {
-                count++;
-            }
-        }
-        return count;
-    }
-
     /**
      * Server thread, with no box writes in flight.
      *

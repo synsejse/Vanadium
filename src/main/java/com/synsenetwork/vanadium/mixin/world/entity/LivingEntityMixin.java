@@ -159,7 +159,8 @@ public abstract class LivingEntityMixin extends Entity {
 
     /**
      * Allocation-free exact DDA raycast for line-of-sight checks. Runs vanilla's method instead while
-     * {@code fastPaths} is off or a custom Level overrides {@code clip}.
+     * {@code fastPaths} is off, if fluids are in the way (vanilla never asks so) or if a custom Level overrides
+     * {@code clip}.
      */
     @WrapMethod(method = "hasLineOfSight(Lnet/minecraft/world/entity/Entity;"
             + "Lnet/minecraft/world/level/ClipContext$Block;Lnet/minecraft/world/level/ClipContext$Fluid;D)Z")
@@ -170,12 +171,13 @@ public abstract class LivingEntityMixin extends Entity {
             double targetY,
             Operation<Boolean> original) {
         Level level = this.level();
-        if (!Vanadium.config().fastPaths || !LineOfSightFastPath.usesDefaultClip(level)) {
+        if (!Vanadium.config().fastPaths || fluid != ClipContext.Fluid.NONE
+                || !LineOfSightFastPath.usesDefaultClip(level)) {
             return original.call(target, block, fluid, targetY);
         }
         if (target.level() != level) {
             return false;
         }
-        return LineOfSightFastPath.hasLineOfSight((LivingEntity) (Object) this, level, target, block, fluid, targetY);
+        return LineOfSightFastPath.hasLineOfSight((LivingEntity) (Object) this, level, target, block, targetY);
     }
 }

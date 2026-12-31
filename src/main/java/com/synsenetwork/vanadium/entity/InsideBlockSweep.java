@@ -131,11 +131,6 @@ final class InsideBlockSweep {
         this.inUse = false;
     }
 
-    /** For tests. */
-    boolean isInUse() {
-        return this.inUse;
-    }
-
     void begin(Entity entity, Level level, InsideBlockEffectApplier.StepBasedCollector collector,
                LongSet visitedBlocks) {
         this.entity = entity;
