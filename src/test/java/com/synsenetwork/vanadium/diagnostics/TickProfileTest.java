@@ -41,6 +41,27 @@ final class TickProfileTest {
     }
 
     @Test
+    void summaryAveragesStagesPerServerTickNotPerLevel() {
+        TickProfile profile = new TickProfile();
+        assertEquals("no ticks captured in 1.3s", profile.summary(1.25));
+
+        profile.recordTick(10_000_000);
+        profile.recordTick(30_000_000);
+        for (int run = 0; run < 2 * 3; run++) {
+            profile.recordStage(Stage.SPAWNING, 2_000_000);
+            profile.recordStage(Stage.ENTITY, 500_000);
+            profile.recordStage(Stage.CHUNK, 1_000_000);
+            profile.recordStage(Stage.TRACKING, 250_000);
+        }
+        for (Stage stage : List.of(Stage.SPAWNING, Stage.ENTITY, Stage.CHUNK, Stage.TRACKING)) {
+            profile.recordWave(stage, 0, 10);
+        }
+        profile.recordStage(Stage.BLOCK_ENTITY, 90_000_000); // It had nothing to do.
+        assertEquals("2 ticks in 30.0s · tick avg 20.00 ms, p95 30.00 ms\n"
+                + "Slowest stages, ms per tick: SPAWNING 6.00 · CHUNK 3.00 · ENTITY 1.50", profile.summary(30));
+    }
+
+    @Test
     void stageFieldsKeepTheirNamesAndOrder() {
         TickProfile profile = new TickProfile();
         profile.recordStage(Stage.ENTITY, 1_000);

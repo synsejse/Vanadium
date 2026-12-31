@@ -84,11 +84,13 @@ public final class TickProfiler {
         this.scheduler.setProfile(null);
         this.active = null;
 
+        double seconds = (System.nanoTime() - capture.startedAt) / 1e9;
         JsonObject result = new JsonObject();
         result.addProperty("requestedSeconds", capture.requestedSeconds);
-        result.addProperty("seconds", (System.nanoTime() - capture.startedAt) / 1e9);
+        result.addProperty("seconds", seconds);
         result.add("profile", capture.profile.toJson());
-        this.completed = PerformanceResults.report(capture.source, this.scheduler, "profile", result);
+        this.completed = PerformanceResults.report(capture.source, this.scheduler, "profile",
+                capture.profile.summary(seconds), result);
         return true;
     }
 

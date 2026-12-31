@@ -7,6 +7,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import org.jspecify.annotations.Nullable;
 
+import java.util.Locale;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -92,13 +93,17 @@ public final class TickBenchmark {
         this.active = null;
 
         double seconds = (now - run.startNanos) / 1e9;
+        int peak = Math.max(run.peakWindowTicks, run.windowTicks);
         JsonObject result = new JsonObject();
         result.addProperty("requestedSeconds", run.durationNanos / 1e9);
         result.addProperty("seconds", seconds);
         result.addProperty("ticks", run.ticks);
         result.addProperty("avgTps", run.ticks / seconds);
-        result.addProperty("peakTps", Math.max(run.peakWindowTicks, run.windowTicks));
-        this.completed = PerformanceResults.report(run.source, this.scheduler, "benchmark", result);
+        result.addProperty("peakTps", peak);
+        String summary = String.format(Locale.ROOT,
+                "%.1f TPS uncapped average · %d ticks in %.1fs · best ~1s window %d ticks",
+                run.ticks / seconds, run.ticks, seconds, peak);
+        this.completed = PerformanceResults.report(run.source, this.scheduler, "benchmark", summary, result);
     }
 
     public Component lastReport() {

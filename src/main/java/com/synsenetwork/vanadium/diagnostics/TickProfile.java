@@ -3,9 +3,13 @@ package com.synsenetwork.vanadium.diagnostics;
 import com.google.gson.JsonObject;
 import com.synsenetwork.vanadium.tick.Stage;
 
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -15,6 +19,9 @@ import java.util.Map;
 public final class TickProfile {
     /** Durations kept of one kind; a capture ends when it has as many ticks. */
     static final int MAX_SAMPLES = 65_536;
+
+    /** Stages that the summary names, the slowest first. */
+    private static final int SUMMARY_STAGES = 3;
 
     /** Durations of one kind: the first {@link #MAX_SAMPLES}, and the totals of all, so that a cut shows. */
     static final class Samples {
@@ -46,14 +53,19 @@ public final class TickProfile {
                 return json;
             }
 
-            long[] sorted = Arrays.copyOf(this.values, this.size);
-            Arrays.sort(sorted);
+            long[] sorted = this.sorted();
             json.addProperty("avgMs", this.totalNanos / (this.count * 1e6));
             json.addProperty("p50Ms", percentile(sorted, 50) / 1e6);
             json.addProperty("p95Ms", percentile(sorted, 95) / 1e6);
             json.addProperty("p99Ms", percentile(sorted, 99) / 1e6);
             json.addProperty("percentileSamples", this.size);
             return json;
+        }
+
+        private long[] sorted() {
+            long[] sorted = Arrays.copyOf(this.values, this.size);
+            Arrays.sort(sorted);
+            return sorted;
         }
 
         /** By nearest rank. */
@@ -187,6 +199,29 @@ public final class TickProfile {
     /** Tasks that did not run for want of time and wait for the next tick ({@code carryOver}). */
     public void recordCarriedOver(Stage stage, long tasks) {
         this.stages.get(stage).carriedOver += tasks;
+    }
+
+    /** The headline numbers of a capture that took {@code seconds}; {@link #toJson} has the rest. */
+    String summary(double seconds) {
+        if (this.ticks.count == 0) {
+            return String.format(Locale.ROOT, "no ticks captured in %.1fs", seconds);
+        }
+
+        double nanosToMillisPerTick = 1 / (this.ticks.count * 1e6);
+        StringBuilder summary = new StringBuilder(String.format(Locale.ROOT,
+                "%d ticks in %.1fs · tick avg %.2f ms, p95 %.2f ms", this.ticks.count, seconds,
+                this.ticks.totalNanos * nanosToMillisPerTick, Samples.percentile(this.ticks.sorted(), 95) / 1e6));
+
+        // A stage's time covers all levels: it is per server tick, not per level's run of the stage.
+        List<Stage> slowest = new ArrayList<>(this.stages.keySet());
+        slowest.removeIf(stage -> this.stages.get(stage).tasks == 0);
+        slowest.sort(Comparator.comparingLong((Stage stage) -> -this.stages.get(stage).durations.totalNanos));
+        for (int i = 0; i < Math.min(SUMMARY_STAGES, slowest.size()); i++) {
+            Stage stage = slowest.get(i);
+            summary.append(i == 0 ? "\nSlowest stages, ms per tick: " : " · ").append(String.format(Locale.ROOT,
+                    "%s %.2f", stage, this.stages.get(stage).durations.totalNanos * nanosToMillisPerTick));
+        }
+        return summary.toString();
     }
 
     /** Complete capture data. Times are milliseconds; shares are fractions. */
