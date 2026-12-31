@@ -77,19 +77,17 @@ final class IdleWorkerChecks {
     }
 
     void schedule(TickedChecks checks) {
-        checks.then("idle workers: force a chunk and build a pen", () -> {
-            check(this.level.setChunkForced(CHUNK.x(), CHUNK.z(), true), "could not force idle-worker chunk");
-            this.level.getChunk(CHUNK.x(), CHUNK.z());
+        checks.forceChunks("idle workers", this.level, List.of(CHUNK));
+
+        checks.then("idle workers: enough mobs in a pen for parallel entity waves", () -> {
             CrowdChecks.buildPen(this.level, CHUNK);
+            this.spawnMobs();
             this.workers = Thread.getAllStackTraces().keySet().stream()
                     .filter(thread -> thread.getName().startsWith("Vanadium-Worker-")).toList();
             int expected = this.vanadium.scheduler().workerCount();
             check(this.workers.size() == expected, "found " + this.workers.size() + " of " + expected + " workers");
         });
 
-        checks.awaitAsync("idle workers: the pen to tick entities", 100, () ->
-                this.level.isPositionEntityTicking(CENTER));
-        checks.then("idle workers: spawn enough mobs for parallel entity waves", this::spawnMobs);
         for (IdleWorkers mode : List.of(IdleWorkers.HOT, IdleWorkers.BALANCED, IdleWorkers.LEAN, IdleWorkers.HOT)) {
             checks.then("idle workers: set " + mode, () -> this.set(mode));
             checks.awaitAsync("idle workers: " + mode + " between paced ticks", 100, () -> this.behavesAs(mode));
@@ -98,11 +96,7 @@ final class IdleWorkerChecks {
 
         // Paced so setFrozen(false) runs outside a sprint; ending a sprint would otherwise restore
         // previousIsFrozen=true.
-        checks.awaitAsync("idle workers: unfreeze and restore", 1, () -> {
-            this.restore();
-            System.out.println("IDLE_WORKER_CHECKS_PASSED");
-            return true;
-        });
+        checks.thenPaced("idle workers: unfreeze and restore", this::restore);
     }
 
     private void spawnMobs() {
@@ -175,10 +169,9 @@ final class IdleWorkerChecks {
                 this::isParkedWhileFrozen);
 
         // Paced like the frozen steps: an unpaced step sprints, which unfreezes the game until the sprint ends.
-        checks.awaitAsync("idle workers: step two ticks", 1, () -> {
+        checks.thenPaced("idle workers: step two ticks", () -> {
             check(LiveServer.runCommand(this.server, "tick step 2") == 1, "/tick step 2 failed");
             this.noteTicks();
-            return true;
         });
 
         checks.awaitAsync("idle workers: stepped ticks run the entity wave on hot workers", 20, this::hasStepped);

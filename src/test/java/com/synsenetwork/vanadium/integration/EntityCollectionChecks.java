@@ -116,12 +116,7 @@ final class EntityCollectionChecks {
     }
 
     private void scheduleSpawning(TickedChecks checks) {
-        checks.then("force the fixture chunk", () -> {
-            check(this.level.setChunkForced(CHUNK.x(), CHUNK.z(), true), "could not force the fixture chunk");
-            this.level.getChunk(CHUNK.x(), CHUNK.z());
-        });
-
-        checks.awaitAsync("fixture chunk to tick entities", 100, () -> this.level.isPositionEntityTicking(CENTER));
+        checks.forceChunks("entity tasks", this.level, List.of(CHUNK));
         checks.await("the chunk tick cache to match the ticking chunks", 20, () ->
                 ChunkTickCacheChecks.matchesWith(this.level, CHUNK));
 

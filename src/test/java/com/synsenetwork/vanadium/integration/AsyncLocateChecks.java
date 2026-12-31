@@ -296,14 +296,7 @@ final class AsyncLocateChecks {
     }
 
     private void scheduleDolphin(TickedChecks checks) {
-        checks.then("async locate: force dolphin chunk", () -> {
-            this.level.resetEmptyTime();
-            this.level.setChunkForced(POOL_CHUNK.x(), POOL_CHUNK.z(), true);
-            this.level.getChunk(POOL_CHUNK.x(), POOL_CHUNK.z());
-        });
-
-        checks.awaitAsync("async locate: dolphin chunk entity-ticking", 100, () ->
-                this.level.isPositionEntityTicking(POOL));
+        checks.forceChunks("async locate", this.level, List.of(POOL_CHUNK));
 
         checks.then("async locate: dispatch dolphin treasure search", () -> {
             for (int dx = -2; dx <= 2; dx++) {

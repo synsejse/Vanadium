@@ -6,7 +6,6 @@ import net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.Identifier;
-import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.EntityTypes;
@@ -15,7 +14,6 @@ import net.minecraft.world.entity.item.FallingBlockEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.ChunkPos;
-import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.entity.FurnaceBlockEntity;
@@ -105,18 +103,11 @@ final class FrameChecks {
             }
         });
 
-        checks.then("force a chunk in every dimension", () -> {
-            for (ResourceKey<Level> key : List.of(Level.OVERWORLD, Level.NETHER, Level.END)) {
-                ServerLevel level = Objects.requireNonNull(this.server.getLevel(key), () -> "missing level " + key);
-                level.setChunkForced(CHUNK.x(), CHUNK.z(), true);
-                level.getChunk(CHUNK.x(), CHUNK.z());
-                this.fixtures.add(new Fixture(level, new ArrayList<>(),
-                        new TestTicker(FURNACE, () -> this.note(Step.BLOCK_ENTITY))));
-            }
-        });
-
-        checks.awaitAsync("the chunks to tick entities", 100, () ->
-                this.fixtures.stream().allMatch(fixture -> fixture.level.isPositionEntityTicking(FURNACE)));
+        for (ServerLevel level : this.server.getAllLevels()) {
+            this.fixtures.add(new Fixture(level, new ArrayList<>(),
+                    new TestTicker(FURNACE, () -> this.note(Step.BLOCK_ENTITY))));
+            checks.forceChunks("frame in " + level.dimension().identifier(), level, List.of(CHUNK));
+        }
 
         checks.then("place pigs, a furnace, falling sand and a ticker in each", () -> {
             this.unprotected = this.interactions.unprotectedWrites();

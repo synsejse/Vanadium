@@ -17,6 +17,7 @@ import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.pathfinder.Path;
 
 import java.lang.reflect.Field;
+import java.util.List;
 
 import static com.synsenetwork.vanadium.live.Checks.check;
 
@@ -127,9 +128,7 @@ final class NavigationChecks {
 
     /** The same in real ticks, which publish the changes and have each mob look. */
     void schedule(TickedChecks checks) {
-        checks.then("force a chunk for a walking pig", () ->
-                this.level.setChunkForced(CHUNK.x(), CHUNK.z(), true));
-        checks.awaitAsync("the pig's chunk to tick entities", 100, () -> this.level.isPositionEntityTicking(START));
+        checks.forceChunks("navigation", this.level, List.of(CHUNK));
 
         checks.then("a pig sets out", () -> {
             this.clearChunk();

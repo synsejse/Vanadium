@@ -99,21 +99,13 @@ final class BetweenTicksChecks {
         this.scheduleShares(checks);
         this.scheduleLateTasks(checks);
         this.scheduleFlood(checks);
-        paced(checks, "between ticks: done", () -> System.out.println("BETWEEN_TICKS_CHECKS_PASSED"));
-    }
-
-    /** One tick of 50 ms with a wait after it. */
-    private static void paced(TickedChecks checks, String label, Runnable action) {
-        checks.awaitAsync(label, 1, () -> {
-            action.run();
-            return true;
-        });
+        checks.thenPaced("between ticks: done", () -> System.out.println("BETWEEN_TICKS_CHECKS_PASSED"));
     }
 
     private void scheduleShares(TickedChecks checks) {
         AtomicInteger inOverworld = new AtomicInteger();
         AtomicInteger inEnd = new AtomicInteger();
-        paced(checks, "between ticks: chunks load in two dimensions while somebody joins", () -> {
+        checks.thenPaced("between ticks: chunks load in two dimensions while somebody joins", () -> {
             addTasks(this.overworld, inOverworld);
             addTasks(this.end, inEnd);
             LiveServer.vanadium().spareTime().addUrgent(() -> {
@@ -122,7 +114,7 @@ final class BetweenTicksChecks {
                 return this.isJoining;
             });
         });
-        paced(checks, "between ticks: everybody got their share, and the tick did not wait for the rest", () -> {
+        checks.thenPaced("between ticks: everybody got their share, and the tick did not wait for the rest", () -> {
             this.isJoining = false;
             String shares = "overworld " + inOverworld + ", End " + inEnd + ", players " + this.forPlayers;
             System.out.println("BETWEEN_TICKS_SHARES " + shares);
@@ -145,29 +137,29 @@ final class BetweenTicksChecks {
 
     private void scheduleLateTasks(TickedChecks checks) {
         AtomicInteger done = new AtomicInteger();
-        paced(checks, "between ticks: a tick takes too long while chunks load", () -> {
+        checks.thenPaced("between ticks: a tick takes too long while chunks load", () -> {
             addTasks(this.overworld, done);
             Threads.sleep(LATE_MILLIS);
         });
-        paced(checks, "between ticks: the next one did not wait for them", () ->
+        checks.thenPaced("between ticks: the next one did not wait for them", () ->
                 check(done.get() <= LATE_TASKS, "the next tick, already due, waited for " + done + " chunk tasks"));
         checks.awaitAsync("between ticks: the rest of them", 200, () -> done.get() == TASKS);
     }
 
     private void scheduleFlood(TickedChecks checks) {
         List<Integer> handled = new ArrayList<>();
-        paced(checks, "between ticks: players send more than can be handled before the next one", () -> {
+        checks.thenPaced("between ticks: players send more than can be handled before the next one", () -> {
             PacketProcessor processor = this.overworld.getServer().packetProcessor();
             Sender sender = new Sender();
             for (int i = 0; i < TASKS; i++) {
                 processor.scheduleIfPossible(sender, new Slow(i, handled));
             }
         });
-        paced(checks, "between ticks: it came anyway", () ->
+        checks.thenPaced("between ticks: it came anyway", () ->
                 check(!handled.isEmpty() && handled.size() < TASKS,
                         handled.size() + " of " + TASKS + " packets were handled before the next tick"));
         checks.awaitAsync("between ticks: the rest of the packets", 200, () -> handled.size() == TASKS);
-        paced(checks, "between ticks: they were handled in order", () ->
+        checks.thenPaced("between ticks: they were handled in order", () ->
                 check(handled.equals(IntStream.range(0, TASKS).boxed().toList()), "out of order: " + handled));
     }
 }

@@ -185,14 +185,7 @@ final class TrackingChecks {
     }
 
     private void scheduleCrowd(TickedChecks checks) {
-        checks.then("tracking: load the area", () -> {
-            for (ChunkPos chunk : this.area()) {
-                this.level.setChunkForced(chunk.x(), chunk.z(), true);
-            }
-        });
-
-        checks.awaitAsync("tracking: the area to tick entities", 150, () -> this.area().stream().allMatch(chunk ->
-                this.level.isPositionEntityTicking(chunk.getMiddleBlockPosition(HEIGHT))));
+        checks.forceChunks("tracking", this.level, this.area());
 
         checks.then("tracking: the crowd and its clients join", () -> {
             for (int i = 0; i < MOBS; i++) {

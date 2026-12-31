@@ -98,18 +98,12 @@ final class CrowdChecks {
     }
 
     private void scheduleQueries(TickedChecks checks) {
-        checks.then("force the crowd chunks and build pens", () -> {
-            for (ChunkPos pen : List.of(PEN, UNINDEXED_PEN)) {
-                check(this.level.setChunkForced(pen.x(), pen.z(), true), "could not force crowd chunk " + pen);
-                this.level.getChunk(pen.x(), pen.z());
-                buildPen(this.level, pen);
-            }
+        checks.forceChunks("crowd", this.level, List.of(PEN, UNINDEXED_PEN));
+        checks.then("a crowd wanders in a pen", () -> {
+            buildPen(this.level, PEN);
+            buildPen(this.level, UNINDEXED_PEN);
+            this.spawnWandering();
         });
-
-        checks.awaitAsync("crowd chunks to tick entities", 100, () ->
-                this.level.isPositionEntityTicking(center(PEN))
-                        && this.level.isPositionEntityTicking(center(UNINDEXED_PEN)));
-        checks.then("spawn a wandering crowd", this::spawnWandering);
         checks.await("the crowded section to get a grid", 5, () -> this.grid() != null);
 
         checks.until("queries in a moving crowd match the full scan and brute force", () -> {
