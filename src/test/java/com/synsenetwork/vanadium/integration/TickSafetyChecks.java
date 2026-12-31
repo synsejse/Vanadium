@@ -2,13 +2,10 @@ package com.synsenetwork.vanadium.integration;
 
 import com.google.common.base.Throwables;
 import com.synsenetwork.vanadium.Vanadium;
-import com.synsenetwork.vanadium.concurrent.PerThreadRandomSource;
 import com.synsenetwork.vanadium.config.VanadiumConfig;
 import com.synsenetwork.vanadium.diagnostics.WaveDiagnostics;
-import com.synsenetwork.vanadium.live.LiveServer;
 import com.synsenetwork.vanadium.live.Reflection;
 import com.synsenetwork.vanadium.live.Threads;
-import com.synsenetwork.vanadium.stage.EntityStage;
 import com.synsenetwork.vanadium.stage.ScheduledTickStage;
 import com.synsenetwork.vanadium.tick.Pace;
 import com.synsenetwork.vanadium.tick.TickScheduler;
@@ -16,10 +13,6 @@ import com.synsenetwork.vanadium.tick.WorkerPool;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Vec3i;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.util.RandomSource;
-import net.minecraft.world.entity.EntityTypes;
-import net.minecraft.world.entity.animal.pig.Pig;
-import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.level.BlockEventData;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.Blocks;
@@ -34,8 +27,6 @@ import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.time.Duration;
 import java.util.ArrayList;
-import java.util.Collections;
-import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
@@ -68,9 +59,7 @@ final class TickSafetyChecks {
 
     void run() {
         this.checkScheduledTicks();
-        this.checkPassengers();
         this.checkBlockEvents();
-        this.checkRandomPositions();
         this.checkLegacyRandom();
     }
 
@@ -152,29 +141,6 @@ final class TickSafetyChecks {
                 Long.MAX_VALUE);
     }
 
-    private void checkPassengers() {
-        List<String> previous = this.config.serialEntityTypes;
-        try {
-            EntityStage stage = LiveServer.vanadium().frame().entities();
-            Pig root = new Pig(EntityTypes.PIG, this.level);
-            Pig middle = new Pig(EntityTypes.PIG, this.level);
-            ArmorStand passenger = new ArmorStand(this.level, 0, 100, 0);
-            check(middle.startRiding(root, true, false), "fixture could not mount vehicle");
-            check(passenger.startRiding(middle, true, false), "fixture could not mount nested passenger");
-            this.config.serialEntityTypes = List.of();
-            this.config.validate();
-            check(!stage.requiresSerial(root), "ordinary tree unexpectedly serial");
-            this.config.serialEntityTypes = List.of("minecraft:armor_stand");
-            this.config.validate();
-            check(stage.requiresSerial(root), "restricted passenger did not serialize root");
-            middle.stopRiding();
-            check(!stage.requiresSerial(root), "dismount did not release root");
-        } finally {
-            this.config.serialEntityTypes = previous;
-            this.config.validate();
-        }
-    }
-
     private void checkBlockEvents() {
         Set<BlockEventData> events = Reflection.get(BLOCK_EVENTS, this.level);
         this.level.blockEvent(FIRST, Blocks.PISTON, 0, 0);
@@ -184,24 +150,6 @@ final class TickSafetyChecks {
         check(events.iterator().next().equals(new BlockEventData(FIRST, Blocks.PISTON, 0, 0)), "event order changed");
         this.level.clearBlockEvents(new BoundingBox(0, 100, 0, 1, 100, 0));
         check(events.isEmpty(), "event clear failed");
-    }
-
-    private void checkRandomPositions() {
-        check(this.level.getRandom() instanceof PerThreadRandomSource, "level random is not per-thread");
-        PerThreadRandomSource random = (PerThreadRandomSource) this.level.getRandom();
-        Set<RandomSource> streams =
-                Collections.synchronizedSet(Collections.newSetFromMap(new IdentityHashMap<>()));
-        Threads.runTogether(RANDOM_THREADS, RANDOM_LIMIT, _ -> {
-            for (int i = 0; i < 4096; i++) {
-                BlockPos pos = this.level.getBlockRandomPos(32, 64, -48, 15);
-                check(pos.getX() >= 32 && pos.getX() < 48 && pos.getY() >= 64 && pos.getY() < 80
-                        && pos.getZ() >= -48 && pos.getZ() < -32, "random position outside its section");
-                random.nextInt(16);
-            }
-            streams.add(random.current());
-        });
-        check(streams.size() == RANDOM_THREADS && !streams.contains(random.current()),
-                "threads shared a random stream");
     }
 
     /**

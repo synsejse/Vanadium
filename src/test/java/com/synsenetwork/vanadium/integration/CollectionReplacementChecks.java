@@ -1,6 +1,11 @@
 package com.synsenetwork.vanadium.integration;
 
 import com.synsenetwork.vanadium.chunk.ParallelChunkCache;
+import com.synsenetwork.vanadium.collections.ConcurrentIntObjectMap;
+import com.synsenetwork.vanadium.collections.ConcurrentLongByteMap;
+import com.synsenetwork.vanadium.collections.ConcurrentLongLongMap;
+import com.synsenetwork.vanadium.collections.ConcurrentLongObjectMap;
+import com.synsenetwork.vanadium.concurrent.PerThreadRandomSource;
 import com.synsenetwork.vanadium.live.Reflection;
 import com.synsenetwork.vanadium.stage.BlockEntityStage;
 import com.synsenetwork.vanadium.stage.ChunkTickAccess;
@@ -24,6 +29,8 @@ import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 import static com.synsenetwork.vanadium.live.Checks.check;
 
@@ -33,12 +40,6 @@ import static com.synsenetwork.vanadium.live.Checks.check;
  * needs its own stage owners, which the same {@code <init>} RETURN hooks install.
  */
 final class CollectionReplacementChecks {
-    private static final String CONCURRENT_HASH_MAP = "java.util.concurrent.ConcurrentHashMap";
-    private static final String CONCURRENT_HASH_SET = "java.util.concurrent.ConcurrentHashMap$KeySetView";
-    private static final String SET_FROM_MAP = "java.util.Collections$SetFromMap";
-    private static final String COPY_ON_WRITE_LIST = "java.util.concurrent.CopyOnWriteArrayList";
-    private static final String COLLECTIONS = "com.synsenetwork.vanadium.collections.";
-
     /**
      * {@code SimulationChunkTracker}'s default level: vanilla's 33, which C2ME's no-tick view distance raises by one.
      */
@@ -67,16 +68,16 @@ final class CollectionReplacementChecks {
         Object chunkMap = source.chunkMap;
         Object distanceManager = value(chunkMap, "distanceManager");
         Object entityTicks = value(this.level, "entityTickList");
-        this.expect(source, "chunkHoldersToBroadcast", CONCURRENT_HASH_SET, SET_FROM_MAP);
-        this.expect(chunkMap, "entityMap", COLLECTIONS + "ConcurrentIntObjectMap");
+        this.expect(source, "chunkHoldersToBroadcast", ConcurrentHashMap.KeySetView.class);
+        this.expect(chunkMap, "entityMap", ConcurrentIntObjectMap.class);
         this.expectLevels(value(distanceManager, "simulationChunkTracker"), "chunks", SIMULATION_DEFAULT_LEVEL);
         this.expectLevels(value(distanceManager, "naturalSpawnChunkCounter"), "chunks", NATURAL_SPAWN_DEFAULT_LEVEL);
         this.expectLevels(value(this.level.getPoiManager(), "distanceTracker"), "levels", POI_DEFAULT_LEVEL);
-        this.expect(entityTicks, "active", COLLECTIONS + "ConcurrentIntObjectMap");
-        this.expect(source.getDataStorage(), "cache", CONCURRENT_HASH_MAP);
-        this.expect(new EntityLookup<Entity>(), "byUuid", CONCURRENT_HASH_MAP);
-        this.expect(new ClassInstanceMultiMap<>(Entity.class), "byClass", CONCURRENT_HASH_MAP);
-        this.expect(new ClassInstanceMultiMap<>(Entity.class), "allInstances", COPY_ON_WRITE_LIST);
+        this.expect(entityTicks, "active", ConcurrentIntObjectMap.class);
+        this.expect(source.getDataStorage(), "cache", ConcurrentHashMap.class);
+        this.expect(new EntityLookup<Entity>(), "byUuid", ConcurrentHashMap.class);
+        this.expect(new ClassInstanceMultiMap<>(Entity.class), "byClass", ConcurrentHashMap.class);
+        this.expect(new ClassInstanceMultiMap<>(Entity.class), "allInstances", CopyOnWriteArrayList.class);
         this.checkPoiSection();
 
         for (ServerLevel each : this.level.getServer().getAllLevels()) {
@@ -91,19 +92,18 @@ final class CollectionReplacementChecks {
         PoiSection section = new PoiSection(() -> {
         });
         section.add(new BlockPos(1, 2, 3), BuiltInRegistries.POINT_OF_INTEREST_TYPE.getOrThrow(PoiTypes.HOME));
-        this.expect(section, "byType", CONCURRENT_HASH_MAP);
-        Map<?, ?> byType = (Map<?, ?>) value(section, "byType");
-        for (Object set : byType.values()) {
-            if (!set.getClass().getName().equals(CONCURRENT_HASH_SET)) {
-                this.failures.add("PoiSection type set is " + set.getClass().getName());
-            }
-        }
-        check(byType.size() == 1, "a section with one point of interest has " + byType.size() + " types");
+        this.expect(section, "byType", ConcurrentHashMap.class);
+        List<?> sets = List.copyOf(((Map<?, ?>) value(section, "byType")).values());
+        check(sets.size() == 1 && sets.getFirst() instanceof ConcurrentHashMap.KeySetView<?, ?>,
+                "a section with one point of interest has the sets " + sets);
     }
 
-    /** The level's stages are installed, and its own. */
+    /** The level's stages are installed, and its own; its random numbers are per thread. */
     private void checkStageOwners(ServerLevel level) {
         String name = level.dimension().identifier().toString();
+        if (!(level.getRandom() instanceof PerThreadRandomSource)) {
+            this.failures.add(name + " draws random numbers from " + level.getRandom().getClass());
+        }
         if (((ChunkTickAccess) level.getChunkSource()).vanadium$chunkStage() == null) {
             this.failures.add(name + " has no chunk stage");
         }
@@ -132,8 +132,8 @@ final class CollectionReplacementChecks {
     }
 
     private void checkScheduledTicks(String name, LevelTicks<?> ticks) {
-        this.expect(name, ticks, "allContainers", COLLECTIONS + "ConcurrentLongObjectMap");
-        this.expect(name, ticks, "nextTickForContainer", COLLECTIONS + "ConcurrentLongLongMap");
+        this.expect(name, ticks, "allContainers", ConcurrentLongObjectMap.class);
+        this.expect(name, ticks, "nextTickForContainer", ConcurrentLongLongMap.class);
         long absent = ((Long2LongMap) value(ticks, "nextTickForContainer")).defaultReturnValue();
         if (absent != Long.MAX_VALUE) {
             this.failures.add(name + ": nextTickForContainer answers " + absent + " for absent keys, not "
@@ -147,7 +147,7 @@ final class CollectionReplacementChecks {
      * answer 0.
      */
     private void expectLevels(Object owner, String field, byte absent) {
-        this.expect(owner, field, COLLECTIONS + "ConcurrentLongByteMap");
+        this.expect(owner, field, ConcurrentLongByteMap.class);
         byte actual = ((Long2ByteMap) value(owner, field)).defaultReturnValue();
         if (actual != absent) {
             this.failures.add(owner.getClass().getSimpleName() + "." + field + " answers " + actual
@@ -155,15 +155,14 @@ final class CollectionReplacementChecks {
         }
     }
 
-    private void expect(Object owner, String field, String... classes) {
-        this.expect(owner.getClass().getSimpleName(), owner, field, classes);
+    private void expect(Object owner, String field, Class<?> type) {
+        this.expect(owner.getClass().getSimpleName(), owner, field, type);
     }
 
-    /** @param classes names of those that the field may hold */
-    private void expect(String name, Object owner, String field, String... classes) {
-        String actual = value(owner, field).getClass().getName();
-        if (!List.of(classes).contains(actual)) {
-            this.failures.add(name + "." + field + " is " + actual);
+    private void expect(String name, Object owner, String field, Class<?> type) {
+        Object actual = value(owner, field);
+        if (!type.isInstance(actual)) {
+            this.failures.add(name + "." + field + " is a " + actual.getClass().getName());
         }
     }
 

@@ -11,11 +11,11 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.ServerTickRateManager;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.phys.Vec3;
-import org.jspecify.annotations.Nullable;
 
 import java.time.Duration;
 import java.util.ArrayList;
@@ -56,7 +56,7 @@ final class IdleWorkerChecks {
     /** The first one is ridden. */
     private final List<Mob> mobs = new ArrayList<>();
     private List<Thread> workers = List.of();
-    private @Nullable TestPlayer rider;
+    private TestPlayer rider;
 
     /** Each pig's ticks when the game froze, or when it was told to step. */
     private final Map<Mob, Integer> frozenAt = new HashMap<>();
@@ -231,13 +231,8 @@ final class IdleWorkerChecks {
     private void restore() {
         this.tickRate.setFrozen(false);
         Vanadium.config().parallelTracking = this.originalTracking;
-        if (this.rider != null) {
-            this.rider.close();
-        }
-        for (Mob mob : this.mobs) {
-            mob.discard();
-        }
-        this.mobs.clear();
+        this.rider.close();
+        this.mobs.forEach(Entity::discard);
         this.set(Objects.requireNonNull(IdleWorkers.parse(this.originalMode)));
         this.level.setChunkForced(CHUNK.x(), CHUNK.z(), false);
     }

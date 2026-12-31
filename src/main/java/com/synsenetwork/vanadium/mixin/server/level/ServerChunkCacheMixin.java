@@ -31,7 +31,6 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
@@ -59,7 +58,7 @@ public abstract class ServerChunkCacheMixin implements ChunkTickAccess {
     /** Installed explicitly: Mixin may drop shadow-field initializers once the class adds fields of its own. */
     @Inject(method = "<init>", at = @At("RETURN"))
     private void vanadium$install(CallbackInfo ci) {
-        this.chunkHoldersToBroadcast = Collections.newSetFromMap(new ConcurrentHashMap<>());
+        this.chunkHoldersToBroadcast = ConcurrentHashMap.newKeySet();
         VanadiumServer vanadium = Objects.requireNonNull(VanadiumServer.instance(), "a level needs a running server");
         this.vanadium$chunkStage = new ChunkStage(
                 (ParallelChunkCache) (Object) this, this.level, vanadium.frame(), vanadium.scheduler());

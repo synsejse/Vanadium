@@ -59,6 +59,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
 
 import static com.synsenetwork.vanadium.integration.Races.AREA;
 import static com.synsenetwork.vanadium.integration.Races.ORIGIN;
@@ -278,14 +279,7 @@ final class BlockRaceChecks {
             Reflection.set(GOAL_POS, goal, ORIGIN.below());
             Reflection.set(Reflection.field(goal.getClass(), "canRaid"), goal, true);
         }
-        Pig farmer = this.races.create(EntityTypes.PIG);
-        this.races.together(Races.with(rabbits, farmer), racer -> {
-            if (racer == farmer) {
-                this.level.destroyBlock(ORIGIN, true, farmer);
-            } else {
-                goals.get(racer).tick();
-            }
-        });
+        this.disturbed(rabbits, rabbit -> goals.get(rabbit).tick(), pig -> this.level.destroyBlock(ORIGIN, true, pig));
         return this.level.getBlockState(ORIGIN).isAir();
     }
 
@@ -300,14 +294,7 @@ final class BlockRaceChecks {
         for (Bee bee : bees) {
             bee.getRandom().setSeed(lucky);
         }
-        Pig farmer = this.races.create(EntityTypes.PIG);
-        this.races.together(Races.with(bees, farmer), racer -> {
-            if (racer == farmer) {
-                this.level.destroyBlock(crop, true, farmer);
-            } else {
-                goals.get(racer).tick();
-            }
-        });
+        this.disturbed(bees, bee -> goals.get(bee).tick(), pig -> this.level.destroyBlock(crop, true, pig));
         return this.level.getBlockState(crop).isAir();
     }
 
@@ -331,14 +318,7 @@ final class BlockRaceChecks {
             Reflection.set(GOAL_POS, goals.get(turtle), ORIGIN.below());
             Reflection.set(LAY_EGG_COUNTER, turtle, 1_000);
         }
-        Pig pig = this.races.create(EntityTypes.PIG);
-        this.races.together(Races.with(turtles, pig), racer -> {
-            if (racer == pig) {
-                this.putStone(ORIGIN);
-            } else {
-                goals.get(racer).tick();
-            }
-        });
+        this.disturbed(turtles, turtle -> goals.get(turtle).tick(), _ -> this.putStone(ORIGIN));
         return this.level.getBlockState(ORIGIN).is(Blocks.STONE)
                 && turtles.stream().filter(Turtle::isInLove).count() <= 1;
     }
@@ -354,14 +334,8 @@ final class BlockRaceChecks {
             frog.getBrain().setMemory(MemoryModuleType.WALK_TARGET, new WalkTarget(ORIGIN, 1, 0));
             layings.put(frog, TryLaySpawnOnFluidNearLand.create(Blocks.FROGSPAWN));
         }
-        Pig pig = this.races.create(EntityTypes.PIG);
-        this.races.together(Races.with(frogs, pig), racer -> {
-            if (racer == pig) {
-                this.putStone(ORIGIN.north());
-            } else {
-                layings.get(racer).tryStart(this.level, racer, this.level.getGameTime());
-            }
-        });
+        this.disturbed(frogs, frog -> layings.get(frog).tryStart(this.level, frog, this.level.getGameTime()),
+                _ -> this.putStone(ORIGIN.north()));
         return this.level.getBlockState(ORIGIN.north()).is(Blocks.STONE) && frogs.stream()
                 .filter(frog -> !frog.getBrain().hasMemoryValue(MemoryModuleType.IS_PREGNANT)).count() <= 1;
     }
@@ -369,15 +343,20 @@ final class BlockRaceChecks {
     private boolean snowTrail() {
         this.races.place(ORIGIN.below(), Blocks.STONE);
         List<SnowGolem> golems = this.races.racers(EntityTypes.SNOW_GOLEM, RACERS - 1);
+        this.disturbed(golems, Mob::aiStep, _ -> this.putStone(ORIGIN));
+        return this.level.getBlockState(ORIGIN).is(Blocks.STONE);
+    }
+
+    /** The mobs act while a pig changes the block that they are about to change. */
+    private void disturbed(List<? extends Mob> mobs, Consumer<Mob> act, Consumer<Pig> disturb) {
         Pig pig = this.races.create(EntityTypes.PIG);
-        this.races.together(Races.with(golems, pig), racer -> {
+        this.races.together(Races.<Mob>with(mobs, pig), racer -> {
             if (racer == pig) {
-                this.putStone(ORIGIN);
+                disturb.accept(pig);
             } else {
-                racer.aiStep();
+                act.accept(racer);
             }
         });
-        return this.level.getBlockState(ORIGIN).is(Blocks.STONE);
     }
 
     /** The others wait for it as they would for an explosion. */

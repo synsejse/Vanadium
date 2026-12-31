@@ -3,9 +3,13 @@ package com.synsenetwork.vanadium.integration;
 import com.synsenetwork.vanadium.Vanadium;
 import com.synsenetwork.vanadium.concurrent.Interactions;
 import com.synsenetwork.vanadium.live.LiveServer;
+import com.synsenetwork.vanadium.stage.ChunkTickAccess;
 import com.synsenetwork.vanadium.stage.PersistentTickTasks;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
+import it.unimi.dsi.fastutil.longs.LongSet;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerChunkCache;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityTypes;
@@ -117,8 +121,7 @@ final class EntityCollectionChecks {
 
     private void scheduleSpawning(TickedChecks checks) {
         checks.forceChunks("entity tasks", this.level, List.of(CHUNK));
-        checks.await("the chunk tick cache to match the ticking chunks", 20, () ->
-                ChunkTickCacheChecks.matchesWith(this.level, CHUNK));
+        checks.await("the chunk stage to tick the chunk", 20, () -> this.ticksChunk(true));
 
         checks.then("spawn probes", () -> {
             this.add(this.spawner, 0);
@@ -153,6 +156,20 @@ final class EntityCollectionChecks {
             this.checkInWave(this.spawner, "spawner");
             child.discard();
         });
+    }
+
+    /**
+     * Whether the chunk stage has the fixture's chunk among its cached positions, or hasn't, and vanilla would visit
+     * the same ones. A ticket that changes after the stage makes them differ for a tick.
+     */
+    private boolean ticksChunk(boolean expected) {
+        ServerChunkCache source = this.level.getChunkSource();
+        LongSet visited = new LongOpenHashSet();
+        source.chunkMap.getDistanceManager().forEachEntityTickingChunk(visited::add);
+        long[] positions = ((ChunkTickAccess) source).vanadium$chunkStage().cachedPositions();
+        LongSet cached = new LongOpenHashSet(positions);
+        check(cached.size() == positions.length, "the chunk stage ticks a chunk twice");
+        return cached.equals(visited) && cached.contains(CHUNK.pack()) == expected;
     }
 
     private void add(Entity entity, int offsetX) {
@@ -202,13 +219,15 @@ final class EntityCollectionChecks {
         checks.then("an armor stand rule leaves pigs in the wave", () -> {
             this.checkInWave(this.plain, "plain under an armor stand rule");
             check(Boolean.TRUE.equals(this.tasks.isSerial(this.stand)), "the armor stand is not serial");
-            check(this.stand.startRiding(this.plain, true, false), "could not mount the armor stand");
+            check(this.spawner.startRiding(this.plain, true, false)
+                    && this.stand.startRiding(this.spawner, true, false),
+                    "the armor stand could not ride a pig on a pig");
         });
 
-        checks.then("a serial passenger moves its vehicle to the serial path", () -> {
-            check(this.stand.getVehicle() == this.plain, "the armor stand dismounted by itself");
-            this.checkSerial(this.plain, "plain carrying a serial passenger");
-            this.stand.stopRiding();
+        checks.then("a serial passenger moves the whole tree to the serial path", () -> {
+            check(this.stand.getRootVehicle() == this.plain, "the armor stand dismounted by itself");
+            this.checkSerial(this.plain, "plain carrying a pig with a serial passenger");
+            this.spawner.stopRiding();
         });
 
         checks.then("dismounting returns the vehicle to the wave", () -> {
@@ -231,8 +250,7 @@ final class EntityCollectionChecks {
             check(this.level.setChunkForced(CHUNK.x(), CHUNK.z(), false), "could not unforce the fixture chunk");
         });
 
-        checks.await("the chunk tick cache to drop a chunk that stops ticking", 100, () ->
-                ChunkTickCacheChecks.matchesWithout(this.level, CHUNK));
+        checks.await("the chunk stage to leave the chunk out", 100, () -> this.ticksChunk(false));
         // The tick list drops them when their section stops ticking; the next dispatch drops their tasks.
         checks.await("entities in a chunk that stops ticking to leave the wave", 100, () ->
                 !this.level.isPositionEntityTicking(CENTER) && this.tasks.isSerial(this.spawner) == null
