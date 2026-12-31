@@ -53,11 +53,9 @@ public abstract class CollectingNeighborUpdaterMixin {
     @Unique
     private boolean vanadium$isDelegate;
 
+    /** The other threads' own updaters. */
     @Unique
-    private volatile @Nullable Consumer<BlockPos> vanadium$sharedDebugListener;
-
-    @Unique
-    private volatile @Nullable ThreadLocal<CollectingNeighborUpdater> vanadium$delegates;
+    private ThreadLocal<CollectingNeighborUpdater> vanadium$delegates;
 
     /** Runs a step of an update and notes whether more follow; kept, as one made per update would allocate. */
     @Unique
@@ -74,6 +72,7 @@ public abstract class CollectingNeighborUpdaterMixin {
     @Inject(method = "<init>", at = @At("RETURN"))
     private void vanadium$initialize(Level level, int maxChainedNeighborUpdates, CallbackInfo ci) {
         this.vanadium$ownerThread = Thread.currentThread();
+        this.vanadium$delegates = ThreadLocal.withInitial(this::vanadium$newDelegate);
         this.vanadium$runNext = updates -> this.vanadium$more = updates.runNext(this.level);
     }
 
@@ -108,12 +107,6 @@ public abstract class CollectingNeighborUpdaterMixin {
         }));
     }
 
-    @WrapMethod(method = "setDebugListener")
-    private void vanadium$captureDebugListener(@Nullable Consumer<BlockPos> listener, Operation<Void> original) {
-        this.vanadium$sharedDebugListener = listener;
-        original.call(listener);
-    }
-
     @WrapMethod(method = "addAndRun")
     private void vanadium$perThreadAddAndRun(BlockPos pos, CollectingNeighborUpdater.NeighborUpdates entry,
                                              Operation<Void> original) {
@@ -130,10 +123,7 @@ public abstract class CollectingNeighborUpdaterMixin {
 
         CollectingNeighborUpdater delegate = this.vanadium$delegateFor(current);
         CollectingNeighborUpdaterMixin mixin = (CollectingNeighborUpdaterMixin) (Object) delegate;
-        Consumer<BlockPos> listener = this.vanadium$sharedDebugListener;
-        if (mixin.debugListener != listener) {
-            delegate.setDebugListener(listener);
-        }
+        mixin.debugListener = this.debugListener;
         mixin.addAndRun(pos, entry);
     }
 
@@ -144,29 +134,12 @@ public abstract class CollectingNeighborUpdaterMixin {
                 return (CollectingNeighborUpdater) tickThread.neighborUpdater;
             }
 
-            CollectingNeighborUpdater delegate = this.vanadium$threadLocal().get();
+            CollectingNeighborUpdater delegate = this.vanadium$delegates.get();
             tickThread.neighborUpdaterOwner = this;
             tickThread.neighborUpdater = delegate;
             return delegate;
         }
-        return this.vanadium$threadLocal().get();
-    }
-
-    @Unique
-    private ThreadLocal<CollectingNeighborUpdater> vanadium$threadLocal() {
-        ThreadLocal<CollectingNeighborUpdater> local = this.vanadium$delegates;
-        if (local != null) {
-            return local;
-        }
-
-        synchronized (this) {
-            local = this.vanadium$delegates;
-            if (local == null) {
-                local = ThreadLocal.withInitial(this::vanadium$newDelegate);
-                this.vanadium$delegates = local;
-            }
-            return local;
-        }
+        return this.vanadium$delegates.get();
     }
 
     @Unique

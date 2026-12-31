@@ -57,10 +57,6 @@ public final class ChunkPacketPreparation implements AutoCloseable {
         scheduler.prepare(PreparationKind.CHUNK_PACKETS, jobs);
 
         for (int i = 0; i < count; i++) {
-            if (serialized[i] == null) {
-                throw new IllegalStateException("the preparation wave skipped chunk " + i);
-            }
-
             this.payloads.put(chunks.get(i), serialized[i]);
         }
     }

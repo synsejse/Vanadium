@@ -9,7 +9,6 @@ import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.chunk.LevelChunk;
-import net.minecraft.world.level.gameevent.EuclideanGameEventListenerRegistry;
 import net.minecraft.world.level.gameevent.GameEventListenerRegistry;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
@@ -29,21 +28,11 @@ public abstract class LevelChunkMixin {
     @Final
     Level level;
 
-    @Shadow
-    protected abstract void removeGameEventListenerRegistry(int ySectionCoord);
-
-    @Shadow
-    public abstract Level getLevel();
-
+    /** Makes the section's registry if it has none yet. */
     @WrapMethod(method = "getListenerRegistry")
     private synchronized GameEventListenerRegistry vanadium$getListenerRegistry(int ySectionCoord,
             Operation<GameEventListenerRegistry> original) {
-        GameEventListenerRegistry dispatcher = original.call(ySectionCoord);
-        if (dispatcher == null && this.level instanceof ServerLevel serverWorld) {
-            return new EuclideanGameEventListenerRegistry(serverWorld, ySectionCoord,
-                    this::removeGameEventListenerRegistry);
-        }
-        return dispatcher;
+        return original.call(ySectionCoord);
     }
 
     /**
@@ -60,19 +49,13 @@ public abstract class LevelChunkMixin {
     /**
      * Lithium's game-event dispatch reads a chunk's per-section listener map through its world storage without
      * the chunk's monitor, while listeners in other regions add and remove sections. The map it installs (lazily,
-     * through this method) is concurrent. Absent when Lithium's {@code world.game_events.dispatch} is disabled;
-     * vanilla reads the map only under the monitor.
+     * through this method, and empty; null takes it away) is concurrent. Absent when Lithium's
+     * {@code world.game_events.dispatch} is disabled; vanilla reads the map only under the monitor.
      */
     @ModifyVariable(method = "setGameEventListenerRegistrySections", at = @At("HEAD"), argsOnly = true, require = 0)
     private Int2ObjectMap<GameEventListenerRegistry> vanadium$concurrentListenerSections(
             Int2ObjectMap<GameEventListenerRegistry> sections) {
-        if (sections == null || sections instanceof ConcurrentIntObjectMap) {
-            return sections;
-        }
-
-        ConcurrentIntObjectMap<GameEventListenerRegistry> concurrent = new ConcurrentIntObjectMap<>();
-        concurrent.putAll(sections);
-        return concurrent;
+        return sections == null ? null : new ConcurrentIntObjectMap<>();
     }
 
     /** Publishes full chunks to the lock-free lookup used by worker threads. */

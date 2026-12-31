@@ -5,7 +5,6 @@ import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.synsenetwork.vanadium.Vanadium;
 import com.synsenetwork.vanadium.VanadiumServer;
 import com.synsenetwork.vanadium.network.PlayerInput;
-import com.synsenetwork.vanadium.tick.CurrentWave;
 import net.minecraft.network.PacketProcessor;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.ServerTickRateManager;
@@ -266,9 +265,10 @@ public abstract class MinecraftServerMixin {
         return vanadium.playerInput().parkNanos(vanadium.serverSpin().parkNanos(this.nextTickTimeNanos, nanos));
     }
 
+    /** Vanilla stops the server until {@code /reload} has read the data packs, which it does in the background. */
     @Redirect(method = "reloadResources", at = @At(value = "INVOKE",
             target = "Lnet/minecraft/server/MinecraftServer;isSameThread()Z"))
-    private boolean vanadium$reloadWithoutWaiting(MinecraftServer minecraftServer) {
-        return CurrentWave.isWorkerThread();
+    private boolean vanadium$reloadWithoutWaiting(MinecraftServer server) {
+        return false;
     }
 }

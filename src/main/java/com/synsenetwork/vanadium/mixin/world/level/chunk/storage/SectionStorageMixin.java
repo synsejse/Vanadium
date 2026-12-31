@@ -89,9 +89,7 @@ public abstract class SectionStorageMixin<R, P> {
         this.vanadium$columns = new SectionColumns<>(this.levelHeightAccessor.getMinSectionY(),
                 this.levelHeightAccessor.getSectionsCount());
         this.storage = this.vanadium$columns;
-        ConcurrentLongSet dirty = new ConcurrentLongSet();
-        dirty.addAll(this.dirtyChunks);
-        this.dirtyChunks = dirty;
+        this.dirtyChunks = new ConcurrentLongSet();
     }
 
     /**

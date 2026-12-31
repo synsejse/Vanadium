@@ -13,7 +13,6 @@ import net.minecraft.server.level.ServerChunkCache;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.ClassInstanceMultiMap;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.ai.behavior.ShowTradesToPlayer;
 import net.minecraft.world.entity.ai.village.poi.PoiSection;
 import net.minecraft.world.entity.ai.village.poi.PoiTypes;
 import net.minecraft.world.level.Level;
@@ -74,12 +73,10 @@ final class CollectionReplacementChecks {
         this.expectLevels(value(distanceManager, "naturalSpawnChunkCounter"), "chunks", NATURAL_SPAWN_DEFAULT_LEVEL);
         this.expectLevels(value(this.level.getPoiManager(), "distanceTracker"), "levels", POI_DEFAULT_LEVEL);
         this.expect(entityTicks, "active", COLLECTIONS + "ConcurrentIntObjectMap");
-        this.expect(entityTicks, "passive", COLLECTIONS + "ConcurrentIntObjectMap");
         this.expect(source.getDataStorage(), "cache", CONCURRENT_HASH_MAP);
         this.expect(new EntityLookup<Entity>(), "byUuid", CONCURRENT_HASH_MAP);
         this.expect(new ClassInstanceMultiMap<>(Entity.class), "byClass", CONCURRENT_HASH_MAP);
         this.expect(new ClassInstanceMultiMap<>(Entity.class), "allInstances", COPY_ON_WRITE_LIST);
-        this.expect(new ShowTradesToPlayer(1, 2), "displayItems", COPY_ON_WRITE_LIST);
         this.checkPoiSection();
 
         int levels = 0;

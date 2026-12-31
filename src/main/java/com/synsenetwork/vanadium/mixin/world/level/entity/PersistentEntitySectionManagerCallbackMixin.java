@@ -6,34 +6,20 @@ import com.synsenetwork.vanadium.entity.EntitySectionIndex;
 import net.minecraft.core.SectionPos;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.entity.EntityAccess;
-import net.minecraft.world.level.entity.EntitySection;
 import net.minecraft.world.level.entity.PersistentEntitySectionManager;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
-import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Redirect;
 
 /** Moves an entity between sections under both sections' locks. */
 @Mixin(PersistentEntitySectionManager.Callback.class)
 public abstract class PersistentEntitySectionManagerCallbackMixin<T extends EntityAccess> {
-    @Shadow
-    private EntitySection<T> currentSection;
-
     @Shadow
     private long currentSectionKey;
 
     @Shadow
     @Final
     private T entity;
-
-    @Redirect(method = {"onMove", "onRemove"}, at = @At(value = "INVOKE",
-            target = "Lnet/minecraft/world/level/entity/EntitySection;remove("
-                    + "Lnet/minecraft/world/level/entity/EntityAccess;)Z"))
-    private boolean vanadium$leaveSection(EntitySection<T> instance, T entity) {
-        this.currentSection.remove(entity);
-        return true;
-    }
 
     /**
      * Vanilla's {@code onMove} changes nothing unless the section key changed, so a move within the section (nearly
@@ -70,6 +56,12 @@ public abstract class PersistentEntitySectionManagerCallbackMixin<T extends Enti
 
     @WrapMethod(method = "onRemove")
     private void vanadium$onRemove(Entity.RemovalReason reason, Operation<Void> original) {
-        EntitySectionIndex.LOCKS.runLocked(this.currentSectionKey, () -> original.call(reason));
+        long section = this.currentSectionKey;
+        EntitySectionIndex.LOCKS.lock(section, section);
+        try {
+            original.call(reason);
+        } finally {
+            EntitySectionIndex.LOCKS.unlock(section, section);
+        }
     }
 }

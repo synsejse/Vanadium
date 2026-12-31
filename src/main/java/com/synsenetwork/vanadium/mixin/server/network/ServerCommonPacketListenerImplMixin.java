@@ -2,7 +2,6 @@ package com.synsenetwork.vanadium.mixin.server.network;
 
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
-import com.synsenetwork.vanadium.Vanadium;
 import com.synsenetwork.vanadium.tick.CurrentWave;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.network.ServerCommonPacketListenerImpl;
@@ -20,10 +19,7 @@ public abstract class ServerCommonPacketListenerImplMixin {
     @Redirect(method = "send(Lnet/minecraft/network/protocol/Packet;Lio/netty/channel/ChannelFutureListener;)V",
             at = @At(value = "INVOKE", target = "Lnet/minecraft/server/MinecraftServer;isSameThread()Z"))
     private boolean vanadium$workersAreInFlushWindow(MinecraftServer server) {
-        if (Vanadium.config().enabled && CurrentWave.isWorkerThread()) {
-            return true;
-        }
-        return server.isSameThread();
+        return server.isSameThread() || CurrentWave.isWorkerThread();
     }
 
     /**
