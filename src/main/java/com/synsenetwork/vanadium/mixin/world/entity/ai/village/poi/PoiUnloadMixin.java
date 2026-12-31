@@ -31,8 +31,8 @@ import java.util.function.Function;
  * so this also covers every claimed ticket). A vetoed column simply stays loaded, as in vanilla, until C2ME asks again
  * on a later downgrade of the chunk. A column that is removed therefore holds no source, and removing it changes no
  * level in the graph.
- * <p>
- * The method comes from C2ME's chunk-system rewrite: {@code require = 0} for a C2ME without it (then nothing unloads
+ *
+ * <p>The method comes from C2ME's chunk-system rewrite: {@code require = 0} for a C2ME without it (then nothing unloads
  * POI), and {@code VanadiumMixinPlugin} fails the transformation if it exists but this did not bind. Priority above
  * C2ME's default, which merges it.
  */

@@ -1,5 +1,11 @@
 package com.synsenetwork.vanadium.tick;
 
+import com.synsenetwork.vanadium.concurrent.Interactions;
+import com.synsenetwork.vanadium.concurrent.PerThreadRandValue;
+import com.synsenetwork.vanadium.concurrent.PerThreadRandomSource;
+import com.synsenetwork.vanadium.concurrent.StableDistance;
+import com.synsenetwork.vanadium.entity.CrowdGrid;
+import com.synsenetwork.vanadium.navigation.WalkScratch;
 import org.jspecify.annotations.Nullable;
 
 import java.util.concurrent.ThreadLocalRandom;
@@ -9,20 +15,19 @@ import java.util.concurrent.ThreadLocalRandom;
  * touches them. They are typed by the packages that use them.
  */
 public abstract class TickThread extends Thread {
-    /** This thread's side of the entity wave ({@link com.synsenetwork.vanadium.concurrent.Interactions}). */
+    /** This thread's side of the entity wave ({@link Interactions}). */
     public @Nullable Object context;
 
     /**
-     * Cached {@link com.synsenetwork.vanadium.concurrent.PerThreadRandomSource} instance and this thread's stream for
-     * it.
+     * Cached {@link PerThreadRandomSource} instance and this thread's stream for it.
      */
     public @Nullable Object randomOwner;
     public @Nullable Object random;
 
-    /** {@code Level.randValue}'s LCG state ({@link com.synsenetwork.vanadium.concurrent.PerThreadRandValue}). */
+    /** {@code Level.randValue}'s LCG state ({@link PerThreadRandValue}). */
     public int randValue = ThreadLocalRandom.current().nextInt();
 
-    /** Buffers for {@link com.synsenetwork.vanadium.concurrent.StableDistance#sortByDistance}. */
+    /** Buffers for {@link StableDistance#sortByDistance}. */
     public @Nullable Object sortScratch;
 
     /** Cached primary {@code CollectingNeighborUpdater} and this thread's delegate updater for it. */
@@ -32,13 +37,13 @@ public abstract class TickThread extends Thread {
     /** One-entry spawn potential charge cache ({@code NaturalSpawnerSpawnStateMixin}). */
     public @Nullable Object spawnChargeCache;
 
-    /** Multi-cell candidate buffer of {@link com.synsenetwork.vanadium.entity.CrowdGrid}. */
+    /** Multi-cell candidate buffer of {@link CrowdGrid}. */
     public @Nullable Object crowdScratch;
 
-    /** Visited-block table of {@link com.synsenetwork.vanadium.entity.InsideBlockSweep}. */
+    /** Visited-block table of {@code InsideBlockSweep}. */
     public @Nullable Object insideBlockScratch;
 
-    /** The thread's {@link com.synsenetwork.vanadium.navigation.WalkScratch}. */
+    /** The thread's {@link WalkScratch}. */
     public @Nullable Object walkScratch;
 
     /** {@code BlockPos.MutableBlockPos} for non-reentrant block queries ({@code EntitySuffocationMixin}). */

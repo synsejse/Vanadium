@@ -17,10 +17,10 @@ import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * Fastutil field adapter; JCTools owns storage, publication and resizing. Byte values are JVM-cached.
- * <p>
- * A {@link #versioned} map counts writes that may change an entry, so a reader can cache what it derived from it: read
- * {@link #version} before deriving, and the cache is current while it still returns that value. Only for rarely written
- * maps (simulation levels): every write increments one shared counter.
+ *
+ * <p>A {@link #versioned} map counts writes that may change an entry, so a reader can cache what it derived from it:
+ * read {@link #version} before deriving, and the cache is current while it still returns that value. Only for rarely
+ * written maps (simulation levels): every write increments one shared counter.
  */
 public final class ConcurrentLongByteMap extends AbstractLong2ByteMap {
     /** For {@link #forEachEntry}. */

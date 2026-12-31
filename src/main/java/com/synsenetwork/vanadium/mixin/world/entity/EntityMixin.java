@@ -14,6 +14,7 @@ import com.synsenetwork.vanadium.concurrent.Interactions;
 import com.synsenetwork.vanadium.concurrent.OwnerLocks;
 import com.synsenetwork.vanadium.entity.CrowdAccess;
 import com.synsenetwork.vanadium.entity.CrowdGrid;
+import com.synsenetwork.vanadium.tracking.LocatorBar;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
@@ -365,7 +366,7 @@ public abstract class EntityMixin implements InteractionAccess, CrowdAccess {
 
     /**
      * What follows the first-tick check only updates the locator bar, which looks for moved players once per tick
-     * ({@link com.synsenetwork.vanadium.tracking.LocatorBar}).
+     * ({@link LocatorBar}).
      */
     @ModifyExpressionValue(method = "setPosRaw", at = @At(value = "FIELD",
             target = "Lnet/minecraft/world/entity/Entity;firstTick:Z"))

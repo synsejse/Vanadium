@@ -2,6 +2,7 @@ package com.synsenetwork.vanadium.spawning;
 
 import com.synsenetwork.vanadium.Vanadium;
 import com.synsenetwork.vanadium.config.VanadiumConfig;
+import com.synsenetwork.vanadium.stage.ChunkStage;
 import com.synsenetwork.vanadium.tick.CurrentWave;
 import com.synsenetwork.vanadium.tick.TickScheduler;
 import net.minecraft.server.level.ServerLevel;
@@ -14,7 +15,7 @@ import java.util.List;
 
 /**
  * One level's natural-spawn count ({@code NaturalSpawner.createState} in {@code ServerChunkCache.tickChunks}), owned by
- * its {@link com.synsenetwork.vanadium.stage.ChunkStage} and skipped while nothing can use it.
+ * its {@link ChunkStage} and skipped while nothing can use it.
  *
  * <p>Vanilla 26.3 counts every tick, even when {@code spawn_mobs} is false. The count then decides nothing: the spawn
  * categories are empty, so no chunk reads it, and custom spawners do not run. It is only stored as the chunk source's

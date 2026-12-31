@@ -12,6 +12,7 @@ import com.synsenetwork.vanadium.tick.CurrentWave;
 import com.synsenetwork.vanadium.tracking.EntityTracker;
 import com.synsenetwork.vanadium.tracking.EntityTrackerAccess;
 import com.synsenetwork.vanadium.tracking.TrackedAccess;
+import com.synsenetwork.vanadium.tracking.TrackingStage;
 import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
 import it.unimi.dsi.fastutil.longs.Long2LongMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectLinkedOpenHashMap;
@@ -152,8 +153,7 @@ public abstract class ChunkMapMixin implements EntityTrackerAccess {
     }
 
     /**
-     * Keeps vanilla's first loop; {@link com.synsenetwork.vanadium.tracking.TrackingStage} does the rest when the tick
-     * ends.
+     * Keeps vanilla's first loop; {@link TrackingStage} does the rest when the tick ends.
      */
     @Inject(method = "tick()V", at = @At("HEAD"), cancellable = true)
     private void vanadium$updateChunkTracking(CallbackInfo ci) {

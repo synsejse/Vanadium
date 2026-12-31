@@ -18,8 +18,8 @@ import java.util.concurrent.atomic.AtomicReference;
  * A {@code SectionStorage}'s sections by chunk column. Columns without points of interest, which is nearly all of them,
  * share one object, so loading one is a single write. With a write per section, the terrain around 20 players who had
  * just arrived took the server thread 1.4 s (December 2026).
- * <p>
- * Reads take no lock. A column never changes; a write replaces it.
+ *
+ * <p>Reads take no lock. A column never changes; a write replaces it.
  */
 public final class SectionColumns<V> extends AbstractLong2ObjectMap<Optional<V>> {
     /** One chunk's sections from the bottom up, null where none is stored. */

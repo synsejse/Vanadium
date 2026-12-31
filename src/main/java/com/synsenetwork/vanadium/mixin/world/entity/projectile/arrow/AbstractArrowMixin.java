@@ -6,6 +6,7 @@ import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.synsenetwork.vanadium.VanadiumServer;
 import com.synsenetwork.vanadium.chunk.TravellerAccess;
 import com.synsenetwork.vanadium.concurrent.Interactions;
+import com.synsenetwork.vanadium.mixin.world.entity.projectile.ProjectileTravelMixin;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.projectile.arrow.AbstractArrow;
@@ -15,7 +16,7 @@ import org.spongepowered.asm.mixin.injection.At;
 /** An arrow is picked up once, and hits nothing on its way through a portal. */
 @Mixin(AbstractArrow.class)
 public abstract class AbstractArrowMixin {
-    /** As in {@link com.synsenetwork.vanadium.mixin.world.entity.projectile.ProjectileTravelMixin}. */
+    /** As in {@link ProjectileTravelMixin}. */
     @ModifyExpressionValue(method = "stepMoveAndHit", at = @At(value = "INVOKE", target = "isAlive()Z"))
     private boolean vanadium$hitNothingOnTheWay(boolean alive) {
         return alive && !((TravellerAccess) this).vanadium$isTravelling();

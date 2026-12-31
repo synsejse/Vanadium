@@ -4,11 +4,11 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * How many threads {@code workers} asks for on this machine.
- * <p>
- * Auto uses one worker per system physical core, and leaves one available processor for the server thread, which joins
- * every wave: min(cores, available processors - 1), at least one. With SMT the server thread takes a spare sibling and
- * every core keeps a worker; without SMT it takes a core. Workers beyond the cores share them with SMT siblings, mostly
- * spin, and measured slower (48 of 72 threads: -11% in combat). A CPU quota (cgroup {@code cpu.max},
+ *
+ * <p>Auto uses one worker per system physical core, and leaves one available processor for the server thread, which
+ * joins every wave: min(cores, available processors - 1), at least one. With SMT the server thread takes a spare
+ * sibling and every core keeps a worker; without SMT it takes a core. Workers beyond the cores share them with SMT
+ * siblings, mostly spin, and measured slower (48 of 72 threads: -11% in combat). A CPU quota (cgroup {@code cpu.max},
  * {@code -XX:ActiveProcessorCount}) lowers the available processors and caps the count the same way. Where the topology
  * is unknown, auto keeps two thirds of the available processors. Explicit values clamp to 2..max(2, available
  * processors).

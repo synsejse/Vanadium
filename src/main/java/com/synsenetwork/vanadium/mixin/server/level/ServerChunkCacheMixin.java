@@ -147,11 +147,11 @@ public abstract class ServerChunkCacheMixin implements ChunkTickAccess {
     }
 
     /**
-     * Vanilla's four-entry cache stores positions, statuses and chunks in three parallel non-volatile arrays
-     * that {@code getChunk} scans without synchronization; {@link com.synsenetwork.vanadium.chunk.ParallelChunkCache}
-     * already serves loaded FULL chunks and spawning-wave structure chunks lock-free. Skipping writes after
-     * {@code <init>}'s initial {@code clearCache()} leaves the arrays immutable ({@code INVALID_CHUNK_POS}/null),
-     * removing both the {@code storeInCache} monitor and torn parallel-array reads on misses.
+     * Vanilla's four-entry cache stores positions, statuses and chunks in three parallel non-volatile arrays that
+     * {@code getChunk} scans without synchronization; {@link ParallelChunkCache} already serves loaded FULL chunks and
+     * spawning-wave structure chunks lock-free. Skipping writes after {@code <init>}'s initial {@code clearCache()}
+     * leaves the arrays immutable ({@code INVALID_CHUNK_POS}/null), removing both the {@code storeInCache} monitor and
+     * torn parallel-array reads on misses.
      */
     @Inject(method = "storeInCache", at = @At("HEAD"), cancellable = true)
     private void vanadium$skipFourEntryCacheStore(long pos, ChunkAccess chunk, ChunkStatus status, CallbackInfo ci) {

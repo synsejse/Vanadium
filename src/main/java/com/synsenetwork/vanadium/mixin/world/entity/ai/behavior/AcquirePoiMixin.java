@@ -24,8 +24,8 @@ import java.util.function.Predicate;
  * succeeded and stores the memory anyway. Villagers ticking at once can pick the same last ticket, so the memory,
  * acquisition event, retry-cache reset and debug update only follow a claim of the target position itself. A lost
  * claim changes nothing: the next scheduled attempt searches again, and the full POI is no longer a candidate.
- * <p>
- * The claim is vanilla's {@code PoiManager.take} ({@code PoiManagerMixin}) or, with Lithium's {@code ai.poi.tasks},
+ *
+ * <p>The claim is vanilla's {@code PoiManager.take} ({@code PoiManagerMixin}) or, with Lithium's {@code ai.poi.tasks},
  * its redirect to the exact-position {@code takeAt} ({@code PoiTakeAtMixin}); this wraps whichever is called. Both
  * return empty unless they took a ticket. The lambda is the {@code getType(target).ifPresent} body.
  */

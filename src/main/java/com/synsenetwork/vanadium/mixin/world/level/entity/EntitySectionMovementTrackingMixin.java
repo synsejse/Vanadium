@@ -18,11 +18,11 @@ import org.spongepowered.asm.mixin.Unique;
  * one section, or in two sections one tracker watches, notify at once; the plain lists race (a tracker lost from
  * a list stops its hoppers seeing items). Everything that touches that state holds
  * {@link LithiumCompat#MOVEMENT_TRACKING}.
- * <p>
- * A section no tracker ever registered with has empty lists, and only its move timestamps change (to the same
- * game time from every writer in a wave), so its entities notify without the lock: that is nearly every section.
- * Trackers register from hopper ticks and leave between waves, never during the entity wave, and set the flag before
- * their first list entry. Absent when the option is disabled ({@code require = 0}).
+ *
+ * <p>A section no tracker ever registered with has empty lists, and only its move timestamps change (to the same game
+ * time from every writer in a wave), so its entities notify without the lock: that is nearly every section. Trackers
+ * register from hopper ticks and leave between waves, never during the entity wave, and set the flag before their first
+ * list entry. Absent when the option is disabled ({@code require = 0}).
  */
 @Mixin(value = EntitySection.class, priority = 1100) // After Lithium: wraps the methods it merges.
 public abstract class EntitySectionMovementTrackingMixin {

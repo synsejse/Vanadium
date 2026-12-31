@@ -23,9 +23,9 @@ import java.util.function.Predicate;
  * {@code PoiClaims} (the record must still be installed) and returns the position only if it took one, so
  * {@code AcquirePoiMixin} only gives the POI to a villager holding a ticket. Lithium's own {@code acquireTicket}
  * call is never reached.
- * <p>
- * One injector, so it binds or not as a whole. {@code require = 0} because the method is absent with
- * {@code ai.poi} disabled; when it is present, {@code VanadiumMixinPlugin} fails the transformation unless this bound.
+ *
+ * <p>One injector, so it binds or not as a whole. {@code require = 0} because the method is absent with {@code ai.poi}
+ * disabled; when it is present, {@code VanadiumMixinPlugin} fails the transformation unless this bound.
  */
 @Mixin(value = PoiManager.class, priority = 1100) // After Lithium: injects into a method it merges.
 public abstract class PoiTakeAtMixin {
