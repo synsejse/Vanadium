@@ -5,14 +5,11 @@ import com.synsenetwork.vanadium.concurrent.EntityOwnership;
 import com.synsenetwork.vanadium.concurrent.EntityOwnershipAccess;
 import com.synsenetwork.vanadium.concurrent.ForeignWrite;
 import com.synsenetwork.vanadium.live.LiveServer;
-import com.synsenetwork.vanadium.stage.EntityStage;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.monster.zombie.Zombie;
-import net.minecraft.world.entity.projectile.arrow.Arrow;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.Vec3;
@@ -33,16 +30,6 @@ import static com.synsenetwork.vanadium.live.Threads.await;
 final class EntityOwnershipChecks {
     /** So many leftover pushes are worth a parallel wave. */
     private static final int PARALLEL_DRAIN_FROM = 128;
-
-    /** Exact audited vanilla projectiles, which tick in the flat wave. */
-    private static final List<EntityType<?>> PARALLEL_PROJECTILES = List.of(
-            EntityTypes.ARROW, EntityTypes.SPECTRAL_ARROW, EntityTypes.SNOWBALL, EntityTypes.EGG,
-            EntityTypes.EXPERIENCE_BOTTLE, EntityTypes.LLAMA_SPIT, EntityTypes.SMALL_FIREBALL);
-
-    private static final List<EntityType<?>> SERIAL_PROJECTILES = List.of(
-            EntityTypes.ENDER_PEARL, EntityTypes.FIREWORK_ROCKET, EntityTypes.FIREBALL, EntityTypes.WITHER_SKULL,
-            EntityTypes.DRAGON_FIREBALL, EntityTypes.WIND_CHARGE, EntityTypes.TRIDENT, EntityTypes.SHULKER_BULLET,
-            EntityTypes.SPLASH_POTION);
 
     private final ServerLevel level;
     private final Races races;
@@ -67,7 +54,6 @@ final class EntityOwnershipChecks {
         long failed = this.ownership.skippedTicks() - skipped;
         check(failed == 3, "failed ticks were not counted: " + failed);
         check(!this.ownership.isActive(), "ownership stayed active after the waves");
-        this.checkSerialRules();
     }
 
     /**
@@ -246,24 +232,5 @@ final class EntityOwnershipChecks {
         } catch (Throwable e) {
             return e;
         }
-    }
-
-    /** Exact audited vanilla projectiles tick in the flat wave; unsafe/modded subclasses stay serial. */
-    private void checkSerialRules() {
-        EntityStage stage = LiveServer.vanadium().frame().entities();
-        check(stage.requiresSerial(this.races.create(EntityTypes.TNT))
-                && !stage.requiresSerial(this.races.create(EntityTypes.ZOMBIE)),
-                "serial rules for flat ticking are wrong");
-        for (EntityType<?> type : PARALLEL_PROJECTILES) {
-            check(!stage.requiresSerial(this.races.create(type)), type + " should run in the parallel entity wave");
-        }
-        for (EntityType<?> type : SERIAL_PROJECTILES) {
-            check(stage.requiresSerial(this.races.create(type)), type + " must remain serial");
-        }
-
-        // A modded subclass of Arrow must not match the exact-class whitelist.
-        Arrow customArrow = new Arrow(EntityTypes.ARROW, this.level) {
-        };
-        check(stage.requiresSerial(customArrow), "custom Arrow subclass should remain serial");
     }
 }

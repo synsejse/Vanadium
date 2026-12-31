@@ -4,6 +4,7 @@ import com.synsenetwork.vanadium.Vanadium;
 import com.synsenetwork.vanadium.concurrent.EntityOwnership;
 import com.synsenetwork.vanadium.live.LiveServer;
 import com.synsenetwork.vanadium.stage.ChunkStageAccess;
+import com.synsenetwork.vanadium.stage.EntityStage;
 import com.synsenetwork.vanadium.stage.EntityTickTasks;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongSet;
@@ -12,9 +13,11 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerChunkCache;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.animal.pig.Pig;
 import net.minecraft.world.entity.decoration.ArmorStand;
+import net.minecraft.world.entity.projectile.arrow.Arrow;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.levelgen.Heightmap;
 import org.jspecify.annotations.Nullable;
@@ -34,6 +37,16 @@ import static com.synsenetwork.vanadium.live.Checks.check;
 final class EntityTickTaskChecks {
     private static final ChunkPos CHUNK = new ChunkPos(48, -48);
     private static final BlockPos CENTER = CHUNK.getMiddleBlockPosition(0);
+
+    /** Exact audited vanilla projectiles, which tick in the wave. */
+    private static final List<EntityType<?>> PARALLEL_PROJECTILES = List.of(
+            EntityTypes.ARROW, EntityTypes.SPECTRAL_ARROW, EntityTypes.SNOWBALL, EntityTypes.EGG,
+            EntityTypes.EXPERIENCE_BOTTLE, EntityTypes.LLAMA_SPIT, EntityTypes.SMALL_FIREBALL);
+
+    private static final List<EntityType<?>> SERIAL_PROJECTILES = List.of(
+            EntityTypes.ENDER_PEARL, EntityTypes.FIREWORK_ROCKET, EntityTypes.FIREBALL, EntityTypes.WITHER_SKULL,
+            EntityTypes.DRAGON_FIREBALL, EntityTypes.WIND_CHARGE, EntityTypes.TRIDENT, EntityTypes.SHULKER_BULLET,
+            EntityTypes.SPLASH_POTION);
 
     /** One tick of a probe: the server's tick then, and whether the entity wave ran it. */
     private record ProbeTick(int serverTick, boolean isInWave) {
@@ -114,9 +127,27 @@ final class EntityTickTaskChecks {
     }
 
     void schedule(TickedChecks checks) {
+        checks.then("which entities tick in the wave", this::checkSerialTypes);
         this.scheduleSpawning(checks);
         this.scheduleSerialRules(checks);
         this.scheduleLeaving(checks);
+    }
+
+    private void checkSerialTypes() {
+        EntityStage stage = LiveServer.vanadium().frame().entities();
+        check(stage.requiresSerial(Fixtures.create(this.level, EntityTypes.TNT))
+                && !stage.requiresSerial(Fixtures.create(this.level, EntityTypes.ZOMBIE)),
+                "TNT ticks in the wave, or a zombie does not");
+        for (EntityType<?> type : PARALLEL_PROJECTILES) {
+            check(!stage.requiresSerial(Fixtures.create(this.level, type)), type + " should tick in the wave");
+        }
+        for (EntityType<?> type : SERIAL_PROJECTILES) {
+            check(stage.requiresSerial(Fixtures.create(this.level, type)), type + " must remain serial");
+        }
+
+        Arrow ofAMod = new Arrow(EntityTypes.ARROW, this.level) {
+        };
+        check(stage.requiresSerial(ofAMod), "a mod's kind of arrow must remain serial");
     }
 
     private void scheduleSpawning(TickedChecks checks) {

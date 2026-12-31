@@ -4,8 +4,6 @@ import com.google.common.base.Throwables;
 import com.synsenetwork.vanadium.Vanadium;
 import com.synsenetwork.vanadium.config.VanadiumConfig;
 import com.synsenetwork.vanadium.diagnostics.WaveWatchdog;
-import com.synsenetwork.vanadium.live.Reflection;
-import com.synsenetwork.vanadium.live.Threads;
 import com.synsenetwork.vanadium.stage.ScheduledTickStage;
 import com.synsenetwork.vanadium.tick.TaskPace;
 import com.synsenetwork.vanadium.tick.TickScheduler;
@@ -13,22 +11,14 @@ import com.synsenetwork.vanadium.tick.WorkerPool;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Vec3i;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.world.level.BlockEventData;
 import net.minecraft.world.level.ChunkPos;
-import net.minecraft.world.level.block.Blocks;
-import net.minecraft.world.level.levelgen.LegacyRandomSource;
 import net.minecraft.world.level.levelgen.structure.BoundingBox;
 import net.minecraft.world.ticks.LevelChunkTicks;
 import net.minecraft.world.ticks.LevelTicks;
 import net.minecraft.world.ticks.ScheduledTick;
 
-import java.lang.reflect.Field;
-import java.lang.reflect.Method;
-import java.lang.reflect.Modifier;
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BiConsumer;
@@ -36,19 +26,14 @@ import java.util.function.BiConsumer;
 import static com.synsenetwork.vanadium.live.Checks.check;
 import static com.synsenetwork.vanadium.live.Threads.await;
 
-/** Exercises transformed vanilla classes, and the scheduled-tick stage on a list of its own. */
+/** The scheduled-tick stage on a list of ticks of its own: some that are due together, that follow and that fail. */
 final class ScheduledTickChecks {
-    private static final Field BLOCK_EVENTS = Reflection.field(ServerLevel.class, "blockEvents");
-    private static final Method LEGACY_NEXT = Reflection.method(LegacyRandomSource.class, "next", int.class);
-
     private static final BlockPos FIRST = new BlockPos(0, 100, 0);
     private static final BlockPos NEXT = FIRST.offset(1, 0, 0);
 
     /** What the ticks are of. */
     private static final String TYPE = "test";
     private static final String FAILURE = "expected fixture failure";
-    private static final int RANDOM_THREADS = 4;
-    private static final Duration RANDOM_LIMIT = Duration.ofSeconds(15);
 
     private final ServerLevel level;
     private final VanadiumConfig config = Vanadium.config();
@@ -58,12 +43,6 @@ final class ScheduledTickChecks {
     }
 
     void run() {
-        this.checkScheduledTicks();
-        this.checkBlockEvents();
-        this.checkLegacyRandom();
-    }
-
-    private void checkScheduledTicks() {
         boolean parallel = this.config.parallelScheduledTicks;
         try (WorkerPool pool = new WorkerPool(2)) {
             this.config.parallelScheduledTicks = true;
@@ -139,37 +118,5 @@ final class ScheduledTickChecks {
                         BiConsumer<BlockPos, String> callback) {
         stage.runDue(List.of(new ScheduledTickStage.Source<>(this.level, ticks, time, callback)), new TaskPace(1),
                 Long.MAX_VALUE);
-    }
-
-    private void checkBlockEvents() {
-        Set<BlockEventData> events = Reflection.get(BLOCK_EVENTS, this.level);
-        this.level.blockEvent(FIRST, Blocks.PISTON, 0, 0);
-        this.level.blockEvent(NEXT, Blocks.PISTON, 0, 0);
-        this.level.blockEvent(FIRST, Blocks.PISTON, 0, 0);
-        check(events.size() == 2, "duplicate block event admitted");
-        check(events.iterator().next().equals(new BlockEventData(FIRST, Blocks.PISTON, 0, 0)), "event order changed");
-        this.level.clearBlockEvents(new BoundingBox(0, 100, 0, 1, 100, 0));
-        check(events.isEmpty(), "event clear failed");
-    }
-
-    /**
-     * {@code LegacyRandomSource} must stay lock-free on {@code next()} and safe under concurrent calls without
-     * throwing.
-     */
-    private void checkLegacyRandom() {
-        check(!Modifier.isSynchronized(LEGACY_NEXT.getModifiers()),
-                "LegacyRandomSource.next(int) is still synchronized");
-        LegacyRandomSource shared = new LegacyRandomSource(12345);
-        Threads.runTogether(RANDOM_THREADS, RANDOM_LIMIT, index -> {
-            for (int i = 0; i < 8192; i++) {
-                shared.nextInt(100);
-                if (i % 64 == 0) {
-                    shared.nextGaussian();
-                }
-                if (i % 1024 == 0) {
-                    shared.setSeed(index * 31L + i);
-                }
-            }
-        });
     }
 }
