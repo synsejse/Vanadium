@@ -146,6 +146,7 @@ public final class Interactions {
         Context context = this.context();
         this.own(context, target);
         try {
+            this.followRoot(context);
             applyImpulse(target);
         } finally {
             this.disown(context);
@@ -185,6 +186,7 @@ public final class Interactions {
         InteractionAccess access = (InteractionAccess) entity;
         this.own(context, entity);
         try {
+            this.followRoot(context);
             if (access.vanadium$isTicking()) {
                 return;
             }
@@ -208,14 +210,15 @@ public final class Interactions {
         }
     }
 
-    /** From here to {@link #disown} the thread is the owner of {@code entity}'s vehicle tree. */
+    /**
+     * From here to {@link #disown} the thread is the owner of {@code entity}'s vehicle tree. It may have got on or off
+     * a vehicle while this thread waited, so the caller has to {@link #followRoot} before anything else.
+     */
     private void own(Context context, Entity entity) {
         Entity root = entity.getRootVehicle();
         this.locks.beginOwn(context, lock(root));
         context.self = entity;
         context.root = root;
-        // It may have got on or off a vehicle while this thread waited.
-        this.followRoot(context);
     }
 
     private void disown(Context context) {

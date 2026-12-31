@@ -199,6 +199,10 @@ public final class CrowdGrid<T extends EntityAccess> {
         }
 
         private void addAll(Member<T>[] list) {
+            if (list.length == 0) {
+                return;
+            }
+
             int needed = this.size + list.length;
             if (needed > this.items.length) {
                 this.items = Arrays.copyOf(this.items, Math.max(this.items.length * 2, needed));

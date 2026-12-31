@@ -205,8 +205,9 @@ public final class InsideBlockFastPath {
         int minSectionY = level.getMinSectionY();
         int firstY = Math.max(Mth.floor(minY), level.getMinY());
         int lastY = Math.min(Mth.floor(maxY), level.getMaxY());
-        int lastX = Mth.floor(maxX);
-        int lastZ = Mth.floor(maxZ);
+        // Where a broken speed has brought an entity to the largest int, a loop up to that would never end.
+        int lastX = Math.min(Mth.floor(maxX), Integer.MAX_VALUE - 1);
+        int lastZ = Math.min(Mth.floor(maxZ), Integer.MAX_VALUE - 1);
 
         int chunkX = Integer.MIN_VALUE;
         int chunkZ = Integer.MIN_VALUE;

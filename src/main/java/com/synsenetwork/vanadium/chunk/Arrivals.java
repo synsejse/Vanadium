@@ -221,11 +221,10 @@ public final class Arrivals {
      * the same time.
      */
     public void require(ServerLevel level, ChunkPos center, ChunkArea... areas) {
-        if (!this.isSearching()) {
+        // Another mod's chunk cache loads them one by one, as the search comes to them.
+        if (!this.isSearching() || !(level.getChunkSource() instanceof ParallelChunkCache chunks)) {
             return;
         }
-
-        ParallelChunkCache chunks = (ParallelChunkCache) level.getChunkSource();
         if (Stream.of(areas).allMatch(area -> chunks.isThere(center, area))) {
             return;
         }
