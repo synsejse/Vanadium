@@ -15,7 +15,7 @@ public final class MapFiles {
             return null;
         }
 
-        SavedDataAccess data = (SavedDataAccess) level.getServer().getDataStorage();
+        SavedDataStorageAccess data = (SavedDataStorageAccess) level.getServer().getDataStorage();
         return data.vanadium$getOrRead(MapItemSavedData.type(id));
     }
 }

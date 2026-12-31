@@ -23,7 +23,7 @@ import java.util.function.Predicate;
  * Vanilla's {@code NaturalSpawner.createState} does the counting: {@code NaturalSpawnerMixin} gives it a slice in place
  * of the level's entities ({@link #entitiesForCount}).
  */
-public final class SpawnPreparation {
+public final class ParallelSpawnCount {
     private static final int MIN_PARALLEL_ENTITIES = 1024;
     private static final int TARGET_ENTITIES_PER_JOB = 256;
 
@@ -41,7 +41,7 @@ public final class SpawnPreparation {
         private @Nullable Iterable<Entity> entities;
     }
 
-    private SpawnPreparation() {
+    private ParallelSpawnCount() {
     }
 
     /** The entities that {@code createState} counts on this thread, instead of the {@code original} ones. */
@@ -114,7 +114,7 @@ public final class SpawnPreparation {
 
     /** The job's own, for {@link #merge}. Vanilla's maps have a lock instead, so there all jobs share one. */
     private static LocalMobCapCalculator capsForJob(ServerLevel level, LocalMobCapCalculator localCaps) {
-        return ((LocalMobCapAccess) localCaps).vanadium$caps() == null
+        return ((LocalMobCapCalculatorAccess) localCaps).vanadium$caps() == null
                 ? localCaps : new LocalMobCapCalculator(level.getChunkSource().chunkMap);
     }
 
@@ -188,8 +188,8 @@ public final class SpawnPreparation {
         }
         result.spawnPotential.charges.addAll(state.spawnPotential.charges);
 
-        PlayerMobCaps caps = ((LocalMobCapAccess) result.localMobCapCalculator).vanadium$caps();
-        PlayerMobCaps others = ((LocalMobCapAccess) state.localMobCapCalculator).vanadium$caps();
+        PlayerMobCaps caps = ((LocalMobCapCalculatorAccess) result.localMobCapCalculator).vanadium$caps();
+        PlayerMobCaps others = ((LocalMobCapCalculatorAccess) state.localMobCapCalculator).vanadium$caps();
         if (caps != null && others != null) {
             caps.add(others);
         }

@@ -91,7 +91,7 @@ Paths below are relative to `com/synsenetwork/vanadium/` under `src/main/java/`.
 - `navigation/`: block changes for walking mobs (`BlockChanges`), and what the blocks on its way are to a mob
   (`PathfindingFastPath`, `PathTypeTable`).
 - `io/`: player files, the user cache and maps, read and written in the background.
-- `spawning/`: spawn counting (`SpawnPreparation`), lazy count state (`SpawnCounts`) and the mob caps per player
+- `spawning/`: spawn counting (`ParallelSpawnCount`), lazy count state (`LevelSpawnCount`) and the mob caps per player
   (`PlayerMobCaps`).
 - `diagnostics/`: tick profiles, JFR events, wave watchdog, crash-report section, benchmark capture, summaries, and result files.
 - `mixin/`: each mixin and accessor sits in its target class's package relative to `net.minecraft`

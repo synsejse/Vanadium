@@ -3,7 +3,7 @@ package com.synsenetwork.vanadium.integration;
 import com.synsenetwork.vanadium.entity.PlayerPositions;
 import com.synsenetwork.vanadium.entity.PlayerPositionsAccess;
 import com.synsenetwork.vanadium.live.LiveServer;
-import com.synsenetwork.vanadium.spawning.SpawnPreparation;
+import com.synsenetwork.vanadium.spawning.ParallelSpawnCount;
 import com.synsenetwork.vanadium.tick.TickScheduler;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
@@ -90,7 +90,7 @@ final class SpawnChecks {
     private void checkCount(List<Entity> mobs) {
         int size = mobs.size();
         NaturalSpawner.SpawnState expected =
-                SpawnPreparation.createState(CHUNK_COUNT, this.level, mobs, this.chunks, this.caps());
+                ParallelSpawnCount.createState(CHUNK_COUNT, this.level, mobs, this.chunks, this.caps());
         NaturalSpawner.SpawnState counted = this.count(mobs);
         SpawnCountChecks.same(expected, counted, "sized, " + size);
         long countable = mobs.stream().filter(mob -> !((Mob) mob).isPersistenceRequired()).count();
@@ -100,7 +100,7 @@ final class SpawnChecks {
     }
 
     private NaturalSpawner.SpawnState count(Iterable<Entity> mobs) {
-        return SpawnPreparation.count(this.scheduler, CHUNK_COUNT, this.level, mobs, this.chunks, this.caps());
+        return ParallelSpawnCount.count(this.scheduler, CHUNK_COUNT, this.level, mobs, this.chunks, this.caps());
     }
 
     private void checkMerge() {
@@ -116,7 +116,7 @@ final class SpawnChecks {
     private void checkMergeNearPlayer() {
         ChunkPos origin = new ChunkPos(0, 0);
         NaturalSpawner.SpawnState combined =
-                SpawnPreparation.createState(CHUNK_COUNT, this.level, List.of(), this.chunks, this.caps());
+                ParallelSpawnCount.createState(CHUNK_COUNT, this.level, List.of(), this.chunks, this.caps());
         PotentialCalculator density = new PotentialCalculator();
         for (int i = 0; i < 4; i++) {
             LocalMobCapCalculator caps = this.caps();
@@ -124,14 +124,14 @@ final class SpawnChecks {
                 caps.addMob(origin, MobCategory.MONSTER);
             }
             NaturalSpawner.SpawnState part =
-                    SpawnPreparation.createState(CHUNK_COUNT, this.level, List.of(), this.chunks, caps);
+                    ParallelSpawnCount.createState(CHUNK_COUNT, this.level, List.of(), this.chunks, caps);
             part.mobCategoryCounts.put(MobCategory.MONSTER, 20);
             BlockPos pos = new BlockPos(i + 1, 100, 0);
             part.spawnPotential.addCharge(pos, i + 0.25);
             density.addCharge(pos, i + 0.25);
             check(combined.localMobCapCalculator.canSpawn(MobCategory.MONSTER, origin),
                     "the cap is reached with " + i * 20 + " mobs");
-            SpawnPreparation.merge(combined, part);
+            ParallelSpawnCount.merge(combined, part);
         }
 
         check(combined.mobCategoryCounts.getInt(MobCategory.MONSTER) == 80, "reduction lost category counts");

@@ -7,7 +7,7 @@ import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.synsenetwork.vanadium.Vanadium;
 import com.synsenetwork.vanadium.VanadiumServer;
 import com.synsenetwork.vanadium.chunk.LoadedChunkCache;
-import com.synsenetwork.vanadium.spawning.SpawnCounts;
+import com.synsenetwork.vanadium.spawning.LevelSpawnCount;
 import com.synsenetwork.vanadium.stage.ChunkStage;
 import com.synsenetwork.vanadium.stage.ChunkStageAccess;
 import net.minecraft.server.level.ChunkHolder;
@@ -84,10 +84,10 @@ public abstract class ServerChunkCacheMixin implements ChunkStageAccess {
         return this.vanadium$chunkStage.countMobs(count, chunks, caps);
     }
 
-    /** A count skipped while nothing used it is made when first read; see {@link SpawnCounts}. */
+    /** A count skipped while nothing used it is made when first read; see {@link LevelSpawnCount}. */
     @ModifyReturnValue(method = "getLastSpawnState", at = @At("RETURN"))
     private NaturalSpawner.SpawnState vanadium$countWhenAsked(NaturalSpawner.SpawnState stored) {
-        NaturalSpawner.SpawnState state = this.vanadium$chunkStage.spawnCounts().observe(stored);
+        NaturalSpawner.SpawnState state = this.vanadium$chunkStage.spawnCount().observe(stored);
         if (state != stored && state != null) {
             this.lastSpawnState = state;
         }

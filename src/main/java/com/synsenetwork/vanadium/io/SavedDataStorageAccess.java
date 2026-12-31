@@ -5,7 +5,7 @@ import net.minecraft.world.level.saveddata.SavedDataType;
 import org.jspecify.annotations.Nullable;
 
 /** Implemented by {@code SavedDataStorage}. */
-public interface SavedDataAccess {
+public interface SavedDataStorageAccess {
     /**
      * Null when there is no such data, and while its file is being read in the background, which the first call starts.
      */

@@ -3,7 +3,7 @@ package com.synsenetwork.vanadium.integration;
 import com.synsenetwork.vanadium.live.Reflection;
 import com.synsenetwork.vanadium.navigation.BlockChanges;
 import com.synsenetwork.vanadium.navigation.BlockChangesAccess;
-import com.synsenetwork.vanadium.navigation.NavigationAccess;
+import com.synsenetwork.vanadium.navigation.PathNavigationAccess;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.EntityTypes;
@@ -122,7 +122,7 @@ final class NavigationChecks {
         PathNavigation navigation = pig.getNavigation();
         // Vanilla puts off a recomputation within 20 ticks of the last one, and this world is younger than that.
         Reflection.set(LAST_RECOMPUTE, navigation, pig.level().getGameTime() - 21);
-        ((NavigationAccess) navigation).vanadium$lookForBlockChanges();
+        ((PathNavigationAccess) navigation).vanadium$lookForBlockChanges();
     }
 
     /** The same in real ticks, which publish the changes and have each mob look. */

@@ -2,8 +2,8 @@ package com.synsenetwork.vanadium.integration;
 
 import com.synsenetwork.vanadium.live.Reflection;
 import com.synsenetwork.vanadium.live.Threads;
-import com.synsenetwork.vanadium.spawning.SpawnCounts;
-import com.synsenetwork.vanadium.spawning.SpawnPreparation;
+import com.synsenetwork.vanadium.spawning.LevelSpawnCount;
+import com.synsenetwork.vanadium.spawning.ParallelSpawnCount;
 import com.synsenetwork.vanadium.stage.ChunkStageAccess;
 import net.minecraft.server.level.ServerChunkCache;
 import net.minecraft.server.level.ServerLevel;
@@ -40,8 +40,8 @@ final class SpawnSkipChecks {
     private static final Duration READING_LIMIT = Duration.ofSeconds(10);
     private static final Field LAST_SPAWN_STATE = Reflection.field(ServerChunkCache.class, "lastSpawnState");
 
-    /** The placeholder {@link SpawnCounts} stores in place of a count; null while the stored state is real. */
-    private static final Field DEFERRED = Reflection.field(SpawnCounts.class, "deferred");
+    /** The placeholder {@link LevelSpawnCount} stores in place of a count; null while the stored state is real. */
+    private static final Field DEFERRED = Reflection.field(LevelSpawnCount.class, "deferred");
 
     private final ServerLevel level;
     private final ServerChunkCache source;
@@ -121,8 +121,8 @@ final class SpawnSkipChecks {
     }
 
     private boolean isFixtureSimulated() {
-        Predicate<Entity> isSimulated = SpawnCountChecks.simulated(SpawnPreparation.capture(0, this.level, this.chunks,
-                new LocalMobCapCalculator(this.source.chunkMap))).predicate();
+        Predicate<Entity> isSimulated = SpawnCountChecks.simulated(ParallelSpawnCount.capture(0, this.level,
+                this.chunks, new LocalMobCapCalculator(this.source.chunkMap))).predicate();
         return this.entities.stream().allMatch(entity ->
                 this.level.getEntity(entity.getId()) == entity && isSimulated.test(entity));
     }
@@ -172,7 +172,7 @@ final class SpawnSkipChecks {
 
     /** Whether the last tick skipped its count. */
     private boolean isDeferred() {
-        return Reflection.get(DEFERRED, ((ChunkStageAccess) this.source).vanadium$chunkStage().spawnCounts()) != null;
+        return Reflection.get(DEFERRED, ((ChunkStageAccess) this.source).vanadium$chunkStage().spawnCount()) != null;
     }
 
     /** What the last tick stored, without the read that would make it count. */

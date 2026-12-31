@@ -2,7 +2,7 @@ package com.synsenetwork.vanadium.featurebench;
 
 import com.synsenetwork.vanadium.Vanadium;
 import com.synsenetwork.vanadium.chunk.ChunkPacketPreparation;
-import com.synsenetwork.vanadium.spawning.SpawnPreparation;
+import com.synsenetwork.vanadium.spawning.ParallelSpawnCount;
 import com.synsenetwork.vanadium.tick.TickScheduler;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.protocol.game.ClientboundLevelChunkPacketData;
@@ -56,10 +56,10 @@ final class SpawnPacketBench {
             List<Entity> counted = mobs.subList(0, count);
             this.measurements.compare("spawn-count-" + count, on -> Vanadium.config().parallelSpawning = on, () -> {
                 LocalMobCapCalculator caps = new LocalMobCapCalculator(map);
-                // Off is the serial count the stage falls back to (SpawnCounts.prepare).
+                // Off is the serial count the stage falls back to (LevelSpawnCount.prepare).
                 this.measurements.keep(Vanadium.config().parallelSpawning
-                        ? SpawnPreparation.count(this.scheduler, SPAWNING_CHUNKS, this.level, counted, chunks, caps)
-                        : SpawnPreparation.createState(SPAWNING_CHUNKS, this.level, counted, chunks, caps));
+                        ? ParallelSpawnCount.count(this.scheduler, SPAWNING_CHUNKS, this.level, counted, chunks, caps)
+                        : ParallelSpawnCount.createState(SPAWNING_CHUNKS, this.level, counted, chunks, caps));
             });
         }
     }

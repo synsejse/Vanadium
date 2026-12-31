@@ -4,7 +4,7 @@ import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.synsenetwork.vanadium.concurrent.ForeignWrite;
 import com.synsenetwork.vanadium.concurrent.OwnershipScope;
-import com.synsenetwork.vanadium.navigation.NavigationAccess;
+import com.synsenetwork.vanadium.navigation.PathNavigationAccess;
 import net.minecraft.world.entity.ConversionParams;
 import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityType;
@@ -27,7 +27,7 @@ public abstract class MobMixin {
     @Inject(method = "serverAiStep", at = @At(value = "INVOKE",
             target = "Lnet/minecraft/world/entity/ai/navigation/PathNavigation;tick()V"))
     private void vanadium$lookForBlockChanges(CallbackInfo ci) {
-        ((NavigationAccess) this.navigation).vanadium$lookForBlockChanges();
+        ((PathNavigationAccess) this.navigation).vanadium$lookForBlockChanges();
     }
 
     /**

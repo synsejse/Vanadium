@@ -2,7 +2,7 @@ package com.synsenetwork.vanadium.mixin.world.level.storage;
 
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
-import com.synsenetwork.vanadium.io.SavedDataAccess;
+import com.synsenetwork.vanadium.io.SavedDataStorageAccess;
 import net.minecraft.util.Util;
 import net.minecraft.world.level.saveddata.SavedData;
 import net.minecraft.world.level.saveddata.SavedDataType;
@@ -29,7 +29,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * hits in {@code computeIfAbsent} and {@code get} without allocating MixinExtras' {@code Operation}.
  */
 @Mixin(SavedDataStorage.class)
-public abstract class SavedDataStorageMixin implements SavedDataAccess {
+public abstract class SavedDataStorageMixin implements SavedDataStorageAccess {
     @Shadow
     @Final
     @Mutable

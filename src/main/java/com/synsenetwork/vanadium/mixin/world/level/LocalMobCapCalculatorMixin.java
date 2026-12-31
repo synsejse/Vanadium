@@ -4,7 +4,7 @@ import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.synsenetwork.vanadium.entity.PlayerPositions;
 import com.synsenetwork.vanadium.entity.PlayerPositionsAccess;
-import com.synsenetwork.vanadium.spawning.LocalMobCapAccess;
+import com.synsenetwork.vanadium.spawning.LocalMobCapCalculatorAccess;
 import com.synsenetwork.vanadium.spawning.PlayerMobCaps;
 import net.minecraft.server.level.ChunkMap;
 import net.minecraft.world.entity.MobCategory;
@@ -22,7 +22,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  * {@link PlayerMobCaps} keeps the counts; otherwise vanilla's maps do, for one caller at a time.
  */
 @Mixin(LocalMobCapCalculator.class)
-public abstract class LocalMobCapCalculatorMixin implements LocalMobCapAccess {
+public abstract class LocalMobCapCalculatorMixin implements LocalMobCapCalculatorAccess {
     @Unique
     private @Nullable PlayerMobCaps vanadium$caps;
 

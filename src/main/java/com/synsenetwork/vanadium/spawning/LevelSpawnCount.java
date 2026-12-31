@@ -31,7 +31,7 @@ import java.util.List;
  * </ul>
  * Integrated servers always count: their client may draw the debug screen at any time.
  */
-public final class SpawnCounts {
+public final class LevelSpawnCount {
     /** A count that was skipped: what is stored in its place, and what it needs if somebody asks for it. */
     private record Deferred(NaturalSpawner.SpawnState placeholder, int chunkCount, NaturalSpawner.ChunkGetter chunks) {
     }
@@ -45,7 +45,7 @@ public final class SpawnCounts {
     /** Null when the stored state is a real one. */
     private volatile @Nullable Deferred deferred;
 
-    public SpawnCounts(ServerLevel level, TickScheduler scheduler) {
+    public LevelSpawnCount(ServerLevel level, TickScheduler scheduler) {
         this.level = level;
         this.scheduler = scheduler;
     }
@@ -64,12 +64,12 @@ public final class SpawnCounts {
         if (this.observed || !this.level.getServer().isDedicatedServer()
                 || this.level.getGameRules().get(GameRules.SPAWN_MOBS)) {
             this.deferred = null;
-            return SpawnPreparation.count(this.scheduler, chunkCount, this.level, chunks, localCaps);
+            return ParallelSpawnCount.count(this.scheduler, chunkCount, this.level, chunks, localCaps);
         }
 
         // Keep the placeholder compatible with other mods' wrappers around vanilla counting.
         NaturalSpawner.SpawnState placeholder =
-                SpawnPreparation.createState(chunkCount, this.level, List.of(), chunks, localCaps);
+                ParallelSpawnCount.createState(chunkCount, this.level, List.of(), chunks, localCaps);
         this.deferred = new Deferred(placeholder, chunkCount, chunks);
         return placeholder;
     }

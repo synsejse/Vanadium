@@ -5,7 +5,7 @@ import com.synsenetwork.vanadium.Vanadium;
 import com.synsenetwork.vanadium.chunk.LoadedChunkCache;
 import com.synsenetwork.vanadium.collections.ConcurrentLongByteMap;
 import com.synsenetwork.vanadium.config.VanadiumConfig;
-import com.synsenetwork.vanadium.spawning.SpawnCounts;
+import com.synsenetwork.vanadium.spawning.LevelSpawnCount;
 import com.synsenetwork.vanadium.tick.RegionGrid;
 import com.synsenetwork.vanadium.tick.Stage;
 import com.synsenetwork.vanadium.tick.TaskTurns;
@@ -131,7 +131,7 @@ public final class ChunkStage {
     private final TickScheduler scheduler;
 
     /** The spawn count {@code tickChunks} makes before spawning, skipped while nothing can use it. */
-    private final SpawnCounts spawnCounts;
+    private final LevelSpawnCount spawnCount;
 
     private final RegionGrid spawning = new RegionGrid(Stage.SPAWNING);
     private final TaskTurns spawningTurns = new TaskTurns(LEAST_SPAWNING_CHUNKS);
@@ -168,7 +168,7 @@ public final class ChunkStage {
         this.level = level;
         this.frame = frame;
         this.scheduler = scheduler;
-        this.spawnCounts = new SpawnCounts(level, scheduler);
+        this.spawnCount = new LevelSpawnCount(level, scheduler);
         this.tickChunk = chunk -> level.tickChunk(chunk, this.tickSpeed);
 
         String name = level.dimension().identifier().toString();
@@ -176,8 +176,8 @@ public final class ChunkStage {
         this.chunkTicks.selectWorld(name);
     }
 
-    public SpawnCounts spawnCounts() {
-        return this.spawnCounts;
+    public LevelSpawnCount spawnCount() {
+        return this.spawnCount;
     }
 
     /** {@code tickChunks} HEAD: starts the spawning stage. */
@@ -188,7 +188,7 @@ public final class ChunkStage {
     /** Replaces {@code NaturalSpawner.createState}. The spawning chunks share the time that is left after it. */
     public NaturalSpawner.SpawnState countMobs(int spawningChunks, NaturalSpawner.ChunkGetter chunks,
                                                LocalMobCapCalculator caps) {
-        NaturalSpawner.SpawnState state = this.spawnCounts.prepare(spawningChunks, chunks, caps);
+        NaturalSpawner.SpawnState state = this.spawnCount.prepare(spawningChunks, chunks, caps);
         this.spawningTurns.begin(this.frame.timeFor(TickFrame.Part.SPAWNING));
         return state;
     }

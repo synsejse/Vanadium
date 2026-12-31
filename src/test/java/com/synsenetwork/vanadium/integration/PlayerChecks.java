@@ -3,7 +3,7 @@ package com.synsenetwork.vanadium.integration;
 import com.synsenetwork.vanadium.entity.PlayerPositions;
 import com.synsenetwork.vanadium.entity.PlayerPositionsAccess;
 import com.synsenetwork.vanadium.live.TestPlayer;
-import com.synsenetwork.vanadium.spawning.LocalMobCapAccess;
+import com.synsenetwork.vanadium.spawning.LocalMobCapCalculatorAccess;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.network.protocol.Packet;
@@ -213,8 +213,9 @@ final class PlayerChecks {
         access.vanadium$setPlayerPositions(null);
         check(!expected.isEmpty() && found.equals(expected),
                 () -> found.size() + " spawning chunks, vanilla has " + expected.size());
-        check(((LocalMobCapAccess) caps).vanadium$caps() != null
-                && ((LocalMobCapAccess) vanilla).vanadium$caps() == null, "both calculators work the same way");
+        check(((LocalMobCapCalculatorAccess) caps).vanadium$caps() != null
+                && ((LocalMobCapCalculatorAccess) vanilla).vanadium$caps() == null,
+                "both calculators work the same way");
 
         List<ChunkPos> chunks = ChunkPos.rangeClosed(this.first.player().chunkPosition(), COUNTED_RADIUS).toList();
         List<MobCategory> categories = List.of(MobCategory.values());

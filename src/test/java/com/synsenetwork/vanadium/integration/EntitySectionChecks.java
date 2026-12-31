@@ -2,7 +2,7 @@ package com.synsenetwork.vanadium.integration;
 
 import com.google.common.collect.Lists;
 import com.synsenetwork.vanadium.live.Reflection;
-import com.synsenetwork.vanadium.spawning.SpawnPreparation;
+import com.synsenetwork.vanadium.spawning.ParallelSpawnCount;
 import net.caffeinemc.mods.lithium.common.entity.PositionedEntityTrackingSection;
 import net.caffeinemc.mods.lithium.common.world.ChunkAwareEntityIterable;
 import net.minecraft.core.SectionPos;
@@ -110,7 +110,7 @@ final class EntitySectionChecks {
 
     private boolean isSimulated() {
         return this.zombies.stream().allMatch(SpawnCountChecks.simulated(
-                SpawnPreparation.capture(0, this.level, this.spawnChunks, this.caps())).predicate());
+                ParallelSpawnCount.capture(0, this.level, this.spawnChunks, this.caps())).predicate());
     }
 
     private LocalMobCapCalculator caps() {
@@ -181,7 +181,7 @@ final class EntitySectionChecks {
         NaturalSpawner.SpawnState world =
                 NaturalSpawner.createState(CHUNK_COUNT, this.level, this.spawnChunks, this.caps());
         NaturalSpawner.SpawnState reference =
-                SpawnPreparation.createState(CHUNK_COUNT, this.level, visible, this.spawnChunks, this.caps());
+                ParallelSpawnCount.createState(CHUNK_COUNT, this.level, visible, this.spawnChunks, this.caps());
         check(world.mobCategoryCounts.equals(reference.mobCategoryCounts),
                 "spawn counts " + world.mobCategoryCounts + " != " + reference.mobCategoryCounts);
         check(world.mobCategoryCounts.getInt(MobCategory.MONSTER) >= this.zombies.size(),

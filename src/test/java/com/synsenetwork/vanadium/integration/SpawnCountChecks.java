@@ -10,10 +10,10 @@ import com.synsenetwork.vanadium.entity.PlayerPositions;
 import com.synsenetwork.vanadium.entity.PlayerPositionsAccess;
 import com.synsenetwork.vanadium.live.LiveServer;
 import com.synsenetwork.vanadium.live.Reflection;
-import com.synsenetwork.vanadium.spawning.LocalMobCapAccess;
+import com.synsenetwork.vanadium.spawning.LevelSpawnCount;
+import com.synsenetwork.vanadium.spawning.LocalMobCapCalculatorAccess;
+import com.synsenetwork.vanadium.spawning.ParallelSpawnCount;
 import com.synsenetwork.vanadium.spawning.PlayerMobCaps;
-import com.synsenetwork.vanadium.spawning.SpawnCounts;
-import com.synsenetwork.vanadium.spawning.SpawnPreparation;
 import com.synsenetwork.vanadium.tick.TickScheduler;
 import com.synsenetwork.vanadium.tick.WorkerPool;
 import net.minecraft.core.BlockPos;
@@ -176,7 +176,7 @@ final class SpawnCountChecks {
 
         // The captured input is Lithium's sliceable section iteration inside C2ME's filter. The reference count went
         // through it, so each column's entity count (the next split's weights) is known.
-        C2MEFilter captured = simulated(SpawnPreparation.capture(CHUNK_COUNT, this.level, chunks, this.caps()));
+        C2MEFilter captured = simulated(ParallelSpawnCount.capture(CHUNK_COUNT, this.level, chunks, this.caps()));
         check(captured.entities() instanceof EntityScan<?>, () -> "spawn count input "
                 + captured.entities().getClass().getName() + " is not the sliceable section iteration");
         long scanned = ((EntityScan<?>) captured.entities()).weight();
@@ -187,14 +187,14 @@ final class SpawnCountChecks {
         for (int workers : new int[]{1, 3, 8}) {
             try (WorkerPool pool = new WorkerPool(workers)) {
                 TickScheduler scheduler = new TickScheduler(pool, new WaveDiagnostics(System.out::println), 1);
-                NaturalSpawner.SpawnState parallel = SpawnPreparation.count(scheduler, CHUNK_COUNT, this.level,
-                        SpawnPreparation.capture(CHUNK_COUNT, this.level, chunks, this.caps()), chunks, this.caps());
+                NaturalSpawner.SpawnState parallel = ParallelSpawnCount.count(scheduler, CHUNK_COUNT, this.level,
+                        ParallelSpawnCount.capture(CHUNK_COUNT, this.level, chunks, this.caps()), chunks, this.caps());
                 same(reference, parallel, "workers=" + workers);
                 sameNearPlayers(reference, parallel, "workers=" + workers);
             }
         }
         // The production entry point, on the live scheduler.
-        NaturalSpawner.SpawnState live = SpawnPreparation.count(LiveServer.vanadium().scheduler(), CHUNK_COUNT,
+        NaturalSpawner.SpawnState live = ParallelSpawnCount.count(LiveServer.vanadium().scheduler(), CHUNK_COUNT,
                 this.level, chunks, this.caps());
         same(reference, live, "entry point");
         sameNearPlayers(reference, live, "entry point");
@@ -209,7 +209,7 @@ final class SpawnCountChecks {
         boolean previous = config.parallelSpawning;
         config.parallelSpawning = false;
         try {
-            same(reference, new SpawnCounts(this.level, LiveServer.vanadium().scheduler())
+            same(reference, new LevelSpawnCount(this.level, LiveServer.vanadium().scheduler())
                     .prepare(CHUNK_COUNT, chunks, this.caps()), "parallelSpawning off");
         } finally {
             config.parallelSpawning = previous;
@@ -225,7 +225,7 @@ final class SpawnCountChecks {
         LocalMobCapCalculator serial = this.capsInMaps();
         NaturalSpawner.createState(CHUNK_COUNT, this.level, chunks, serial);
         LocalMobCapCalculator parallel = this.capsInMaps();
-        SpawnPreparation.count(LiveServer.vanadium().scheduler(), CHUNK_COUNT, this.level, chunks, parallel);
+        ParallelSpawnCount.count(LiveServer.vanadium().scheduler(), CHUNK_COUNT, this.level, chunks, parallel);
 
         Map<ServerPlayer, Object> expected = countsInMaps(serial);
         check(expected.size() == 2, "fixture mobs are not near both players");
@@ -267,7 +267,7 @@ final class SpawnCountChecks {
                 "serial reference missed fixture entities: " + reference.mobCategoryCounts);
         check(!reference.spawnPotential.charges.isEmpty(),
                 "no spawn charges at " + this.center + ": fixture is not in a charged biome");
-        PlayerMobCaps caps = ((LocalMobCapAccess) reference.localMobCapCalculator).vanadium$caps();
+        PlayerMobCaps caps = ((LocalMobCapCalculatorAccess) reference.localMobCapCalculator).vanadium$caps();
         check(caps != null, "the calculator does not use the players' positions");
         for (int player = 0; player < 2; player++) {
             int near = caps.count(MobCategory.MONSTER, player);
@@ -306,8 +306,8 @@ final class SpawnCountChecks {
 
     private static void sameNearPlayers(NaturalSpawner.SpawnState expected, NaturalSpawner.SpawnState actual,
                                         String what) {
-        PlayerMobCaps expectedCaps = ((LocalMobCapAccess) expected.localMobCapCalculator).vanadium$caps();
-        PlayerMobCaps actualCaps = ((LocalMobCapAccess) actual.localMobCapCalculator).vanadium$caps();
+        PlayerMobCaps expectedCaps = ((LocalMobCapCalculatorAccess) expected.localMobCapCalculator).vanadium$caps();
+        PlayerMobCaps actualCaps = ((LocalMobCapCalculatorAccess) actual.localMobCapCalculator).vanadium$caps();
         check(expectedCaps != null && actualCaps != null, what + ": players' positions not used");
         for (int player = 0; player < 2; player++) {
             for (MobCategory category : MobCategory.values()) {
