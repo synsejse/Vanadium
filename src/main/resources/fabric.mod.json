@@ -16,10 +16,7 @@
   "environment": "*",
   "entrypoints": {
     "main": [
-      {
-        "adapter": "kotlin",
-        "value": "com.synsenetwork.vanadium.Vanadium"
-      }
+      "com.synsenetwork.vanadium.VanadiumMod"
     ],
     "mixinsquared": [
       "com.synsenetwork.vanadium.compat.C2ME",

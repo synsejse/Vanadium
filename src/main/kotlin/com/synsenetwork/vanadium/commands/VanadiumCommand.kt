@@ -5,6 +5,7 @@ import com.mojang.brigadier.arguments.IntegerArgumentType
 import com.mojang.brigadier.arguments.StringArgumentType
 import com.mojang.brigadier.context.CommandContext
 import com.synsenetwork.vanadium.Vanadium
+import com.synsenetwork.vanadium.VanadiumServer
 import com.synsenetwork.vanadium.config.ConfigFile
 import com.synsenetwork.vanadium.config.LiveOptions
 import com.synsenetwork.vanadium.config.Option
@@ -66,7 +67,7 @@ object VanadiumCommand {
 
     /** Lists every option from the config class, so new options appear without command changes. */
     private fun status(ctx: CommandContext<CommandSourceStack>): Int {
-        val config = Vanadium.config
+        val config = Vanadium.config()
         val version = FabricLoader.getInstance().getModContainer("vanadium")
             .map { it.metadata.version.friendlyString }.orElse("?")
         val message = Component.literal("Vanadium $version — ").append(onOff(config.enabled, "enabled", "disabled"))
@@ -76,7 +77,7 @@ object VanadiumCommand {
             when (option.name()) {
                 "workers" -> {
                     val resolved = WorkerCount.resolve(config.workers)
-                    val active = Vanadium.scheduler.workerCount
+                    val active = VanadiumServer.instance()!!.scheduler().workerCount
                     message.append("$active active (config ${config.workers} → $resolved)")
                     if (resolved != active) message.append(Component.literal(" restart pending").withStyle(ChatFormatting.YELLOW))
                 }
@@ -99,7 +100,7 @@ object VanadiumCommand {
             Vanadium.LOGGER.warn("Config reload failed; the active options were retained", e)
             return fail(ctx, "config reload failed — check the file and server log; active values were retained")
         }
-        Vanadium.config = config
+        Vanadium.setConfig(config)
         feedback(ctx, "config reloaded from disk")
         return SUCCESS
     }
@@ -107,9 +108,9 @@ object VanadiumCommand {
     /** Runtime-only change for A/B comparisons; `/vanadium reload` restores the file's values. */
     private fun set(ctx: CommandContext<CommandSourceStack>): Int {
         val option = StringArgumentType.getString(ctx, "option")
-        val error = LiveOptions.set(Vanadium.config, option, StringArgumentType.getString(ctx, "value"))
+        val error = LiveOptions.set(Vanadium.config(), option, StringArgumentType.getString(ctx, "value"))
         if (error != null) return fail(ctx, error)
-        val shown = when (val value = LiveOptions.get(Vanadium.config, option)) {
+        val shown = when (val value = LiveOptions.get(Vanadium.config(), option)) {
             is Boolean -> if (value) "on" else "off"
             else -> value.toString()
         }

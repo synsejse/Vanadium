@@ -20,7 +20,7 @@ public abstract class ServerCommonPacketListenerImplMixin {
     @Redirect(method = "send(Lnet/minecraft/network/protocol/Packet;Lio/netty/channel/ChannelFutureListener;)V",
             at = @At(value = "INVOKE", target = "Lnet/minecraft/server/MinecraftServer;isSameThread()Z"))
     private boolean vanadium$workersAreInFlushWindow(MinecraftServer server) {
-        if (Vanadium.config.enabled && WorkerPool.isWorkerThread()) {
+        if (Vanadium.config().enabled && WorkerPool.isWorkerThread()) {
             return true;
         }
         return server.isSameThread();

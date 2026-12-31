@@ -1,7 +1,7 @@
 package com.synsenetwork.vanadium.mixin.server.network;
 
 import com.llamalad7.mixinextras.injector.v2.WrapWithCondition;
-import com.synsenetwork.vanadium.Vanadium;
+import com.synsenetwork.vanadium.VanadiumServer;
 import com.synsenetwork.vanadium.network.JoiningConnectionAccess;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.network.ServerConfigurationPacketListenerImpl;
@@ -61,12 +61,13 @@ public abstract class ServerConfigurationPacketListenerImplMixin implements Join
     @Unique
     private void vanadium$joinIfReady() {
         Runnable join = this.vanadium$join;
-        if (join == null || this.vanadium$joinQueued || !this.vanadium$hasEntities()) {
+        VanadiumServer vanadium = VanadiumServer.instance();
+        if (join == null || vanadium == null || this.vanadium$joinQueued || !this.vanadium$hasEntities()) {
             return;
         }
 
         this.vanadium$joinQueued = true;
-        Vanadium.spareTime.addUrgent(() -> {
+        vanadium.spareTime().addUrgent(() -> {
             join.run();
             return false;
         });

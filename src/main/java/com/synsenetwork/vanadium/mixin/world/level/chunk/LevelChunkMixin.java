@@ -52,7 +52,7 @@ public abstract class LevelChunkMixin {
      */
     @WrapMethod(method = "removeGameEventListenerRegistry")
     private void vanadium$keepListenerRegistry(int ySectionCoord, Operation<Void> original) {
-        if (!Vanadium.config.enabled) {
+        if (!Vanadium.config().enabled) {
             original.call(ySectionCoord);
         }
     }

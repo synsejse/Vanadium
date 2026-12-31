@@ -37,7 +37,7 @@ public abstract class ListenerAndPacketMixin {
             }
         }
         if (this.packet instanceof ServerboundFinishConfigurationPacket
-                && this.listener instanceof JoiningConnectionAccess joining && Vanadium.config.enabled) {
+                && this.listener instanceof JoiningConnectionAccess joining && Vanadium.config().enabled) {
             joining.vanadium$joinWhenReady(original::call);
             return;
         }

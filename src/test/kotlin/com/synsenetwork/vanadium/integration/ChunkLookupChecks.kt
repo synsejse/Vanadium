@@ -20,12 +20,12 @@ internal object ChunkLookupChecks {
         val positions = listOf(ChunkPos(-100000, -1), ChunkPos(-1, -100000), ChunkPos(100000, 0))
         val chunks = positions.map { LevelChunk(level, it) }
         val replacement = LevelChunk(level, positions.first())
-        val enabled = Vanadium.config.enabled
+        val enabled = Vanadium.config().enabled
         val readers = Executors.newFixedThreadPool(4)
         try {
             chunks.forEach { it.setLoaded(true) }
             for (active in listOf(true, false)) {
-                Vanadium.config.enabled = active
+                Vanadium.config().enabled = active
                 val jobs = List(4) {
                     readers.submit {
                         repeat(100) {
@@ -79,7 +79,7 @@ internal object ChunkLookupChecks {
             } finally {
                 chunks.forEach { it.setLoaded(false) }
                 replacement.setLoaded(false)
-                Vanadium.config.enabled = enabled
+                Vanadium.config().enabled = enabled
             }
         }
     }

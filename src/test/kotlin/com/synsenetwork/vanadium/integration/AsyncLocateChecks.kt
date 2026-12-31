@@ -99,15 +99,15 @@ internal object AsyncLocateChecks {
             val syncBiome = CopyOnWriteArrayList<String>()
             val syncFortress = CopyOnWriteArrayList<String>()
             val syncNotFound = CopyOnWriteArrayList<String>()
-            val previous = Vanadium.config.asyncLocate
-            Vanadium.config.asyncLocate = false
+            val previous = Vanadium.config().asyncLocate
+            Vanadium.config().asyncLocate = false
             try {
                 server.commands.performPrefixedCommand(captureSource(level, ORIGIN, syncPoi), "locate poi minecraft:armorer")
                 server.commands.performPrefixedCommand(captureSource(level, ORIGIN, syncBiome), "locate biome $targetBiomeId")
                 server.commands.performPrefixedCommand(captureSource(nether, ORIGIN, syncFortress), "locate structure minecraft:fortress")
                 server.commands.performPrefixedCommand(captureSource(level, ORIGIN, syncNotFound), "locate structure #minecraft:mineshaft")
             } finally {
-                Vanadium.config.asyncLocate = previous
+                Vanadium.config().asyncLocate = previous
             }
             check(coordinatesOf(poiMessages.first()) == coordinatesOf(syncPoi.first())) {
                 "POI locate mismatch: async='${poiMessages.first()}' sync='${syncPoi.first()}'"

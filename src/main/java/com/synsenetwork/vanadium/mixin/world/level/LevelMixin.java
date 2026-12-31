@@ -2,6 +2,7 @@ package com.synsenetwork.vanadium.mixin.world.level;
 
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.synsenetwork.vanadium.VanadiumServer;
 import com.synsenetwork.vanadium.chunk.Arrivals;
 import com.synsenetwork.vanadium.concurrent.Interactions;
 import com.synsenetwork.vanadium.concurrent.PerThreadRandomSource;
@@ -24,6 +25,7 @@ import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import java.util.List;
+import java.util.Objects;
 
 /**
  * Block changes as shared writes, block entities through their stage ({@link BlockEntityStage}), and random numbers per
@@ -83,7 +85,10 @@ public abstract class LevelMixin {
     @Inject(method = "<init>", at = @At("RETURN"))
     private void vanadium$install(CallbackInfo ci) {
         if ((Object) this instanceof ServerLevel level) {
-            this.vanadium$blockEntityStage = new BlockEntityStage(level, this.blockEntityTickers);
+            VanadiumServer vanadium = Objects.requireNonNull(VanadiumServer.instance(),
+                    "a level needs a running server");
+            this.vanadium$blockEntityStage = new BlockEntityStage(
+                    level, this.blockEntityTickers, vanadium.frame(), vanadium.scheduler());
         }
     }
 

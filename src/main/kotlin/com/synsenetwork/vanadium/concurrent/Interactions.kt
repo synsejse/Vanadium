@@ -289,7 +289,7 @@ object Interactions {
     private fun survive(entity: Entity, failure: Exception) {
         val access = entity as InteractionAccess
         val failed = access.`vanadium$failedTicks`() + 1
-        if (!Vanadium.config.skipFailedEntityTicks || failed >= MAX_FAILED_TICKS) throw failure
+        if (!Vanadium.config().skipFailedEntityTicks || failed >= MAX_FAILED_TICKS) throw failure
         access.`vanadium$setFailedTicks`(failed)
         skippedTicks.increment()
         val now = System.nanoTime()

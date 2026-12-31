@@ -1,6 +1,7 @@
 package com.synsenetwork.vanadium.integration
 
 import com.synsenetwork.vanadium.Vanadium
+import com.synsenetwork.vanadium.VanadiumServer
 import com.synsenetwork.vanadium.concurrent.PerThreadRandomSource
 import com.synsenetwork.vanadium.stage.ScheduledTickStage
 import com.synsenetwork.vanadium.tick.Pace
@@ -37,16 +38,14 @@ internal object TickSafetyChecks {
     }
 
     private fun checkScheduledTicks(level: ServerLevel) {
-        val stage = ScheduledTickStage()
-        fun run(ticks: LevelTicks<String>, time: Long, callback: (BlockPos, String) -> Unit) =
-            stage.runDue(listOf(ScheduledTickStage.Source(level, ticks, time, callback)), Pace(least = 1), Long.MAX_VALUE)
-        val previous = Vanadium.scheduler
-        val parallel = Vanadium.config.parallelScheduledTicks
+        val parallel = Vanadium.config().parallelScheduledTicks
         WorkerPool(2).use { pool ->
+            // Every wave uses both threads, whatever its measured cost: the check waits for two callbacks at once.
+            val stage = ScheduledTickStage(TickScheduler(pool, 1, participantCostNanos = 0.0))
+            fun run(ticks: LevelTicks<String>, time: Long, callback: (BlockPos, String) -> Unit) =
+                stage.runDue(listOf(ScheduledTickStage.Source(level, ticks, time, callback)), Pace(least = 1), Long.MAX_VALUE)
             try {
-                // Every wave uses both threads, whatever its measured cost: the check waits for two callbacks at once.
-                Vanadium.scheduler = TickScheduler(pool, 1, participantCostNanos = 0.0)
-                Vanadium.config.parallelScheduledTicks = true
+                Vanadium.config().parallelScheduledTicks = true
                 val ticks = LevelTicks<String> { true }
                 ticks.addContainer(ChunkPos(0, 0), LevelChunkTicks())
                 ticks.addContainer(ChunkPos(2, 0), LevelChunkTicks())
@@ -89,37 +88,36 @@ internal object TickSafetyChecks {
                     check(generateSequence<Throwable>(expected) { it.cause }.last().message == "expected fixture failure", "wrong callback failure")
                 }
                 check(!ticks.willTickThisTick(first, "test"), "failed wave leaked bookkeeping")
-                Vanadium.config.parallelScheduledTicks = false
+                Vanadium.config().parallelScheduledTicks = false
                 ticks.schedule(ScheduledTick("test", first, 3, 0))
                 run(ticks, 3) { _, _ -> calls.incrementAndGet() }
                 check(calls.get() == 3, "serial fallback failed")
             } finally {
-                Vanadium.scheduler = previous
-                Vanadium.config.parallelScheduledTicks = parallel
+                Vanadium.config().parallelScheduledTicks = parallel
             }
         }
     }
 
     private fun checkPassengers(level: ServerLevel) {
-        val previous = Vanadium.config.serialEntityTypes
+        val previous = Vanadium.config().serialEntityTypes
         try {
-            val ticks = Vanadium.frame.entities
+            val ticks = VanadiumServer.instance()!!.frame().entities
             val root = Pig(EntityTypes.PIG, level)
             val middle = Pig(EntityTypes.PIG, level)
             val passenger = ArmorStand(level, 0.0, 100.0, 0.0)
             check(middle.startRiding(root, true, false), "fixture could not mount vehicle")
             check(passenger.startRiding(middle, true, false), "fixture could not mount nested passenger")
-            Vanadium.config.serialEntityTypes = mutableListOf()
-            Vanadium.config.refreshSerialRules()
+            Vanadium.config().serialEntityTypes = mutableListOf()
+            Vanadium.config().refreshSerialRules()
             check(!ticks.requiresSerial(root), "ordinary tree unexpectedly serial")
-            Vanadium.config.serialEntityTypes = mutableListOf("minecraft:armor_stand")
-            Vanadium.config.refreshSerialRules()
+            Vanadium.config().serialEntityTypes = mutableListOf("minecraft:armor_stand")
+            Vanadium.config().refreshSerialRules()
             check(ticks.requiresSerial(root), "restricted passenger did not serialize root")
             middle.stopRiding()
             check(!ticks.requiresSerial(root), "dismount did not release root")
         } finally {
-            Vanadium.config.serialEntityTypes = previous
-            Vanadium.config.refreshSerialRules()
+            Vanadium.config().serialEntityTypes = previous
+            Vanadium.config().refreshSerialRules()
         }
     }
 

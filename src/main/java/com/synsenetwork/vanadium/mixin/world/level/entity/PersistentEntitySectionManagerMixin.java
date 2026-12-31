@@ -5,6 +5,7 @@ import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Local;
 import com.synsenetwork.vanadium.Vanadium;
+import com.synsenetwork.vanadium.VanadiumServer;
 import com.synsenetwork.vanadium.entity.CrowdGridsAccess;
 import com.synsenetwork.vanadium.entity.EntitySectionIndex;
 import it.unimi.dsi.fastutil.longs.LongConsumer;
@@ -90,13 +91,14 @@ public abstract class PersistentEntitySectionManagerMixin<T extends EntityAccess
     @WrapOperation(method = "autoSave", at = @At(value = "INVOKE",
             target = "Lit/unimi/dsi/fastutil/longs/LongSet;forEach(Lit/unimi/dsi/fastutil/longs/LongConsumer;)V"))
     private void vanadium$saveInSpareTime(LongSet chunks, LongConsumer save, Operation<Void> original) {
-        if (!Vanadium.spareTime.getAutosaving()) {
+        VanadiumServer vanadium = VanadiumServer.instance();
+        if (vanadium == null || !vanadium.spareTime().getAutosaving()) {
             original.call(chunks, save);
             return;
         }
 
         LongIterator rest = chunks.iterator();
-        Vanadium.spareTime.add(() -> {
+        vanadium.spareTime().add(() -> {
             if (!rest.hasNext() || this.permanentStorage instanceof EntityStorage storage && storage.level.noSave) {
                 return false;
             }
@@ -108,6 +110,6 @@ public abstract class PersistentEntitySectionManagerMixin<T extends EntityAccess
 
     @Inject(method = "tick", at = @At("TAIL"))
     private void vanadium$refreshCrowdGrids(CallbackInfo ci) {
-        ((CrowdGridsAccess) this.sectionStorage).vanadium$refreshCrowds(Vanadium.config.crowdedSectionIndex);
+        ((CrowdGridsAccess) this.sectionStorage).vanadium$refreshCrowds(Vanadium.config().crowdedSectionIndex);
     }
 }

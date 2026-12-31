@@ -17,13 +17,12 @@ class FeatureBench : ModInitializer {
     override fun onInitialize() {
         LiveServer.start()
         ServerLifecycleEvents.SERVER_STARTED.register { server ->
-            val previous = Vanadium.scheduler
             val workers = Integer.getInteger("vanadium.bench.workers", 4)
             try {
                 WorkerPool(workers).use { pool ->
                     Measurements().use { measurements ->
-                        Vanadium.scheduler = TickScheduler(pool, 2)
-                        Vanadium.config.enabled = true
+                        val scheduler = TickScheduler(pool, 2)
+                        Vanadium.config().enabled = true
                         Files.writeString(Path.of("feature-bench/environment.txt"),
                             "java=${System.getProperty("java.runtime.version")}\nworkers=$workers\nisolation=2\n" +
                                     "processors=${Runtime.getRuntime().availableProcessors()}\nmaxHeap=${Runtime.getRuntime().maxMemory()}\n" +
@@ -36,12 +35,12 @@ class FeatureBench : ModInitializer {
                                         "${it.metadata.id}=${it.metadata.version.friendlyString}"
                                     } + "\n")
                         val level = server.overworld()
-                        SpawnPacketBench.spawning(level, measurements)
+                        SpawnPacketBench.spawning(scheduler, level, measurements)
                         LockBench.items(level, measurements, pool)
                         LockBench.neighbors(level, measurements)
-                        SpawnPacketBench.packets(level, measurements)
-                        profile(measurements, 0)
-                        profile(measurements, 2000)
+                        SpawnPacketBench.packets(scheduler, level, measurements)
+                        profile(scheduler, measurements, 0)
+                        profile(scheduler, measurements, 2000)
                         measurements.requireSelection()
                         println("FEATURE_BENCH_PASSED")
                         com.synsenetwork.vanadium.live.LiveServer.finish(server, "featureBench")
@@ -49,13 +48,11 @@ class FeatureBench : ModInitializer {
                 }
             } catch (e: Exception) {
                 throw IllegalStateException("Feature benchmark failed", e)
-            } finally {
-                Vanadium.scheduler = previous
             }
         }
     }
 
-    private fun profile(measurements: Measurements, work: Int) {
+    private fun profile(scheduler: TickScheduler, measurements: Measurements, work: Int) {
         val output = LongArray(128)
         val tasks = Array(128) { index ->
             Runnable {
@@ -66,13 +63,12 @@ class FeatureBench : ModInitializer {
         }
         val profile = TickProfile()
         val grid = RegionGrid(Stage.BLOCK_ENTITY)
-        measurements.compare("profiler-128-cells-work-$work", { on -> Vanadium.scheduler.profile = if (on) profile else null }) {
-            val scheduler = Vanadium.scheduler
+        measurements.compare("profiler-128-cells-work-$work", { on -> scheduler.profile = if (on) profile else null }) {
             scheduler.begin(grid)
             tasks.forEachIndexed { i, task -> grid.enqueue(i % 16 * 2, i / 16 * 2, task) }
             scheduler.run(grid)
         }
-        Vanadium.scheduler.profile = null
+        scheduler.profile = null
         sink = output
     }
 

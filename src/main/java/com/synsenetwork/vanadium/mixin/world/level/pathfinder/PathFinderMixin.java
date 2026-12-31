@@ -72,7 +72,7 @@ public abstract class PathFinderMixin {
             float maxVisitedNodesMultiplier,
             Operation<Path> original) {
         synchronized (this) {
-            if (!Vanadium.config.fastPaths || this.captureDebug.getAsBoolean()) {
+            if (!Vanadium.config().fastPaths || this.captureDebug.getAsBoolean()) {
                 return original.call(level, entity, targets, maxPathLength, reachRange, maxVisitedNodesMultiplier);
             }
             return this.vanadium$findPathPooled(level, entity, targets, maxPathLength, reachRange,

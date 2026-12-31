@@ -34,7 +34,7 @@ class Outbox(connection: Connection, private val channel: Channel, private val p
     private val packetContext = connection as PacketContextProvider
     private val threshold = (channel.pipeline().get("compress") as? CompressionEncoder)?.threshold ?: -1
     private val framed = knowsPipeline()
-    private val batching: Boolean get() = framed && Vanadium.config.enabled && Vanadium.config.batchPackets
+    private val batching: Boolean get() = framed && Vanadium.config().enabled && Vanadium.config().batchPackets
 
     /** Whether the server thread's round of [PlayerInput] flushes this when it ends; only that thread uses it. */
     internal var answered = false

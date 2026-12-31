@@ -1,5 +1,6 @@
 package com.synsenetwork.vanadium.integration
 
+import com.synsenetwork.vanadium.VanadiumServer
 import com.mojang.authlib.GameProfile
 import com.synsenetwork.vanadium.chunk.ParallelChunkCache
 import com.synsenetwork.vanadium.live.TestPlayer
@@ -130,7 +131,7 @@ internal class MissingChunkChecks private constructor(private val level: ServerL
         val ticks = LevelTicks<String> { true }
         ticks.addContainer(ChunkPos(0, 0), LevelChunkTicks())
         ticks.schedule(ScheduledTick("test", pos, 0, 0))
-        val stage = ScheduledTickStage()
+        val stage = ScheduledTickStage(VanadiumServer.instance()!!.scheduler())
         var begun = 0
         var finished = 0
         fun run(time: Long) = stage.runDue(listOf(ScheduledTickStage.Source(level, ticks, time) { _, _ ->
@@ -179,14 +180,15 @@ internal class MissingChunkChecks private constructor(private val level: ServerL
             override fun getPos(): BlockPos = center.worldPosition
             override fun getType() = "test"
         }
+        val vanadium = VanadiumServer.instance()!!
         // Stages of their own: the level's keeps its answer until its next turn.
-        BlockEntityStage(level, ArrayList()).tick(ticker)
+        BlockEntityStage(level, ArrayList(), vanadium.frame(), vanadium.scheduler()).tick(ticker)
         check(ticked == 0) { "a block entity ticked in a chunk that is not loaded" }
         chunks.addTicketWithRadius(TicketType.FORCED, center, 1)
         try {
             await("chunk $center to tick") { chunks.isPositionTicking(center.pack()) }
             for (pos in ring) check(chunks.isAvailable(pos.pack(), ChunkStatus.FULL)) { "chunk $pos is not loaded although $center ticks" }
-            BlockEntityStage(level, ArrayList()).tick(ticker)
+            BlockEntityStage(level, ArrayList(), vanadium.frame(), vanadium.scheduler()).tick(ticker)
             check(ticked == 1) { "the block entity still does not tick" }
         } finally {
             chunks.removeTicketWithRadius(TicketType.FORCED, center, 1)
@@ -270,7 +272,7 @@ internal class MissingChunkChecks private constructor(private val level: ServerL
             val ticks = LevelTicks<Block> { true }
             ticks.addContainer(near, LevelChunkTicks())
             ticks.schedule(ScheduledTick(Blocks.COMMAND_BLOCK, first, 0, 0))
-            ScheduledTickStage().runDue(listOf(ScheduledTickStage.Source(level, ticks, 0, level::tickBlock)), Pace(least = 1), Long.MAX_VALUE)
+            ScheduledTickStage(VanadiumServer.instance()!!.scheduler()).runDue(listOf(ScheduledTickStage.Source(level, ticks, 0, level::tickBlock)), Pace(least = 1), Long.MAX_VALUE)
             val ran = chain.keys.map { (level.getBlockEntity(it) as CommandBlockEntity).commandBlock.successCount }
             check(ran == listOf(1, 1) && ticks.count() == 0) { "the commands ran $ran times, and ${ticks.count()} ticks are left" }
             chunks.removeTicketWithRadius(TicketType.FORCED, near, 0)

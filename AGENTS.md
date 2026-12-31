@@ -49,8 +49,7 @@ Paths below are relative to `com/synsenetwork/vanadium/` under `src/main/kotlin/
 - **Kotlin vs. Java:** Mixin classes must be Java. So are the duck interfaces they implement
   (`vanadium$`-prefixed methods; each `*Access.java` lies in the package of the logic that calls it) and code that runs during Mixin bootstrap (`mixin/VanadiumMixinPlugin.java`,
   `compat/C2ME.java`, `compat/Lithium.java`). What is still Kotlin waits to be rewritten.
-  Kotlin APIs called from mixins are static on the JVM: `@JvmField`/`@JvmStatic`, or a `lateinit`
-  property of an `object` (`Vanadium.config`, `Vanadium.scheduler`); call `vanadium$` methods from
+  Kotlin APIs called from mixins are static on the JVM (`@JvmField`/`@JvmStatic`); call `vanadium$` methods from
   Kotlin with backticks.
 - **Collection adapters:** an adapter for a field typed by a fastutil interface extends fastutil's
   `Abstract*` base. A field typed by a concrete fastutil class needs a subclass of that class
@@ -59,8 +58,9 @@ Paths below are relative to `com/synsenetwork/vanadium/` under `src/main/kotlin/
   maps): override every method that would read the unused superclass
   storage, or, where the superclass storage is kept, guard every access to it. Where a mixin can replace every
   method that touches a field, give the class a structure that fits instead of an adapter (`SectionColumns`).
-- `Vanadium.kt`: config, server lifecycle ownership of the shared scheduler/pool, the frame and the work between
-  ticks, command registration.
+- At the root: `VanadiumMod` (entry point: loads the settings, registers the command and the lifecycle events),
+  `VanadiumServer` (owns everything that lives as long as one server; `instance()` is the mixins' way in), `Vanadium`
+  (the JVM's settings and log) and `ZgcCheck`.
 - `tick/`: wave machinery only: adaptive region planning (`RegionGrid`), claim and dataflow waves, stage
   scheduler, caller-participating spin-then-park worker pool; the time budget's arithmetic (`Pace`, `Turns`),
   the queue of work between ticks (`SpareTime`), and work that ends at a missing chunk instead of waiting (`Attempt`).
@@ -365,7 +365,8 @@ comes before all others, and on tick paths the last one does.
 - **Avoid global `static` state**:
   - Reserve `static` for constants (`private static final`), clear factory methods
     (`SpawningPlayerSnapshot.capture(...)`), pure functions without an object to belong to (`LineOfSightFastPath`), and
-    the rare entry point that mixins need.
+    the one entry point that mixins need: `VanadiumServer.instance()`, and `Vanadium.config()` for the settings, which
+    belong to the JVM.
   - Mutable state belongs to an object with an owner and a lifecycle: a server, a level, an entity, a thread. An
     integrated server opens several worlds in one JVM, and what is static leaks from one into the next. A `ThreadLocal`
     in a constant belongs to its thread.

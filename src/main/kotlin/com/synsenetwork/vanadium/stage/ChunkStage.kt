@@ -11,6 +11,7 @@ import com.synsenetwork.vanadium.spawning.SpawnCounts
 import com.synsenetwork.vanadium.tick.Attempt
 import com.synsenetwork.vanadium.tick.RegionGrid
 import com.synsenetwork.vanadium.tick.Stage
+import com.synsenetwork.vanadium.tick.TickScheduler
 import com.synsenetwork.vanadium.tick.Turns
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap
 import it.unimi.dsi.fastutil.longs.LongConsumer
@@ -53,9 +54,14 @@ import net.minecraft.world.level.gamerules.GameRules
  * time, thunder, eligibility, attempt) is one task of that chunk, so the server thread does not run the
  * per-chunk prelude serially. Server-thread only, except the tasks.
  */
-class ChunkStage(private val cache: ServerChunkCache, private val level: ServerLevel) {
+class ChunkStage(
+    private val cache: ServerChunkCache,
+    private val level: ServerLevel,
+    private val frame: Frame,
+    private val scheduler: TickScheduler,
+) {
     /** The spawn count `tickChunks` makes before spawning, skipped while nothing can use it. */
-    val spawnCounts = SpawnCounts(level, cache.chunkMap)
+    val spawnCounts = SpawnCounts(level, cache.chunkMap, scheduler)
 
     private val spawning = RegionGrid(Stage.SPAWNING)
     private val spawningTurns = Turns(least = 200)
@@ -91,14 +97,14 @@ class ChunkStage(private val cache: ServerChunkCache, private val level: ServerL
 
     /** `tickChunks` HEAD: starts the spawning stage. */
     fun beginTick() {
-        Vanadium.scheduler.begin(spawning)
+        scheduler.begin(spawning)
         clearSpawningTasks()
     }
 
     /** Replaces `NaturalSpawner.createState`. The spawning chunks share the time that is left after it. */
     fun countMobs(spawningChunks: Int, chunks: NaturalSpawner.ChunkGetter, caps: LocalMobCapCalculator): NaturalSpawner.SpawnState {
         val state = spawnCounts.prepare(spawningChunks, chunks, caps)
-        spawningTurns.begin(Vanadium.frame.timeFor(Frame.Part.SPAWNING))
+        spawningTurns.begin(frame.timeFor(Frame.Part.SPAWNING))
         return state
     }
 
@@ -120,7 +126,7 @@ class ChunkStage(private val cache: ServerChunkCache, private val level: ServerL
 
     /** Replaces `tickSpawningChunk`'s `spawnForChunk` when `parallelSpawning` is on without `parallelChunkTicks`. */
     fun spawn(chunk: LevelChunk, state: NaturalSpawner.SpawnState, categories: List<MobCategory>) {
-        val config = Vanadium.config
+        val config = Vanadium.config()
         if (!config.enabled || !config.parallelSpawning) {
             NaturalSpawner.spawnForChunk(level, chunk, state, categories)
             return
@@ -138,7 +144,6 @@ class ChunkStage(private val cache: ServerChunkCache, private val level: ServerL
      * [original] ticks the chunks inline, between the same stage barriers.
      */
     fun tickChunks(map: ChunkMap, consumer: Consumer<LevelChunk>, original: Operation<Void>) {
-        val scheduler = Vanadium.scheduler
         val spawningBegan = System.nanoTime()
         try {
             structures?.beginStructureWave()
@@ -154,11 +159,11 @@ class ChunkStage(private val cache: ServerChunkCache, private val level: ServerL
         loadMissingStarts()
         scheduler.profile?.recordCarriedOver(Stage.SPAWNING, spawningTurns.waiting.toLong())
         scheduler.begin(chunkTicks)
-        val config = Vanadium.config
+        val config = Vanadium.config()
         if (config.enabled && config.parallelChunkTicks) {
             tickSpeed = level.gameRules.get(GameRules.RANDOM_TICK_SPEED)
             val began = System.nanoTime()
-            chunkTurns.begin(Vanadium.frame.timeFor(Frame.Part.CHUNK_TICKS))
+            chunkTurns.begin(frame.timeFor(Frame.Part.CHUNK_TICKS))
             refresh()
             for (i in 0 until count) {
                 if (!chunkTurns.next()) continue

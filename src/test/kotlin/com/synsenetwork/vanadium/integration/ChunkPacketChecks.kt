@@ -2,6 +2,7 @@ package com.synsenetwork.vanadium.integration
 
 import com.mojang.authlib.GameProfile
 import com.synsenetwork.vanadium.Vanadium
+import com.synsenetwork.vanadium.VanadiumServer
 import com.synsenetwork.vanadium.chunk.ChunkPacketPreparation
 import io.netty.buffer.Unpooled
 import net.minecraft.core.BlockPos
@@ -33,22 +34,22 @@ internal object ChunkPacketChecks {
             level.setBlockAndUpdate(BlockPos(0, 100, 0), Blocks.CHEST.defaultBlockState())
             val reference = chunks.map { bytes(level, ClientboundLevelChunkPacketData(it)) }
             ChunkPacketPreparation().use {
-                ChunkPacketPreparation.prepare(chunks)
+                ChunkPacketPreparation.prepare(VanadiumServer.instance()!!.scheduler(), chunks)
                 for ((i, chunk) in chunks.withIndex()) {
                     check(ChunkPacketPreparation.payload(chunk) != null, "missing prepared section data")
                     check(reference[i].contentEquals(bytes(level, ClientboundLevelChunkPacketData(chunk))), "prepared packet differs from vanilla")
                 }
             }
             check(ChunkPacketPreparation.payload(chunks.first()) == null, "packet scope retained chunks")
-            val previous = Vanadium.config.parallelChunkPackets
+            val previous = Vanadium.config().parallelChunkPackets
             try {
                 ChunkPacketPreparation().use {
-                    Vanadium.config.parallelChunkPackets = false
-                    ChunkPacketPreparation.prepare(chunks)
+                    Vanadium.config().parallelChunkPackets = false
+                    ChunkPacketPreparation.prepare(VanadiumServer.instance()!!.scheduler(), chunks)
                     check(ChunkPacketPreparation.payload(chunks.first()) == null, "disabled packet preparation ran")
                 }
             } finally {
-                Vanadium.config.parallelChunkPackets = previous
+                Vanadium.config().parallelChunkPackets = previous
             }
 
             val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30)

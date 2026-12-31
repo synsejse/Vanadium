@@ -1,6 +1,6 @@
 package com.synsenetwork.vanadium.integration
 
-import com.synsenetwork.vanadium.Vanadium
+import com.synsenetwork.vanadium.VanadiumServer
 import java.util.concurrent.atomic.AtomicInteger
 import net.minecraft.network.ConnectionProtocol
 import net.minecraft.network.DisconnectionDetails
@@ -36,7 +36,7 @@ internal class BetweenTicksChecks private constructor(private val overworld: Ser
         checks.paced("between ticks: chunks load in two dimensions while somebody joins") {
             inOverworld = addTasks(overworld)
             inEnd = addTasks(end)
-            Vanadium.spareTime.addUrgent {
+            VanadiumServer.instance()!!.spareTime().addUrgent {
                 work()
                 forPlayers++
                 urgent

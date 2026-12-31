@@ -75,7 +75,7 @@ internal class CarryOverChecks private constructor(private val level: ServerLeve
             client.player.connection.hasClientLoaded() && level.isPositionEntityTicking(BlockPos.containing(crowd))
         }
         checks.then("carry-over: more pigs and block entities come than a frame has time for") {
-            check(Vanadium.config.carryOver, "carryOver is off")
+            check(Vanadium.config().carryOver, "carryOver is off")
             repeat(PIGS) {
                 val pig = SlowPig(level)
                 pig.setPersistenceRequired()
@@ -99,12 +99,12 @@ internal class CarryOverChecks private constructor(private val level: ServerLeve
             check(now.player - before.player == frames) { "the player ticked ${now.player - before.player} times in $frames frames" }
             checkTurns("pigs", before.pigs.zip(now.pigs) { from, to -> to - from }, frames)
             checkTurns("block entities", before.blockEntities.zip(now.blockEntities) { from, to -> to - from }, frames)
-            Vanadium.config.carryOver = false
+            Vanadium.config().carryOver = false
             before = now
         }
         checks.awaitAsync("carry-over: without it", 5) { level.server.tickCount - before.frames == 5 }
         checks.then("carry-over: without it nothing waits") {
-            Vanadium.config.carryOver = true
+            Vanadium.config().carryOver = true
             val now = count()
             val frames = now.frames - before.frames
             check(now.player - before.player == frames, "the player missed a tick")

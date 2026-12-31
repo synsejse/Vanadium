@@ -1,7 +1,7 @@
 package com.synsenetwork.vanadium.diagnostics
 
 import com.google.gson.JsonObject
-import com.synsenetwork.vanadium.Vanadium
+import com.synsenetwork.vanadium.VanadiumServer
 import net.minecraft.commands.CommandSourceStack
 import net.minecraft.network.chat.Component
 
@@ -30,7 +30,7 @@ object TickProfiler {
     fun onTickStart() {
         val capture = active ?: return
         tickStart = System.nanoTime()
-        Vanadium.scheduler.profile = capture.profile
+        VanadiumServer.instance()!!.scheduler().profile = capture.profile
     }
 
     fun onTickEnd() {
@@ -44,7 +44,7 @@ object TickProfiler {
 
     fun stop(): Boolean {
         val capture = active ?: return false
-        Vanadium.scheduler.profile = null
+        VanadiumServer.instance()!!.scheduler().profile = null
         active = null
         tickStart = 0
         val result = JsonObject()
@@ -58,7 +58,6 @@ object TickProfiler {
     fun lastReport(): Component = completed ?: Component.literal("Vanadium: no completed profile for this server")
 
     fun onServerStopped() {
-        if (active != null) Vanadium.scheduler.profile = null
         active = null
         completed = null
         tickStart = 0

@@ -6,6 +6,7 @@ import com.synsenetwork.vanadium.entity.PlayerPositionsAccess
 import com.synsenetwork.vanadium.tick.Attempt
 import com.synsenetwork.vanadium.tick.RegionGrid
 import com.synsenetwork.vanadium.tick.Stage
+import com.synsenetwork.vanadium.tick.TickScheduler
 import com.synsenetwork.vanadium.tick.Turns
 import java.util.function.BooleanSupplier
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents
@@ -31,9 +32,9 @@ import net.minecraft.world.level.gamerules.GameRules
  *
  * One per server, on its thread. With Vanadium disabled vanilla's own loop runs and this keeps no state ([stop]).
  */
-class Frame(private val server: MinecraftServer) {
-    val entities = EntityStage(server)
-    private val scheduledTicks = ScheduledTickStage()
+class Frame(private val server: MinecraftServer, private val scheduler: TickScheduler) {
+    val entities = EntityStage(server, scheduler)
+    private val scheduledTicks = ScheduledTickStage(scheduler)
 
     /** What every level's [BlockEntityStage] queues. */
     val blockEntities = RegionGrid(Stage.BLOCK_ENTITY)
@@ -47,13 +48,13 @@ class Frame(private val server: MinecraftServer) {
     private var turn = 0
 
     fun run(haveTime: BooleanSupplier) {
-        Vanadium.scheduler.isolation = Vanadium.config.isolation
+        scheduler.isolation = Vanadium.config().isolation
         val levels = server.allLevels.toList()
         val rate = server.tickRateManager()
         val runs = rate.runsNormally()
         begins = System.nanoTime()
         // Measured from when the tick should end, not from now: after a long tick the next ones are short.
-        if (Vanadium.config.carryOver && runs && !rate.isSprinting) {
+        if (Vanadium.config().carryOver && runs && !rate.isSprinting) {
             ends = begins + server.nextTickTime - Util.getNanos() - (rate.nanosecondsPerTick() * AFTER_FRAME).toLong()
         }
         try {
@@ -66,7 +67,7 @@ class Frame(private val server: MinecraftServer) {
 
     /** For what the next steps ask about players. */
     private fun locatePlayers(levels: List<ServerLevel>) {
-        if (!Vanadium.config.fastPaths) return
+        if (!Vanadium.config().fastPaths) return
         for (level in levels) (level as PlayerPositionsAccess).`vanadium$setPlayerPositions`(PlayerPositions(level.players()))
     }
 
@@ -162,7 +163,6 @@ class Frame(private val server: MinecraftServer) {
     }
 
     private fun tickBlockEntities(levels: List<ServerLevel>) {
-        val scheduler = Vanadium.scheduler
         val began = System.nanoTime()
         blockEntityTurns.begin(timeFor(Part.BLOCK_ENTITIES))
         scheduler.begin(blockEntities)
@@ -193,7 +193,7 @@ class Frame(private val server: MinecraftServer) {
     }
 
     private inline fun step(name: String, action: () -> Unit) {
-        val profile = Vanadium.scheduler.profile
+        val profile = scheduler.profile
         val began = if (profile != null) System.nanoTime() else 0L
         action()
         profile?.recordPhase(name, System.nanoTime() - began)

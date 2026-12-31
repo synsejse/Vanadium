@@ -66,7 +66,7 @@ object AsyncPlayerIo {
     private val userCacheQueued = AtomicBoolean()
 
     @JvmStatic
-    fun isEnabled(): Boolean = Vanadium.config.enabled && Vanadium.config.asyncPlayerIo && executor != null
+    fun isEnabled(): Boolean = Vanadium.config().enabled && Vanadium.config().asyncPlayerIo && executor != null
 
     /** Number of files with an in-flight async write (diagnostics and tests). */
     @JvmStatic

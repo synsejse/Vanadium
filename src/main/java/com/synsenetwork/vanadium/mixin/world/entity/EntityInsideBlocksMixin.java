@@ -69,7 +69,7 @@ public abstract class EntityInsideBlocksMixin {
             List<Entity.Movement> movements,
             InsideBlockEffectApplier.StepBasedCollector collector,
             Operation<Void> original) {
-        if (!Vanadium.config.fastPaths) {
+        if (!Vanadium.config().fastPaths) {
             original.call(movements, collector);
             return;
         }

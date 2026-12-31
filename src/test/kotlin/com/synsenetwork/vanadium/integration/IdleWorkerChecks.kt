@@ -1,6 +1,7 @@
 package com.synsenetwork.vanadium.integration
 
 import com.synsenetwork.vanadium.Vanadium
+import com.synsenetwork.vanadium.VanadiumServer
 import com.synsenetwork.vanadium.live.TestPlayer
 import com.synsenetwork.vanadium.live.runCommand
 import com.synsenetwork.vanadium.tick.IdleWorkers
@@ -32,14 +33,14 @@ internal object IdleWorkerChecks {
     fun schedule(level: ServerLevel, checks: TickedChecks) {
         val server = level.server
         val mobs = ArrayList<Mob>()
-        val original = Vanadium.config.idleWorkers
+        val original = Vanadium.config().idleWorkers
         var workers = emptyList<Thread>()
         fun set(mode: IdleWorkers) {
             val source = server.createCommandSourceStack()
             check(server.commands.dispatcher.execute("vanadium set idleWorkers ${mode.configName()}", source) == 1) {
                 "/vanadium set idleWorkers ${mode.configName()} failed"
             }
-            check(Vanadium.config.idleWorkersMode() == mode)
+            check(Vanadium.config().idleWorkersMode() == mode)
         }
 
         checks.then("idle workers: force a chunk and build a pen") {
@@ -56,7 +57,7 @@ internal object IdleWorkerChecks {
                 }
             }
             workers = Thread.getAllStackTraces().keys.filter { it.name.startsWith("Vanadium-Worker-") }
-            check(workers.size == Vanadium.scheduler.workerCount) { "found ${workers.size} of ${Vanadium.scheduler.workerCount} workers" }
+            check(workers.size == VanadiumServer.instance()!!.scheduler().workerCount) { "found ${workers.size} of ${VanadiumServer.instance()!!.scheduler().workerCount} workers" }
         }
         val center = BlockPos(CHUNK_X * 16 + 8, FLOOR_Y + 1, CHUNK_Z * 16 + 8)
         checks.awaitAsync("idle workers: the pen to tick entities", 100) { level.isPositionEntityTicking(center) }
@@ -73,14 +74,14 @@ internal object IdleWorkerChecks {
             checks.then("idle workers: set $mode") { set(mode) }
             checks.awaitAsync("idle workers: $mode between paced ticks", 100) {
                 // Applied at the next tick start; a tick that ran nothing in parallel arms nothing, so wait for one.
-                Vanadium.idleWorkersActive() == mode && when (mode) {
+                VanadiumServer.instance()!!.idleWorkers() == mode && when (mode) {
                     IdleWorkers.LEAN -> ServerSpin.armedWindowNanos == 0L && allParkWithin(workers)
                     IdleWorkers.BALANCED -> ServerSpin.armedWindowNanos > 0L && allParkWithin(workers)
                     IdleWorkers.HOT -> ServerSpin.armedWindowNanos == Long.MAX_VALUE && someKeepSpinning(workers)
                 }
             }
         }
-        val tracking = Vanadium.config.parallelTracking
+        val tracking = Vanadium.config().parallelTracking
         var rider: TestPlayer? = null
         // Ticks of the ridden pig and of every other pig since the game froze, and frozen ticks since then.
         val frozenAt = HashMap<Mob, Int>()
@@ -106,11 +107,11 @@ internal object IdleWorkerChecks {
             check(mobs.drop(1).all { pigTicks(it) == 0 }) { "a frozen pig ticked" }
             check(pigTicks(mobs[0]) == frozenTicks - 1) { "the ridden pig ticked ${pigTicks(mobs[0])} of ${frozenTicks - 1} frozen ticks" }
             // Entities no longer wake workers while frozen; tracking (vanilla's work too) is made serial so nothing else does.
-            if (Vanadium.config.parallelTracking) {
-                Vanadium.config.parallelTracking = false
+            if (Vanadium.config().parallelTracking) {
+                Vanadium.config().parallelTracking = false
                 return@awaitAsync false
             }
-            check(Vanadium.config.parallelEntities) { "the entity wave must stay enabled for this check" }
+            check(Vanadium.config().parallelEntities) { "the entity wave must stay enabled for this check" }
             // Three ticks in a row with nothing armed and every worker parked.
             if (ServerSpin.armedWindowNanos == 0L && allParkWithin(workers)) ++parkedTicks >= 3 else { parkedTicks = 0; false }
         }
@@ -132,7 +133,7 @@ internal object IdleWorkerChecks {
         // Paced so setFrozen(false) runs outside a sprint; ending a sprint would otherwise restore previousIsFrozen=true.
         checks.awaitAsync("idle workers: unfreeze and restore", 1) {
             server.tickRateManager().setFrozen(false)
-            Vanadium.config.parallelTracking = tracking
+            Vanadium.config().parallelTracking = tracking
             rider?.close()
             mobs.forEach { it.discard() }
             mobs.clear()

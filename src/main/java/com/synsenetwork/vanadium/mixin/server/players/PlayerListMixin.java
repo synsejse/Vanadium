@@ -3,7 +3,7 @@ package com.synsenetwork.vanadium.mixin.server.players;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
-import com.synsenetwork.vanadium.Vanadium;
+import com.synsenetwork.vanadium.VanadiumServer;
 import com.synsenetwork.vanadium.io.AsyncPlayerIo;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerPlayer;
@@ -27,13 +27,14 @@ public abstract class PlayerListMixin {
     @WrapOperation(method = "saveAll", at = @At(value = "INVOKE",
             target = "Lnet/minecraft/server/players/PlayerList;save(Lnet/minecraft/server/level/ServerPlayer;)V"))
     private void vanadium$saveInSpareTime(PlayerList players, ServerPlayer player, Operation<Void> original) {
-        if (!Vanadium.spareTime.getAutosaving()) {
+        VanadiumServer vanadium = VanadiumServer.instance();
+        if (vanadium == null || !vanadium.spareTime().getAutosaving()) {
             original.call(players, player);
             return;
         }
 
         UUID uuid = player.getUUID();
-        Vanadium.spareTime.add(() -> {
+        vanadium.spareTime().add(() -> {
             // Not the captured player: a respawn replaces it.
             ServerPlayer current = this.getPlayer(uuid);
             if (current != null) {

@@ -6,9 +6,8 @@ import com.electronwill.nightconfig.core.io.WritingMode;
 import com.electronwill.nightconfig.toml.TomlFormat;
 import com.electronwill.nightconfig.toml.TomlParser;
 import com.electronwill.nightconfig.toml.TomlWriter;
+import com.synsenetwork.vanadium.Vanadium;
 import net.fabricmc.loader.api.FabricLoader;
-import org.apache.logging.log4j.LogManager;
-import org.apache.logging.log4j.Logger;
 
 import java.io.IOException;
 import java.io.Reader;
@@ -29,8 +28,6 @@ import java.util.function.Consumer;
  * options with their defaults and drops the other keys.
  */
 public final class ConfigFile {
-    private static final Logger LOGGER = LogManager.getLogger("Vanadium");
-
     /** Removed options, with what happens instead. */
     static final Map<String, String> RETIRED = Map.of(
             "parallelChunkLoads", "chunks always load on the server thread",
@@ -57,7 +54,8 @@ public final class ConfigFile {
         try {
             config = load(file);
         } catch (Exception e) {
-            LOGGER.error("Failed to load {}; using the default options until it is fixed and reloaded", file, e);
+            Vanadium.LOGGER.error("Failed to load {}; using the default options until it is fixed and reloaded", file,
+                    e);
             return new VanadiumConfig();
         }
 
@@ -79,7 +77,7 @@ public final class ConfigFile {
         }
 
         try (Reader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
-            return read(new TomlParser().parse(reader), file.getFileName().toString(), LOGGER::warn);
+            return read(new TomlParser().parse(reader), file.getFileName().toString(), Vanadium.LOGGER::warn);
         }
     }
 

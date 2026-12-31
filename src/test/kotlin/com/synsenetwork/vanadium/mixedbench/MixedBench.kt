@@ -3,6 +3,7 @@ package com.synsenetwork.vanadium.mixedbench
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.synsenetwork.vanadium.Vanadium
+import com.synsenetwork.vanadium.VanadiumServer
 import com.synsenetwork.vanadium.diagnostics.PerformanceResults
 import com.synsenetwork.vanadium.live.LiveServer
 import com.synsenetwork.vanadium.live.TickLog
@@ -85,9 +86,9 @@ class MixedBench : ModInitializer {
          * `participants-<auto|N>` (`-Dvanadium.spawnParticipants`). See docs/src/content/docs/profiling.mdx.
          */
         private val spawnArm: String get() = when {
-            !Vanadium.config.enabled -> "off"
-            !Vanadium.config.parallelSpawning -> "serial-spawning"
-            else -> "participants-${Vanadium.scheduler.spawnParticipantsLabel}"
+            !Vanadium.config().enabled -> "off"
+            !Vanadium.config().parallelSpawning -> "serial-spawning"
+            else -> "participants-${VanadiumServer.instance()!!.scheduler().spawnParticipantsLabel}"
         }
         private val level = server.overworld()
         private val output: Path = Files.createDirectories(Path.of("mixed-bench"))
@@ -119,11 +120,11 @@ class MixedBench : ModInitializer {
             check(mode in listOf("enabled", "serial")) { "unknown mixed.mode $mode" }
             check(jfrLead > 0) { "mixed.jfrLead must be positive, not $jfrLead" }
             ServerLifecycleEvents.SERVER_STOPPING.register { current -> if (current === server) abort() }
-            check(Vanadium.config.enabled == (mode == "enabled")) {
-                "mixed.mode=$mode but vanadium.toml has enabled=${Vanadium.config.enabled}"
+            check(Vanadium.config().enabled == (mode == "enabled")) {
+                "mixed.mode=$mode but vanadium.toml has enabled=${Vanadium.config().enabled}"
             }
-            check(Vanadium.config.parallelSpawning == parallelSpawning) {
-                "mixed.parallelSpawning=$parallelSpawning but vanadium.toml has parallelSpawning=${Vanadium.config.parallelSpawning}"
+            check(Vanadium.config().parallelSpawning == parallelSpawning) {
+                "mixed.parallelSpawning=$parallelSpawning but vanadium.toml has parallelSpawning=${Vanadium.config().parallelSpawning}"
             }
             // Repeatable conditions: no weather changes, no block damage from mobs, the same dusk start.
             listOf("gamerule advance_weather false", "weather clear", "gamerule mob_griefing false", "time set 12000").forEach { server.runCommand(it) }
@@ -340,8 +341,8 @@ class MixedBench : ModInitializer {
             val body = JsonObject().apply {
                 addProperty("mode", mode)
                 addProperty("spawnArm", spawnArm)
-                addProperty("parallelSpawning", Vanadium.config.parallelSpawning)
-                addProperty("spawnParticipants", Vanadium.scheduler.spawnParticipantsLabel)
+                addProperty("parallelSpawning", Vanadium.config().parallelSpawning)
+                addProperty("spawnParticipants", VanadiumServer.instance()!!.scheduler().spawnParticipantsLabel)
                 addProperty("players", players)
                 addProperty("bases", baseCount)
                 addProperty("warmupTicks", warmupTicks)

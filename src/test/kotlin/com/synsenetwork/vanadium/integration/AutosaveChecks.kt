@@ -1,7 +1,7 @@
 package com.synsenetwork.vanadium.integration
 
 import com.mojang.authlib.GameProfile
-import com.synsenetwork.vanadium.Vanadium
+import com.synsenetwork.vanadium.VanadiumServer
 import com.synsenetwork.vanadium.live.TestPlayer
 import java.util.concurrent.CompletableFuture
 import net.minecraft.nbt.NbtAccounter
@@ -78,7 +78,7 @@ internal class AutosaveChecks private constructor(private val level: ServerLevel
             autosave()
             check(chunk.isUnsaved, "the chunk was saved at once")
             // Here and now: between ticks, changed chunks are saved without an autosave as well.
-            while (!Vanadium.spareTime.isEmpty()) Vanadium.spareTime.use(Long.MAX_VALUE)
+            while (!VanadiumServer.instance()!!.spareTime().isEmpty()) VanadiumServer.instance()!!.spareTime().use(Long.MAX_VALUE)
             check(!chunk.isUnsaved, "the autosave left out a changed chunk")
             pig.discard()
             client.close()
@@ -88,11 +88,11 @@ internal class AutosaveChecks private constructor(private val level: ServerLevel
 
     private fun autosave() {
         AUTOSAVE.invoke(level.server)
-        check(!Vanadium.spareTime.isEmpty(), "the autosave left nothing for later")
+        check(!VanadiumServer.instance()!!.spareTime().isEmpty(), "the autosave left nothing for later")
     }
 
     private fun scheduleRead(checks: TickedChecks) {
-        checks.awaitAsync("autosave: it ends", 100) { Vanadium.spareTime.isEmpty() }
+        checks.awaitAsync("autosave: it ends", 100) { VanadiumServer.instance()!!.spareTime().isEmpty() }
         checks.then("autosave: the pig's chunk is read") {
             val manager = ServerLevel::class.java.getDeclaredField("entityManager").apply { isAccessible = true }.get(level)
             val storage = PersistentEntitySectionManager::class.java.getDeclaredField("permanentStorage").apply { isAccessible = true }

@@ -191,7 +191,7 @@ public abstract class WalkNodeEvaluatorMixin extends NodeEvaluator {
             this.vanadium$ownsScratch = false;
         }
         this.vanadium$scratch = null;
-        if (!Vanadium.config.fastPaths) {
+        if (!Vanadium.config().fastPaths) {
             return;
         }
 
@@ -443,7 +443,7 @@ public abstract class WalkNodeEvaluatorMixin extends NodeEvaluator {
     @WrapMethod(method = "getPathTypeOfMob")
     private PathType vanadium$getPathTypeOfMob(
             PathfindingContext context, int x, int y, int z, Mob mob, Operation<PathType> original) {
-        if (!Vanadium.config.fastPaths
+        if (!Vanadium.config().fastPaths
                 || !this.vanadium$usesDefaultMobBB
                 || this.entityWidth <= 0
                 || this.entityHeight <= 0
@@ -609,7 +609,7 @@ public abstract class WalkNodeEvaluatorMixin extends NodeEvaluator {
     @WrapMethod(method = "getPathType")
     private PathType vanadium$getPathType(PathfindingContext context, int x, int y, int z,
                                           Operation<PathType> original) {
-        if (!Vanadium.config.fastPaths) {
+        if (!Vanadium.config().fastPaths) {
             return original.call(context, x, y, z);
         }
         return PathfindingFastPath.getPathTypeStatic(context, x, y, z);

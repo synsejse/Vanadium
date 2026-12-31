@@ -3,6 +3,7 @@ package com.synsenetwork.vanadium.mixin.server.level;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.synsenetwork.vanadium.Vanadium;
+import com.synsenetwork.vanadium.VanadiumServer;
 import com.synsenetwork.vanadium.chunk.ParallelChunkCache;
 import com.synsenetwork.vanadium.collections.ConcurrentIntObjectMap;
 import com.synsenetwork.vanadium.collections.ConcurrentLongSet;
@@ -180,7 +181,7 @@ public abstract class ChunkMapMixin implements EntityTrackerAccess {
      */
     @WrapMethod(method = "collectSpawningChunks")
     private void vanadium$collectSpawningChunks(List<LevelChunk> output, Operation<Void> original) {
-        if (Vanadium.config.fastPaths
+        if (Vanadium.config().fastPaths
                 && this.level.getChunkSource() instanceof ParallelChunkCache cache
                 && cache.isTrackingTickingChunks()) {
             this.vanadium$collectSpawningChunksFast(output, cache);
@@ -267,7 +268,8 @@ public abstract class ChunkMapMixin implements EntityTrackerAccess {
      */
     @WrapMethod(method = "saveAllChunks")
     private void vanadium$saveInSpareTime(boolean flush, Operation<Void> original) {
-        if (flush || !Vanadium.spareTime.getAutosaving()) {
+        VanadiumServer vanadium = VanadiumServer.instance();
+        if (flush || vanadium == null || !vanadium.spareTime().getAutosaving()) {
             original.call(flush);
             return;
         }
@@ -275,7 +277,7 @@ public abstract class ChunkMapMixin implements EntityTrackerAccess {
         this.nextChunkSaveTime.clear();
         long now = Util.getMillis();
         Iterator<ChunkHolder> rest = this.visibleChunkMap.values().iterator();
-        Vanadium.spareTime.add(() -> {
+        vanadium.spareTime().add(() -> {
             if (!rest.hasNext() || this.level.noSave) {
                 return false;
             }

@@ -4,6 +4,7 @@ import com.synsenetwork.vanadium.Vanadium
 import com.synsenetwork.vanadium.config.VanadiumConfig
 import com.synsenetwork.vanadium.diagnostics.WaveDiagnostics
 import com.synsenetwork.vanadium.tick.Attempt
+import com.synsenetwork.vanadium.tick.TickScheduler
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.function.Consumer
 import net.minecraft.core.registries.BuiltInRegistries
@@ -29,7 +30,12 @@ import net.minecraft.world.level.chunk.LevelChunk
  * removed or rebound wrapper), and no serial type rule names it. Every other ticker ticks inline on the server thread, in
  * list order, as in vanilla. Neither ticks before the chunks around it are loaded ([ready]).
  */
-class BlockEntityStage(private val level: ServerLevel, private val tickers: MutableList<TickingBlockEntity>) {
+class BlockEntityStage(
+    private val level: ServerLevel,
+    private val tickers: MutableList<TickingBlockEntity>,
+    private val frame: Frame,
+    private val scheduler: TickScheduler,
+) {
     /** Registrations from any thread, also during a wave; they join [tickers] at the next [begin]. */
     private val pending = ConcurrentLinkedQueue<TickingBlockEntity>()
     private var lastChunk = 0L
@@ -52,7 +58,7 @@ class BlockEntityStage(private val level: ServerLevel, private val tickers: Muta
 
     /** Replaces `tickBlockEntities`' `TickingBlockEntity.tick()`: queues [ticker] for the wave or ticks it here. */
     fun tick(ticker: TickingBlockEntity) {
-        val config = Vanadium.config
+        val config = Vanadium.config()
         if (!config.enabled) {
             ticker.tick()
             return
@@ -61,7 +67,7 @@ class BlockEntityStage(private val level: ServerLevel, private val tickers: Muta
         val chunkX = pos.x shr 4
         val chunkZ = pos.z shr 4
         if (!ready(ChunkPos.pack(chunkX, chunkZ))) return
-        val turns = Vanadium.frame.blockEntityTurns
+        val turns = frame.blockEntityTurns
         if (!turns.next()) {
             if (canWait(ticker)) return
             turns.added()
@@ -76,11 +82,11 @@ class BlockEntityStage(private val level: ServerLevel, private val tickers: Muta
             Attempt.tick(TICK, ticker)
             return
         }
-        if (Vanadium.scheduler.detailedDiagnostics) {
+        if (scheduler.detailedDiagnostics) {
             val label = BuiltInRegistries.BLOCK_ENTITY_TYPE.getKey(direct.blockEntity.type).toString()
-            Vanadium.frame.blockEntities.enqueue(chunkX, chunkZ, WaveDiagnostics.NamedTask(label, task))
+            frame.blockEntities.enqueue(chunkX, chunkZ, WaveDiagnostics.NamedTask(label, task))
         } else {
-            Vanadium.frame.blockEntities.enqueue(chunkX, chunkZ, task)
+            frame.blockEntities.enqueue(chunkX, chunkZ, task)
         }
     }
 

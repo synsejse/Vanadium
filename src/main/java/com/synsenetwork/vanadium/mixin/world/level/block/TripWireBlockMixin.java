@@ -24,7 +24,7 @@ import org.spongepowered.asm.mixin.Unique;
 public abstract class TripWireBlockMixin {
     @WrapMethod(method = "updateSource")
     private void vanadium$waitForWay(Level level, BlockPos pos, BlockState state, Operation<Void> original) {
-        if (Vanadium.config.enabled && level instanceof ServerLevel server) {
+        if (Vanadium.config().enabled && level instanceof ServerLevel server) {
             vanadium$tellHook(server, () -> original.call(level, pos, state));
         } else {
             original.call(level, pos, state);

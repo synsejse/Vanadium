@@ -1,7 +1,7 @@
 package com.synsenetwork.vanadium.integration
 
 import com.mojang.authlib.GameProfile
-import com.synsenetwork.vanadium.Vanadium
+import com.synsenetwork.vanadium.VanadiumServer
 import com.synsenetwork.vanadium.entity.ColumnScan
 import com.synsenetwork.vanadium.spawning.SpawnPreparation
 import com.synsenetwork.vanadium.tick.TickScheduler
@@ -133,20 +133,15 @@ internal object SpawnCountChecks {
         check(reference.spawnPotential.charges.isNotEmpty(), "no spawn charges at ${center}: fixture is not in a charged biome")
         check(players.all { it in reference.localMobCapCalculator.playerMobCounts }, "fixture mobs are not near both players")
 
-        val previous = Vanadium.scheduler
-        try {
-            for (workers in intArrayOf(1, 3, 8)) {
-                WorkerPool(workers).use { pool ->
-                    Vanadium.scheduler = TickScheduler(pool, 1)
-                    val parallel = SpawnPreparation.count(289, level, SpawnPreparation.capture(289, level, chunks, caps()), chunks, caps(), ::caps)
-                    same(reference, parallel, "workers=$workers")
-                }
+        for (workers in intArrayOf(1, 3, 8)) {
+            WorkerPool(workers).use { pool ->
+                val parallel = SpawnPreparation.count(TickScheduler(pool, 1), 289, level,
+                    SpawnPreparation.capture(289, level, chunks, caps()), chunks, caps(), ::caps)
+                same(reference, parallel, "workers=$workers")
             }
-        } finally {
-            Vanadium.scheduler = previous
         }
         // The production entry point, on the live scheduler.
-        same(reference, SpawnPreparation.count(289, level, chunks, caps(), level.chunkSource.chunkMap).also {
+        same(reference, SpawnPreparation.count(VanadiumServer.instance()!!.scheduler(), 289, level, chunks, caps(), level.chunkSource.chunkMap).also {
             // Its job calculators ask the chunk map, which knows no fake players: compare only player-independent fields.
             it.localMobCapCalculator.playerMobCounts.clear()
             it.localMobCapCalculator.playersNearChunk.clear()

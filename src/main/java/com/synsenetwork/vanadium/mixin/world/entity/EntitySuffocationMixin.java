@@ -53,7 +53,7 @@ public abstract class EntitySuffocationMixin {
 
     @WrapMethod(method = "isInWall")
     private boolean vanadium$isInWall(Operation<Boolean> original) {
-        if (!Vanadium.config.fastPaths) {
+        if (!Vanadium.config().fastPaths) {
             return original.call();
         }
         return !this.noPhysics && this.vanadium$eyeInWall();

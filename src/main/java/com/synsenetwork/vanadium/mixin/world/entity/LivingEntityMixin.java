@@ -164,7 +164,7 @@ public abstract class LivingEntityMixin extends Entity {
             double targetY,
             Operation<Boolean> original) {
         Level level = this.level();
-        if (!Vanadium.config.fastPaths || !LineOfSightFastPath.usesDefaultClip(level)) {
+        if (!Vanadium.config().fastPaths || !LineOfSightFastPath.usesDefaultClip(level)) {
             return original.call(target, block, fluid, targetY);
         }
         if (target.level() != level) {

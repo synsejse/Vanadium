@@ -84,7 +84,7 @@ public abstract class EntitySectionMixin<T extends EntityAccess> implements Crow
                                               Operation<Continuation> original) {
         CrowdSlot<T> slot = this.vanadium$crowdSlot;
         CrowdGrid<T> grid = slot == null ? null : slot.grid;
-        if (grid != null && Vanadium.config.crowdedSectionIndex) {
+        if (grid != null && Vanadium.config().crowdedSectionIndex) {
             Continuation result = grid.query(bb, entities);
             if (result != null) {
                 return result;
@@ -101,7 +101,7 @@ public abstract class EntitySectionMixin<T extends EntityAccess> implements Crow
         CrowdSlot<T> slot = this.vanadium$crowdSlot;
         CrowdGrid<T> grid = slot == null ? null : slot.grid;
         // Vanilla's empty-class shortcut is cheaper than any prefilter; sparse classes are cheap to scan anyway.
-        if (grid != null && Vanadium.config.crowdedSectionIndex
+        if (grid != null && Vanadium.config().crowdedSectionIndex
                 && this.storage.find(type.getBaseClass()).size() >= VANADIUM$MIN_TYPED) {
             Continuation result = grid.query(type, bb, consumer);
             if (result != null) {

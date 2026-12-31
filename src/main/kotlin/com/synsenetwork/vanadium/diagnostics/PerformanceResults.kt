@@ -3,6 +3,7 @@ package com.synsenetwork.vanadium.diagnostics
 import com.google.gson.GsonBuilder
 import com.google.gson.JsonObject
 import com.synsenetwork.vanadium.Vanadium
+import com.synsenetwork.vanadium.VanadiumServer
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
@@ -118,9 +119,9 @@ object PerformanceResults {
         addProperty("java", Runtime.version().toString())
         addProperty("availableProcessors", Runtime.getRuntime().availableProcessors())
         addProperty("maxHeapMiB", Runtime.getRuntime().maxMemory() / (1024 * 1024))
-        addProperty("activeWorkers", Vanadium.scheduler.workerCount)
-        addProperty("isolation", Vanadium.scheduler.isolation)
-        addProperty("spawnParticipants", Vanadium.scheduler.spawnParticipantsLabel)
-        add("config", COMPACT.toJsonTree(Vanadium.config))
+        addProperty("activeWorkers", VanadiumServer.instance()!!.scheduler().workerCount)
+        addProperty("isolation", VanadiumServer.instance()!!.scheduler().isolation)
+        addProperty("spawnParticipants", VanadiumServer.instance()!!.scheduler().spawnParticipantsLabel)
+        add("config", COMPACT.toJsonTree(Vanadium.config()))
     }
 }

@@ -5,6 +5,7 @@ import com.synsenetwork.vanadium.tick.Attempt
 import com.synsenetwork.vanadium.tick.Pace
 import com.synsenetwork.vanadium.tick.RegionGrid
 import com.synsenetwork.vanadium.tick.Stage
+import com.synsenetwork.vanadium.tick.TickScheduler
 import java.util.function.BiConsumer
 import java.util.function.Consumer
 import net.minecraft.core.BlockPos
@@ -25,7 +26,7 @@ import net.minecraft.world.ticks.ScheduledTick
  * Command blocks reach any place and any player, so they run after the wave, on the server thread and in vanilla's order. They
  * wait for the chunks they need: a chain that started over would run its first commands twice.
  */
-class ScheduledTickStage {
+class ScheduledTickStage(private val scheduler: TickScheduler) {
     /** One level's ticks of one kind, and what runs those due at [time]. */
     class Source<T : Any>(val level: ServerLevel, val ticks: LevelTicks<T>, val time: Long, val ticker: BiConsumer<BlockPos, T>)
 
@@ -43,11 +44,10 @@ class ScheduledTickStage {
         runDue(levels.filterNot { it.isDebug }.map { Source(it, it.fluidTicks, it.gameTime, it::tickFluid) }, fluidPace, nanos)
 
     internal fun <T : Any> runDue(sources: List<Source<T>>, pace: Pace, nanos: Long) {
-        if (!Vanadium.config.parallelScheduledTicks) {
+        if (!Vanadium.config().parallelScheduledTicks) {
             for (source in sources) source.ticks.tick(source.time, MAX_TICKS, source.ticker)
             return
         }
-        val scheduler = Vanadium.scheduler
         val began = System.nanoTime()
         val room = pace.fit(nanos)
         scheduler.begin(grid)

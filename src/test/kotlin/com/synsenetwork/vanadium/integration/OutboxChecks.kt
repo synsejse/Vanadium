@@ -51,7 +51,7 @@ internal class OutboxChecks private constructor(private val level: ServerLevel) 
     }
 
     private fun wire(threshold: Int, batch: Boolean): ByteArray {
-        Vanadium.config.batchPackets = batch
+        Vanadium.config().batchPackets = batch
         val protocol = GameProtocols.CLIENTBOUND_TEMPLATE.bind(RegistryFriendlyByteBuf.decorator(level.registryAccess()))
         val connection = Connection(PacketFlow.SERVERBOUND)
         val channel = EmbeddedChannel(object : ChannelInitializer<Channel>() {
@@ -125,7 +125,7 @@ internal class OutboxChecks private constructor(private val level: ServerLevel) 
         fun run(level: ServerLevel) {
             val checks = OutboxChecks(level)
             checks.checkAdaptedPackets()
-            val previous = Vanadium.config.batchPackets
+            val previous = Vanadium.config().batchPackets
             try {
                 for (threshold in listOf(-1, 64, 256)) {
                     val expected = checks.wire(threshold, false)
@@ -138,7 +138,7 @@ internal class OutboxChecks private constructor(private val level: ServerLevel) 
                     println("OUTBOX_PARITY_PASSED threshold=$threshold bytes=${expected.size}")
                 }
             } finally {
-                Vanadium.config.batchPackets = previous
+                Vanadium.config().batchPackets = previous
             }
         }
     }

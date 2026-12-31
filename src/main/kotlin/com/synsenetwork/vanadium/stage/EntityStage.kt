@@ -42,7 +42,7 @@ import net.minecraft.world.entity.vehicle.minecart.MinecartTNT
  * tick lists report adds and removes (`EntityTickListMixin`), and portal entry and mounting report possible serial-rule
  * changes (`EntityTickRuleMixin`), so an unchanged server dispatches without visiting its entities.
  */
-class EntityStage(private val server: MinecraftServer) : PersistentTickTasks.TickList<Entity> {
+class EntityStage(private val server: MinecraftServer, private val scheduler: TickScheduler) : PersistentTickTasks.TickList<Entity> {
     val tasks = PersistentTickTasks(this)
 
     /** Kept as objects: a reference made per entity would allocate. */
@@ -65,13 +65,12 @@ class EntityStage(private val server: MinecraftServer) : PersistentTickTasks.Tic
      */
     fun run(runs: Boolean, nanos: Long) {
         for (level in server.allLevels) (level as BlockChangesAccess).`vanadium$blockChanges`().publish()
-        val config = Vanadium.config
+        val config = Vanadium.config()
         if (!config.parallelEntities) tasks.stop()
         if (!config.parallelEntities || !runs) {
             for (level in server.allLevels) level.entityTickList.forEach(body)
             return
         }
-        val scheduler = Vanadium.scheduler
         val homes = if (HOMES) scheduler.workerCount + 1 else 0
         val deadline = if (nanos == Long.MAX_VALUE) PersistentTickTasks.NO_DEADLINE else System.nanoTime() + nanos
         val waited = tasks.waited
@@ -111,7 +110,7 @@ class EntityStage(private val server: MinecraftServer) : PersistentTickTasks.Tic
 
     /** Unsafe/modded projectiles, entities that [changesManyOthers], and configured serial types. */
     override fun fixedSerial(item: Entity): Boolean {
-        val config = Vanadium.config
+        val config = Vanadium.config()
         return (item is Projectile && !isParallelSafeProjectile(item)) || changesManyOthers(item) ||
                 config.hasSerialEntityRules() && config.isSerialEntity(BuiltInRegistries.ENTITY_TYPE.getKey(item.type))
     }
@@ -169,10 +168,10 @@ class EntityStage(private val server: MinecraftServer) : PersistentTickTasks.Tic
     }
 
     override fun participants(members: Int, longestNanos: Double): Int =
-        Vanadium.scheduler.flatParticipants(Stage.ENTITY, members, longestNanos)
+        scheduler.flatParticipants(Stage.ENTITY, members, longestNanos)
 
     override fun runWave(groups: List<Runnable>, members: Int, participants: Int, homes: WaveHomes?) =
-        Vanadium.scheduler.runFlat(Stage.ENTITY, groups, members, participants, homes)
+        scheduler.runFlat(Stage.ENTITY, groups, members, participants, homes)
 
     private companion object {
         /** Whether the entity wave has homes ([WaveHomes]); `-Dvanadium.entityHomes=false` claims it in list order. */

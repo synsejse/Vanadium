@@ -71,7 +71,7 @@ object AsyncTasks {
     /** What an [Attempt] searches for is always searched here: it would start over at every chunk it lacks. */
     @JvmStatic
     fun isLocateEnabled(): Boolean =
-        Vanadium.config.enabled && (Vanadium.config.asyncLocate || Attempt.isRunning()) && executor != null && !shuttingDown
+        Vanadium.config().enabled && (Vanadium.config().asyncLocate || Attempt.isRunning()) && executor != null && !shuttingDown
 
     /** Number of async tasks currently queued or executing (diagnostics and live tests). */
     @JvmStatic

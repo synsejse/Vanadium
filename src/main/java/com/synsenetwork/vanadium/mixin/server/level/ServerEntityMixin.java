@@ -54,7 +54,7 @@ public abstract class ServerEntityMixin {
     @ModifyExpressionValue(method = "sendChanges", at = @At(value = "FIELD",
             target = "Lnet/minecraft/server/level/ServerEntity;trackDelta:Z", opcode = Opcodes.GETFIELD))
     private boolean vanadium$sendVelocity(boolean trackDelta) {
-        if (!trackDelta || !Vanadium.config.enabled || !Vanadium.config.leanEntityUpdates) {
+        if (!trackDelta || !Vanadium.config().enabled || !Vanadium.config().leanEntityUpdates) {
             return trackDelta;
         }
 
@@ -70,7 +70,7 @@ public abstract class ServerEntityMixin {
                     + "Lnet/minecraft/world/level/Level;)Lnet/minecraft/world/level/saveddata/maps/MapItemSavedData;"))
     private @Nullable MapItemSavedData vanadium$readMapInBackground(@Nullable MapId id, Level level,
                                                                     Operation<MapItemSavedData> original) {
-        return Vanadium.config.enabled ? MapFiles.getOrRead(id, this.level) : original.call(id, level);
+        return Vanadium.config().enabled ? MapFiles.getOrRead(id, this.level) : original.call(id, level);
     }
 
     /**

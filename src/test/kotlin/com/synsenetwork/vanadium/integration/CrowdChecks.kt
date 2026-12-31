@@ -43,7 +43,7 @@ internal object CrowdChecks {
     }
 
     fun schedule(level: ServerLevel, checks: TickedChecks) {
-        val config = { Vanadium.config }
+        val config = { Vanadium.config() }
         val pens = listOf(CHUNK_X to CHUNK_Z, CHUNK_X + 2 to CHUNK_Z)
         val crowd = ArrayList<Mob>()
         var rounds = 0
@@ -192,14 +192,14 @@ internal object CrowdChecks {
             val typedOn = level.getEntities(EntityTypeTest.forClass(Sheep::class.java), box) { true }
             val classOn = level.getEntitiesOfClass(Animal::class.java, box)
             if (grid.query(box) { Continuation.CONTINUE } != null) validated++
-            Vanadium.config.crowdedSectionIndex = false
+            Vanadium.config().crowdedSectionIndex = false
             try {
                 val off = level.getEntities(null as Entity?, box) { true }
                 check(on == off) { "box $box: ${on.size} via the grid, ${off.size} via the scan (or another order)" }
                 check(typedOn == level.getEntities(EntityTypeTest.forClass(Sheep::class.java), box) { true }) { "typed query $box differs" }
                 check(classOn == level.getEntitiesOfClass(Animal::class.java, box)) { "class query $box differs" }
             } finally {
-                Vanadium.config.crowdedSectionIndex = true
+                Vanadium.config().crowdedSectionIndex = true
             }
             val brute = level.allEntities.filter { it.boundingBox.intersects(box) }.toSet()
             check(on.size == on.toSet().size) { "box $box returned an entity twice" }
@@ -207,11 +207,11 @@ internal object CrowdChecks {
         }
         for (mob in crowd) {
             val pushOn = level.getPushableEntities(mob, mob.boundingBox)
-            Vanadium.config.crowdedSectionIndex = false
+            Vanadium.config().crowdedSectionIndex = false
             try {
                 check(pushOn == level.getPushableEntities(mob, mob.boundingBox)) { "pushable entities differ for $mob" }
             } finally {
-                Vanadium.config.crowdedSectionIndex = true
+                Vanadium.config().crowdedSectionIndex = true
             }
         }
         // Push boxes stay small: between waves no write is open, so the grid answers every one of them itself.

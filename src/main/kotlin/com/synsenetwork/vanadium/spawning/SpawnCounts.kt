@@ -1,6 +1,7 @@
 package com.synsenetwork.vanadium.spawning
 
 import com.synsenetwork.vanadium.Vanadium
+import com.synsenetwork.vanadium.tick.TickScheduler
 import com.synsenetwork.vanadium.tick.WorkerPool
 import net.minecraft.server.level.ChunkMap
 import net.minecraft.server.level.ServerLevel
@@ -25,7 +26,7 @@ import net.minecraft.world.level.gamerules.GameRules
  *   it returns null, as before the first tick, and every later tick counts like vanilla.
  * Integrated servers always count: their client may draw the debug screen at any time.
  */
-class SpawnCounts(private val level: ServerLevel, private val chunkMap: ChunkMap) {
+class SpawnCounts(private val level: ServerLevel, private val chunkMap: ChunkMap, private val scheduler: TickScheduler) {
     /** Set once the stored state has been read while deferred; from then on every tick counts. */
     @Volatile
     private var observed = false
@@ -38,13 +39,13 @@ class SpawnCounts(private val level: ServerLevel, private val chunkMap: ChunkMap
 
     /** Replaces `tickChunks`' `createState`: vanilla's count without parallel spawning, else a parallel one or none. */
     fun prepare(chunkCount: Int, chunks: NaturalSpawner.ChunkGetter, localCaps: LocalMobCapCalculator): NaturalSpawner.SpawnState {
-        val config = Vanadium.config
+        val config = Vanadium.config()
         val parallel = config.enabled && config.parallelSpawning
         if (!parallel || observed || !level.server.isDedicatedServer || level.gameRules.get(GameRules.SPAWN_MOBS)) {
             deferred = null
             deferredChunks = null
             if (!parallel) return NaturalSpawner.createState(chunkCount, level, chunks, localCaps)
-            return SpawnPreparation.count(chunkCount, level, chunks, localCaps, chunkMap)
+            return SpawnPreparation.count(scheduler, chunkCount, level, chunks, localCaps, chunkMap)
         }
         // Keep the placeholder compatible with other mods' wrappers around vanilla counting.
         val placeholder = SpawnPreparation.createState(chunkCount, level, emptyList(), chunks, localCaps)

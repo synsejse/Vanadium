@@ -1,6 +1,6 @@
 package com.synsenetwork.vanadium.diagnostics
 
-import com.synsenetwork.vanadium.Vanadium
+import com.synsenetwork.vanadium.VanadiumServer
 import com.synsenetwork.vanadium.tick.TickScheduler
 import com.synsenetwork.vanadium.tick.TickThread
 import net.minecraft.CrashReport
@@ -20,7 +20,7 @@ object WatchdogReport {
     fun addTo(report: CrashReport) {
         val category = report.addCategory("Vanadium")
         try {
-            for ((key, value) in details(Vanadium.scheduler, Thread.getAllStackTraces())) category.setDetail(key, value)
+            for ((key, value) in details(VanadiumServer.instance()!!.scheduler(), Thread.getAllStackTraces())) category.setDetail(key, value)
         } catch (t: Throwable) {
             // The report is the server's last word on the hang: keep it, with this section's failure in it.
             category.setDetailError("Failed to describe the tick", t)

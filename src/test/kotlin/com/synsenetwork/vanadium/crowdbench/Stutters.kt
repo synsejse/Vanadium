@@ -1,6 +1,6 @@
 package com.synsenetwork.vanadium.crowdbench
 
-import com.synsenetwork.vanadium.Vanadium
+import com.synsenetwork.vanadium.VanadiumServer
 import com.synsenetwork.vanadium.live.runCommand
 import java.util.SplittableRandom
 import kotlin.math.abs
@@ -50,7 +50,7 @@ internal class Stutters(private val level: ServerLevel, private val radius: Int,
 
     private val all = listOf(
         Cause("nothing", {}),
-        Cause("autosave", { autoSave.invoke(server) }) { Vanadium.spareTime.isEmpty() },
+        Cause("autosave", { autoSave.invoke(server) }) { VanadiumServer.instance()!!.spareTime().isEmpty() },
         Cause("join_20", { players = server.playerCount; join(JOINING) }) { server.playerCount >= players + JOINING },
         Cause("summon_500", { summon(500) }),
         Cause("kill_500", { summoned.forEach { it.kill(level) } }),

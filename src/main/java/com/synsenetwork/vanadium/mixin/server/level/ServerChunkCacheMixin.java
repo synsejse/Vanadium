@@ -5,6 +5,7 @@ import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.synsenetwork.vanadium.Vanadium;
+import com.synsenetwork.vanadium.VanadiumServer;
 import com.synsenetwork.vanadium.chunk.ParallelChunkCache;
 import com.synsenetwork.vanadium.spawning.SpawnCounts;
 import com.synsenetwork.vanadium.stage.ChunkStage;
@@ -33,6 +34,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import java.util.Collections;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
@@ -59,7 +61,9 @@ public abstract class ServerChunkCacheMixin implements ChunkTickAccess {
     @Inject(method = "<init>", at = @At("RETURN"))
     private void vanadium$install(CallbackInfo ci) {
         this.chunkHoldersToBroadcast = Collections.newSetFromMap(new ConcurrentHashMap<>());
-        this.vanadium$chunkStage = new ChunkStage((ServerChunkCache) (Object) this, this.level);
+        VanadiumServer vanadium = Objects.requireNonNull(VanadiumServer.instance(), "a level needs a running server");
+        this.vanadium$chunkStage = new ChunkStage(
+                (ServerChunkCache) (Object) this, this.level, vanadium.frame(), vanadium.scheduler());
     }
 
     @Override
@@ -95,7 +99,7 @@ public abstract class ServerChunkCacheMixin implements ChunkTickAccess {
     @WrapMethod(method = "tickSpawningChunk")
     private void vanadium$tickSpawningChunk(
             LevelChunk chunk, List<MobCategory> categories, NaturalSpawner.SpawnState state, Operation<Void> original) {
-        if (Vanadium.config.enabled && Vanadium.config.parallelSpawning && Vanadium.config.parallelChunkTicks) {
+        if (Vanadium.config().enabled && Vanadium.config().parallelSpawning && Vanadium.config().parallelChunkTicks) {
             this.vanadium$chunkStage.tickSpawningChunk(chunk, categories, state);
             return;
         }

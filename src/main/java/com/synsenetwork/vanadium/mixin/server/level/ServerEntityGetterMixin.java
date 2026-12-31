@@ -30,7 +30,7 @@ public interface ServerEntityGetterMixin {
     private @Nullable LivingEntity vanadium$nearest(List<? extends LivingEntity> entities,
                                                     TargetingConditions conditions, @Nullable LivingEntity source,
                                                     double x, double y, double z, Operation<LivingEntity> original) {
-        if (!Vanadium.config.fastPaths) {
+        if (!Vanadium.config().fastPaths) {
             return original.call(entities, conditions, source, x, y, z);
         }
 

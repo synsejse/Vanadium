@@ -37,7 +37,7 @@ public abstract class NaturalSpawnerMixin {
     private static void vanadium$spawnForChunk(
             ServerLevel level, LevelChunk chunk, NaturalSpawner.SpawnState state, List<MobCategory> categories,
             Operation<Void> original) {
-        if (!Vanadium.config.fastPaths) {
+        if (!Vanadium.config().fastPaths) {
             original.call(level, chunk, state, categories);
             return;
         }

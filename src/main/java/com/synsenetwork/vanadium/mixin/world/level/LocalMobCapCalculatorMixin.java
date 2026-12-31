@@ -84,7 +84,7 @@ public abstract class LocalMobCapCalculatorMixin implements LocalMobCapAccess {
             this.playersNearChunk = shared;
             this.vanadium$snapshot = SpawnPreparation.sharedPlayerSnapshot();
         } else {
-            SpawningPlayerSnapshot captured = Vanadium.config.fastPaths && this.chunkMap != null
+            SpawningPlayerSnapshot captured = Vanadium.config().fastPaths && this.chunkMap != null
                     ? SpawningPlayerSnapshot.capture(this.chunkMap)
                     : null;
             this.vanadium$snapshot = captured;
@@ -142,7 +142,7 @@ public abstract class LocalMobCapCalculatorMixin implements LocalMobCapAccess {
     @WrapMethod(method = "addMob")
     private void vanadium$addMob(ChunkPos pos, MobCategory category, Operation<Void> original) {
         SpawningPlayerSnapshot snapshot = this.vanadium$snapshot;
-        if (snapshot != null && Vanadium.config.fastPaths && this.playersNearChunk.isEmpty()) {
+        if (snapshot != null && Vanadium.config().fastPaths && this.playersNearChunk.isEmpty()) {
             this.vanadium$addMobSnapshot(snapshot, pos, category);
             return;
         }
@@ -190,7 +190,7 @@ public abstract class LocalMobCapCalculatorMixin implements LocalMobCapAccess {
 
     @WrapMethod(method = "canSpawn")
     private boolean vanadium$canSpawn(MobCategory category, ChunkPos pos, Operation<Boolean> original) {
-        if (!Vanadium.config.fastPaths) {
+        if (!Vanadium.config().fastPaths) {
             return original.call(category, pos);
         }
         return this.vanadium$anyPlayerBelowCap(category, pos);

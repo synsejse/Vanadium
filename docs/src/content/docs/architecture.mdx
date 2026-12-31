@@ -29,7 +29,19 @@ tocHeading: 'Sections'
 
 [AGENTS.md](https://github.com/synsejse/Vanadium/blob/dev/AGENTS.md#source-map) maps the same packages to source paths and states which classes must stay Java.
 
-`Vanadium` creates fresh state on server start (worker pool, `TickScheduler`, `Frame`, `SpareTime`) and closes diagnostics and the pool after the last wave on shutdown. An integrated server that is opened again must create a new lifecycle.
+Everything Vanadium keeps has an owner that it comes and goes with:
+
+| Owner                       | What belongs to it                                                                                                |
+| --------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| Server (`VanadiumServer`)   | The worker pool, `TickScheduler`, `Frame` with its stages, `TrackingStage`, `SpareTime` and the wave watchdog.    |
+| Level                       | `ChunkStage`, `BlockEntityStage`, the loaded chunks and the section index.                                        |
+| Entity, connection, section | What a mixin adds to it: an entity's owner and inbox, a player's `Outbox` and `HeldInput`, a section's cell grid. |
+| Thread                      | The running `Attempt`, random numbers, and scratch space.                                                         |
+| JVM (`Vanadium`)            | The log and the settings, which hooks on client levels read too.                                                  |
+
+A `VanadiumServer` is created before the server makes its levels (`VanadiumMod` hangs it on Fabric's lifecycle events) and closed once the server has stopped: first ends what works in the background, then what is queued for the disk is written, then the threads end. An integrated server opens one world after another in the same JVM, and each gets a new one. The objects in it get what they need in their constructors. Mixins, which vanilla creates, reach it through `VanadiumServer.instance()`, the only static way in. While no server runs that is null, and vanilla does what it always did.
+
+What is still Kotlin also keeps state in `object`s (`Interactions`, `AsyncTasks`, `AsyncPlayerIo`, `PlayerInput`, `Arrivals`, `ServerSpin`, `TickProfiler`, `TickBenchmark`), which `VanadiumServer` starts and stops until they are rewritten as parts of it.
 
 ### The frame
 
@@ -48,7 +60,7 @@ The rest of vanilla's tick follows: connections, the player list, sending chunks
 
 No stage starts before the previous one is complete: spawning ends before the separate block-ticking chunk pass, and that one before custom spawners and broadcasts. Due scheduled ticks are collected under the `LevelTicks` monitor, claimed lock-free and dispatched after its release. An exception in a step makes vanilla's crash report, with the level it happened in. Another mod's mixin into `ServerLevel.tick` does not run while Vanadium is enabled; Fabric's level events do, for all levels before the first step and after the last one.
 
-Each stage's collection lives in one Kotlin owner: `EntityStage` and `ScheduledTickStage` belong to the frame, a `ChunkStage` (spawning and chunk ticks) to each chunk cache and a `BlockEntityStage` to each server level. `ScheduledTickStage` pools reusable tasks, while `LevelTicksMixin` replaces `LevelTicks`'s container maps with concurrent maps, holds the wave's due ticks and atomic claim states, and serves `willTickThisTick` from a lazy immutable wave index without taking the `LevelTicks` monitor. The mixins only forward vanilla's calls to them; the owners decide what runs inline, what is queued and what falls back to vanilla.
+Each stage's collection lives in one owner: `EntityStage` and `ScheduledTickStage` belong to the frame, a `ChunkStage` (spawning and chunk ticks) to each chunk cache and a `BlockEntityStage` to each server level. `ScheduledTickStage` pools reusable tasks, while `LevelTicksMixin` replaces `LevelTicks`'s container maps with concurrent maps, holds the wave's due ticks and atomic claim states, and serves `willTickThisTick` from a lazy immutable wave index without taking the `LevelTicks` monitor. The mixins only forward vanilla's calls to them; the owners decide what runs inline, what is queued and what falls back to vanilla.
 
 Disabled stages retain serial fallbacks. Structural synchronization and loaded-chunk indexing remain installed even with `enabled=false`. Player-coupled, explosive and modded projectiles and configured exact-ID exceptions ([serial type rules](configuration#serial-type-rules)) tick serially (simple vanilla projectiles — arrows, spectral arrows, snowballs, eggs, experience bottles, llama spit and small fireballs — run in the flat entity wave). A serial passenger routes its whole vehicle tree through the serial path.
 

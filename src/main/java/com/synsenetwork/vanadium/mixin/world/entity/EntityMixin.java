@@ -229,7 +229,7 @@ public abstract class EntityMixin implements InteractionAccess, CrowdAccess {
     @WrapOperation(method = "push(Lnet/minecraft/world/entity/Entity;)V", at = @At(value = "INVOKE",
             target = "Lnet/minecraft/world/entity/Entity;push(DDD)V"))
     private void vanadium$pushByContact(Entity target, double x, double y, double z, Operation<Void> original) {
-        if (Vanadium.config.enabled && Vanadium.config.leanEntityUpdates) {
+        if (Vanadium.config().enabled && Vanadium.config().leanEntityUpdates) {
             Interactions.pushByContact(target, x, y, z);
         } else {
             original.call(target, x, y, z);

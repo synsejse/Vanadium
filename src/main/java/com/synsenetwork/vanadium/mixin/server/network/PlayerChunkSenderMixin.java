@@ -4,6 +4,7 @@ import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.synsenetwork.vanadium.Vanadium;
+import com.synsenetwork.vanadium.VanadiumServer;
 import com.synsenetwork.vanadium.chunk.ChunkPacketPreparation;
 import net.minecraft.server.level.ChunkMap;
 import net.minecraft.server.level.ServerPlayer;
@@ -20,7 +21,7 @@ import java.util.List;
 public abstract class PlayerChunkSenderMixin {
     @WrapMethod(method = "sendNextChunks")
     private void vanadium$sendBatch(ServerPlayer player, Operation<Void> original) {
-        if (!Vanadium.config.enabled || !Vanadium.config.parallelChunkPackets) {
+        if (!Vanadium.config().enabled || !Vanadium.config().parallelChunkPackets) {
             original.call(player);
             return;
         }
@@ -36,7 +37,10 @@ public abstract class PlayerChunkSenderMixin {
     private List<LevelChunk> vanadium$preparePackets(PlayerChunkSender sender, ChunkMap map, ChunkPos pos,
                                            Operation<List<LevelChunk>> original) {
         List<LevelChunk> chunks = original.call(sender, map, pos);
-        ChunkPacketPreparation.prepare(chunks);
+        VanadiumServer vanadium = VanadiumServer.instance();
+        if (vanadium != null) {
+            ChunkPacketPreparation.prepare(vanadium.scheduler(), chunks);
+        }
         return chunks;
     }
 }

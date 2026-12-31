@@ -1,8 +1,8 @@
 package com.synsenetwork.vanadium.spawning
 
-import com.synsenetwork.vanadium.Vanadium
 import com.synsenetwork.vanadium.entity.ColumnScan
 import com.synsenetwork.vanadium.tick.PreparationKind
+import com.synsenetwork.vanadium.tick.TickScheduler
 import it.unimi.dsi.fastutil.longs.Long2ObjectMap
 import java.lang.reflect.Field
 import java.util.function.Predicate
@@ -42,11 +42,11 @@ object SpawnPreparation {
      * Replaces `tickChunks`' `createState` with parallel spawning on: the world's entities, counted in slices.
      * The caller ([SpawnCounts.prepare]) decides that parallel spawning is on.
      */
-    fun count(chunkCount: Int, level: ServerLevel, chunks: NaturalSpawner.ChunkGetter,
+    fun count(scheduler: TickScheduler, chunkCount: Int, level: ServerLevel, chunks: NaturalSpawner.ChunkGetter,
               localCaps: LocalMobCapCalculator, chunkMap: ChunkMap): NaturalSpawner.SpawnState {
         val shared = localCaps.playersNearChunk
         val snapshot = (localCaps as LocalMobCapAccess).`vanadium$playerSnapshot`()
-        return count(chunkCount, level, capture(chunkCount, level, chunks, localCaps), chunks, localCaps) {
+        return count(scheduler, chunkCount, level, capture(chunkCount, level, chunks, localCaps), chunks, localCaps) {
             val previous = sharedPlayersNear.get()
             val previousSnapshot = sharedPlayerSnapshot.get()
             sharedPlayersNear.set(shared)
@@ -82,6 +82,7 @@ object SpawnPreparation {
      * calculator (vanilla's: a fresh one over the chunk map). Live checks and benchmarks count their own entity lists here.
      */
     internal fun count(
+        scheduler: TickScheduler,
         chunkCount: Int,
         level: ServerLevel,
         entities: Iterable<Entity>,
@@ -108,9 +109,9 @@ object SpawnPreparation {
             val columns = source as ColumnScan<Entity>
             val cost = columns.weight() + columns.size.toLong() * COLUMN_COST
             if (cost < MIN_PARALLEL_ENTITIES) return createState(chunkCount, level, columns.range(0, columns.size, filter), chunks, localCaps)
-            val parts = minOf(Vanadium.scheduler.workerCount.toLong() + 1, (cost + TARGET_ENTITIES_PER_JOB - 1) / TARGET_ENTITIES_PER_JOB)
+            val parts = minOf(scheduler.workerCount.toLong() + 1, (cost + TARGET_ENTITIES_PER_JOB - 1) / TARGET_ENTITIES_PER_JOB)
             val bounds = columns.split(parts.toInt(), COLUMN_COST)
-            return countJobs(chunkCount, level, bounds.size - 1, chunks, localCaps, jobCaps) { job ->
+            return countJobs(scheduler, chunkCount, level, bounds.size - 1, chunks, localCaps, jobCaps) { job ->
                 columns.range(bounds[job], bounds[job + 1], filter)
             }
         }
@@ -119,13 +120,14 @@ object SpawnPreparation {
         }
         // Unsized, possibly single-pass iterables from other mods are copied once.
         val snapshot = if (source is Collection<Entity>) ArrayList(source) else source.toCollection(ArrayList())
-        return countSlices(chunkCount, level, snapshot.size, chunks, localCaps, jobCaps) { from, to ->
+        return countSlices(scheduler, chunkCount, level, snapshot.size, chunks, localCaps, jobCaps) { from, to ->
             snapshot.subList(from, to).filteredBy(filter)
         }
     }
 
     /** Counts [size] entities, read through [slice] in contiguous ranges, in one preparation wave once there are enough. */
     private inline fun countSlices(
+        scheduler: TickScheduler,
         chunkCount: Int,
         level: ServerLevel,
         size: Int,
@@ -135,15 +137,16 @@ object SpawnPreparation {
         crossinline slice: (from: Int, to: Int) -> Iterable<Entity>,
     ): NaturalSpawner.SpawnState {
         if (size < MIN_PARALLEL_ENTITIES) return createState(chunkCount, level, slice(0, size), chunks, localCaps)
-        val jobs = minOf(Vanadium.scheduler.workerCount + 1, (size + TARGET_ENTITIES_PER_JOB - 1) / TARGET_ENTITIES_PER_JOB)
+        val jobs = minOf(scheduler.workerCount + 1, (size + TARGET_ENTITIES_PER_JOB - 1) / TARGET_ENTITIES_PER_JOB)
         val batchSize = (size + jobs - 1) / jobs
-        return countJobs(chunkCount, level, jobs, chunks, localCaps, jobCaps) { job ->
+        return countJobs(scheduler, chunkCount, level, jobs, chunks, localCaps, jobCaps) { job ->
             slice(job * batchSize, minOf(size, (job + 1) * batchSize))
         }
     }
 
     /** Counts [jobs] consecutive batches, read through [batch], in one preparation wave, then merges them in order. */
     private inline fun countJobs(
+        scheduler: TickScheduler,
         chunkCount: Int,
         level: ServerLevel,
         jobs: Int,
@@ -154,7 +157,7 @@ object SpawnPreparation {
     ): NaturalSpawner.SpawnState {
         if (jobs <= 1) return createState(chunkCount, level, batch(0), chunks, localCaps)
         val partial = arrayOfNulls<NaturalSpawner.SpawnState>(jobs)
-        Vanadium.scheduler.prepare(PreparationKind.SPAWN_COUNTS, List(jobs) { job ->
+        scheduler.prepare(PreparationKind.SPAWN_COUNTS, List(jobs) { job ->
             val entities = batch(job)
             Runnable {
                 partial[job] = createState(chunkCount, level, entities, chunks, jobCaps())

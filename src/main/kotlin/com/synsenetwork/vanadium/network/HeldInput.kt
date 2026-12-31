@@ -102,7 +102,7 @@ class HeldInput(private val connection: ServerGamePacketListenerImpl) {
         /** Whether [player] cannot tick yet. Spectators do, vanilla's way: nothing in their tick needs the chunk. Any thread. */
         @JvmStatic
         fun lacksChunks(player: ServerPlayer): Boolean {
-            if (!Vanadium.config.enabled || player.isRemoved) return false
+            if (!Vanadium.config().enabled || player.isRemoved) return false
             val vehicle = player.rootVehicle
             if ((vehicle as TravellerAccess).`vanadium$isTravelling`()) return true
             if (player.isSpectator) return false

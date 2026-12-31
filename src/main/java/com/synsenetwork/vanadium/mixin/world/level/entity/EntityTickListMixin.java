@@ -1,6 +1,6 @@
 package com.synsenetwork.vanadium.mixin.world.level.entity;
 
-import com.synsenetwork.vanadium.Vanadium;
+import com.synsenetwork.vanadium.VanadiumServer;
 import com.synsenetwork.vanadium.collections.ConcurrentIntObjectMap;
 import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
 import net.minecraft.server.level.ServerLevel;
@@ -37,8 +37,9 @@ public abstract class EntityTickListMixin {
     /** Adds and removes (from any thread, also during waves) reach the persistent tasks at the next dispatch. */
     @Inject(method = {"add", "remove"}, at = @At("RETURN"))
     private void vanadium$changed(Entity entity, CallbackInfo ci) {
-        if (entity.level() instanceof ServerLevel) {
-            Vanadium.frame.getEntities().getTasks().changed(entity);
+        VanadiumServer vanadium = VanadiumServer.instance();
+        if (vanadium != null && entity.level() instanceof ServerLevel) {
+            vanadium.frame().getEntities().getTasks().changed(entity);
         }
     }
 }

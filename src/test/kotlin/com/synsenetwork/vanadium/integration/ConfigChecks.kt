@@ -11,17 +11,17 @@ internal object ConfigChecks {
         val file = ConfigFile.path()
         val saved = Files.readString(file)
         check("# Master switch" in saved) { "the startup config file was not written with its comments" }
-        val original = Vanadium.config
+        val original = Vanadium.config()
         try {
             // Valid TOML with an invalid value: the reload fails validation and logs a warning, not an error.
             Files.writeString(file, "isolation = 0\n")
             check(server.runCommand("vanadium reload") == 0) { "a config with isolation = 0 reloaded" }
-            check(Vanadium.config === original) { "failed reload replaced the running config" }
+            check(Vanadium.config() === original) { "failed reload replaced the running config" }
         } finally {
             Files.writeString(file, saved)
         }
         check(server.runCommand("vanadium reload") == 1)
-        check(Vanadium.config !== original) { "a successful reload kept the old config" }
+        check(Vanadium.config() !== original) { "a successful reload kept the old config" }
         println("CONFIG_RELOAD_CHECKS_PASSED")
         checkRetiredOption(server)
     }
@@ -35,7 +35,7 @@ internal object ConfigChecks {
         try {
             Files.writeString(file, "parallelChunkLoads = false\nslowWaveMillis = 7\n" + saved.replace(Regex("(?m)^slowWaveMillis\\s*=.*\n"), ""))
             check(server.runCommand("vanadium reload") == 1) { "a config with a removed option did not reload" }
-            check(Vanadium.config.slowWaveMillis == 7) { "the rest of a config with a removed option was not applied" }
+            check(Vanadium.config().slowWaveMillis == 7) { "the rest of a config with a removed option was not applied" }
             retired.mark("reloaded")
             val seen = retired.until("reloaded")
             check(seen == listOf("retired")) { "expected one removal warning for parallelChunkLoads, got $seen" }

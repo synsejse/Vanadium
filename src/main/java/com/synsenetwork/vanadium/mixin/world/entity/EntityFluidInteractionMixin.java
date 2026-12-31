@@ -29,7 +29,7 @@ public abstract class EntityFluidInteractionMixin {
 
     @WrapMethod(method = "getFluidHeight")
     private double vanadium$getFluidHeight(TagKey<Fluid> fluid, Operation<Double> original) {
-        if (!Vanadium.config.fastPaths) {
+        if (!Vanadium.config().fastPaths) {
             return original.call(fluid);
         }
         return this.vanadium$maxHeight(fluid);

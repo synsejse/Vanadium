@@ -41,7 +41,7 @@ public abstract class MapItemMixin {
                     + "Lnet/minecraft/world/level/Level;)Lnet/minecraft/world/level/saveddata/maps/MapItemSavedData;"))
     private @Nullable MapItemSavedData vanadium$readMapInBackground(ItemStack stack, Level level,
                                                                     Operation<MapItemSavedData> original) {
-        if (!Vanadium.config.enabled || !(level instanceof ServerLevel serverLevel)) {
+        if (!Vanadium.config().enabled || !(level instanceof ServerLevel serverLevel)) {
             return original.call(stack, level);
         }
         return MapFiles.getOrRead(stack.get(DataComponents.MAP_ID), serverLevel);

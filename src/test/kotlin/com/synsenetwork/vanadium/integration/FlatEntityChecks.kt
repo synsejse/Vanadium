@@ -1,7 +1,7 @@
 package com.synsenetwork.vanadium.integration
 
 import com.mojang.authlib.GameProfile
-import com.synsenetwork.vanadium.Vanadium
+import com.synsenetwork.vanadium.VanadiumServer
 import com.synsenetwork.vanadium.concurrent.InteractionAccess
 import com.synsenetwork.vanadium.concurrent.Interactions
 import com.synsenetwork.vanadium.concurrent.Interactions.Write
@@ -48,7 +48,7 @@ internal object FlatEntityChecks {
         check(Interactions.skipped == skipped + 3) { "failed ticks were not counted: ${Interactions.skipped - skipped}" }
         check(!Interactions.active) { "interaction hooks stayed active after the waves" }
         val tnt = EntityTypes.TNT.create(level, EntitySpawnReason.COMMAND)!!
-        val ticks = Vanadium.frame.entities
+        val ticks = VanadiumServer.instance()!!.frame().entities
         check(ticks.requiresSerial(tnt) && !ticks.requiresSerial(zombie(level))) { "serial rules for flat ticking are wrong" }
         checkProjectileSerialRules(level, ticks)
         println("FLAT_ENTITY_CHECKS_PASSED")

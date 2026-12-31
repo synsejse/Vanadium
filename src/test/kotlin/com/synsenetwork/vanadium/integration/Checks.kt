@@ -42,7 +42,7 @@ internal fun sectionStorage(level: ServerLevel): EntitySectionStorage<Entity> {
  * compared with. Only on the server thread between waves, where nothing else reads the option.
  */
 internal inline fun <T> withVanillaPaths(block: () -> T): T {
-    val config = Vanadium.config
+    val config = Vanadium.config()
     check(config.fastPaths, "fastPaths is already off")
     config.fastPaths = false
     try {

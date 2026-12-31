@@ -81,7 +81,7 @@ public abstract class CollectingNeighborUpdaterMixin {
                     + "Lnet/minecraft/world/level/Level;)Z"))
     private boolean vanadium$runNextUpdate(CollectingNeighborUpdater.NeighborUpdates updates, Level level,
                                            Operation<Boolean> original) {
-        if (!Vanadium.config.enabled || !(level instanceof ServerLevel server)) {
+        if (!Vanadium.config().enabled || !(level instanceof ServerLevel server)) {
             return original.call(updates, level);
         }
 

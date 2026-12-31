@@ -1,6 +1,7 @@
 package com.synsenetwork.vanadium.integration
 
 import com.synsenetwork.vanadium.Vanadium
+import com.synsenetwork.vanadium.VanadiumServer
 import com.synsenetwork.vanadium.concurrent.Interactions
 import com.synsenetwork.vanadium.live.runCommand
 import java.util.Collections
@@ -38,9 +39,9 @@ internal object EntityCollectionChecks {
 
     fun schedule(level: ServerLevel, checks: TickedChecks) {
         val server = level.server
-        val tasks = Vanadium.frame.entities.tasks
+        val tasks = VanadiumServer.instance()!!.frame().entities.tasks
         val center = BlockPos(CHUNK_X * 16 + 8, 0, CHUNK_Z * 16 + 8)
-        val config = { Vanadium.config }
+        val config = { Vanadium.config() }
         var spawner: Probe? = null
         var child: Probe? = null
         var childSpawnedAt = -1

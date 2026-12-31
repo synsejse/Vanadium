@@ -32,7 +32,7 @@ public abstract class ServerPlayerMixin {
                     + "Lnet/minecraft/world/level/Level;)Lnet/minecraft/world/level/saveddata/maps/MapItemSavedData;"))
     private @Nullable MapItemSavedData vanadium$readMapInBackground(@Nullable MapId id, Level level,
                                                                     Operation<MapItemSavedData> original) {
-        return Vanadium.config.enabled
+        return Vanadium.config().enabled
                 ? MapFiles.getOrRead(id, ((ServerPlayer) (Object) this).level()) : original.call(id, level);
     }
 

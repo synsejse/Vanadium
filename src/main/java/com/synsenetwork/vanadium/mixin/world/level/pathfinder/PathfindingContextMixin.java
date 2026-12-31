@@ -25,7 +25,7 @@ public abstract class PathfindingContextMixin {
 
     @Inject(method = "getPathTypeFromState", at = @At("HEAD"), cancellable = true)
     private void vanadium$getPathTypeFromState(int x, int y, int z, CallbackInfoReturnable<PathType> cir) {
-        if (!Vanadium.config.fastPaths) {
+        if (!Vanadium.config().fastPaths) {
             return;
         }
 

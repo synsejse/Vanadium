@@ -137,7 +137,7 @@ public abstract class ServerLevelMixin implements BlockChangesAccess, PlayerPosi
     @Redirect(method = "sendBlockUpdated", at = @At(value = "INVOKE",
             target = "Ljava/util/Set;iterator()Ljava/util/Iterator;"))
     private Iterator<Mob> vanadium$noteBlockChange(Set<Mob> mobs, BlockPos pos) {
-        if (!Vanadium.config.enabled) {
+        if (!Vanadium.config().enabled) {
             return mobs.iterator();
         }
 
@@ -243,7 +243,7 @@ public abstract class ServerLevelMixin implements BlockChangesAccess, PlayerPosi
             target = "Lnet/minecraft/world/level/CustomSpawner;tick(Lnet/minecraft/server/level/ServerLevel;Z)V"))
     private void vanadium$spawnWithoutWaiting(CustomSpawner spawner, ServerLevel level, boolean spawnEnemies,
                                               Operation<Void> original) {
-        if (Vanadium.config.enabled) {
+        if (Vanadium.config().enabled) {
             Attempt.tick(it -> original.call(it, level, spawnEnemies), spawner);
         } else {
             original.call(spawner, level, spawnEnemies);

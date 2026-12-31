@@ -18,7 +18,7 @@ internal class Comparison(private val server: MinecraftServer, options: String) 
 
     private val options = options.split(',').map { entry ->
         val (name, changed) = entry.split('=')
-        Option(name, checkNotNull(LiveOptions.get(Vanadium.config, name)) { "no live option '$name'" }.toString(), changed)
+        Option(name, checkNotNull(LiveOptions.get(Vanadium.config(), name)) { "no live option '$name'" }.toString(), changed)
     }
     private var changed = false
 

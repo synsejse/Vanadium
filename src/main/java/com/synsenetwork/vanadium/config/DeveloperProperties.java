@@ -1,7 +1,6 @@
 package com.synsenetwork.vanadium.config;
 
-import org.apache.logging.log4j.LogManager;
-import org.apache.logging.log4j.Logger;
+import com.synsenetwork.vanadium.Vanadium;
 import org.jspecify.annotations.Nullable;
 
 import java.util.Collections;
@@ -18,8 +17,6 @@ import java.util.function.UnaryOperator;
  * stops the launch. The overloads with a text and a warner are for tests.
  */
 public final class DeveloperProperties {
-    private static final Logger LOGGER = LogManager.getLogger("Vanadium");
-
     /** Removed JVM overrides, with what replaces them, or null where nothing does; setting one only logs a warning. */
     static final Map<String, @Nullable String> RETIRED = retired();
 
@@ -42,7 +39,7 @@ public final class DeveloperProperties {
      * warns and is the default too.
      */
     public static long integer(String name, long defaultValue, long least, long most) {
-        return integer(name, defaultValue, least, most, System.getProperty(name), LOGGER::warn);
+        return integer(name, defaultValue, least, most, System.getProperty(name), Vanadium.LOGGER::warn);
     }
 
     static long integer(String name, long defaultValue, long least, long most, @Nullable String text,
@@ -70,7 +67,7 @@ public final class DeveloperProperties {
      * too.
      */
     public static double number(String name, double defaultValue, String expected, DoublePredicate valid) {
-        return number(name, defaultValue, expected, valid, System.getProperty(name), LOGGER::warn);
+        return number(name, defaultValue, expected, valid, System.getProperty(name), Vanadium.LOGGER::warn);
     }
 
     static double number(String name, double defaultValue, String expected, DoublePredicate valid,
@@ -97,7 +94,7 @@ public final class DeveloperProperties {
      * and is the default too.
      */
     public static boolean flag(String name, boolean defaultValue) {
-        return flag(name, defaultValue, System.getProperty(name), LOGGER::warn);
+        return flag(name, defaultValue, System.getProperty(name), Vanadium.LOGGER::warn);
     }
 
     static boolean flag(String name, boolean defaultValue, @Nullable String text, Consumer<String> warn) {
@@ -143,7 +140,7 @@ public final class DeveloperProperties {
 
     /** Warns once for each {@link #RETIRED} property that is set: it was removed and is ignored. */
     public static void warnRetired() {
-        warnRetired(System::getProperty, LOGGER::warn);
+        warnRetired(System::getProperty, Vanadium.LOGGER::warn);
     }
 
     static void warnRetired(UnaryOperator<@Nullable String> property, Consumer<String> warn) {

@@ -27,7 +27,7 @@ object PlayerInput {
     private val answered = ArrayList<Outbox>()
 
     /** What players sent who have to wait for their chunks. */
-    internal val waiting = ArrayList<HeldInput>()
+    val waiting = ArrayList<HeldInput>()
 
     @JvmStatic
     fun handle(server: MinecraftServer) {

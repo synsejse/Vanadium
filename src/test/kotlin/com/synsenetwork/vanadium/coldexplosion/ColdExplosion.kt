@@ -3,6 +3,7 @@ package com.synsenetwork.vanadium.coldexplosion
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.synsenetwork.vanadium.Vanadium
+import com.synsenetwork.vanadium.VanadiumServer
 import com.synsenetwork.vanadium.diagnostics.PerformanceResults
 import com.synsenetwork.vanadium.live.LiveServer
 import com.synsenetwork.vanadium.live.TestPlayer
@@ -105,8 +106,8 @@ class ColdExplosion : ModInitializer {
             check(mode in listOf("enabled", "serial")) { "unknown cold.mode $mode" }
             check(blasts in 2..ARENAS - 1) { "cold.blasts must be 2..${ARENAS - 1}, not $blasts" }
             check(spacing >= FUSE + NEXT_TICKS + BASELINE_TICKS) { "cold.spacing $spacing leaves blasts overlapping" }
-            check(Vanadium.config.enabled == (mode == "enabled")) {
-                "cold.mode=$mode but vanadium.toml has enabled=${Vanadium.config.enabled}"
+            check(Vanadium.config().enabled == (mode == "enabled")) {
+                "cold.mode=$mode but vanadium.toml has enabled=${Vanadium.config().enabled}"
             }
             ExplosionLog.prime()
             // Only the fixture's explosions: no spawning, weather or day–night changes, no block damage from mobs.
@@ -330,7 +331,7 @@ class ColdExplosion : ModInitializer {
                 addProperty("serverExplosionLoadUptimeNs", explosionLoad)
                 addProperty("serverExplosionLoadTick", explosionLoad?.let(series::tickAt))
                 addProperty("explosionsObserved", records.size)
-                addProperty("entityWorkers", Vanadium.scheduler.workerCount)
+                addProperty("entityWorkers", VanadiumServer.instance()!!.scheduler().workerCount)
                 addProperty("uptimeCalibrationUncertaintyNanos", clock.uncertainty)
                 addProperty("jvmArgs", ManagementFactory.getRuntimeMXBean().inputArguments.joinToString(" "))
                 add("summary", json(summary))

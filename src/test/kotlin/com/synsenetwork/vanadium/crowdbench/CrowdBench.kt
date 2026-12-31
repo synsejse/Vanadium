@@ -322,7 +322,7 @@ class CrowdBench : ModInitializer {
                 }
             }
             val body = JsonObject().apply {
-                addProperty("enabled", Vanadium.config.enabled)
+                addProperty("enabled", Vanadium.config().enabled)
                 addProperty("players", players)
                 addProperty("mobs", mobs)
                 addProperty("items", items)

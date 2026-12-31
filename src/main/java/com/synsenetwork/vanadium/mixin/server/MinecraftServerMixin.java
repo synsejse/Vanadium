@@ -3,11 +3,11 @@ package com.synsenetwork.vanadium.mixin.server;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.synsenetwork.vanadium.Vanadium;
+import com.synsenetwork.vanadium.VanadiumServer;
 import com.synsenetwork.vanadium.io.AsyncPlayerIo;
 import com.synsenetwork.vanadium.network.PlayerInput;
 import com.synsenetwork.vanadium.tick.ServerSpin;
 import com.synsenetwork.vanadium.tick.WorkerPool;
-import com.synsenetwork.vanadium.tracking.TrackingStage;
 import net.minecraft.network.PacketProcessor;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.ServerTickRateManager;
@@ -51,12 +51,16 @@ public abstract class MinecraftServerMixin {
             target = "Lnet/minecraft/server/MinecraftServer;getAllLevels()Ljava/lang/Iterable;"))
     private Iterable<ServerLevel> vanadium$runFrame(
             MinecraftServer server, Operation<Iterable<ServerLevel>> original, BooleanSupplier haveTime) {
-        if (!Vanadium.config.enabled) {
-            Vanadium.frame.stop();
+        VanadiumServer vanadium = VanadiumServer.instance();
+        if (vanadium == null) {
+            return original.call(server);
+        }
+        if (!Vanadium.config().enabled) {
+            vanadium.frame().stop();
             return original.call(server);
         }
 
-        Vanadium.frame.run(haveTime);
+        vanadium.frame().run(haveTime);
         return Collections.emptyList();
     }
 
@@ -69,7 +73,10 @@ public abstract class MinecraftServerMixin {
     @Inject(method = "tickChildren", at = @At(value = "INVOKE",
             target = "Lnet/minecraft/server/notifications/ServerActivityMonitor;tick()V"))
     private void vanadium$trackEntities(BooleanSupplier shouldKeepTicking, CallbackInfo ci) {
-        TrackingStage.run((MinecraftServer) (Object) this);
+        VanadiumServer vanadium = VanadiumServer.instance();
+        if (vanadium != null) {
+            vanadium.tracking().run();
+        }
         for (ServerPlayer player : this.getPlayerList().getPlayers()) {
             player.connection.resumeFlushing();
         }
@@ -104,7 +111,7 @@ public abstract class MinecraftServerMixin {
 
     @Unique
     private static boolean vanadium$inputOnArrival() {
-        return Vanadium.config.enabled && Vanadium.config.inputOnArrival;
+        return Vanadium.config().enabled && Vanadium.config().inputOnArrival;
     }
 
     @Shadow
@@ -124,7 +131,8 @@ public abstract class MinecraftServerMixin {
     @Inject(method = "pollTaskInternal", cancellable = true, at = @At(value = "INVOKE",
             target = "Lnet/minecraft/server/MinecraftServer;getAllLevels()Ljava/lang/Iterable;"))
     private void vanadium$doUrgentWork(CallbackInfoReturnable<Boolean> cir) {
-        if (this.waitingForNextTick && Vanadium.spareTime.takeTurn()) {
+        VanadiumServer vanadium = VanadiumServer.instance();
+        if (this.waitingForNextTick && vanadium != null && vanadium.spareTime().takeTurn()) {
             cir.setReturnValue(true);
         }
     }
@@ -151,7 +159,10 @@ public abstract class MinecraftServerMixin {
             return false;
         }
 
-        Vanadium.spareTime.chunksWorked(System.nanoTime() - start);
+        VanadiumServer vanadium = VanadiumServer.instance();
+        if (vanadium != null) {
+            vanadium.spareTime().chunksWorked(System.nanoTime() - start);
+        }
         return true;
     }
 
@@ -162,12 +173,13 @@ public abstract class MinecraftServerMixin {
      */
     @Inject(method = "waitForTasks", at = @At("HEAD"), cancellable = true)
     private void vanadium$useTheWait(CallbackInfo ci) {
-        if (!this.waitingForNextTick) {
+        VanadiumServer vanadium = VanadiumServer.instance();
+        if (!this.waitingForNextTick || vanadium == null) {
             return;
         }
 
         long now = Util.getNanos();
-        if (Vanadium.spareTime.use(this.nextTickTimeNanos - now) || ServerSpin.spin(this.nextTickTimeNanos, now)) {
+        if (vanadium.spareTime().use(this.nextTickTimeNanos - now) || ServerSpin.spin(this.nextTickTimeNanos, now)) {
             ci.cancel();
         }
     }
@@ -179,7 +191,7 @@ public abstract class MinecraftServerMixin {
      */
     @ModifyArg(method = "runServer", at = @At(value = "INVOKE", target = "Ljava/lang/Math;max(JJ)J"), index = 0)
     private long vanadium$limitLateTasks(long end) {
-        if (!Vanadium.config.enabled || !Vanadium.config.carryOver) {
+        if (!Vanadium.config().enabled || !Vanadium.config().carryOver) {
             return end;
         }
         return Math.min(end, Util.getNanos() + VANADIUM$LATE_TASKS_NANOS);
@@ -193,7 +205,7 @@ public abstract class MinecraftServerMixin {
     @WrapOperation(method = "waitUntilNextTick", at = @At(value = "INVOKE",
             target = "Lnet/minecraft/server/MinecraftServer;runAllTasks()V"))
     private void vanadium$beginTheWait(MinecraftServer server, Operation<Void> original) {
-        if (!Vanadium.config.enabled || this.tickRateManager.isSprinting()) {
+        if (!Vanadium.config().enabled || this.tickRateManager.isSprinting()) {
             original.call(server);
         }
     }
@@ -201,10 +213,14 @@ public abstract class MinecraftServerMixin {
     /** By now the time is over, so this runs only the tasks that have waited for several ticks. */
     @Inject(method = "waitUntilNextTick", at = @At("RETURN"))
     private void vanadium$endTheWait(CallbackInfo ci) {
-        if (Vanadium.config.enabled && !this.tickRateManager.isSprinting()) {
+        if (Vanadium.config().enabled && !this.tickRateManager.isSprinting()) {
             ((MinecraftServer) (Object) this).runAllTasks();
         }
-        Vanadium.spareTime.waitEnded();
+
+        VanadiumServer vanadium = VanadiumServer.instance();
+        if (vanadium != null) {
+            vanadium.spareTime().waitEnded();
+        }
     }
 
     /** Vanilla saves every player, chunk and entity at once, which stops a full server for a tenth of a second. */
@@ -212,11 +228,16 @@ public abstract class MinecraftServerMixin {
             target = "Lnet/minecraft/server/MinecraftServer;saveEverything(ZZZ)Z"))
     private boolean vanadium$saveInSpareTime(MinecraftServer server, boolean silent, boolean flush, boolean force,
                                              Operation<Boolean> original) {
-        Vanadium.spareTime.setAutosaving(Vanadium.config.enabled);
+        VanadiumServer vanadium = VanadiumServer.instance();
+        if (vanadium == null || !Vanadium.config().enabled) {
+            return original.call(server, silent, flush, force);
+        }
+
+        vanadium.spareTime().setAutosaving(true);
         try {
             return original.call(server, silent, flush, force);
         } finally {
-            Vanadium.spareTime.setAutosaving(false);
+            vanadium.spareTime().setAutosaving(false);
         }
     }
 

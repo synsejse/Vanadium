@@ -2,6 +2,7 @@ package com.synsenetwork.vanadium.chunk
 
 import com.synsenetwork.vanadium.Vanadium
 import com.synsenetwork.vanadium.tick.PreparationKind
+import com.synsenetwork.vanadium.tick.TickScheduler
 import io.netty.buffer.Unpooled
 import java.util.IdentityHashMap
 import net.minecraft.network.FriendlyByteBuf
@@ -29,14 +30,14 @@ class ChunkPacketPreparation : AutoCloseable {
         private val ACTIVE = ThreadLocal<MutableMap<LevelChunk, ByteArray>?>()
 
         @JvmStatic
-        fun prepare(chunks: List<LevelChunk>) {
+        fun prepare(scheduler: TickScheduler, chunks: List<LevelChunk>) {
             val batch = ACTIVE.get() ?: return
-            val config = Vanadium.config
+            val config = Vanadium.config()
             if (!config.enabled || !config.parallelChunkPackets || chunks.size < MIN_PARALLEL_CHUNKS) return
             // C2ME may enlarge batches; cap retained buffers and let later chunks use the vanilla path.
             val count = minOf(MAX_PREPARED_CHUNKS, chunks.size)
             val payloads = arrayOfNulls<ByteArray>(count)
-            Vanadium.scheduler.prepare(PreparationKind.CHUNK_PACKETS, List(count) { i -> Runnable { payloads[i] = serializeSections(chunks[i]) } })
+            scheduler.prepare(PreparationKind.CHUNK_PACKETS, List(count) { i -> Runnable { payloads[i] = serializeSections(chunks[i]) } })
             for (i in 0 until count) batch[chunks[i]] = checkNotNull(payloads[i]) { "the preparation wave skipped chunk $i" }
         }
 

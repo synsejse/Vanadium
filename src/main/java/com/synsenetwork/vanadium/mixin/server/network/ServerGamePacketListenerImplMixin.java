@@ -125,7 +125,7 @@ public abstract class ServerGamePacketListenerImplMixin extends ServerCommonPack
     @WrapOperation(method = "tickPlayer", at = @At(value = "INVOKE",
             target = "Lnet/minecraft/server/level/ServerPlayer;doTick()V"))
     private void vanadium$tickWithoutWaiting(ServerPlayer player, Operation<Void> original) {
-        if (Vanadium.config.enabled) {
+        if (Vanadium.config().enabled) {
             Attempt.tick(original::call, player);
         } else {
             original.call(player);

@@ -1,6 +1,7 @@
 package com.synsenetwork.vanadium.chunk
 
 import com.synsenetwork.vanadium.Vanadium
+import com.synsenetwork.vanadium.VanadiumServer
 import com.synsenetwork.vanadium.diagnostics.ArrivalEvent
 import com.synsenetwork.vanadium.tick.Attempt
 import com.synsenetwork.vanadium.tick.NotThere
@@ -43,7 +44,7 @@ object Arrivals {
     @JvmStatic
     fun isSearching(): Boolean = current?.isSearching == true
 
-    private fun isEnabled() = Vanadium.config.enabled && Vanadium.config.asyncPortals
+    private fun isEnabled() = Vanadium.config().enabled && Vanadium.config().asyncPortals
 
     /**
      * Calls [find] until everything it needs is there, then [arrive] with what it returned. [fail] gets what either throws, or
@@ -145,7 +146,7 @@ object Arrivals {
 
         fun enqueue() = inSpareTime(::step)
 
-        private fun inSpareTime(work: () -> Unit) = Vanadium.spareTime.addUrgent {
+        private fun inSpareTime(work: () -> Unit) = VanadiumServer.instance()!!.spareTime().addUrgent {
             try {
                 work()
             } catch (e: RuntimeException) {

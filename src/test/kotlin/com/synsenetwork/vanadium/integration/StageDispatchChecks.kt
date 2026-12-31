@@ -1,6 +1,7 @@
 package com.synsenetwork.vanadium.integration
 
 import com.synsenetwork.vanadium.Vanadium
+import com.synsenetwork.vanadium.VanadiumServer
 import com.synsenetwork.vanadium.stage.BlockEntityStage
 import com.synsenetwork.vanadium.stage.ChunkStage
 import com.synsenetwork.vanadium.stage.ChunkTickAccess
@@ -49,7 +50,7 @@ internal object StageDispatchChecks {
         val chunk = checkNotNull(source.getChunkNow(pos.x(), pos.z())) { "dispatch chunk $pos not loaded" }
         val state = checkNotNull(source.lastSpawnState) { "no spawn state" }
         val categories = listOf(MobCategory.MONSTER)
-        val config = Vanadium.config
+        val config = Vanadium.config()
         check(config.enabled, "Vanadium disabled")
         val previousChunkTicks = config.parallelChunkTicks
         val previousSpawning = config.parallelSpawning
@@ -64,7 +65,7 @@ internal object StageDispatchChecks {
                 config.parallelSpawning = options.second
                 config.parallelChunkTicks = options.third
                 val grid = SPAWNING.get((source as ChunkTickAccess).`vanadium$chunkStage`()) as RegionGrid
-                Vanadium.scheduler.begin(grid)
+                VanadiumServer.instance()!!.scheduler().begin(grid)
                 val ran = record(grid) { TICK_SPAWNING_CHUNK.invoke(source, chunk, categories, state) }
                 check(ran == expected) {
                     "enabled=${options.first} parallelSpawning=${options.second} parallelChunkTicks=${options.third} " +
@@ -82,13 +83,14 @@ internal object StageDispatchChecks {
     /** [pos] must be a chunk whose neighbours are all FULL, so that its block entities may tick in the wave. */
     fun blockEntities(level: ServerLevel, pos: ChunkPos) {
         val block = BlockPos(pos.minBlockX + 8, 200, pos.minBlockZ + 8)
-        val config = Vanadium.config
+        val config = Vanadium.config()
         check(config.enabled, "Vanadium disabled")
         val previousParallel = config.parallelBlockEntities
         val previousRules = config.serialBlockEntityTypes
         try {
+            val vanadium = VanadiumServer.instance()!!
             // A stage of its own: the level's keeps its pending tickers and cached neighbourhood answer.
-            val stage = BlockEntityStage(level, ArrayList())
+            val stage = BlockEntityStage(level, ArrayList(), vanadium.frame(), vanadium.scheduler())
             check(stage.ready(pos.pack())) { "block-entity fixture chunk $pos is not ready" }
             for ((options, expected) in listOf(
                 Triple(true, false, emptyList<String>()) to Dispatch(listOf(FURNACE), emptyList()),
@@ -108,8 +110,8 @@ internal object StageDispatchChecks {
                 config.serialBlockEntityTypes = options.third.toMutableList()
                 config.refreshSerialRules()
                 stage.begin()
-                val grid = Vanadium.frame.blockEntities
-                Vanadium.scheduler.begin(grid)
+                val grid = vanadium.frame().blockEntities
+                vanadium.scheduler().begin(grid)
                 val ran = record(grid) { stage.tick(ticker) }
                 check(ran == expected) {
                     "enabled=${options.first} parallelBlockEntities=${options.second} serial=${options.third} " +
@@ -130,7 +132,7 @@ internal object StageDispatchChecks {
 
     /** Runs [dispatch], then [grid]'s wave, which the caller began, recording the zones of each. */
     private inline fun record(grid: RegionGrid, dispatch: () -> Unit): Dispatch {
-        val scheduler = Vanadium.scheduler
+        val scheduler = VanadiumServer.instance()!!.scheduler()
         val zones = ZoneRecorder()
         // Throws if another profiler is active on the server thread (metrics recording, tick profiling).
         Profiler.use(zones).use {

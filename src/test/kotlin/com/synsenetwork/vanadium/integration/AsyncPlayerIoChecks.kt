@@ -23,7 +23,7 @@ import net.minecraft.world.phys.Vec3
 internal object AsyncPlayerIoChecks {
     fun schedule(level: ServerLevel, ticked: TickedChecks) {
         val server = level.server
-        val previousPlayerIo = Vanadium.config.asyncPlayerIo
+        val previousPlayerIo = Vanadium.config().asyncPlayerIo
         var testPlayer: TestPlayer? = null
         var playerUuid: UUID? = null
         var playerNameAndId: NameAndId? = null
@@ -31,7 +31,7 @@ internal object AsyncPlayerIoChecks {
         var prepareReady = false
 
         ticked.then("async player IO: join player and save asynchronously") {
-            Vanadium.config.asyncPlayerIo = true
+            Vanadium.config().asyncPlayerIo = true
             check(AsyncPlayerIo.isEnabled()) { "AsyncPlayerIo should be enabled when asyncPlayerIo = true" }
             val floor = BlockPos(100, 99, 100)
             for (dx in -2..2) for (dz in -2..2) {
@@ -82,7 +82,7 @@ internal object AsyncPlayerIoChecks {
             val stale = checkNotNull(AsyncPlayerIo.getPreloadedPlayerData(uuid)) { "nothing was read ahead" }
             AsyncPlayerIo.savePlayerData(server.getWorldPath(LevelResource.PLAYER_DATA_DIR), uuid, stale.get())
             check(AsyncPlayerIo.getPreloadedPlayerData(uuid) == null) { "a save left the player's old data behind" }
-            Vanadium.config.asyncPlayerIo = previousPlayerIo
+            Vanadium.config().asyncPlayerIo = previousPlayerIo
             println("ASYNC_PLAYER_IO_CHECKS_PASSED")
         }
     }
