@@ -10,8 +10,6 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Overwrite;
 import org.spongepowered.asm.mixin.Unique;
 
-import java.util.concurrent.atomic.AtomicLongArray;
-
 /**
  * The level-wide path type cache is read by every pathfinding mob on every worker. Vanilla keeps
  * positions and types in two parallel arrays, which tear under concurrent writes; a monitor around
@@ -22,7 +20,7 @@ import java.util.concurrent.atomic.AtomicLongArray;
 @Mixin(PathTypeCache.class)
 public abstract class PathTypeCacheMixin {
     @Unique
-    private final AtomicLongArray vanadium$slots = PathTypeSlots.create();
+    private final PathTypeSlots vanadium$slots = new PathTypeSlots();
 
     /**
      * @author Vanadium
@@ -31,13 +29,13 @@ public abstract class PathTypeCacheMixin {
     @Overwrite
     public PathType getOrCompute(BlockGetter level, BlockPos pos) {
         long key = pos.asLong();
-        PathType cached = PathTypeSlots.get(this.vanadium$slots, key);
+        PathType cached = this.vanadium$slots.get(key);
         if (cached != null) {
             return cached;
         }
 
         PathType type = WalkNodeEvaluator.getPathTypeFromState(level, pos);
-        PathTypeSlots.put(this.vanadium$slots, key, type);
+        this.vanadium$slots.put(key, type);
         return type;
     }
 
@@ -47,6 +45,6 @@ public abstract class PathTypeCacheMixin {
      */
     @Overwrite
     public void invalidate(BlockPos pos) {
-        PathTypeSlots.invalidate(this.vanadium$slots, pos.asLong());
+        this.vanadium$slots.invalidate(pos.asLong());
     }
 }

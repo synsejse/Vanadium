@@ -17,7 +17,7 @@ class BlockChangesTest {
     private fun position(range: Int) = BlockPos(random.nextInt(-range, range), random.nextInt(-64, 320), random.nextInt(-range, range))
 
     /** Whether the last publication has a change there. */
-    private fun BlockChanges.near(point: Vec3, distance: Double): Boolean = nearSince(latest - 1, point.x, point.y, point.z, distance)
+    private fun BlockChanges.near(point: Vec3, distance: Double): Boolean = nearSince(latest() - 1, point.x, point.y, point.z, distance)
 
     @Test
     fun oneChangeIsNearExactlyWhenVanillaSaysSo() {
@@ -55,11 +55,11 @@ class BlockChangesTest {
         val places = List(200) { BlockPos(100 * it - 10_000, 70, -17) }
         for ((i, pos) in places.withIndex()) {
             changes.note(pos)
-            assertFalse(nearSince(changes.latest, pos), "$i was seen before it was published")
+            assertFalse(nearSince(changes.latest(), pos), "$i was seen before it was published")
             changes.publish()
             // Publications without changes are none: whoever misses them misses nothing.
             repeat(3) { changes.publish() }
-            assertEquals(i + 1, changes.latest)
+            assertEquals(i + 1, changes.latest())
         }
         for (missed in 0..60) {
             val seen = places.size - missed

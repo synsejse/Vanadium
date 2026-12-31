@@ -1,6 +1,6 @@
 package com.synsenetwork.vanadium.integration
 
-import com.synsenetwork.vanadium.navigation.PathfindingFastPath
+import com.synsenetwork.vanadium.navigation.WalkScratch
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap
 import it.unimi.dsi.fastutil.objects.Object2BooleanOpenHashMap
@@ -246,9 +246,9 @@ internal object PathfindingParityChecks {
 
     /** The generation of the server thread's `WalkScratch`, which each fast search bumps once. */
     private fun scratchGeneration(): Int {
-        val field = PathfindingFastPath::class.java.getDeclaredField("threadScratch").apply { isAccessible = true }
-        val scratch = (field.get(null) as ThreadLocal<*>).get() as PathfindingFastPath.WalkScratch
-        return scratch.gen
+        val local = WalkScratch::class.java.getDeclaredField("LOCAL").apply { isAccessible = true }
+        val generation = WalkScratch::class.java.getDeclaredField("generation").apply { isAccessible = true }
+        return generation.getInt((local.get(null) as ThreadLocal<*>).get())
     }
 
     private data class Query(

@@ -34,7 +34,7 @@ public abstract class PathNavigationMixin implements NavigationAccess {
     @Shadow
     public abstract void recomputePath();
 
-    /** The {@link BlockChanges#getLatest() publication} this navigation looked at last, -1 before the first look. */
+    /** The {@link BlockChanges#latest() publication} this navigation looked at last, -1 before the first look. */
     @Unique
     private int vanadium$seen = -1;
 
@@ -49,7 +49,7 @@ public abstract class PathNavigationMixin implements NavigationAccess {
         }
 
         BlockChanges changes = access.vanadium$blockChanges();
-        int latest = changes.getLatest();
+        int latest = changes.latest();
         int seen = this.vanadium$seen;
         this.vanadium$seen = latest;
         // A new mob's path is as new as the mob.

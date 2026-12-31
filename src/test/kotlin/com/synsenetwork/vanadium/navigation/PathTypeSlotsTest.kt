@@ -20,44 +20,44 @@ class PathTypeSlotsTest {
 
     @Test
     fun storesEveryTypeForPositionsOnBothSidesOfZero() {
-        val slots = PathTypeSlots.create()
+        val slots = PathTypeSlots()
         val random = Random(3)
         val keys = listOf(BlockPos.ZERO, BlockPos(-1, -64, -1), BlockPos(30_000_000, 2047, -30_000_000), BlockPos(-30_000_000, -2048, 30_000_000))
             .map { it.asLong() } + List(200) { BlockPos(random.nextInt(-5000, 5000), random.nextInt(-64, 320), random.nextInt(-5000, 5000)).asLong() }
         for (key in keys) {
             for (type in types) {
-                PathTypeSlots.put(slots, key, type)
-                assertSame(type, PathTypeSlots.get(slots, key), "key $key type $type")
+                slots.put(key, type)
+                assertSame(type, slots.get(key), "key $key type $type")
             }
         }
-        assertNull(PathTypeSlots.get(PathTypeSlots.create(), BlockPos.ZERO.asLong()), "an empty slot is a miss, also for key 0")
+        assertNull(PathTypeSlots().get(BlockPos.ZERO.asLong()), "an empty slot is a miss, also for key 0")
     }
 
     @Test
     fun aSlotHoldsOneKeyAndInvalidationOnlyClearsItsOwn() {
-        val slots = PathTypeSlots.create()
+        val slots = PathTypeSlots()
         val first = BlockPos(12, 70, -3).asLong()
         // Another position with the same slot index: the slot keeps only the latest key.
         val random = Random(9)
         var second: Long
         do second = BlockPos(random.nextInt(-100_000, 100_000), random.nextInt(-64, 320), random.nextInt(-100_000, 100_000)).asLong()
         while (second == first || index(second) != index(first))
-        PathTypeSlots.put(slots, first, PathType.WATER)
-        PathTypeSlots.put(slots, second, PathType.LAVA)
-        assertNull(PathTypeSlots.get(slots, first))
-        assertSame(PathType.LAVA, PathTypeSlots.get(slots, second))
-        PathTypeSlots.invalidate(slots, first)
-        assertSame(PathType.LAVA, PathTypeSlots.get(slots, second), "invalidating another key cleared the slot")
-        PathTypeSlots.invalidate(slots, second)
-        assertNull(PathTypeSlots.get(slots, second))
-        PathTypeSlots.invalidate(slots, second) // Already empty.
-        assertNull(PathTypeSlots.get(slots, second))
+        slots.put(first, PathType.WATER)
+        slots.put(second, PathType.LAVA)
+        assertNull(slots.get(first))
+        assertSame(PathType.LAVA, slots.get(second))
+        slots.invalidate(first)
+        assertSame(PathType.LAVA, slots.get(second), "invalidating another key cleared the slot")
+        slots.invalidate(second)
+        assertNull(slots.get(second))
+        slots.invalidate(second) // Already empty.
+        assertNull(slots.get(second))
     }
 
     /** Racing writers on a few shared slots: a reader sees each key's own type or a miss, never another key's. */
     @Test
     fun concurrentReadersNeverSeeAnotherKeysType() {
-        val slots = PathTypeSlots.create()
+        val slots = PathTypeSlots()
         // Eight keys in each of eight slots.
         val random = Random(5)
         val bySlot = HashMap<Int, MutableList<Long>>()
@@ -83,10 +83,10 @@ class PathTypeSlotsTest {
                     repeat(200_000) {
                         val key = keys[random.nextInt(keys.size)]
                         when (random.nextInt(3)) {
-                            0 -> PathTypeSlots.put(slots, key, typeOf(key))
-                            1 -> PathTypeSlots.invalidate(slots, key)
+                            0 -> slots.put(key, typeOf(key))
+                            1 -> slots.invalidate(key)
                             else -> {
-                                val seen = PathTypeSlots.get(slots, key)
+                                val seen = slots.get(key)
                                 if (seen != null && seen != typeOf(key)) failure.compareAndSet(null, "key $key read $seen, wrote ${typeOf(key)}")
                             }
                         }
@@ -100,9 +100,8 @@ class PathTypeSlotsTest {
         }
         assertNull(failure.get())
         for (key in keys) {
-            PathTypeSlots.put(slots, key, typeOf(key))
-            assertSame(typeOf(key), PathTypeSlots.get(slots, key))
+            slots.put(key, typeOf(key))
+            assertSame(typeOf(key), slots.get(key))
         }
-        assertEquals(PathTypeSlots.SIZE, slots.length())
     }
 }

@@ -38,7 +38,7 @@ public abstract class TickThread extends Thread {
     /** Visited-block table of {@link com.synsenetwork.vanadium.entity.InsideBlockSweep}. */
     public @Nullable Object insideBlockScratch;
 
-    /** Spatial caches and node pool of {@link com.synsenetwork.vanadium.navigation.PathfindingFastPath}. */
+    /** The thread's {@link com.synsenetwork.vanadium.navigation.WalkScratch}. */
     public @Nullable Object walkScratch;
 
     /** {@code BlockPos.MutableBlockPos} for non-reentrant block queries ({@code EntitySuffocationMixin}). */

@@ -29,9 +29,9 @@ public abstract class PathfindingContextMixin {
             return;
         }
 
-        PathType fast = PathfindingFastPath.fastPathTypeFromState(this.level, x, y, z);
-        if (fast != null) {
-            cir.setReturnValue(fast);
+        PathType type = PathfindingFastPath.pathTypeFromState(this.level, x, y, z);
+        if (type != null) {
+            cir.setReturnValue(type);
         }
     }
 }
