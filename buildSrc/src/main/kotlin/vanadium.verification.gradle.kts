@@ -62,7 +62,7 @@ loom.runs {
             generateRunConfig.set(false)
             systemProperties.putAll(run.launch.map { it.systemProperties() })
             systemProperties.put("vanadium.live.lock", liveServerLock.path)
-            jvmArguments.addAll(run.launch.map { it.jvmArgs() })
+            jvmArguments.addAll(run.launch.map { it.settings().jvmArgs() })
         }
     }
 }
@@ -144,11 +144,11 @@ liveRuns.forEach { (fixture, run) ->
         fixture.description()?.let { description = it }
         dependsOn(runtimeMods, fixture.jarTask(), awaitLiveServerTurn)
         usesService(liveServerTurn)
-        timeout.set(run.launch.map { Duration.ofMinutes(it.timeoutMinutes()) })
+        timeout.set(run.launch.map { Duration.ofMinutes(it.settings().timeoutMinutes()) })
         args("nogui")
         doFirst(PrepareLiveRun(run.directory.asFile, configurationCache, layout.projectDirectory.file(".vanadium/eula.txt").asFile,
             runtimeMods.map { it.get().destination.get().asFile }, layout.buildDirectory.file("test-mods/${fixture.jarName()}").get().asFile,
-            run.launch.map { it.settings() }))
+            run.launch.map { it.settings().liveSettings() }))
         doLast(VerifyLiveRun(run.launch))
     }
 }

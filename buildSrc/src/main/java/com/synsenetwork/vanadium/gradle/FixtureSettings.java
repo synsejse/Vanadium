@@ -1,28 +1,27 @@
 package com.synsenetwork.vanadium.gradle;
 
+import java.io.Serializable;
 import java.util.List;
 import java.util.Map;
 
-/** What the {@code -P} properties of one fixture come to: how its server starts, and what a passing run leaves. */
-interface FixtureSettings {
-    /** A run that takes longer is stopped and fails. */
-    long timeoutMinutes();
+/**
+ * What the {@code -P} properties of one fixture come to: how its server starts, and what a passing run leaves.
+ *
+ * @param timeoutMinutes a run that takes longer is stopped and fails
+ * @param outputs        run-relative files that a passing run leaves, with their minimum line counts (header plus
+ *                       rows); a {@code *} matches within one directory level
+ * @param expectedErrors parts of the error lines that the fixture provokes: the log must have each of them, and no
+ *                       other error
+ */
+public record FixtureSettings(long timeoutMinutes, List<String> jvmArgs, LiveSettings liveSettings,
+                              Map<String, Long> outputs, List<String> expectedErrors) implements Serializable {
+    /** Of a fixture that provokes no errors. */
+    FixtureSettings(long timeoutMinutes, List<String> jvmArgs, LiveSettings liveSettings, Map<String, Long> outputs) {
+        this(timeoutMinutes, jvmArgs, liveSettings, outputs, List.of());
+    }
 
-    List<String> jvmArgs();
-
-    /** For the fixture itself, in the server's JVM. */
-    Map<String, String> systemProperties();
-
-    LiveSettings liveSettings();
-
-    /**
-     * Run-relative files that a passing run leaves, with their minimum line counts (header plus rows). A {@code *}
-     * matches within one directory level.
-     */
-    Map<String, Long> expectedOutputs();
-
-    /** Parts of the error lines that the fixture provokes: the log must have each of them, and no other error. */
-    default List<String> expectedErrors() {
-        return List.of();
+    /** A heap that doesn't grow, and the only supported collector: generational ZGC, the only ZGC mode on Java 25. */
+    static List<String> jvmArgs(String heap) {
+        return List.of("-Xms" + heap, "-Xmx" + heap, "-XX:+UseZGC");
     }
 }
