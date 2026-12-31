@@ -1,12 +1,7 @@
-package com.synsenetwork.vanadium.compat;
+package com.synsenetwork.vanadium.mixin;
 
-import com.google.gson.JsonElement;
-import com.google.gson.JsonObject;
-import com.google.gson.JsonParser;
-import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DynamicTest;
 import org.junit.jupiter.api.TestFactory;
-import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.Type;
 import org.objectweb.asm.tree.AnnotationNode;
 import org.objectweb.asm.tree.ClassNode;
@@ -14,10 +9,6 @@ import org.objectweb.asm.tree.FieldNode;
 import org.objectweb.asm.tree.MethodNode;
 
 import java.io.IOException;
-import java.io.InputStream;
-import java.io.InputStreamReader;
-import java.io.Reader;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -34,8 +25,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * methods listed in {@link #C2ME_MERGED} (C2ME is not on the test classpath).
  */
 final class MixinTargetsTest {
-    private static final ClassLoader RESOURCES = MixinTargetsTest.class.getClassLoader();
-
     /**
      * Names and descriptors of the methods the pinned C2ME release merges, by target internal name, as read from its
      * nested {@code c2me-fabric-rewrites-chunk-system} jar ({@code MixinPointOfInterestStorage},
@@ -51,9 +40,9 @@ final class MixinTargetsTest {
     private final Map<String, List<String>> lithiumMerged = new HashMap<>();
 
     MixinTargetsTest() throws IOException {
-        for (String name : mixins("lithium.mixins.json")) {
-            ClassNode mixin = read(name.replace('.', '/'));
-            for (String target : targets(mixin)) {
+        for (String name : MixinClasses.registered(MixinClasses.config("lithium.mixins.json"))) {
+            ClassNode mixin = MixinClasses.read(name);
+            for (String target : MixinClasses.targets(mixin)) {
                 this.lithiumMerged.computeIfAbsent(target, _ -> new ArrayList<>()).addAll(methods(mixin));
             }
         }
@@ -62,11 +51,11 @@ final class MixinTargetsTest {
     @TestFactory
     List<DynamicTest> vanillaBindings() throws IOException {
         List<DynamicTest> tests = new ArrayList<>();
-        for (String name : mixins("vanadium.mixins.json")) {
-            ClassNode mixin = read(name.replace('.', '/'));
+        for (String name : MixinClasses.registered(MixinClasses.config("vanadium.mixins.json"))) {
+            ClassNode mixin = MixinClasses.read(name);
             List<ClassNode> targets = new ArrayList<>();
-            for (String target : targets(mixin)) {
-                targets.add(read(target));
+            for (String target : MixinClasses.targets(mixin)) {
+                targets.add(MixinClasses.read(target));
             }
 
             assertFalse(targets.isEmpty(), "No mixin targets: " + name);
@@ -78,81 +67,6 @@ final class MixinTargetsTest {
         return tests;
     }
 
-    /** The class names of the mixins that a config registers for both sides. */
-    private static List<String> mixins(String file) throws IOException {
-        try (Reader reader = new InputStreamReader(RESOURCES.getResourceAsStream(file), StandardCharsets.UTF_8)) {
-            JsonObject config = JsonParser.parseReader(reader).getAsJsonObject();
-            List<String> names = new ArrayList<>();
-            for (JsonElement mixin : config.getAsJsonArray("mixins")) {
-                names.add(config.get("package").getAsString() + "." + mixin.getAsString());
-            }
-            return names;
-        }
-    }
-
-    private static ClassNode read(String internalName) throws IOException {
-        try (InputStream stream = RESOURCES.getResourceAsStream(internalName + ".class")) {
-            if (stream == null) {
-                throw new IOException("Missing class " + internalName);
-            }
-
-            ClassNode node = new ClassNode();
-            new ClassReader(stream).accept(node,
-                    ClassReader.SKIP_CODE | ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
-            return node;
-        }
-    }
-
-    /** The internal names of a mixin's targets; none if the class isn't a mixin. */
-    private static List<String> targets(ClassNode mixin) {
-        List<String> targets = new ArrayList<>();
-        for (AnnotationNode annotation : annotations(mixin.visibleAnnotations, mixin.invisibleAnnotations)) {
-            if (!annotation.desc.endsWith("/Mixin;")) {
-                continue;
-            }
-
-            for (Object target : list(annotation, "value")) {
-                targets.add(((Type) target).getInternalName());
-            }
-            for (Object target : list(annotation, "targets")) {
-                targets.add(((String) target).replace('.', '/'));
-            }
-        }
-        return targets;
-    }
-
-    private static List<AnnotationNode> annotations(@Nullable List<AnnotationNode> visible,
-                                                    @Nullable List<AnnotationNode> invisible) {
-        List<AnnotationNode> annotations = new ArrayList<>();
-        if (visible != null) {
-            annotations.addAll(visible);
-        }
-        if (invisible != null) {
-            annotations.addAll(invisible);
-        }
-        return annotations;
-    }
-
-    /** The values of an element that is an array; none if the annotation doesn't set it. */
-    private static List<?> list(AnnotationNode annotation, String element) {
-        Object values = value(annotation, element);
-        return values != null ? (List<?>) values : List.of();
-    }
-
-    private static @Nullable Object value(AnnotationNode annotation, String element) {
-        if (annotation.values == null) {
-            return null;
-        }
-
-        // The elements' names and values take turns.
-        for (int i = 0; i < annotation.values.size(); i += 2) {
-            if (annotation.values.get(i).equals(element)) {
-                return annotation.values.get(i + 1);
-            }
-        }
-        return null;
-    }
-
     /** @param targets all of the mixin's */
     private void check(ClassNode mixin, ClassNode target, List<ClassNode> targets) throws IOException {
         List<String> missing = new ArrayList<>();
@@ -160,21 +74,22 @@ final class MixinTargetsTest {
             missing.add("superclass " + mixin.superName);
         }
         for (FieldNode field : mixin.fields) {
-            boolean shadow = annotations(field.visibleAnnotations, field.invisibleAnnotations).stream()
+            boolean shadow = MixinClasses.annotations(field.visibleAnnotations, field.invisibleAnnotations).stream()
                     .anyMatch(annotation -> annotation.desc.endsWith("/Shadow;"));
             if (shadow && !hasField(target, field.name, field.desc)) {
                 missing.add("field " + field.name + " " + field.desc);
             }
         }
         for (MethodNode method : mixin.methods) {
-            for (AnnotationNode annotation : annotations(method.visibleAnnotations, method.invisibleAnnotations)) {
+            for (AnnotationNode annotation : MixinClasses.annotations(method.visibleAnnotations,
+                    method.invisibleAnnotations)) {
                 String kind = annotation.desc.substring(
                         annotation.desc.lastIndexOf('/') + 1, annotation.desc.length() - 1);
                 boolean needsMember = kind.equals("Shadow") || kind.equals("Overwrite");
                 if (needsMember && !hasMethod(target, method.name, method.desc)) {
                     missing.add(kind.toLowerCase(Locale.ROOT) + " " + method.name + method.desc);
                 }
-                List<?> selectors = list(annotation, "method");
+                List<?> selectors = MixinClasses.list(annotation, "method");
                 for (Object selector : selectors) {
                     // Each target may have a method of its own for one injection.
                     if (targets.stream().noneMatch(other -> this.finds(other, selector.toString()))) {
@@ -230,22 +145,23 @@ final class MixinTargetsTest {
     }
 
     private static boolean hasSuperclass(ClassNode target, String name) throws IOException {
-        return target.name.equals(name) || target.superName != null && hasSuperclass(read(target.superName), name);
+        return target.name.equals(name) || target.superName != null
+                && hasSuperclass(MixinClasses.read(target.superName), name);
     }
 
     private static boolean hasField(ClassNode target, String name, String descriptor) throws IOException {
         return target.fields.stream().anyMatch(field -> field.name.equals(name) && field.desc.equals(descriptor))
-                || target.superName != null && hasField(read(target.superName), name, descriptor);
+                || target.superName != null && hasField(MixinClasses.read(target.superName), name, descriptor);
     }
 
     private static boolean hasMethod(ClassNode target, String name, String descriptor) throws IOException {
         if (target.methods.stream().anyMatch(method -> method.name.equals(name) && method.desc.equals(descriptor))
-                || target.superName != null && hasMethod(read(target.superName), name, descriptor)) {
+                || target.superName != null && hasMethod(MixinClasses.read(target.superName), name, descriptor)) {
             return true;
         }
 
         for (String parent : target.interfaces) {
-            if (hasMethod(read(parent), name, descriptor)) {
+            if (hasMethod(MixinClasses.read(parent), name, descriptor)) {
                 return true;
             }
         }
