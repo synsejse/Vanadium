@@ -2,10 +2,8 @@ package com.synsenetwork.vanadium.mixin.world.level.storage;
 
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
-import com.synsenetwork.vanadium.chunk.WorldBorderCacheAccess;
 import com.synsenetwork.vanadium.io.SavedDataAccess;
 import net.minecraft.util.Util;
-import net.minecraft.world.level.border.WorldBorder;
 import net.minecraft.world.level.saveddata.SavedData;
 import net.minecraft.world.level.saveddata.SavedDataType;
 import net.minecraft.world.level.storage.SavedDataStorage;
@@ -31,14 +29,11 @@ import java.util.concurrent.ConcurrentHashMap;
  * hits in {@code computeIfAbsent} and {@code get} without allocating MixinExtras' {@code Operation}.
  */
 @Mixin(SavedDataStorage.class)
-public abstract class SavedDataStorageMixin implements WorldBorderCacheAccess, SavedDataAccess {
+public abstract class SavedDataStorageMixin implements SavedDataAccess {
     @Shadow
     @Final
     @Mutable
     private Map<SavedDataType<?>, Optional<SavedData>> cache;
-
-    @Unique
-    private volatile @Nullable Runnable vanadium$worldBorderInvalidator;
 
     /** What the {@code io} pool is reading. */
     @Unique
@@ -55,23 +50,8 @@ public abstract class SavedDataStorageMixin implements WorldBorderCacheAccess, S
         this.cache = new ConcurrentHashMap<>();
     }
 
-    @Override
-    public void vanadium$setWorldBorderInvalidator(Runnable invalidator) {
-        this.vanadium$worldBorderInvalidator = invalidator;
-    }
-
     @SuppressWarnings("unchecked")
-    @WrapMethod(method = "computeIfAbsent")
-    private <T extends SavedData> T vanadium$computeIfAbsent(SavedDataType<T> type, Operation<T> original) {
-        Optional<SavedData> cached = this.cache.get(type);
-        if (cached != null && cached.isPresent()) {
-            return (T) cached.get();
-        }
-        return this.vanadium$readLocked(type, original);
-    }
-
-    @SuppressWarnings("unchecked")
-    @WrapMethod(method = "get")
+    @WrapMethod(method = {"get", "computeIfAbsent"})
     private <T extends SavedData> T vanadium$get(SavedDataType<T> type, Operation<T> original) {
         Optional<SavedData> cached = this.cache.get(type);
         if (cached != null && cached.isPresent()) {
@@ -117,12 +97,6 @@ public abstract class SavedDataStorageMixin implements WorldBorderCacheAccess, S
     private synchronized <T extends SavedData> void vanadium$set(SavedDataType<T> type, T data,
                                                                  Operation<Void> original) {
         original.call(type, data);
-        if (type == WorldBorder.TYPE) {
-            Runnable invalidator = this.vanadium$worldBorderInvalidator;
-            if (invalidator != null) {
-                invalidator.run();
-            }
-        }
     }
 
     @WrapMethod(method = "scheduleSave")

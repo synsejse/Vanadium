@@ -128,7 +128,6 @@
     "world.level.block.entity.HopperBlockEntityMixin",
     "world.level.block.entity.SculkShriekerBlockEntityMixin",
     "world.level.block.entity.TheEndGatewayBlockEntityMixin",
-    "world.level.border.WorldBorderMixin",
     "world.level.chunk.ChunkAccessMixin",
     "world.level.chunk.ChunkGeneratorStructureStateMixin",
     "world.level.chunk.LevelChunkMixin",
