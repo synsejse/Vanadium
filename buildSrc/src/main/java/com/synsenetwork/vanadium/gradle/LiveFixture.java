@@ -2,39 +2,27 @@ package com.synsenetwork.vanadium.gradle;
 
 import org.jspecify.annotations.Nullable;
 
-import java.util.List;
+import java.util.Locale;
 
 /**
  * Test mods and their run tasks share one definition; none of these jars enters the release. Launch values that depend
  * on {@code -P} properties are resolved by {@link LiveLaunch}.
  */
 public enum LiveFixture {
-    INTEGRATION("integration", "integration", "integration-checks", "integrationChecksJar", List.of(), null),
-    FEATURE_BENCH("featureBench", "featurebench", "feature-bench", "featureBenchJar", List.of(), null),
-    MIXED_BENCH("mixedBench", "mixedbench", "mixed-bench", "mixedBenchJar", List.of(),
+    INTEGRATION("integration", null),
+    FEATURE_BENCH("featureBench", null),
+    MIXED_BENCH("mixedBench",
             "Manual realistic whole-server benchmark (one mode per run; see docs/src/content/docs/profiling.mdx)"),
-    CROWD_BENCH("crowdBench", "crowdbench", "crowd-bench", "crowdBenchJar", List.of(),
-            "Manual benchmark of many connected players and mobs in one small area "
-                    + "(see docs/src/content/docs/profiling.mdx)"),
-    COLD_EXPLOSION("coldExplosion", "coldexplosion", "cold-explosion", "coldExplosionJar",
-            List.of("cold-explosion.mixins.json"),
-            "Manual first-explosion (cold first use) benchmark "
-                    + "(one arm per run; see docs/src/content/docs/profiling.mdx)");
+    CROWD_BENCH("crowdBench", "Manual benchmark of many connected players and mobs in one small area "
+            + "(see docs/src/content/docs/profiling.mdx)"),
+    COLD_EXPLOSION("coldExplosion", "Manual first-explosion (cold first use) benchmark "
+            + "(one arm per run; see docs/src/content/docs/profiling.mdx)");
 
     private final String runName;
-    private final String packageDirectory;
-    private final String modName;
-    private final String jarTask;
-    private final List<String> resources;
     private final @Nullable String description;
 
-    LiveFixture(String runName, String packageDirectory, String modName, String jarTask, List<String> resources,
-                @Nullable String description) {
+    LiveFixture(String runName, @Nullable String description) {
         this.runName = runName;
-        this.packageDirectory = packageDirectory;
-        this.modName = modName;
-        this.jarTask = jarTask;
-        this.resources = resources;
         this.description = description;
     }
 
@@ -43,31 +31,22 @@ public enum LiveFixture {
         return this.runName;
     }
 
-    /** Where its classes are, below {@code com/synsenetwork/vanadium}. */
-    public String packageDirectory() {
-        return this.packageDirectory;
+    public String runTask() {
+        return "run" + Character.toUpperCase(this.runName.charAt(0)) + this.runName.substring(1);
     }
 
     public String jarTask() {
-        return this.jarTask;
+        return this.runName + "Jar";
     }
 
-    public String jarName() {
-        return this.modName + ".jar";
+    /** Where its classes are, below {@code com/synsenetwork/vanadium}: {@code mixedbench}. */
+    public String packageDirectory() {
+        return this.runName.toLowerCase(Locale.ROOT);
     }
 
-    /** Its {@code fabric.mod.json} among the test resources. */
-    public String descriptor() {
-        return this.modName + ".fabric.mod.json";
-    }
-
-    /** Test resources that its jar has as well. */
-    public List<String> resources() {
-        return this.resources;
-    }
-
-    public String runTask() {
-        return "run" + Character.toUpperCase(this.runName.charAt(0)) + this.runName.substring(1);
+    /** What the names of its jar and of its test resources begin with: {@code mixed-bench}. */
+    public String modName() {
+        return this.name().toLowerCase(Locale.ROOT).replace('_', '-');
     }
 
     /** Only the integration suite is routine verification; the others are opt-in benchmarks. */

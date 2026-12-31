@@ -72,15 +72,17 @@ liveRuns.keys.forEach { fixture ->
         group = "verification"
         description = "Packages the ${fixture.runName()} live fixture"
         dependsOn("testClasses")
-        archiveFileName = fixture.jarName()
+        archiveFileName = "${fixture.modName()}.jar"
         destinationDirectory = layout.buildDirectory.dir("test-mods")
         from(testOutput) {
             include("com/synsenetwork/vanadium/${fixture.packageDirectory()}/**", "com/synsenetwork/vanadium/live/**")
             // Unit tests of fixture helpers stay in the test task.
             exclude("**/*Test.class", "**/*Test$*.class")
         }
-        from("src/test/resources/${fixture.descriptor()}") { rename { "fabric.mod.json" } }
-        fixture.resources().forEach { from("src/test/resources/$it") }
+        from("src/test/resources") {
+            include("${fixture.modName()}.*")
+            rename(".*fabric.mod.json", "fabric.mod.json")
+        }
     }
 }
 
@@ -147,7 +149,7 @@ liveRuns.forEach { (fixture, run) ->
         timeout.set(run.launch.map { Duration.ofMinutes(it.settings().timeoutMinutes()) })
         args("nogui")
         doFirst(PrepareLiveRun(run.directory.asFile, configurationCache, layout.projectDirectory.file(".vanadium/eula.txt").asFile,
-            runtimeMods.map { it.get().destination.get().asFile }, layout.buildDirectory.file("test-mods/${fixture.jarName()}").get().asFile,
+            runtimeMods.map { it.get().destination.get().asFile }, layout.buildDirectory.file("test-mods/${fixture.modName()}.jar").get().asFile,
             run.launch.map { it.settings().liveSettings() }))
         doLast(VerifyLiveRun(run.launch))
     }

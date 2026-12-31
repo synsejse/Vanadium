@@ -7,7 +7,7 @@ import net.minecraft.server.level.ServerLevel;
 
 import java.lang.management.ManagementFactory;
 
-/** Live Fabric regression checks; packaged only by {@code integrationChecksJar}. */
+/** Live Fabric regression checks; packaged only by {@code integrationJar}. */
 public final class ServerIntegrationChecks implements ModInitializer {
     @Override
     public void onInitialize() {
