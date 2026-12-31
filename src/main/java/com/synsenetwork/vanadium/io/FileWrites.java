@@ -89,6 +89,9 @@ final class FileWrites implements AutoCloseable {
     /** Writes what is queued, however long that takes, and ends the threads. */
     @Override
     public void close() {
+        this.pool.shutdown();
+        // The pool itself would drop what is queued if this thread has been interrupted.
+        this.drain();
         this.pool.close();
     }
 }

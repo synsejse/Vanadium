@@ -51,6 +51,11 @@ public final class AsyncPlayerIo implements AutoCloseable {
     }
 
     private final MinecraftServer server;
+
+    /** Looked up once, on the server thread: the server notes its folders in a map that is only for that one. */
+    private final Path statsDir;
+    private final Path advancementsDir;
+
     private final FileWrites writes = new FileWrites();
 
     /** Whether a write of the user cache is queued that has not begun. */
@@ -64,6 +69,8 @@ public final class AsyncPlayerIo implements AutoCloseable {
 
     public AsyncPlayerIo(MinecraftServer server) {
         this.server = server;
+        this.statsDir = server.getWorldPath(LevelResource.PLAYER_STATS_DIR);
+        this.advancementsDir = server.getWorldPath(LevelResource.PLAYER_ADVANCEMENTS_DIR);
     }
 
     public boolean isEnabled() {
@@ -158,8 +165,9 @@ public final class AsyncPlayerIo implements AutoCloseable {
                 Vanadium.LOGGER.warn("Async player preload failed for {}; falling back to synchronous load",
                         player.name(), failure);
                 this.evictPreloaded(player.id());
+            } finally {
+                preload.complete(null);
             }
-            preload.complete(null);
         });
         return preload;
     }
@@ -197,8 +205,8 @@ public final class AsyncPlayerIo implements AutoCloseable {
     /** Drops what is left of the files read ahead for {@code uuid}, who has joined by now or has given up. */
     public void evictPreloaded(UUID uuid) {
         this.preloadedData.remove(uuid);
-        this.preloadedText.remove(normalize(this.jsonFile(LevelResource.PLAYER_STATS_DIR, uuid)));
-        this.preloadedText.remove(normalize(this.jsonFile(LevelResource.PLAYER_ADVANCEMENTS_DIR, uuid)));
+        this.preloadedText.remove(normalize(jsonFile(this.statsDir, uuid)));
+        this.preloadedText.remove(normalize(jsonFile(this.advancementsDir, uuid)));
     }
 
     /** Writes what is still queued. The server has stopped by then, which saves every player once more. */
@@ -221,10 +229,10 @@ public final class AsyncPlayerIo implements AutoCloseable {
         UUID uuid = player.id();
         readAhead(this.preloadedData, uuid, () -> this.server.getPlayerList().loadPlayerData(player));
         if (!preload.isCancelled() && !this.hasLegacyStats(player)) {
-            this.readTextAhead(this.jsonFile(LevelResource.PLAYER_STATS_DIR, uuid));
+            this.readTextAhead(jsonFile(this.statsDir, uuid));
         }
         if (!preload.isCancelled()) {
-            this.readTextAhead(this.jsonFile(LevelResource.PLAYER_ADVANCEMENTS_DIR, uuid));
+            this.readTextAhead(jsonFile(this.advancementsDir, uuid));
         }
         if (preload.isCancelled()) {
             this.evictPreloaded(uuid);
@@ -256,17 +264,16 @@ public final class AsyncPlayerIo implements AutoCloseable {
      * Vanilla renames it when it reads them.
      */
     private boolean hasLegacyStats(NameAndId player) {
-        if (Files.exists(this.jsonFile(LevelResource.PLAYER_STATS_DIR, player.id()))) {
+        if (Files.exists(jsonFile(this.statsDir, player.id()))) {
             return false;
         }
 
         String legacy = player.name() + ".json";
-        return FileUtil.isValidPathSegment(legacy)
-                && Files.isRegularFile(this.server.getWorldPath(LevelResource.PLAYER_STATS_DIR).resolve(legacy));
+        return FileUtil.isValidPathSegment(legacy) && Files.isRegularFile(this.statsDir.resolve(legacy));
     }
 
-    private Path jsonFile(LevelResource folder, UUID uuid) {
-        return this.server.getWorldPath(folder).resolve(uuid + ".json");
+    private static Path jsonFile(Path folder, UUID uuid) {
+        return folder.resolve(uuid + ".json");
     }
 
     private static void moveReplacing(Path source, Path target) throws IOException {

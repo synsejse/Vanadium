@@ -102,9 +102,15 @@ public final class VanadiumServer {
     /** Once the server has stopped. */
     static void stop() {
         VanadiumServer stopped = instance;
-        if (stopped != null) {
-            instance = null;
+        if (stopped == null) {
+            return;
+        }
+
+        try {
             stopped.close();
+        } finally {
+            // Not before: whoever saves a file meanwhile has to wait for what is queued of it.
+            instance = null;
         }
     }
 

@@ -94,4 +94,31 @@ class FileWritesTest {
             writes.close()
         }
     }
+
+    @Test
+    fun closingWritesWhatIsQueuedEvenIfInterrupted() {
+        val writes = FileWrites()
+        val release = CountDownLatch(1)
+        val written = AtomicInteger()
+        for (i in 1..5) {
+            val key = Path.of("/tmp/vanadium-player-close-$i.dat").toAbsolutePath().normalize()
+            writes.enqueue(key, "write-$i", {
+                assertTrue(release.await(5, TimeUnit.SECONDS))
+                written.incrementAndGet()
+            }, { error("unexpected: $it") })
+        }
+
+        // They are more than the threads, and all wait until the queue is being closed.
+        Thread.ofPlatform().daemon().start {
+            while (!writes.isClosed) Thread.onSpinWait()
+            release.countDown()
+        }
+        Thread.currentThread().interrupt()
+        try {
+            writes.close()
+        } finally {
+            assertTrue(Thread.interrupted(), "closing swallowed the interruption")
+        }
+        assertEquals(5, written.get())
+    }
 }
