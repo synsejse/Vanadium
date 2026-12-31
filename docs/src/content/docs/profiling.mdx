@@ -161,7 +161,7 @@ Outputs in `.vanadium/runs/crowdBench-UUID/`:
 - `crowd-bench/windows.csv`: one row per window with the tick times, CPU by role, allocation, GC, entity counts and [timing columns](#tick-timing) of the mixed benchmark, and besides:
   - `network_cpu_ms` and `client_cpu_ms`: the server's network threads, and the simulated clients, which do not belong to the server and are left out of `cpu_per_tick_ms`.
   - `client_packets`, `client_mb`, `client_corrections`: what all clients received, and how often the server moved one back.
-  - `update_gap_p50_ms`, `_p99_ms`, `_max_ms`: the time between two updates that a client received, 50 ms on a server without delays. Shorter gaps than 5 ms are parts of one update and do not count.
+  - `update_gap_p50_ms`, `_p99_ms`, `_max_ms`: the times in which a client received nothing, from 5 ms up. Answers and other players' actions arrive between ticks as well, so less than 50 ms is normal, and a late tick can hide behind them: read `max_gap_ms` with it.
   - `block_ack_p50_ms`, `_p99_ms`, `_max_ms`: the time from a client's block action until the server's acknowledgement.
 - `crowd-bench/packets.csv`: packets and bytes that the clients received during the windows, by type.
 - `crowd-bench/threads.csv`: CPU and allocation per thread over all windows.
@@ -186,7 +186,7 @@ Each cause happens at the end of a tick, in the middle of the crowd, and is watc
 | `gateway_5`                                             | Five end gateways are used for the first time; it needs `end_portal_20` before it.                           |
 | `overload`                                              | 4,000 zombies join the crowd and stay, more than a small machine ticks in 50 ms.                             |
 
-Per cause the result holds `cause_ms` (its own work on the server thread, between two ticks), `done_ms` (until everyone had joined or arrived with their surroundings loaded, 0 if that did not happen), the ticks' durations (`tick_*`), the time from the end of one tick to the end of the next (`cycle_*`, from the tick at whose end the cause happened; this also shows what kept the next tick from starting on time), and the crowd's update gaps and acknowledgements. The players who left the crowd are in the `travellers_*` columns: they are meant to wait, nobody else.
+Per cause the result holds `cause_ms` (its own work on the server thread, between two ticks), `done_ms` (until everyone had joined or arrived with their surroundings loaded, 0 if that did not happen), the ticks' durations (`tick_*`), the time from the end of one tick to the end of the next (`cycle_*`, from the tick at whose end the cause happened; this also shows what kept the next tick from starting on time), and the crowd's update gaps and acknowledgements. How long the crowd stood still is the longer of `cycle_max_ms` and `update_gap_max_ms`. The players who left the crowd are in the `travellers_*` columns: they are meant to wait, nobody else.
 
 ```sh title="Shell"
 ./gradlew runCrowdBench -Pcrowd.players=100 -Pcrowd.mobs=1000 -Pcrowd.heap=6g -Pcrowd.stutters=nothing,autosave,tnt_40,new_terrain_20

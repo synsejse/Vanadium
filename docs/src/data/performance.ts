@@ -77,23 +77,22 @@ export const jvmFlags: Pair[] = [
 ];
 
 /**
- * Longest time in ms that a crowd goes without an update, at `a413ce0` and with this version: means of two servers on a
- * Ryzen 5 9600X.
+ * The longest standstill for a crowd in ms, at `a413ce0` and with this version: means of two runs on a Ryzen 5 9600X.
  */
 export const stutters: Pair[] = [
-  { label: 'Nothing', before: 77, after: 38, change: '−50%' },
-  { label: 'World saved', before: 82, after: 39, change: '−52%' },
-  { label: '20 players join', before: 186, after: 35, change: '−81%' },
-  { label: '500 zombies appear', before: 334, after: 38, change: '−88%' },
-  { label: '500 zombies die', before: 198, after: 38, change: '−81%' },
-  { label: '40 TNT explode', before: 359, after: 50, change: '−86%' },
-  { label: '64,000 blocks to stone', before: 1182, after: 122, change: '−90%' },
-  { label: '64,000 blocks to air', before: 1218, after: 64, change: '−95%' },
-  { label: '4,000 zombies more', before: 1086, after: 60, change: '−94%' },
-  { label: '20 to new terrain', before: 452, after: 156, change: '−66%' },
-  { label: '20 respawn far away', before: 553, after: 82, change: '−85%' },
-  { label: '20 to the Nether', before: 226, after: 115, change: '−49%' },
-  { label: '20 to the End', before: 210, after: 54, change: '−74%' },
+  { label: 'Nothing', before: 82, after: 53, change: '−36%' },
+  { label: 'World saved', before: 118, after: 53, change: '−55%' },
+  { label: '20 players join', before: 201, after: 61, change: '−70%' },
+  { label: '500 zombies appear', before: 334, after: 55, change: '−84%' },
+  { label: '500 zombies die', before: 320, after: 108, change: '−66%' },
+  { label: '40 TNT explode', before: 359, after: 70, change: '−80%' },
+  { label: '64,000 blocks to stone', before: 1484, after: 122, change: '−92%' },
+  { label: '64,000 blocks to air', before: 1506, after: 65, change: '−96%' },
+  { label: '4,000 zombies more', before: 1086, after: 88, change: '−92%' },
+  { label: '20 to new terrain', before: 525, after: 168, change: '−68%' },
+  { label: '20 respawn far away', before: 2187, after: 87, change: '−96%' },
+  { label: '20 to the Nether', before: 231, after: 115, change: '−50%' },
+  { label: '20 to the End', before: 210, after: 63, change: '−70%' },
 ];
 
 export const datasets = { jvmFlags, stutters };
