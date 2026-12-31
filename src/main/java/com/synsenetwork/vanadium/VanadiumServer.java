@@ -1,6 +1,6 @@
 package com.synsenetwork.vanadium;
 
-import com.synsenetwork.vanadium.chunk.AsyncTasks;
+import com.synsenetwork.vanadium.chunk.Arrivals;
 import com.synsenetwork.vanadium.concurrent.Interactions;
 import com.synsenetwork.vanadium.concurrent.PerThreadRandValue;
 import com.synsenetwork.vanadium.config.DeveloperProperties;
@@ -11,6 +11,7 @@ import com.synsenetwork.vanadium.diagnostics.TickBenchmark;
 import com.synsenetwork.vanadium.diagnostics.TickProfiler;
 import com.synsenetwork.vanadium.diagnostics.WaveDiagnostics;
 import com.synsenetwork.vanadium.io.AsyncPlayerIo;
+import com.synsenetwork.vanadium.locate.AsyncLocate;
 import com.synsenetwork.vanadium.network.PlayerInput;
 import com.synsenetwork.vanadium.stage.Frame;
 import com.synsenetwork.vanadium.tick.IdleWorkers;
@@ -42,6 +43,8 @@ public final class VanadiumServer {
     private final TrackingStage tracking;
     private final SpareTime spareTime = new SpareTime();
     private final ServerSpin serverSpin = new ServerSpin();
+    private final Arrivals arrivals;
+    private final AsyncLocate asyncLocate;
     /** The running tick's, null between ticks. */
     private @Nullable ServerTickEvent tickEvent;
 
@@ -70,8 +73,9 @@ public final class VanadiumServer {
         this.scheduler.setDiagnostics(this.diagnostics);
         this.frame = new Frame(server, this.scheduler, this.interactions);
         this.tracking = new TrackingStage(server, this.scheduler);
+        this.arrivals = new Arrivals(server, this.spareTime);
+        this.asyncLocate = new AsyncLocate(server, workers);
         PerThreadRandValue.setServerThread(Thread.currentThread());
-        AsyncTasks.INSTANCE.start(workers);
         AsyncPlayerIo.INSTANCE.start();
     }
 
@@ -120,6 +124,14 @@ public final class VanadiumServer {
         return this.serverSpin;
     }
 
+    public Arrivals arrivals() {
+        return this.arrivals;
+    }
+
+    public AsyncLocate asyncLocate() {
+        return this.asyncLocate;
+    }
+
     /** What the pool's idle workers do: the config's mode, from the next tick on. */
     public IdleWorkers idleWorkers() {
         return this.pool.idleWorkers();
@@ -154,13 +166,13 @@ public final class VanadiumServer {
 
     /** The server is about to stop: nothing may ask for chunks any more. */
     void stopBackgroundWork() {
-        AsyncTasks.INSTANCE.shutdown();
+        this.asyncLocate.stop();
         this.spareTime.stop();
     }
 
     private void close() {
         // Again, for a server that never said that it is about to stop.
-        AsyncTasks.INSTANCE.shutdown();
+        this.asyncLocate.stop();
         AsyncPlayerIo.INSTANCE.drainAndShutdown();
         PlayerInput.INSTANCE.getWaiting().clear();
         TickBenchmark.INSTANCE.onServerStopped();

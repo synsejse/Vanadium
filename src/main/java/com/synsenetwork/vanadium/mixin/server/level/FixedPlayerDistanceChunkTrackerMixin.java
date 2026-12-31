@@ -63,7 +63,7 @@ public abstract class FixedPlayerDistanceChunkTrackerMixin extends ChunkTracker 
      */
     @Overwrite
     public void runAllUpdates() {
-        if (this.vanadium$distances.getHasChanges()) {
+        if (this.vanadium$distances.hasChanges()) {
             this.vanadium$distances.update(chunk -> this.getLevelFromSource(chunk) == 0);
         }
     }

@@ -1,6 +1,8 @@
 package com.synsenetwork.vanadium.mixin.world.level.portal;
 
+import com.synsenetwork.vanadium.VanadiumServer;
 import com.synsenetwork.vanadium.chunk.Arrivals;
+import com.synsenetwork.vanadium.chunk.ChunkArea;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
@@ -30,15 +32,15 @@ public abstract class PortalForcerMixin {
      * around.
      */
     @Unique
-    private static final Arrivals.Area VANADIUM$SURROUNDINGS = new Arrivals.Area(2, ChunkStatus.FULL);
+    private static final ChunkArea VANADIUM$SURROUNDINGS = new ChunkArea(2, ChunkStatus.FULL);
 
     /** The search asks for the points of interest of every chunk within 16 blocks, which come with the chunk. */
     @Unique
-    private static final Arrivals.Area VANADIUM$NETHER_REACH = new Arrivals.Area(1, ChunkStatus.EMPTY);
+    private static final ChunkArea VANADIUM$NETHER_REACH = new ChunkArea(1, ChunkStatus.EMPTY);
 
     /** Outside the Nether within 128 blocks. */
     @Unique
-    private static final Arrivals.Area VANADIUM$REACH = new Arrivals.Area(8, ChunkStatus.EMPTY);
+    private static final ChunkArea VANADIUM$REACH = new ChunkArea(8, ChunkStatus.EMPTY);
 
     @Shadow
     @Final
@@ -47,14 +49,20 @@ public abstract class PortalForcerMixin {
     @Inject(method = "findClosestPortalPosition", at = @At("HEAD"))
     private void vanadium$requireReach(BlockPos exit, boolean toNether, WorldBorder border,
                                        CallbackInfoReturnable<Optional<BlockPos>> cir) {
-        Arrivals.require(this.level, ChunkPos.containing(exit), VANADIUM$SURROUNDINGS,
-                toNether ? VANADIUM$NETHER_REACH : VANADIUM$REACH);
+        VanadiumServer vanadium = VanadiumServer.instance();
+        if (vanadium != null) {
+            vanadium.arrivals().require(this.level, ChunkPos.containing(exit), VANADIUM$SURROUNDINGS,
+                    toNether ? VANADIUM$NETHER_REACH : VANADIUM$REACH);
+        }
     }
 
     /** Before it scans the surroundings for the best place, which a mere preparation has no use for. */
     @Inject(method = "createPortal", at = @At("HEAD"))
     private void vanadium$beforeCreation(BlockPos origin, Direction.Axis axis,
                                          CallbackInfoReturnable<Optional<BlockUtil.FoundRectangle>> cir) {
-        Arrivals.beforeChange();
+        VanadiumServer vanadium = VanadiumServer.instance();
+        if (vanadium != null) {
+            vanadium.arrivals().beforeChange();
+        }
     }
 }

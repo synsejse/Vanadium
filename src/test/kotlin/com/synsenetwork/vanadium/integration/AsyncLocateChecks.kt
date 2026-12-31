@@ -2,7 +2,8 @@ package com.synsenetwork.vanadium.integration
 
 import com.mojang.authlib.GameProfile
 import com.synsenetwork.vanadium.Vanadium
-import com.synsenetwork.vanadium.chunk.AsyncTasks
+import com.synsenetwork.vanadium.VanadiumServer
+import com.synsenetwork.vanadium.locate.EyesOfEnder
 import java.util.Optional
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
@@ -75,7 +76,7 @@ internal object AsyncLocateChecks {
         val savedWater = ArrayList<Pair<BlockPos, BlockState>>()
 
         ticked.then("async locate: dispatch /locate commands") {
-            check(AsyncTasks.isLocateEnabled()) { "AsyncTasks locate should be enabled during integration checks" }
+            check(VanadiumServer.instance()!!.asyncLocate().isEnabled) { "asyncLocate should be enabled during integration checks" }
             level.getChunkAt(ORIGIN)
             previousPoiBlock = level.getBlockState(POI_POS)
             level.setBlockAndUpdate(POI_POS, Blocks.BLAST_FURNACE.defaultBlockState())
@@ -83,7 +84,7 @@ internal object AsyncLocateChecks {
 
             server.commands.performPrefixedCommand(captureSource(level, ORIGIN, poiMessages), "locate poi minecraft:armorer")
             server.commands.performPrefixedCommand(captureSource(level, ORIGIN, biomeMessages), "locate biome $targetBiomeId")
-            // Nether has real ungenerated chunks and fortresses, exercising ParallelChunkCache.getChunkForLocate.
+            // Nether has real ungenerated chunks and fortresses, exercising ParallelChunkCache.getChunkForSearch.
             server.commands.performPrefixedCommand(captureSource(nether, ORIGIN, fortressMessages), "locate structure minecraft:fortress")
             server.commands.performPrefixedCommand(captureSource(level, ORIGIN, notFoundMessages), "locate structure #minecraft:mineshaft")
             server.commands.performPrefixedCommand(captureSource(level, ORIGIN, invalidMessages), "locate structure minecraft:does_not_exist")
@@ -178,7 +179,7 @@ internal object AsyncLocateChecks {
             check(savedData.centerX == expectedCenterX && savedData.centerZ == expectedCenterZ) {
                 "shared MapItemSavedData center mismatch: got (${savedData.centerX}, ${savedData.centerZ}) expected ($expectedCenterX, $expectedCenterZ)"
             }
-            // Verify off-thread prepareExplorationMap matches vanilla renderBiomePreviewMap byte-for-byte.
+            // Verify off-thread ExplorerMap.draw matches vanilla renderBiomePreviewMap byte-for-byte.
             val syncProbe = ItemStack(Items.FILLED_MAP)
             net.minecraft.world.item.MapItem.applyNewSavedData(nether, syncProbe, target.x, target.z, 2.toByte(), true, true)
             net.minecraft.world.item.MapItem.renderBiomePreviewMap(nether, syncProbe)
@@ -218,7 +219,7 @@ internal object AsyncLocateChecks {
         ticked.awaitAsync("async locate: dolphin treasure completion", 120) {
             val d = checkNotNull(dolphin)
             // Superflat overworld has no dolphin structures, so the async locate resolves null -> stuck -> gotFish=false.
-            !d.gotFish() && AsyncTasks.activeCount() == 0
+            !d.gotFish() && VanadiumServer.instance()!!.asyncLocate().inFlight() == 0
         }
 
         ticked.then("async locate: verify dolphin cleanup and Eye of Ender") {
@@ -242,15 +243,15 @@ internal object AsyncLocateChecks {
             val eyeStack = ItemStack(Items.ENDER_EYE, 2)
             player.setItemInHand(InteractionHand.MAIN_HAND, eyeStack)
             // Flat overworld has no stronghold placements: must return CONSUME immediately without consuming an eye.
-            check(!AsyncTasks.hasEyeOfEnderPlacements(level)) { "flat overworld should report no stronghold placements" }
+            check(!EyesOfEnder.canFindAnything(level)) { "flat overworld should report no stronghold placements" }
             val result = Items.ENDER_EYE.use(level, player, InteractionHand.MAIN_HAND)
             check(result == InteractionResult.CONSUME) { "expected CONSUME with no stronghold placements, got $result" }
             check(eyeStack.count == 2) { "eye should not be consumed when no stronghold placements exist" }
 
             // Also verify the async launch helper spawns EyeOfEnder and consumes one eye cleanly.
-            AsyncTasks.launchEyeOfEnder(level, player, eyeStack, BlockPos(200, 64, 200))
+            EyesOfEnder.launch(level, player, eyeStack, BlockPos(200, 64, 200))
             val eyes = level.getEntitiesOfClass(EyeOfEnder::class.java, AABB(ORIGIN).inflate(32.0))
-            check(eyes.isNotEmpty() && eyeStack.count == 1) { "launchEyeOfEnder did not spawn eye and consume 1 stack item" }
+            check(eyes.isNotEmpty() && eyeStack.count == 1) { "EyesOfEnder.launch did not spawn eye and consume 1 stack item" }
             for (eye in eyes) eye.remove(Entity.RemovalReason.DISCARDED)
             println("ASYNC_LOCATE_CHECKS_PASSED")
         }

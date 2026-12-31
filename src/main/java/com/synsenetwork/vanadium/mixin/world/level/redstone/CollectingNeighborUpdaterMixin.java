@@ -4,6 +4,7 @@ import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.synsenetwork.vanadium.Vanadium;
+import com.synsenetwork.vanadium.VanadiumServer;
 import com.synsenetwork.vanadium.chunk.Arrivals;
 import com.synsenetwork.vanadium.tick.Attempt;
 import com.synsenetwork.vanadium.tick.CurrentWave;
@@ -81,7 +82,8 @@ public abstract class CollectingNeighborUpdaterMixin {
                     + "Lnet/minecraft/world/level/Level;)Z"))
     private boolean vanadium$runNextUpdate(CollectingNeighborUpdater.NeighborUpdates updates, Level level,
                                            Operation<Boolean> original) {
-        if (!Vanadium.config().enabled || !(level instanceof ServerLevel server)) {
+        VanadiumServer vanadium = VanadiumServer.instance();
+        if (vanadium == null || !Vanadium.config().enabled || !(level instanceof ServerLevel server)) {
             return original.call(updates, level);
         }
 
@@ -90,16 +92,16 @@ public abstract class CollectingNeighborUpdaterMixin {
             return this.vanadium$more;
         }
 
-        vanadium$postpone(server, updates, missing);
+        vanadium$postpone(vanadium.arrivals(), server, updates, missing);
         return false;
     }
 
     /** On the server thread, so through the level's own updater: this one may be a worker's. */
     @Unique
-    private static void vanadium$postpone(ServerLevel level, CollectingNeighborUpdater.NeighborUpdates updates,
-                                          NotThere missing) {
+    private static void vanadium$postpone(Arrivals arrivals, ServerLevel level,
+                                          CollectingNeighborUpdater.NeighborUpdates updates, NotThere missing) {
         CollectingNeighborUpdaterMixin updater = (CollectingNeighborUpdaterMixin) (Object) level.neighborUpdater;
-        CurrentWave.runAfterParallelWave(() -> Arrivals.load(level.getServer(), missing, failure -> {
+        CurrentWave.runAfterParallelWave(() -> arrivals.load(missing, failure -> {
             if (failure == null) {
                 updater.addAndRun(BlockPos.ZERO, updates);
             }

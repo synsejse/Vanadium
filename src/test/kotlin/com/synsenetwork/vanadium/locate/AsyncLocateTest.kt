@@ -1,8 +1,7 @@
-package com.synsenetwork.vanadium.chunk
+package com.synsenetwork.vanadium.locate
 
 import java.util.concurrent.CancellationException
 import java.util.concurrent.CountDownLatch
-import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
@@ -13,42 +12,41 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-class AsyncTasksTest {
-    private fun taskPool() = Executors.newSingleThreadExecutor { task ->
-        AsyncTasks.AsyncTaskThread(task, "Vanadium-Async-Test")
-    }
+class AsyncLocateTest {
+    private fun searches() = AsyncLocate(Runnable::run, 4)
+
+    private fun isSearchThread() = Thread.currentThread() is AsyncLocate.SearchThread
 
     @Test
-    fun runsWorkOnAsyncTaskThreadAndDeliversResult() {
-        val pool = taskPool()
+    fun runsWorkOnSearchThreadAndDeliversResult() {
+        val searches = searches()
         try {
-            assertFalse(AsyncTasks.isAsyncTaskThread())
+            assertFalse(isSearchThread())
             val ranOnTaskThread = AtomicBoolean(false)
             val result = AtomicReference<String>()
             val done = CountDownLatch(1)
-            val submitted = AsyncTasks.submit(
-                pool = pool,
-                isCancelled = { false },
-                work = {
-                    ranOnTaskThread.set(AsyncTasks.isAsyncTaskThread())
+            val submitted = searches.submit(
+                { false },
+                {
+                    ranOnTaskThread.set(isSearchThread())
                     "found"
                 },
-                onResult = { result.set(it) },
-                onError = { error("unexpected error: $it") },
-                onFinally = { done.countDown() },
+                { result.set(it) },
+                { error("unexpected error: $it") },
+                { done.countDown() },
             )
             assertTrue(submitted)
             assertTrue(done.await(5, TimeUnit.SECONDS), "async task timed out")
-            assertTrue(ranOnTaskThread.get(), "work did not run on AsyncTaskThread")
+            assertTrue(ranOnTaskThread.get(), "work did not run on a SearchThread")
             assertEquals("found", result.get())
         } finally {
-            pool.shutdownNow()
+            searches.stop()
         }
     }
 
     @Test
     fun suppressesResultWhenCancelledDuringWork() {
-        val pool = taskPool()
+        val searches = searches()
         try {
             val cancelled = AtomicBoolean(false)
             val entered = CountDownLatch(1)
@@ -57,17 +55,16 @@ class AsyncTasksTest {
             val delivered = AtomicBoolean(false)
             val error = AtomicReference<Throwable>()
 
-            assertTrue(AsyncTasks.submit(
-                pool = pool,
-                isCancelled = { cancelled.get() },
-                work = {
+            assertTrue(searches.submit(
+                { cancelled.get() },
+                {
                     entered.countDown()
                     assertTrue(release.await(5, TimeUnit.SECONDS))
                     "stale"
                 },
-                onResult = { delivered.set(true) },
-                onError = { error.set(it) },
-                onFinally = { done.countDown() },
+                { delivered.set(true) },
+                { error.set(it) },
+                { done.countDown() },
             ))
 
             assertTrue(entered.await(5, TimeUnit.SECONDS))
@@ -77,55 +74,53 @@ class AsyncTasksTest {
             assertFalse(delivered.get(), "cancelled task must not deliver result")
             assertNull(error.get())
         } finally {
-            pool.shutdownNow()
+            searches.stop()
         }
     }
 
     @Test
     fun ignoresCancellationExceptionAndReportsUnexpectedErrors() {
-        val pool = taskPool()
+        val searches = searches()
         try {
             val cancelDone = CountDownLatch(1)
             val cancelError = AtomicReference<Throwable>()
-            assertTrue(AsyncTasks.submit(
-                pool = pool,
-                isCancelled = { false },
-                work = { throw CancellationException("shutdown") },
-                onResult = { error("must not deliver") },
-                onError = { cancelError.set(it) },
-                onFinally = { cancelDone.countDown() },
+            assertTrue(searches.submit(
+                { false },
+                { throw CancellationException("shutdown") },
+                { error("must not deliver") },
+                { cancelError.set(it) },
+                { cancelDone.countDown() },
             ))
             assertTrue(cancelDone.await(5, TimeUnit.SECONDS))
             assertNull(cancelError.get(), "CancellationException must not report an error")
 
             val failDone = CountDownLatch(1)
             val caught = AtomicReference<Throwable>()
-            assertTrue(AsyncTasks.submit(
-                pool = pool,
-                isCancelled = { false },
-                work = { throw IllegalStateException("boom") },
-                onResult = { error("must not deliver") },
-                onError = { caught.set(it) },
-                onFinally = { failDone.countDown() },
+            assertTrue(searches.submit(
+                { false },
+                { throw IllegalStateException("boom") },
+                { error("must not deliver") },
+                { caught.set(it) },
+                { failDone.countDown() },
             ))
             assertTrue(failDone.await(5, TimeUnit.SECONDS))
             assertNotNull(caught.get())
             assertEquals("boom", caught.get().message)
         } finally {
-            pool.shutdownNow()
+            searches.stop()
         }
     }
 
     @Test
     fun shutdownCancelsAndInterruptsBlockedTasks() {
-        AsyncTasks.start(workers = 4)
+        val searches = searches()
         try {
-            assertFalse(AsyncTasks.isShuttingDown())
-            assertEquals(0, AsyncTasks.activeCount())
+            assertFalse(searches.isStopped)
+            assertEquals(0, searches.inFlight())
         } finally {
-            AsyncTasks.shutdown()
+            searches.stop()
         }
-        assertTrue(AsyncTasks.isShuttingDown())
-        assertEquals(0, AsyncTasks.activeCount())
+        assertTrue(searches.isStopped)
+        assertEquals(0, searches.inFlight())
     }
 }

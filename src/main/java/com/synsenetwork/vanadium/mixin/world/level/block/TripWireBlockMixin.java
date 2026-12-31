@@ -3,6 +3,7 @@ package com.synsenetwork.vanadium.mixin.world.level.block;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.synsenetwork.vanadium.Vanadium;
+import com.synsenetwork.vanadium.VanadiumServer;
 import com.synsenetwork.vanadium.chunk.Arrivals;
 import com.synsenetwork.vanadium.tick.Attempt;
 import com.synsenetwork.vanadium.tick.CurrentWave;
@@ -24,23 +25,24 @@ import org.spongepowered.asm.mixin.Unique;
 public abstract class TripWireBlockMixin {
     @WrapMethod(method = "updateSource")
     private void vanadium$waitForWay(Level level, BlockPos pos, BlockState state, Operation<Void> original) {
-        if (Vanadium.config().enabled && level instanceof ServerLevel server) {
-            vanadium$tellHook(server, () -> original.call(level, pos, state));
+        VanadiumServer vanadium = VanadiumServer.instance();
+        if (vanadium != null && Vanadium.config().enabled && level instanceof ServerLevel) {
+            vanadium$tellHook(vanadium.arrivals(), () -> original.call(level, pos, state));
         } else {
             original.call(level, pos, state);
         }
     }
 
     @Unique
-    private static void vanadium$tellHook(ServerLevel level, Runnable tell) {
+    private static void vanadium$tellHook(Arrivals arrivals, Runnable tell) {
         NotThere missing = Attempt.run(Runnable::run, tell);
         if (missing == null) {
             return;
         }
 
-        CurrentWave.runAfterParallelWave(() -> Arrivals.load(level.getServer(), missing, failure -> {
+        CurrentWave.runAfterParallelWave(() -> arrivals.load(missing, failure -> {
             if (failure == null) {
-                vanadium$tellHook(level, tell);
+                vanadium$tellHook(arrivals, tell);
             }
         }));
     }

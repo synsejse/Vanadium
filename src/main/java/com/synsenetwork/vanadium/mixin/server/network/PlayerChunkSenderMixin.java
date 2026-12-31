@@ -38,8 +38,9 @@ public abstract class PlayerChunkSenderMixin {
                                            Operation<List<LevelChunk>> original) {
         List<LevelChunk> chunks = original.call(sender, map, pos);
         VanadiumServer vanadium = VanadiumServer.instance();
-        if (vanadium != null) {
-            ChunkPacketPreparation.prepare(vanadium.scheduler(), chunks);
+        ChunkPacketPreparation batch = ChunkPacketPreparation.current();
+        if (vanadium != null && batch != null) {
+            batch.prepare(vanadium.scheduler(), chunks);
         }
         return chunks;
     }

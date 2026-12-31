@@ -80,7 +80,7 @@ public abstract class LevelChunkMixin {
     private void vanadium$publishLoaded(boolean loaded, CallbackInfo ci) {
         if (this.level instanceof ServerLevel serverLevel
                 && serverLevel.getChunkSource() instanceof ParallelChunkCache cache) {
-            cache.onChunkLoaded((LevelChunk) (Object) this, loaded);
+            cache.setLoaded((LevelChunk) (Object) this, loaded);
         }
     }
 
@@ -93,7 +93,7 @@ public abstract class LevelChunkMixin {
     private void vanadium$publishBlockTicking(boolean ticking, CallbackInfo ci) {
         if (this.level instanceof ServerLevel serverLevel
                 && serverLevel.getChunkSource() instanceof ParallelChunkCache cache) {
-            cache.onChunkBlockTicking((LevelChunk) (Object) this, ticking);
+            cache.setBlockTicking((LevelChunk) (Object) this, ticking);
         }
     }
 }

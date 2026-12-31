@@ -33,20 +33,20 @@ internal object ChunkPacketChecks {
             }
             level.setBlockAndUpdate(BlockPos(0, 100, 0), Blocks.CHEST.defaultBlockState())
             val reference = chunks.map { bytes(level, ClientboundLevelChunkPacketData(it)) }
-            ChunkPacketPreparation().use {
-                ChunkPacketPreparation.prepare(VanadiumServer.instance()!!.scheduler(), chunks)
+            ChunkPacketPreparation().use { batch ->
+                batch.prepare(VanadiumServer.instance()!!.scheduler(), chunks)
                 for ((i, chunk) in chunks.withIndex()) {
-                    check(ChunkPacketPreparation.payload(chunk) != null, "missing prepared section data")
+                    check(batch.payload(chunk) != null, "missing prepared section data")
                     check(reference[i].contentEquals(bytes(level, ClientboundLevelChunkPacketData(chunk))), "prepared packet differs from vanilla")
                 }
             }
-            check(ChunkPacketPreparation.payload(chunks.first()) == null, "packet scope retained chunks")
+            check(ChunkPacketPreparation.current() == null, "packet scope retained chunks")
             val previous = Vanadium.config().parallelChunkPackets
             try {
-                ChunkPacketPreparation().use {
+                ChunkPacketPreparation().use { batch ->
                     Vanadium.config().parallelChunkPackets = false
-                    ChunkPacketPreparation.prepare(VanadiumServer.instance()!!.scheduler(), chunks)
-                    check(ChunkPacketPreparation.payload(chunks.first()) == null, "disabled packet preparation ran")
+                    batch.prepare(VanadiumServer.instance()!!.scheduler(), chunks)
+                    check(batch.payload(chunks.first()) == null, "disabled packet preparation ran")
                 }
             } finally {
                 Vanadium.config().parallelChunkPackets = previous
@@ -64,7 +64,7 @@ internal object ChunkPacketChecks {
             player.connection = connection(level, player, profile) { packet ->
                 check(Thread.currentThread() === caller, "packet send moved off the caller")
                 if (packet is ClientboundLevelChunkWithLightPacket) {
-                    check(ChunkPacketPreparation.payload(chunks[packet.x]) != null, "sender did not prepare packets")
+                    check(ChunkPacketPreparation.current()?.payload(chunks[packet.x]) != null, "sender did not prepare packets")
                     check(reference[packet.x].contentEquals(bytes(level, packet.chunkData)), "sender changed chunk data")
                 }
                 packets.add(packet)
@@ -76,7 +76,7 @@ internal object ChunkPacketChecks {
             check(packets.first() is ClientboundChunkBatchStartPacket, "missing batch start")
             check(packets.last() is ClientboundChunkBatchFinishedPacket, "missing batch finish")
             check(packets.count { it is ClientboundLevelChunkWithLightPacket } == 8, "wrong packet batch size")
-            check(ChunkPacketPreparation.payload(chunks.first()) == null, "sender leaked prepared buffers")
+            check(ChunkPacketPreparation.current() == null, "sender leaked prepared buffers")
             val sent = packets.size
             sender.sendNextChunks(player)
             check(packets.size == sent, "sender ignored batch acknowledgment limit")
@@ -90,7 +90,7 @@ internal object ChunkPacketChecks {
             } catch (expected: IllegalStateException) {
                 check(expected.message == "fixture send failure", "unexpected send failure")
             }
-            check(ChunkPacketPreparation.payload(chunks.first()) == null, "failed sender leaked prepared buffers")
+            check(ChunkPacketPreparation.current() == null, "failed sender leaked prepared buffers")
             println("CHUNK_PACKET_CHECKS_PASSED chunks=8 blockEntity=chest")
         } finally {
             for (x in 0 until 8) level.setChunkForced(x, 0, false)

@@ -90,7 +90,7 @@ class PlayerDistancesTest {
         writes = 0
         enter(1, 0)
         leave(ChunkPos.pack(0, 0))
-        assertFalse(distances.hasChanges)
+        assertFalse(distances.hasChanges())
         update()
         assertEquals(0, writes)
     }
@@ -99,10 +99,10 @@ class PlayerDistancesTest {
     fun whoComesAndGoesBetweenTwoUpdatesLeavesNoTrace() {
         enter(3, 3)
         leave(ChunkPos.pack(3, 3))
-        assertTrue(distances.hasChanges)
+        assertTrue(distances.hasChanges())
         update()
         assertEquals(0, writes)
-        assertFalse(distances.hasChanges)
+        assertFalse(distances.hasChanges())
     }
 
     @Test

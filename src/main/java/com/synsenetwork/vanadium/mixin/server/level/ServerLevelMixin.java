@@ -58,6 +58,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import java.util.Collections;
 import java.util.Iterator;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
@@ -159,8 +160,10 @@ public abstract class ServerLevelMixin implements BlockChangesAccess, PlayerPosi
                                               Executor workerExecutor, ChunkGenerator chunkGenerator, int viewDistance,
                                               int simulationDistance, boolean dsync,
                                               ChunkStatusUpdateListener chunkStatusChangeListener) {
+        VanadiumServer vanadium = Objects.requireNonNull(VanadiumServer.instance(), "a level needs a running server");
         return new ParallelChunkCache(world, session, dataFixer, structureTemplateManager, workerExecutor,
-                chunkGenerator, viewDistance, simulationDistance, dsync, chunkStatusChangeListener);
+                chunkGenerator, viewDistance, simulationDistance, dsync, chunkStatusChangeListener,
+                vanadium.arrivals(), vanadium.asyncLocate());
     }
 
     @Inject(method = "tickNonPassenger", at = @At("HEAD"), cancellable = true)

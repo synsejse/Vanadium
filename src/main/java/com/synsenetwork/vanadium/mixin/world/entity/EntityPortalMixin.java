@@ -4,6 +4,7 @@ import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.synsenetwork.vanadium.Vanadium;
+import com.synsenetwork.vanadium.VanadiumServer;
 import com.synsenetwork.vanadium.chunk.Arrivals;
 import com.synsenetwork.vanadium.chunk.TravellerAccess;
 import com.synsenetwork.vanadium.tick.CurrentWave;
@@ -95,8 +96,9 @@ public abstract class EntityPortalMixin implements TravellerAccess {
                                             Operation<Boolean> original) {
         boolean enters = allowed && process.isInsidePortalThisTick() && process.getPortalTime() == 0;
         boolean leaves = original.call(process, level, self, allowed);
-        if (enters && !leaves) {
-            CurrentWave.runAfterParallelWave(() -> Arrivals.prepare(level.getServer(),
+        VanadiumServer vanadium = VanadiumServer.instance();
+        if (enters && !leaves && vanadium != null) {
+            CurrentWave.runAfterParallelWave(() -> vanadium.arrivals().prepare(
                     () -> process.getPortalDestination(level, self)));
         }
         return leaves;
@@ -113,10 +115,15 @@ public abstract class EntityPortalMixin implements TravellerAccess {
                     + "Lnet/minecraft/world/entity/Entity;)Lnet/minecraft/world/level/portal/TeleportTransition;"))
     private @Nullable TeleportTransition vanadium$depart(PortalProcessor process, ServerLevel level, Entity self,
             Operation<@Nullable TeleportTransition> original) {
+        VanadiumServer vanadium = VanadiumServer.instance();
+        if (vanadium == null) {
+            return original.call(process, level, self);
+        }
+
         this.vanadium$travelling = true;
         this.vanadium$departure = null;
         this.portalCooldown = 0;
-        CurrentWave.runAfterParallelWave(() -> Arrivals.search(level.getServer(), () -> {
+        CurrentWave.runAfterParallelWave(() -> vanadium.arrivals().search(() -> {
             if (!this.vanadium$canLeave(level, process)) {
                 return null;
             }

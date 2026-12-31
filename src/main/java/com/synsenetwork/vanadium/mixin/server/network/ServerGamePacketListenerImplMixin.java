@@ -4,7 +4,7 @@ import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.synsenetwork.vanadium.Vanadium;
-import com.synsenetwork.vanadium.chunk.Arrivals;
+import com.synsenetwork.vanadium.VanadiumServer;
 import com.synsenetwork.vanadium.network.HeldInput;
 import com.synsenetwork.vanadium.network.PlayerConnectionAccess;
 import com.synsenetwork.vanadium.tick.Attempt;
@@ -154,10 +154,11 @@ public abstract class ServerGamePacketListenerImplMixin extends ServerCommonPack
     /** Vanilla looks for the place, a bed or a random spot, while the server waits for its chunks. */
     @WrapMethod(method = "handleClientCommand")
     private void vanadium$respawnOnceLoaded(ServerboundClientCommandPacket packet, Operation<Void> original) {
+        VanadiumServer vanadium = VanadiumServer.instance();
         ServerPlayer dead = this.player;
         boolean respawns = packet.getAction() == ServerboundClientCommandPacket.Action.PERFORM_RESPAWN
                 && (dead.wonGame || dead.getHealth() <= 0);
-        if (!respawns || !this.server.isSameThread()) {
+        if (vanadium == null || !respawns || !this.server.isSameThread()) {
             original.call(packet);
             return;
         }
@@ -166,7 +167,7 @@ public abstract class ServerGamePacketListenerImplMixin extends ServerCommonPack
         }
 
         this.vanadium$respawning = true;
-        Arrivals.search(this.server,
+        vanadium.arrivals().search(
                 () -> dead.findRespawnPositionAndUseSpawnBlock(false, TeleportTransition.DO_NOTHING), place -> {
             this.vanadium$respawning = false;
             if (this.player == dead && this.connection.isConnected()) {

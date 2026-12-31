@@ -2,7 +2,7 @@ package com.synsenetwork.vanadium.mixin.world.level.chunk.storage;
 
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
-import com.synsenetwork.vanadium.chunk.Arrivals;
+import com.synsenetwork.vanadium.VanadiumServer;
 import com.synsenetwork.vanadium.collections.ConcurrentLongSet;
 import com.synsenetwork.vanadium.collections.SectionColumns;
 import com.synsenetwork.vanadium.concurrent.SectionStorageAccess;
@@ -124,7 +124,9 @@ public abstract class SectionStorageMixin<R, P> implements SectionStorageAccess 
         }
 
         ChunkPos pos = ChunkPos.unpack(chunk);
-        if (Attempt.isRunning() && !Arrivals.isSearching() && !this.prefetch(pos).isDone()) {
+        VanadiumServer vanadium = VanadiumServer.instance();
+        boolean waits = vanadium == null || !Attempt.isRunning() || vanadium.arrivals().isSearching();
+        if (!waits && !this.prefetch(pos).isDone()) {
             return new BitSet();
         }
 

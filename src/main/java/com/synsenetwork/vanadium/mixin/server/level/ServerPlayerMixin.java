@@ -5,7 +5,6 @@ import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.synsenetwork.vanadium.Vanadium;
 import com.synsenetwork.vanadium.VanadiumServer;
-import com.synsenetwork.vanadium.chunk.Arrivals;
 import com.synsenetwork.vanadium.io.MapFiles;
 import com.synsenetwork.vanadium.tick.CurrentWave;
 import net.minecraft.core.BlockPos;
@@ -39,9 +38,14 @@ public abstract class ServerPlayerMixin {
     @WrapMethod(method = "die")
     private synchronized void vanadium$die(DamageSource damageSource, Operation<Void> original) {
         original.call(damageSource);
+        VanadiumServer vanadium = VanadiumServer.instance();
+        if (vanadium == null) {
+            return;
+        }
+
         // The client shows its respawn button after a second. By then the place is loaded.
         ServerPlayer self = (ServerPlayer) (Object) this;
-        CurrentWave.runAfterParallelWave(() -> Arrivals.prepare(self.level().getServer(),
+        CurrentWave.runAfterParallelWave(() -> vanadium.arrivals().prepare(
                 () -> self.findRespawnPositionAndUseSpawnBlock(false, TeleportTransition.DO_NOTHING)));
     }
 
@@ -92,7 +96,8 @@ public abstract class ServerPlayerMixin {
 
     @WrapMethod(method = "adjustSpawnLocation")
     private BlockPos vanadium$findSpawnPlace(ServerLevel level, BlockPos suggestion, Operation<BlockPos> original) {
-        BlockPos place = Arrivals.spawnPlace(level, suggestion);
+        VanadiumServer vanadium = VanadiumServer.instance();
+        BlockPos place = vanadium == null ? null : vanadium.arrivals().spawnPlace(level, suggestion);
         return place != null ? place : original.call(level, suggestion);
     }
 }

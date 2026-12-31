@@ -3,7 +3,6 @@ package com.synsenetwork.vanadium.mixin.world.level;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.synsenetwork.vanadium.VanadiumServer;
-import com.synsenetwork.vanadium.chunk.Arrivals;
 import com.synsenetwork.vanadium.concurrent.Interactions;
 import com.synsenetwork.vanadium.concurrent.PerThreadRandomSource;
 import com.synsenetwork.vanadium.stage.BlockEntityStage;
@@ -44,9 +43,13 @@ public abstract class LevelMixin {
     @WrapMethod(method = "setBlock(Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;II)Z")
     private boolean vanadium$setBlock(BlockPos pos, BlockState state, int flags, int limit,
                                       Operation<Boolean> original) {
-        Arrivals.beforeChange();
         VanadiumServer vanadium = VanadiumServer.instance();
-        boolean scoped = vanadium != null && vanadium.interactions().enterShared(Interactions.Write.BLOCK);
+        if (vanadium == null) {
+            return original.call(pos, state, flags, limit);
+        }
+
+        vanadium.arrivals().beforeChange();
+        boolean scoped = vanadium.interactions().enterShared(Interactions.Write.BLOCK);
         try {
             return original.call(pos, state, flags, limit);
         } finally {
@@ -60,9 +63,13 @@ public abstract class LevelMixin {
     @WrapMethod(method = "destroyBlock")
     private boolean vanadium$destroyBlock(BlockPos pos, boolean dropResources, Entity breaker, int limit,
                                           Operation<Boolean> original) {
-        Arrivals.beforeChange();
         VanadiumServer vanadium = VanadiumServer.instance();
-        boolean scoped = vanadium != null && vanadium.interactions().enterShared(Interactions.Write.BLOCK);
+        if (vanadium == null) {
+            return original.call(pos, dropResources, breaker, limit);
+        }
+
+        vanadium.arrivals().beforeChange();
+        boolean scoped = vanadium.interactions().enterShared(Interactions.Write.BLOCK);
         try {
             return original.call(pos, dropResources, breaker, limit);
         } finally {

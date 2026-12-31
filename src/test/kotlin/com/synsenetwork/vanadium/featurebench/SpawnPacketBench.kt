@@ -62,7 +62,7 @@ internal object SpawnPacketBench {
                         { Vanadium.config().parallelChunkPackets = it }) {
                         if (Vanadium.config().parallelChunkPackets) {
                             ChunkPacketPreparation().use {
-                                ChunkPacketPreparation.prepare(scheduler, batch)
+                                it.prepare(scheduler, batch)
                                 for (chunk in batch) FeatureBench.sink = ClientboundLevelChunkPacketData(chunk)
                             }
                         } else {

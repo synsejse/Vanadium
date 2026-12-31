@@ -1,7 +1,7 @@
 package com.synsenetwork.vanadium.integration
 
 import com.mojang.authlib.GameProfile
-import com.synsenetwork.vanadium.chunk.Arrivals
+import com.synsenetwork.vanadium.VanadiumServer
 import com.synsenetwork.vanadium.chunk.TravellerAccess
 import com.synsenetwork.vanadium.live.TestPlayer
 import com.synsenetwork.vanadium.tick.Attempt
@@ -261,7 +261,7 @@ internal class JourneyChecks private constructor(private val level: ServerLevel)
         fun searchUntilStopped(level: ServerLevel) {
             var steps = 0
             val find = { level.getBlockState(BlockPos(60_008 + 16 * steps++, 200, 60_008)) }
-            Arrivals.search(level.server, find, { error("the search has ended") }, { throw it })
+            VanadiumServer.instance()!!.arrivals().search(find, { error("the search has ended") }, { throw it })
             ServerLifecycleEvents.SERVER_STOPPED.register {
                 check(steps > 0) { "the search has not begun" }
                 println("JOURNEY_SEARCH_LEFT steps=$steps")
