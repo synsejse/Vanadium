@@ -25,7 +25,7 @@ final class TickProfileTest {
             "waves", "regions", "tasks", "carriedOver");
 
     @Test
-    void timeSharesHandleEmptyCaptures() {
+    void timeSharesHandleEmptyCapturesAndUnfinishedTicks() {
         JsonObject empty = new TickProfile().toJson().getAsJsonObject("split");
         for (String name : SHARES) {
             assertEquals(0.0, empty.get(name).getAsDouble(), name);
@@ -38,6 +38,10 @@ final class TickProfileTest {
         JsonObject split = profile.toJson().getAsJsonObject("split");
         assertEquals(0.8, split.get("stageWaves").getAsDouble());
         assertEquals(0.2, split.get("serial").getAsDouble());
+
+        // The waves of a tick whose own time is not recorded.
+        profile.recordStage(Stage.ENTITY, 50);
+        assertEquals(0.0, profile.toJson().getAsJsonObject("split").get("serial").getAsDouble());
     }
 
     @Test

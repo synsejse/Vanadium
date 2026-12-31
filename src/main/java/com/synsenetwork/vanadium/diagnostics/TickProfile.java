@@ -247,9 +247,12 @@ public final class TickProfile {
             stageNanos += stats.durations.totalNanos;
         }
 
+        // The console can end a capture in the middle of a tick, whose waves are in it by then, but not its time.
+        long serialNanos = Math.max(0, this.ticks.totalNanos - stageNanos);
+
         JsonObject split = new JsonObject();
         split.addProperty("stageWaves", this.shareOfTicks(stageNanos));
-        split.addProperty("serial", this.shareOfTicks(this.ticks.totalNanos - stageNanos));
+        split.addProperty("serial", this.shareOfTicks(serialNanos));
         return split;
     }
 
