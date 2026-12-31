@@ -88,3 +88,5 @@ accessible method net/minecraft/world/entity/ai/village/poi/PoiSection getPoiRec
 accessible method net/minecraft/world/entity/ai/village/poi/PoiRecord acquireTicket ()Z
 accessible method net/minecraft/world/level/chunk/storage/SectionStorage get (J)Ljava/util/Optional;
 accessible field net/minecraft/world/level/pathfinder/NodeEvaluator mob Lnet/minecraft/world/entity/Mob;
+accessible field net/minecraft/world/level/pathfinder/NodeEvaluator nodes Lit/unimi/dsi/fastutil/ints/Int2ObjectMap;
+accessible field net/minecraft/world/level/pathfinder/BinaryHeap heap [Lnet/minecraft/world/level/pathfinder/Node;
