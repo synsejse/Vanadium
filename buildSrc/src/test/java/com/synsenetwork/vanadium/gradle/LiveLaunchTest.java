@@ -79,15 +79,18 @@ final class LiveLaunchTest {
         assertEquals(20, launch.timeoutMinutes());
         assertEquals("-1", launch.settings().serverProperties().get("max-tick-time"));
         assertEquals(SETTINGS.vanadium(), launch.settings().vanadium());
-        assertEquals(Map.of("feature-bench/environment.txt", 1L, "feature-bench/samples.csv", 5L,
+        assertEquals(Map.of("vanadium/results/feature-bench-*.json", 1L, "feature-bench/samples.csv", 5L,
                 "feature-bench/*-off.jfr", 1L, "feature-bench/*-on.jfr", 1L), launch.outputs());
-        assertEquals(Set.of("feature-bench/environment.txt", "feature-bench/samples.csv"),
+        assertEquals(Set.of("vanadium/results/feature-bench-*.json", "feature-bench/samples.csv"),
                 launch(LiveFixture.FEATURE_BENCH, Map.of("bench.jfr", "false")).outputs().keySet());
         assertEquals(25L, launch(LiveFixture.FEATURE_BENCH, Map.of()).outputs().get("feature-bench/samples.csv"));
         assertThrows(IllegalArgumentException.class,
                 () -> launch(LiveFixture.FEATURE_BENCH, Map.of("bench.rounds", "two")));
         assertThrows(IllegalArgumentException.class,
                 () -> launch(LiveFixture.FEATURE_BENCH, Map.of("bench.jfr", "yes")));
+        // It would record the timing samples.
+        assertThrows(IllegalArgumentException.class,
+                () -> launch(LiveFixture.FEATURE_BENCH, Map.of("live.jfr", "true")));
     }
 
     @Test
@@ -167,10 +170,10 @@ final class LiveLaunchTest {
 
     @Test
     void featureBenchVerifierAcceptsTheFixtureFileNames() throws IOException {
-        Path run = this.runDirectory("logs", "feature-bench");
+        Path run = this.runDirectory("logs", "feature-bench", "vanadium/results");
         Files.writeString(run.resolve("logs/latest.log"), "[Server thread/INFO]: FEATURE_BENCH_PASSED\n");
         Files.writeString(run.resolve("vanadium-live-passed.txt"), "featureBench");
-        Files.writeString(run.resolve("feature-bench/environment.txt"), "java=25\nworkers=4\n");
+        Files.writeString(run.resolve("vanadium/results/feature-bench-2026.json"), "{}\n");
         // An unmatched filter leaves the header alone.
         Path samples = run.resolve("feature-bench/samples.csv");
         Files.writeString(samples,

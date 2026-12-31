@@ -128,14 +128,12 @@ final class MixedBenchSettings implements FixtureSettings {
     @Override
     public Map<String, String> systemProperties() {
         Map<String, String> properties = new LinkedHashMap<>();
-        properties.put("vanadium.mixed.mode", this.mode);
         properties.put("vanadium.mixed.players", String.valueOf(this.players));
         properties.put("vanadium.mixed.bases", String.valueOf(this.bases));
         properties.put("vanadium.mixed.warmup", String.valueOf(this.warmupTicks));
         properties.put("vanadium.mixed.window", String.valueOf(this.windowTicks));
         properties.put("vanadium.mixed.windows", String.valueOf(this.windows));
         properties.put("vanadium.mixed.sprint", String.valueOf(this.sprint));
-        properties.put("vanadium.mixed.parallelSpawning", String.valueOf(this.parallelSpawning));
         properties.put("vanadium.mixed.jfrLead", String.valueOf(this.jfrLeadTicks));
         return properties;
     }

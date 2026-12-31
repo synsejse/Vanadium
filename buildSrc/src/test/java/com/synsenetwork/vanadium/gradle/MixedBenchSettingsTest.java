@@ -20,7 +20,6 @@ final class MixedBenchSettingsTest {
     @Test
     void defaultsDescribeAPacedEnabledRunOnGeneratedTerrain() {
         MixedBenchSettings settings = settings(Map.of());
-        assertEquals("enabled", settings.systemProperties().get("vanadium.mixed.mode"));
         assertEquals("1200", settings.systemProperties().get("vanadium.mixed.window"));
         assertEquals("false", settings.systemProperties().get("vanadium.mixed.sprint"));
         assertEquals(List.of("-Xms4g", "-Xmx4g", "-XX:+UseZGC"), settings.jvmArgs());
@@ -57,13 +56,11 @@ final class MixedBenchSettingsTest {
     @Test
     void serialSpawningArmWritesOnlyItsKey() {
         MixedBenchSettings standard = settings(Map.of("mixed.workers", "24"));
-        assertEquals("true", standard.systemProperties().get("vanadium.mixed.parallelSpawning"));
         assertFalse(standard.liveSettings().vanadium().containsKey("parallelSpawning"),
                 "default runs keep their earlier vanadium.toml");
 
         MixedBenchSettings serialSpawning =
                 settings(Map.of("mixed.workers", "24", "mixed.parallelSpawning", "false"));
-        assertEquals("false", serialSpawning.systemProperties().get("vanadium.mixed.parallelSpawning"));
         Map<String, String> expected = new HashMap<>(standard.liveSettings().vanadium());
         expected.put("parallelSpawning", "false");
         assertEquals(expected, serialSpawning.liveSettings().vanadium());

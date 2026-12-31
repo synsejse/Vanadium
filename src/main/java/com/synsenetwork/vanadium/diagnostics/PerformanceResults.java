@@ -44,7 +44,7 @@ public final class PerformanceResults {
     /** Stages that a profile's summary names, the slowest first. */
     private static final int SUMMARY_STAGES = 3;
 
-    private static final List<String> MODS = List.of("vanadium", "c2me", "fabricloader", "fabric-api");
+    private static final List<String> MODS = List.of("vanadium", "c2me", "lithium", "fabricloader", "fabric-api");
 
     /** A stage's part of a server tick. */
     private record StageTime(String stage, double millisPerTick) {

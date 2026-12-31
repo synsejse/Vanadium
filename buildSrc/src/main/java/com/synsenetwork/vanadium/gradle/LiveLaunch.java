@@ -46,14 +46,12 @@ public record LiveLaunch(String mode, long timeoutMinutes, boolean jfr, Map<Stri
             case COLD_EXPLOSION -> new ColdExplosionSettings(property);
         };
 
-        // Passed through as given: the fixtures and the verifier read it leniently.
-        String jfr = new StrictProperties(property).text("live.jfr", "false");
+        boolean jfr = new StrictProperties(property).flag("live.jfr", false);
         Map<String, String> systemProperties = new LinkedHashMap<>();
         systemProperties.put("vanadium.live.mode", fixture.runName());
-        systemProperties.put("vanadium.live.jfr", jfr);
+        systemProperties.put("vanadium.live.jfr", String.valueOf(jfr));
         systemProperties.putAll(settings.systemProperties());
-        return new LiveLaunch(fixture.runName(), settings.timeoutMinutes(), Boolean.parseBoolean(jfr),
-                systemProperties, settings.jvmArgs(), settings.liveSettings(), settings.expectedOutputs(),
+        return new LiveLaunch(fixture.runName(), settings.timeoutMinutes(), jfr, systemProperties, settings.jvmArgs(), settings.liveSettings(), settings.expectedOutputs(),
                 settings.expectedErrors());
     }
 

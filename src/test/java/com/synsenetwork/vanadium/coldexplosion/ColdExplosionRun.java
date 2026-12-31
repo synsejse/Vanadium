@@ -7,8 +7,6 @@ import com.synsenetwork.vanadium.live.LiveServer;
 import com.synsenetwork.vanadium.live.TickLog;
 import com.synsenetwork.vanadium.live.UptimeClock;
 import jdk.jfr.Recording;
-import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
-import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.gamerules.GameRules;
@@ -16,10 +14,8 @@ import org.jspecify.annotations.Nullable;
 
 import java.io.BufferedWriter;
 import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardOpenOption;
 import java.time.Duration;
 import java.util.List;
 
@@ -49,20 +45,18 @@ final class ColdExplosionRun {
      * The build's {@code cold.*} properties.
      *
      * @param arm      what happens to arena 0: {@code sham}, {@code warmup} or {@code load}
-     * @param mode     {@code enabled}, or {@code serial} for a server without Vanadium's waves
      * @param blasts   how many are measured
      * @param spacing  ticks from one measured ignition to the next
      * @param filler   cows in the pen
      * @param classLog whether the JVM logs every class it loads
-     * @param jfr      whether the run is recorded
      */
-    record Settings(String arm, String mode, int blasts, int spacing, int filler, boolean classLog, boolean jfr) {
+    record Settings(String arm, int blasts, int spacing, int filler, boolean classLog) {
         static Settings ofRun() {
             return new Settings(FixtureProperties.text("vanadium.cold.arm"),
-                    FixtureProperties.text("vanadium.cold.mode"), FixtureProperties.integer("vanadium.cold.blasts"),
+                    FixtureProperties.integer("vanadium.cold.blasts"),
                     FixtureProperties.integer("vanadium.cold.spacing"),
                     FixtureProperties.integer("vanadium.cold.filler"),
-                    FixtureProperties.flag("vanadium.cold.classLog"), Boolean.getBoolean("vanadium.live.jfr"));
+                    FixtureProperties.flag("vanadium.cold.classLog"));
         }
 
         /** Whether the JVM's first explosion is arena 0's, before the measured ones. */
@@ -70,9 +64,9 @@ final class ColdExplosionRun {
             return this.arm.equals("warmup");
         }
 
-        /** Whether the creepers tick in the entity wave. */
-        boolean ticksInWave() {
-            return this.mode.equals("enabled");
+        /** {@code enabled}, or {@code serial} for a server without Vanadium's waves. */
+        String mode() {
+            return Vanadium.config().enabled ? "enabled" : "serial";
         }
     }
 
@@ -112,53 +106,16 @@ final class ColdExplosionRun {
     }
 
     void start() throws IOException {
-        this.checkSettings();
         ExplosionLog.prime();
         this.fixRules();
         List<ExplosionLog.Explosion> early = ExplosionLog.explosions();
         check(early.isEmpty(), () -> "an explosion happened before setup: " + early.getFirst());
         this.arenas = new Arenas(this.server.overworld(), this.settings.filler());
-
-        Files.createDirectories(OUTPUT);
-        try (BufferedWriter out = Files.newBufferedWriter(OUTPUT.resolve("ticks.csv"))) {
-            FixtureOutput.line(out, "tick_id,tick_ns,end_uptime_ns");
-        }
         System.out.println("COLD_EXPLOSION_SETUP arm=" + this.settings.arm() + " mode=" + this.settings.mode()
                 + " blasts=" + this.settings.blasts() + " spacing=" + this.settings.spacing() + " filler="
-                + this.settings.filler() + " classLog=" + this.settings.classLog() + " jfr=" + this.settings.jfr()
-                + " calibrationUncertaintyNanos=" + this.clock.uncertainty());
-        ServerTickEvents.END_SERVER_TICK.register(current -> {
-            if (current != this.server || this.isDone) {
-                return;
-            }
-
-            try {
-                this.endTick();
-            } catch (IOException e) {
-                throw new UncheckedIOException(e);
-            }
-        });
-        ServerLifecycleEvents.SERVER_STOPPING.register(current -> {
-            if (current == this.server) {
-                this.stopRecording();
-            }
-        });
-    }
-
-    private void checkSettings() {
-        String arm = this.settings.arm();
-        check(List.of("sham", "warmup", "load").contains(arm), "unknown cold.arm " + arm);
-        String mode = this.settings.mode();
-        check(List.of("enabled", "serial").contains(mode), "unknown cold.mode " + mode);
-        int blasts = this.settings.blasts();
-        check(blasts >= 2 && blasts < Arenas.COUNT,
-                "cold.blasts must be 2.." + (Arenas.COUNT - 1) + ", not " + blasts);
-        int spacing = this.settings.spacing();
-        check(spacing >= Arena.FUSE + BlastReport.NEXT_TICKS + BlastReport.BASELINE_TICKS,
-                "cold.spacing " + spacing + " leaves blasts overlapping");
-        boolean enabled = Vanadium.config().enabled;
-        check(enabled == this.settings.ticksInWave(),
-                "cold.mode=" + mode + " but vanadium.toml has enabled=" + enabled);
+                + this.settings.filler() + " classLog=" + this.settings.classLog() + " jfr="
+                + LiveServer.isRecorded() + " calibrationUncertaintyNanos=" + this.clock.uncertainty());
+        LiveServer.everyTick(this::endTick);
     }
 
     private void fixRules() {
@@ -173,9 +130,11 @@ final class ColdExplosionRun {
     }
 
     private void endTick() throws IOException {
-        long end = this.clock.now();
-        int tick = this.server.getTickCount();
-        this.ticks.add(tick, this.server.getTickTimesNanos()[tick % 100], end);
+        if (this.isDone) {
+            return;
+        }
+
+        this.ticks.add(this.server, this.clock.now());
         if (this.readyTick < 0) {
             this.awaitReady();
             return;
@@ -192,7 +151,7 @@ final class ColdExplosionRun {
         int blasts = this.settings.blasts();
         int sinceFirst = this.elapsed - FIRST_AT;
         if (sinceFirst >= 0 && sinceFirst % spacing == 0 && sinceFirst / spacing < blasts) {
-            this.arenas.get(1 + sinceFirst / spacing).ignite(tick);
+            this.arenas.get(1 + sinceFirst / spacing).ignite(this.server.getTickCount());
         }
         if (sinceFirst == (blasts - 1) * spacing + Arena.FUSE + TAIL) {
             this.finish();
@@ -200,7 +159,7 @@ final class ColdExplosionRun {
     }
 
     /** The observer loaded, every fixture mob entity-ticking and the loaded-chunk count unchanged for five seconds. */
-    private void awaitReady() throws IOException {
+    private void awaitReady() {
         this.readyTicks++;
         check(this.readyTicks <= READY_LIMIT, "the arenas did not settle within " + READY_LIMIT + " ticks");
         int chunks = 0;
@@ -215,20 +174,12 @@ final class ColdExplosionRun {
 
         this.readyTick = this.server.getTickCount();
         System.out.println("COLD_EXPLOSION_READY ticks=" + this.readyTicks + " loadedChunks=" + chunks);
-        if (this.settings.jfr()) {
-            this.startRecording();
+        if (LiveServer.isRecorded()) {
+            this.recording = LiveServer.record();
+            // Which classes the first explosion loads, and where they come from.
+            this.recording.enable("jdk.ClassLoad").withThreshold(Duration.ZERO).withStackTrace();
+            this.recording.enable("jdk.ClassDefine").withStackTrace();
         }
-    }
-
-    private void startRecording() throws IOException {
-        Recording recording = LiveServer.recording();
-        // Which classes the first explosion loads, and where they come from.
-        recording.enable("jdk.ClassLoad").withThreshold(Duration.ZERO).withStackTrace();
-        recording.enable("jdk.ClassDefine").withStackTrace();
-        recording.setDestination(Path.of("live.jfr"));
-        recording.setDumpOnExit(true);
-        recording.start();
-        this.recording = recording;
     }
 
     private void act() {
@@ -264,10 +215,13 @@ final class ColdExplosionRun {
 
     private void finish() throws IOException {
         this.isDone = true;
-        this.stopRecording();
+        if (this.recording != null) {
+            this.recording.stop();
+        }
         BlastReport report = new BlastReport(this.settings, this.arenas, new TickSeries(this.ticks), this.clock);
-        report.write(OUTPUT);
-        try (BufferedWriter out = Files.newBufferedWriter(OUTPUT.resolve("ticks.csv"), StandardOpenOption.APPEND)) {
+        report.write(Files.createDirectories(OUTPUT));
+        try (BufferedWriter out = Files.newBufferedWriter(OUTPUT.resolve("ticks.csv"))) {
+            FixtureOutput.line(out, "tick_id,tick_ns,end_uptime_ns");
             for (int i = 0; i < this.ticks.size(); i++) {
                 FixtureOutput.line(out,
                         this.ticks.id(i) + "," + this.ticks.durationNanos(i) + "," + this.ticks.endNanos(i));
@@ -279,17 +233,5 @@ final class ColdExplosionRun {
         System.out.println("COLD_EXPLOSION_PASSED arm=" + this.settings.arm() + " mode=" + this.settings.mode()
                 + " blasts=" + this.settings.blasts());
         LiveServer.finish(this.server, "coldExplosion");
-    }
-
-    /** At the end of the run, or when the server stops before that. */
-    private void stopRecording() {
-        Recording recording = this.recording;
-        if (recording == null) {
-            return;
-        }
-
-        this.recording = null;
-        recording.stop();
-        recording.close();
     }
 }

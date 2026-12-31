@@ -29,6 +29,10 @@ final class FeatureBenchSettings implements FixtureSettings {
         this.scale = properties.text("bench.scale", "1");
         this.filter = properties.text("bench.filter", "");
         this.jfr = properties.flag("bench.jfr", true);
+        if (properties.flag("live.jfr", false)) {
+            throw new IllegalArgumentException(
+                    "live.jfr would record the timing samples; bench.jfr records each case after them");
+        }
     }
 
     @Override
@@ -62,8 +66,8 @@ final class FeatureBenchSettings implements FixtureSettings {
     @Override
     public Map<String, Long> expectedOutputs() {
         Map<String, Long> outputs = new LinkedHashMap<>();
-        outputs.put("feature-bench/environment.txt", 1L);
         outputs.put("feature-bench/samples.csv", 1 + 2L * this.rounds);
+        outputs.put("vanadium/results/feature-bench-*.json", 1L);
         if (this.jfr) {
             outputs.put("feature-bench/*-off.jfr", 1L);
             outputs.put("feature-bench/*-on.jfr", 1L);

@@ -3,7 +3,6 @@ package com.synsenetwork.vanadium.mixedbench;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.synsenetwork.vanadium.Vanadium;
-import com.synsenetwork.vanadium.diagnostics.PerformanceResults;
 import com.synsenetwork.vanadium.live.FixtureOutput;
 import com.synsenetwork.vanadium.live.FixtureProperties;
 import com.synsenetwork.vanadium.live.LiveServer;
@@ -11,9 +10,6 @@ import com.synsenetwork.vanadium.live.UptimeClock;
 import com.synsenetwork.vanadium.live.WindowCounters;
 import com.synsenetwork.vanadium.live.WindowTiming;
 import jdk.jfr.Recording;
-import jdk.jfr.RecordingState;
-import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
-import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
@@ -25,10 +21,6 @@ import org.jspecify.annotations.Nullable;
 
 import java.io.BufferedWriter;
 import java.io.IOException;
-import java.io.UncheckedIOException;
-import java.io.Writer;
-import java.lang.management.GarbageCollectorMXBean;
-import java.lang.management.ManagementFactory;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -63,36 +55,28 @@ final class MixedBenchRun {
     /**
      * The build's {@code mixed.*} properties.
      *
-     * @param mode             {@code enabled}, or {@code serial} for a server without Vanadium's waves
-     * @param sprint           whether the ticks from the warmup on run as fast as they can, instead of at 20 TPS
-     * @param parallelSpawning what the server's configuration must say
-     * @param jfrLead          ticks of JFR recording before the first window; with a shorter warmup it starts at the
-     *                         end of setup
-     * @param jfr              whether the run is recorded
+     * @param sprint  whether the ticks from the warmup on run as fast as they can, instead of at 20 TPS
+     * @param jfrLead ticks of JFR recording before the first window; with a shorter warmup it starts at the end of
+     *                setup
      */
-    private record Settings(String mode, int players, int bases, int warmupTicks, int windowTicks, int windows,
-                            boolean sprint, boolean parallelSpawning, int jfrLead, boolean jfr) {
+    private record Settings(int players, int bases, int warmupTicks, int windowTicks, int windows, boolean sprint,
+                            int jfrLead) {
         static Settings ofRun() {
-            return new Settings(FixtureProperties.text("vanadium.mixed.mode"),
-                    FixtureProperties.integer("vanadium.mixed.players"),
+            return new Settings(FixtureProperties.integer("vanadium.mixed.players"),
                     FixtureProperties.integer("vanadium.mixed.bases"),
                     FixtureProperties.integer("vanadium.mixed.warmup"),
                     FixtureProperties.integer("vanadium.mixed.window"),
                     FixtureProperties.integer("vanadium.mixed.windows"),
                     FixtureProperties.flag("vanadium.mixed.sprint"),
-                    FixtureProperties.flag("vanadium.mixed.parallelSpawning"),
-                    FixtureProperties.integer("vanadium.mixed.jfrLead"), Boolean.getBoolean("vanadium.live.jfr"));
+                    FixtureProperties.integer("vanadium.mixed.jfrLead"));
         }
-    }
-
-    /** One thing to keep of a run that ends early. */
-    @FunctionalInterface
-    private interface Step {
-        void run() throws IOException;
     }
 
     private final MinecraftServer server;
     private final Settings settings = Settings.ofRun();
+
+    /** {@code enabled}, or {@code serial} for a server without Vanadium's waves. */
+    private final String mode = Vanadium.config().enabled ? "enabled" : "serial";
     private final UptimeClock clock = UptimeClock.calibrate();
     private final MixedBenchTimeline timeline;
     private final WindowCounters counters;
@@ -101,8 +85,8 @@ final class MixedBenchRun {
     /** Built by {@link #start}. */
     private MixedWorld world;
 
-    /** {@code windows.csv}, a line for each window. Nothing is written until the world is set up. */
-    private Writer windowsCsv = Writer.nullWriter();
+    /** {@code windows.csv}, a line for each window. */
+    private final BufferedWriter windowsCsv;
 
     /** Null while nothing is recorded. */
     private @Nullable Recording recording;
@@ -121,73 +105,31 @@ final class MixedBenchRun {
     /** The world's health when the current window began. */
     private MixedWorld.Health health = new MixedWorld.Health(0, 0, 0);
 
-    /** The ID of the last tick before the recording, or -1 without one. */
-    private int recordingTick = -1;
-
-    /** The ID of the last tick before the first window, and the time of day then. */
-    private int measureTick;
-    private long measureDayTime;
-
-    /** Whether there is nothing left to keep: the result is published, or the run has been aborted. */
-    private boolean isOver;
-
-    MixedBenchRun(MinecraftServer server) {
+    MixedBenchRun(MinecraftServer server) throws IOException {
         this.server = server;
-        this.timeline = new MixedBenchTimeline(server, this.clock);
         this.counters = new WindowCounters(server);
+        Files.createDirectories(OUTPUT);
+        this.windowsCsv = Files.newBufferedWriter(OUTPUT.resolve("windows.csv"));
+        this.timeline = new MixedBenchTimeline(server, this.clock, OUTPUT);
     }
 
     void start() throws IOException {
-        String mode = this.settings.mode();
-        check(List.of("enabled", "serial").contains(mode), "unknown mixed.mode " + mode);
-        int jfrLead = this.settings.jfrLead();
-        check(jfrLead > 0, "mixed.jfrLead must be positive, not " + jfrLead);
-        ServerLifecycleEvents.SERVER_STOPPING.register(current -> {
-            if (current == this.server) {
-                this.abort();
-            }
-        });
-        this.checkConfig();
         this.fixConditions();
 
         long setupStart = System.nanoTime();
         this.world = new MixedWorld(this.server.overworld(), this.settings.bases(), this.settings.players());
         System.out.println("MIXED_BENCH_SETUP bases=" + this.settings.bases() + " players=" + this.settings.players()
                 + " elapsedMs=" + (System.nanoTime() - setupStart) / 1_000_000);
-        Files.createDirectories(OUTPUT);
-        this.windowsCsv = Files.newBufferedWriter(OUTPUT.resolve("windows.csv"));
-        this.timeline.open(OUTPUT);
 
         long now = this.clock.now();
         this.timeline.addBoundary("setup_end", MixedBenchTimeline.NO_WINDOW, now, now);
         System.out.println("MIXED_BENCH_CLOCK uptimeNanos=" + now + " calibrationUncertaintyNanos="
                 + this.clock.uncertainty());
         // Too short a warmup for the lead: record readiness too, rather than starting JFR inside a window.
-        if (this.settings.jfr() && jfrLead > this.settings.warmupTicks()) {
+        if (LiveServer.isRecorded() && this.settings.jfrLead() > this.settings.warmupTicks()) {
             this.startRecording(now);
         }
-        ServerTickEvents.END_SERVER_TICK.register(current -> {
-            if (current != this.server || this.phase == Phase.DONE) {
-                return;
-            }
-
-            try {
-                this.endTick();
-            } catch (IOException e) {
-                throw new UncheckedIOException(e);
-            }
-        });
-    }
-
-    private void checkConfig() {
-        String mode = this.settings.mode();
-        boolean enabled = Vanadium.config().enabled;
-        check(enabled == mode.equals("enabled"),
-                "mixed.mode=" + mode + " but vanadium.toml has enabled=" + enabled);
-        boolean parallelSpawning = Vanadium.config().parallelSpawning;
-        check(parallelSpawning == this.settings.parallelSpawning(),
-                "mixed.parallelSpawning=" + this.settings.parallelSpawning()
-                        + " but vanadium.toml has parallelSpawning=" + parallelSpawning);
+        LiveServer.everyTick(this::endTick);
     }
 
     private void fixConditions() {
@@ -201,9 +143,13 @@ final class MixedBenchRun {
     }
 
     private void endTick() throws IOException {
+        if (this.phase == Phase.DONE) {
+            return;
+        }
+
         // Completion first, before this hook's own work (which belongs to the gap before the next completion).
         long end = this.clock.now();
-        this.timeline.addTick(this.phase.label, this.currentWindow(), end);
+        this.timeline.ticks().add(this.server, end);
         this.phaseTicks++;
         if (this.phase != Phase.READY) {
             this.world.walk();
@@ -235,7 +181,6 @@ final class MixedBenchRun {
 
     /** Players loaded and entity-ticking, and the loaded-chunk count unchanged for five seconds. */
     private void awaitReady(long end) throws IOException {
-        // The abort keeps the readiness ticks.
         check(this.phaseTicks <= READY_LIMIT,
                 "chunks around the players did not settle within " + READY_LIMIT + " ticks");
         int chunks = 0;
@@ -274,7 +219,7 @@ final class MixedBenchRun {
     }
 
     private void startRecordingIfDue(long end) throws IOException {
-        if (this.settings.jfr() && this.recording == null
+        if (LiveServer.isRecorded() && this.recording == null
                 && this.phaseTicks >= this.settings.warmupTicks() - this.settings.jfrLead()) {
             this.startRecording(end);
         }
@@ -282,21 +227,13 @@ final class MixedBenchRun {
 
     private void startRecording(long end) throws IOException {
         long mark = this.clock.now();
-        Recording recording = LiveServer.recording();
-        // Also written by the JDK's own exit hook if the JVM exits (System.exit, SIGTERM) before it is stopped.
-        recording.setDestination(Path.of("live.jfr"));
-        recording.setDumpOnExit(true);
-        recording.start();
-        this.recording = recording;
-        this.recordingTick = this.server.getTickCount();
+        this.recording = LiveServer.record();
         this.timeline.addBoundary("jfr_start", MixedBenchTimeline.NO_WINDOW, end, mark);
     }
 
     private void beginMeasuring(long end) throws IOException {
         long mark = this.clock.now();
         this.flushTicks();
-        this.measureDayTime = this.server.overworld().getOverworldClockTime();
-        this.measureTick = this.server.getTickCount();
         this.health = this.world.health();
         this.next(Phase.MEASURE);
         this.windowStart = end;
@@ -332,17 +269,17 @@ final class MixedBenchRun {
     }
 
     private void writeWindow(Map<String, @Nullable Number> row) throws IOException {
-        String mode = this.settings.mode();
         if (this.window == 0) {
             FixtureOutput.line(this.windowsCsv, "mode,window," + String.join(",", row.keySet()));
         }
-        FixtureOutput.line(this.windowsCsv, mode + "," + this.window + "," + FixtureOutput.csv(row.values()));
+        FixtureOutput.line(this.windowsCsv,
+                this.mode + "," + this.window + "," + FixtureOutput.csv(row.values()));
         this.windowsCsv.flush();
         JsonObject result = FixtureOutput.json(row);
         result.addProperty("window", this.window);
         this.windowResults.add(result);
         System.out.println(
-                "MIXED_BENCH_WINDOW mode=" + mode + " window=" + this.window + " " + FixtureOutput.log(row));
+                "MIXED_BENCH_WINDOW mode=" + this.mode + " window=" + this.window + " " + FixtureOutput.log(row));
     }
 
     private void finish() throws IOException {
@@ -350,17 +287,16 @@ final class MixedBenchRun {
         if (this.settings.sprint()) {
             this.server.tickRateManager().stopSprinting();
         }
-        this.stopRecording();
+        if (this.recording != null) {
+            this.recording.stop();
+        }
         this.windowsCsv.close();
-        this.timeline.closeTicks();
-        this.timeline.closeBoundaries();
+        this.timeline.close();
         this.counters.writeThreads(OUTPUT.resolve("threads.csv"));
         this.writeEntities();
-        check(PerformanceResults.publish(this.server, LiveServer.vanadium().scheduler(), "mixed-bench",
-                this.result()) != null, "the mixed-bench result could not be saved");
-        this.isOver = true;
+        LiveServer.publish(this.server, "mixed-bench", this.result());
         this.world.close();
-        System.out.println("MIXED_BENCH_PASSED mode=" + this.settings.mode() + " windows=" + this.settings.windows());
+        System.out.println("MIXED_BENCH_PASSED mode=" + this.mode + " windows=" + this.settings.windows());
         LiveServer.finish(this.server, "mixedBench");
     }
 
@@ -388,90 +324,16 @@ final class MixedBenchRun {
 
     private JsonObject result() {
         JsonObject result = new JsonObject();
-        result.addProperty("mode", this.settings.mode());
-        result.addProperty("parallelSpawning", Vanadium.config().parallelSpawning);
+        result.addProperty("mode", this.mode);
         result.addProperty("players", this.settings.players());
         result.addProperty("bases", this.settings.bases());
         result.addProperty("warmupTicks", this.settings.warmupTicks());
         result.addProperty("windowTicks", this.settings.windowTicks());
         result.addProperty("windows", this.settings.windows());
         result.addProperty("sprint", this.settings.sprint());
-        result.addProperty("jfr", this.settings.jfr());
         result.addProperty("jfrLeadTicks", this.settings.jfrLead());
-        // The recording's actual lead: ticks completed after it started and before the first window.
-        result.addProperty("jfrRecordedLeadTicks",
-                this.recordingTick < 0 ? null : this.measureTick - this.recordingTick);
         result.addProperty("uptimeCalibrationUncertaintyNanos", this.clock.uncertainty());
-
-        JsonArray rollingTicks = new JsonArray();
-        for (int ticks : WindowTiming.ROLLING_TICKS) {
-            rollingTicks.add(ticks);
-        }
-        result.add("rollingTpsTicks", rollingTicks);
-
-        JsonArray collectors = new JsonArray();
-        for (GarbageCollectorMXBean collector : ManagementFactory.getGarbageCollectorMXBeans()) {
-            collectors.add(collector.getName());
-        }
-        result.add("garbageCollectors", collectors);
-
-        result.addProperty("dayTimeAtFirstWindow", this.measureDayTime);
-        result.addProperty("viewDistance", this.server.getPlayerList().getViewDistance());
-        result.addProperty("simulationDistance", this.server.getPlayerList().getSimulationDistance());
-        result.addProperty("jvmArgs", String.join(" ", ManagementFactory.getRuntimeMXBean().getInputArguments()));
         result.add("windowResults", this.windowResults);
         return result;
-    }
-
-    /**
-     * Stopping writes the recording to its {@code live.jfr} destination. At most once, whichever path gets here first.
-     */
-    private void stopRecording() {
-        Recording recording = this.recording;
-        if (recording == null) {
-            return;
-        }
-
-        this.recording = null;
-        if (recording.getState() == RecordingState.RUNNING) {
-            recording.stop();
-        }
-        if (recording.getState() != RecordingState.CLOSED) {
-            recording.close();
-        }
-    }
-
-    /**
-     * The server is stopping before {@link #finish} completed: on a crash (this fixture's or anything else's, after
-     * vanilla wrote the crash report) or a shutdown request such as SIGTERM. Keeps the buffered ticks since the last
-     * boundary and the JFR recording, closes the files and does not publish or mark a pass. Best effort and at most
-     * once: each step's failure is logged and never thrown, so the original error stays the one reported.
-     *
-     * <p>Not reached when the server thread never returns (a stall the watchdog ends with {@code System.exit}, after
-     * its crash report) or the JVM is halted or killed: the pending ticks are then lost, and the recording survives
-     * only where the JDK's exit hook gets to write it ({@code System.exit} and SIGTERM, not {@code halt} or SIGKILL).
-     */
-    private void abort() {
-        if (this.isOver) {
-            return;
-        }
-
-        this.isOver = true;
-        System.out.println("MIXED_BENCH_ABORTED mode=" + this.settings.mode() + " phase=" + this.phase.label
-                + " window=" + this.window + " pendingTicks=" + this.timeline.ticks().size());
-        attempt("pending ticks", this::flushTicks);
-        attempt("JFR recording", this::stopRecording);
-        attempt("windows.csv", this.windowsCsv::close);
-        attempt("ticks.csv", this.timeline::closeTicks);
-        attempt("boundaries.csv", this.timeline::closeBoundaries);
-        this.next(Phase.DONE);
-    }
-
-    private static void attempt(String what, Step step) {
-        try {
-            step.run();
-        } catch (Throwable e) {
-            Vanadium.LOGGER.warn("Mixed benchmark could not keep its {} while stopping", what, e);
-        }
     }
 }

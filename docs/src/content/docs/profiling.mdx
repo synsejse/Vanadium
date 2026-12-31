@@ -87,11 +87,11 @@ Outputs in the run directory:
 - `mixed-bench/ticks.csv`: every tick from setup end to last measured tick (`phase`, `window`, `tick_id`, `tick_ns`, `end_uptime_ns`). Buffered as primitives and written at each boundary.
 - `mixed-bench/boundaries.csv`: `setup_end`, `jfr_start`, `ready_end`, `measure_start` and each `window_end`, with last completed tick, `mark_uptime_ns`, `work_before_row_ns` and wall-clock `epoch_us`.
 - `gc.log` (with `mixed.gcLog=true`): `-Xlog:gc*,safepoint:file=gc.log:time,uptime,uptimenanos,level,tags:filecount=0`.
-- `vanadium/results/mixed-bench-*.json`: the same windows with settings, JVM arguments, collectors, versions and Vanadium configuration (also logged as a `VANADIUM_RESULT` line).
+- `vanadium/results/mixed-bench-*.json`: the same windows with settings, JVM arguments, versions and Vanadium configuration (also logged as a `VANADIUM_RESULT` line).
 
 A run passes only when every expected file exists with at least its expected rows, plus `gc.log` when requested and a non-empty `live.jfr` with `live.jfr=true`. `gc_count`/`gc_ms` sum every `GarbageCollectorMXBean`; ZGC's cycle and pause beans overlap, so compare GC pauses using `gc.log` or JFR GC pause events rather than those columns.
 
-A stalled tick or setup stops the run after five minutes (`max-tick-time`) with vanilla's crash report. On early abort/SIGTERM the fixture logs `MIXED_BENCH_ABORTED`, flushes buffered ticks to `ticks.csv` and stops JFR best-effort; a killed JVM or non-returning server thread loses ticks since the last boundary. Alternate fresh runs (`enabled, serial, serial, enabled`) and compare per-window distributions (p50/p95, CPU/tick, busy cores) across several runs per mode.
+A stalled tick or setup stops the run after five minutes (`max-tick-time`) with vanilla's crash report. A run that ends early keeps the ticks up to the last boundary and, unless the JVM is killed, its recording. Alternate fresh runs (`enabled, serial, serial, enabled`) and compare per-window distributions (p50/p95, CPU/tick, busy cores) across several runs per mode.
 
 ### Tick timing
 
@@ -105,7 +105,7 @@ Columns appended to `windows.csv` after the health columns, and the clocks behin
 - **`ticks_over_50ms` / `ticks_over_100ms`:** ticks whose `tickServer` duration strictly exceeds the threshold; `tick_max_id` names the longest.
 - **`rolling_tps_min_20t` / `rolling_tps_min_100t`:** lowest `k / (t(j) - t(j-k))` over every complete run of `k` consecutive completions inside the window.
 
-For attribution, `live.jfr` also contains `vanadium.MixedBenchTick` and `vanadium.MixedBenchBoundary` instant events alongside `vanadium.ServerTick`. Startup and first-use effects (class loading, mixin transforms) are not excluded; [Cold first-use explosion](#cold-first-use-explosion) isolates the first explosion.
+For attribution, `live.jfr` has `vanadium.ServerTick`, and `boundaries.csv` gives every boundary in uptime and in wall-clock time. Startup and first-use effects (class loading, mixin transforms) are not excluded; [Cold first-use explosion](#cold-first-use-explosion) isolates the first explosion.
 
 ## Crowd benchmark
 

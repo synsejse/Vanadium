@@ -2,7 +2,6 @@ package com.synsenetwork.vanadium.mixedbench;
 
 import com.synsenetwork.vanadium.live.LiveServer;
 import net.fabricmc.api.ModInitializer;
-import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 
 /**
  * Manual realistic whole-server benchmark; packaged only by {@code mixedBenchJar} and run by {@code runMixedBench}.
@@ -16,20 +15,10 @@ import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
  * <p>Every tick from the end of setup to the last measured tick is kept in {@code ticks.csv} (ID, {@code tickServer}
  * duration and completion on the JVM-uptime clock of {@code -Xlog} decorations), buffered and written at each boundary;
  * {@code boundaries.csv} marks setup, readiness, the JFR start and every window edge on the same clock.
- *
- * <p>Output errors throw. If the server stops before the last window (a crash, including this fixture's, or a shutdown
- * request), the run writes the pending ticks and stops JFR into {@code live.jfr}, best effort, and never marks a pass.
  */
 public final class MixedBench implements ModInitializer {
     @Override
     public void onInitialize() {
-        LiveServer.takeTurn();
-        ServerLifecycleEvents.SERVER_STARTED.register(server -> {
-            try {
-                new MixedBenchRun(server).start();
-            } catch (Exception e) {
-                throw new IllegalStateException("Mixed benchmark setup failed", e);
-            }
-        });
+        LiveServer.run(server -> new MixedBenchRun(server).start());
     }
 }

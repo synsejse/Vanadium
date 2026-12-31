@@ -2,7 +2,6 @@ package com.synsenetwork.vanadium.integration;
 
 import com.synsenetwork.vanadium.live.LiveServer;
 import net.fabricmc.api.ModInitializer;
-import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 
@@ -12,14 +11,16 @@ import java.lang.management.ManagementFactory;
 public final class ServerIntegrationChecks implements ModInitializer {
     @Override
     public void onInitialize() {
-        LiveServer.start();
-        TrackingPayload.register();
-        ServerLifecycleEvents.SERVER_STARTED.register(server -> {
+        LiveServer.run(server -> {
             // JVM start to a started server: Fabric, Minecraft and C2ME startup plus spawn preparation.
             System.out.println("LIVE_SERVER_STARTED uptimeMs=" + ManagementFactory.getRuntimeMXBean().getUptime());
             runChecks(server);
             startTickedChecks(server);
         });
+        if (LiveServer.isRecorded()) {
+            LiveServer.record();
+        }
+        TrackingPayload.register();
     }
 
     /** Those that need no ticks of the server's own. */

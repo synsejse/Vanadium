@@ -76,7 +76,6 @@ final class ColdExplosionSettings implements FixtureSettings {
     public Map<String, String> systemProperties() {
         Map<String, String> properties = new LinkedHashMap<>();
         properties.put("vanadium.cold.arm", this.arm);
-        properties.put("vanadium.cold.mode", this.mode);
         properties.put("vanadium.cold.blasts", String.valueOf(this.blasts));
         properties.put("vanadium.cold.spacing", String.valueOf(this.spacing));
         properties.put("vanadium.cold.filler", String.valueOf(this.filler));

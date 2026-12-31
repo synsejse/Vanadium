@@ -1,5 +1,6 @@
 package com.synsenetwork.vanadium.featurebench;
 
+import com.google.gson.JsonObject;
 import com.synsenetwork.vanadium.Vanadium;
 import com.synsenetwork.vanadium.diagnostics.TickProfile;
 import com.synsenetwork.vanadium.diagnostics.WaveDiagnostics;
@@ -10,17 +11,10 @@ import com.synsenetwork.vanadium.tick.Stage;
 import com.synsenetwork.vanadium.tick.TickScheduler;
 import com.synsenetwork.vanadium.tick.WorkerPool;
 import net.fabricmc.api.ModInitializer;
-import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
-import net.fabricmc.loader.api.FabricLoader;
-import net.fabricmc.loader.api.ModContainer;
-import net.fabricmc.loader.api.metadata.ModMetadata;
 import net.minecraft.server.MinecraftServer;
 
 import java.io.IOException;
-import java.lang.management.ManagementFactory;
-import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.ArrayList;
 import java.util.List;
 
 /** Paired feature benchmarks at server start; packaged only by {@code featureBenchJar}. */
@@ -35,14 +29,7 @@ public final class FeatureBench implements ModInitializer {
 
     @Override
     public void onInitialize() {
-        LiveServer.start();
-        ServerLifecycleEvents.SERVER_STARTED.register(server -> {
-            try {
-                measure(server);
-            } catch (Exception e) {
-                throw new IllegalStateException("Feature benchmark failed", e);
-            }
-        });
+        LiveServer.run(FeatureBench::measure);
     }
 
     private static void measure(MinecraftServer server) throws IOException {
@@ -51,7 +38,6 @@ public final class FeatureBench implements ModInitializer {
              Measurements measurements = new Measurements(OUTPUT, Measurements.Settings.ofRun())) {
             TickScheduler scheduler = new TickScheduler(pool, new WaveDiagnostics(System.out::println), ISOLATION);
             Vanadium.config().enabled = true;
-            writeEnvironment(workers);
 
             SpawnPacketBench chunkWork = new SpawnPacketBench(server.overworld(), scheduler, measurements);
             LockBench locks = new LockBench(server.overworld(), pool, measurements);
@@ -63,28 +49,21 @@ public final class FeatureBench implements ModInitializer {
             profile(scheduler, measurements, 2000);
 
             measurements.requireSelection();
+            publish(server, workers);
             System.out.println("FEATURE_BENCH_PASSED");
             LiveServer.finish(server, "featureBench");
         }
     }
 
-    private static void writeEnvironment(int workers) throws IOException {
-        List<String> lines = new ArrayList<>();
-        lines.add("java=" + System.getProperty("java.runtime.version"));
-        lines.add("workers=" + workers);
-        lines.add("isolation=" + ISOLATION);
-        lines.add("processors=" + Runtime.getRuntime().availableProcessors());
-        lines.add("maxHeap=" + Runtime.getRuntime().maxMemory());
-        lines.add("os=" + System.getProperty("os.name") + " " + System.getProperty("os.arch"));
-        lines.add("jvmArgs=" + ManagementFactory.getRuntimeMXBean().getInputArguments());
-        lines.add("filter=" + FixtureProperties.text("vanadium.bench.filter"));
-        lines.add("rounds=" + FixtureProperties.text("vanadium.bench.rounds"));
-        lines.add("scale=" + FixtureProperties.text("vanadium.bench.scale"));
-        for (ModContainer mod : FabricLoader.getInstance().getAllMods()) {
-            ModMetadata metadata = mod.getMetadata();
-            lines.add(metadata.getId() + "=" + metadata.getVersion().getFriendlyString());
+    /** What the samples were taken with. */
+    private static void publish(MinecraftServer server, int workers) {
+        JsonObject result = new JsonObject();
+        result.addProperty("workers", workers);
+        result.addProperty("isolation", ISOLATION);
+        for (String name : List.of("filter", "rounds", "scale")) {
+            result.addProperty(name, FixtureProperties.text("vanadium.bench." + name));
         }
-        Files.writeString(OUTPUT.resolve("environment.txt"), String.join("\n", lines) + "\n");
+        LiveServer.publish(server, "feature-bench", result);
     }
 
     /**

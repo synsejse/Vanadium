@@ -3,7 +3,6 @@ package com.synsenetwork.vanadium.crowdbench;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.synsenetwork.vanadium.Vanadium;
-import com.synsenetwork.vanadium.diagnostics.PerformanceResults;
 import com.synsenetwork.vanadium.live.BotTraffic;
 import com.synsenetwork.vanadium.live.FixtureOutput;
 import com.synsenetwork.vanadium.live.FixtureProperties;
@@ -18,14 +17,11 @@ import jdk.jfr.Label;
 import jdk.jfr.Name;
 import jdk.jfr.Recording;
 import jdk.jfr.StackTrace;
-import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.minecraft.server.MinecraftServer;
 import org.jspecify.annotations.Nullable;
 
 import java.io.BufferedWriter;
 import java.io.IOException;
-import java.io.UncheckedIOException;
-import java.lang.management.ManagementFactory;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
@@ -64,10 +60,9 @@ final class CrowdBenchRun {
      * @param radius   half the side of the fenced square, in blocks
      * @param stutters the causes to try after the windows, or none
      * @param compared the options that every other window changes, or none
-     * @param jfr      whether the run is recorded
      */
     record Settings(int players, int mobs, int items, int radius, int warmupTicks, int windowTicks, int windows,
-                    int clientThreads, String stutters, String compared, boolean jfr) {
+                    int clientThreads, String stutters, String compared) {
         static Settings ofRun() {
             return new Settings(FixtureProperties.integer("vanadium.crowd.players"),
                     FixtureProperties.integer("vanadium.crowd.mobs"),
@@ -78,7 +73,7 @@ final class CrowdBenchRun {
                     FixtureProperties.integer("vanadium.crowd.windows"),
                     FixtureProperties.integer("vanadium.crowd.clientThreads"),
                     FixtureProperties.text("vanadium.crowd.stutters"),
-                    FixtureProperties.text("vanadium.crowd.compare"), Boolean.getBoolean("vanadium.live.jfr"));
+                    FixtureProperties.text("vanadium.crowd.compare"));
         }
     }
 
@@ -184,26 +179,19 @@ final class CrowdBenchRun {
         check(leaving <= players,
                 "crowd.stutters takes " + leaving + " players out of the crowd, which has " + players);
         this.crowd.addBots(players + (this.causes.isEmpty() ? 0 : Stutters.JOINING));
-        ServerTickEvents.END_SERVER_TICK.register(current -> {
-            if (current != this.server || this.phase == Phase.DONE) {
-                return;
-            }
-
-            try {
-                this.endTick();
-            } catch (IOException e) {
-                throw new UncheckedIOException(e);
-            }
-        });
+        LiveServer.everyTick(this::endTick);
         System.out.println("CROWD_BENCH_SETUP players=" + players + " mobs=" + this.settings.mobs() + " items="
                 + this.settings.items() + " radius=" + this.settings.radius());
     }
 
     private void endTick() throws IOException {
+        if (this.phase == Phase.DONE) {
+            return;
+        }
+
         long end = this.clock.now();
         if (this.phase == Phase.MEASURE || this.phase == Phase.STUTTER) {
-            int tick = this.server.getTickCount();
-            this.ticks.add(tick, this.server.getTickTimesNanos()[tick % 100], end);
+            this.ticks.add(this.server, end);
         }
         this.phaseTicks++;
         this.crowd.keepUp();
@@ -239,9 +227,8 @@ final class CrowdBenchRun {
 
     private void warmUp(long end) {
         int warmupTicks = this.settings.warmupTicks();
-        if (this.settings.jfr() && this.phaseTicks == Math.max(1, warmupTicks - JFR_LEAD)) {
-            this.recording = LiveServer.recording();
-            this.recording.start();
+        if (LiveServer.isRecorded() && this.phaseTicks == Math.max(1, warmupTicks - JFR_LEAD)) {
+            this.recording = LiveServer.record();
         }
         if (this.comparison != null) {
             this.comparison.setChanged(this.phaseTicks / SETTLING_TICKS % 2 == 1);
@@ -400,8 +387,6 @@ final class CrowdBenchRun {
         this.next(Phase.DONE);
         if (this.recording != null) {
             this.recording.stop();
-            this.recording.dump(Path.of("live.jfr"));
-            this.recording.close();
         }
         this.csv.close();
         try (BufferedWriter out = Files.newBufferedWriter(OUTPUT.resolve("packets.csv"))) {
@@ -411,8 +396,7 @@ final class CrowdBenchRun {
             }
         }
         this.counters.writeThreads(OUTPUT.resolve("threads.csv"));
-        check(PerformanceResults.publish(this.server, LiveServer.vanadium().scheduler(), "crowd-bench",
-                this.result()) != null, "the crowd-bench result could not be saved");
+        LiveServer.publish(this.server, "crowd-bench", this.result());
         System.out.println("CROWD_BENCH_PASSED windows=" + this.settings.windows());
         LiveServer.finish(this.server, "crowdBench");
     }
@@ -427,11 +411,7 @@ final class CrowdBenchRun {
         result.addProperty("warmupTicks", this.settings.warmupTicks());
         result.addProperty("windowTicks", this.settings.windowTicks());
         result.addProperty("clientThreads", this.settings.clientThreads());
-        result.addProperty("jfr", this.settings.jfr());
-        result.addProperty("viewDistance", this.server.getPlayerList().getViewDistance());
-        result.addProperty("simulationDistance", this.server.getPlayerList().getSimulationDistance());
         result.addProperty("compressionThreshold", this.server.getCompressionThreshold());
-        result.addProperty("jvmArgs", String.join(" ", ManagementFactory.getRuntimeMXBean().getInputArguments()));
         result.add("windowResults", this.windowResults);
         if (this.comparison != null) {
             result.add("comparison", this.comparison.report());

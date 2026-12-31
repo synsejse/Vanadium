@@ -2,18 +2,16 @@ package com.synsenetwork.vanadium.coldexplosion;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
-import com.synsenetwork.vanadium.diagnostics.PerformanceResults;
+import com.synsenetwork.vanadium.Vanadium;
 import com.synsenetwork.vanadium.live.FixtureOutput;
 import com.synsenetwork.vanadium.live.LiveServer;
 import com.synsenetwork.vanadium.live.UptimeClock;
-import com.synsenetwork.vanadium.tick.TickScheduler;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.entity.monster.Creeper;
 import org.jspecify.annotations.Nullable;
 
 import java.io.BufferedWriter;
 import java.io.IOException;
-import java.lang.management.ManagementFactory;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -27,10 +25,10 @@ import static com.synsenetwork.vanadium.live.Checks.check;
 /** What came of a run: that its explosions were the ones its arm promises, and a row about each. */
 final class BlastReport {
     /** The baseline of a blast is the median of so many ticks before the creeper primes. */
-    static final int BASELINE_TICKS = 20;
+    private static final int BASELINE_TICKS = 20;
 
     /** So many ticks after a blast are in its row. */
-    static final int NEXT_TICKS = 5;
+    private static final int NEXT_TICKS = 5;
 
     private final ColdExplosionRun.Settings settings;
     private final Arenas arenas;
@@ -140,7 +138,7 @@ final class BlastReport {
 
     /** The observer's route is the measured path: a creeper fuse in the flat entity wave, or vanilla's serial tick. */
     private void checkRoutes() {
-        boolean expected = this.settings.ticksInWave();
+        boolean expected = Vanadium.config().enabled;
         for (ExplosionLog.Explosion explosion : this.explosions) {
             boolean inWave = explosion.route() != ExplosionLog.Route.OUTSIDE_ENTITY_WAVE;
             check(inWave == expected, "a blast " + (expected ? "outside" : "inside") + " the entity wave in "
@@ -205,7 +203,6 @@ final class BlastReport {
      * @param armNanos  how long the load-only control took, or 0
      */
     void publish(MinecraftServer server, int readyTick, int armTick, long armNanos) {
-        TickScheduler scheduler = LiveServer.vanadium().scheduler();
         Long loaded = this.loads == null ? null : this.loads.firstLoad(ColdExplosionRun.SERVER_EXPLOSION);
 
         JsonObject body = new JsonObject();
@@ -214,7 +211,6 @@ final class BlastReport {
         body.addProperty("blasts", this.settings.blasts());
         body.addProperty("spacingTicks", this.settings.spacing());
         body.addProperty("filler", this.settings.filler());
-        body.addProperty("jfr", this.settings.jfr());
         body.addProperty("classLog", this.settings.classLog());
         body.addProperty("readyTick", readyTick);
         body.addProperty("armTick", armTick);
@@ -222,9 +218,7 @@ final class BlastReport {
         body.addProperty("serverExplosionLoadUptimeNs", loaded);
         body.addProperty("serverExplosionLoadTick", loaded == null ? null : this.ticks.tickAt(loaded));
         body.addProperty("explosionsObserved", this.explosions.size());
-        body.addProperty("entityWorkers", scheduler.workerCount());
         body.addProperty("uptimeCalibrationUncertaintyNanos", this.clock.uncertainty());
-        body.addProperty("jvmArgs", String.join(" ", ManagementFactory.getRuntimeMXBean().getInputArguments()));
         body.add("summary", FixtureOutput.json(this.summary()));
 
         JsonArray blasts = new JsonArray();
@@ -232,8 +226,6 @@ final class BlastReport {
             blasts.add(FixtureOutput.json(row));
         }
         body.add("blastResults", blasts);
-
-        check(PerformanceResults.publish(server, scheduler, "cold-explosion", body) != null,
-                "the cold-explosion result could not be saved");
+        LiveServer.publish(server, "cold-explosion", body);
     }
 }
