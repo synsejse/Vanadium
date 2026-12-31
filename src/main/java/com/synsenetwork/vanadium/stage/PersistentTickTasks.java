@@ -115,8 +115,11 @@ public final class PersistentTickTasks<E> {
         /** Whether the item may miss a tick when a dispatch runs out of time. */
         boolean canWait(E item);
 
-        /** Runs one member's wave task with this tick's body. */
-        void tick(E item, Consumer<E> body);
+        /** A member's turn in the wave, on any of its threads. */
+        void tick(E item);
+
+        /** A serial member's turn, on the dispatching thread before the wave. */
+        void tickSerially(E item);
 
         /** Visits every current member: the rescan when tracking (re)starts. */
         void forEachMember(Consumer<E> action);
@@ -216,11 +219,6 @@ public final class PersistentTickTasks<E> {
         @Override
         public void run() {
             TickList<E> list = PersistentTickTasks.this.list;
-            Consumer<E> body = PersistentTickTasks.this.body;
-            if (body == null) {
-                throw new IllegalStateException("a group outside a dispatch");
-            }
-
             long began = PersistentTickTasks.this.clock.getAsLong();
             boolean late = began > PersistentTickTasks.this.deadline;
             int waiting = 0;
@@ -233,7 +231,7 @@ public final class PersistentTickTasks<E> {
                 }
 
                 try {
-                    list.tick(item, body);
+                    list.tick(item);
                 } catch (Throwable t) {
                     if (failure == null) {
                         failure = t;
@@ -323,9 +321,6 @@ public final class PersistentTickTasks<E> {
     /** Profile only: the end of the last group the dispatching thread ran; written only by that thread. */
     private long callerDone;
 
-    /** The running dispatch's, or null. */
-    private @Nullable Consumer<E> body;
-
     /** The running dispatch's, in the clock's time. */
     private long deadline = NO_DEADLINE;
 
@@ -363,8 +358,8 @@ public final class PersistentTickTasks<E> {
     }
 
     /**
-     * Brings the tasks up to date, runs serial members through {@code body} on the calling thread in list order, then
-     * runs the rest as one wave ({@link TickList#runWave}) on the threads {@link TickList#participants} chooses.
+     * Brings the tasks up to date, ticks the serial members on the calling thread in list order, then runs the rest as
+     * one wave ({@link TickList#runWave}) on the threads {@link TickList#participants} chooses.
      *
      * <p>With {@code homes} homes ({@link WaveHomes}; 0 or 1 for none) each participant runs the same slice of every
      * kind from wave to wave, with kinds still claimed costliest first. Only a wave that gets {@code homes}
@@ -377,7 +372,7 @@ public final class PersistentTickTasks<E> {
      *
      * @param rulesKey another object whenever {@link TickList#fixedSerial} may answer differently
      */
-    void dispatch(Object rulesKey, int homes, Consumer<E> body, long deadline) {
+    void dispatch(Object rulesKey, int homes, long deadline) {
         this.update(rulesKey);
 
         int participants = this.waveSize == 0
@@ -386,14 +381,13 @@ public final class PersistentTickTasks<E> {
         long now = this.clock.getAsLong();
         this.plan(participants, deadline == NO_DEADLINE ? Double.MAX_VALUE : Math.max(LEAST_NANOS, deadline - now));
 
-        this.body = body;
         this.deadline = deadline;
         try {
             if (deadline == NO_DEADLINE) {
-                this.runSerial(body, NO_DEADLINE);
+                this.runSerial(NO_DEADLINE);
             } else {
                 long half = (deadline - now) / 2;
-                this.runSerial(body, now + half);
+                this.runSerial(now + half);
                 this.deadline = Math.max(deadline, this.clock.getAsLong() + half);
             }
 
@@ -407,7 +401,6 @@ public final class PersistentTickTasks<E> {
             this.learn();
             this.noteWaiting(groups);
         } finally {
-            this.body = null;
             this.caller = null;
         }
     }
@@ -764,7 +757,7 @@ public final class PersistentTickTasks<E> {
     }
 
     /** Runs the serial members, beginning with the first that waited in the last dispatch. */
-    private void runSerial(Consumer<E> body, long deadline) {
+    private void runSerial(long deadline) {
         int count = this.serialTasks.size();
         int first = this.serialResumes >= 0 && this.serialResumes < count ? this.serialResumes : 0;
         this.serialResumes = -1;
@@ -772,7 +765,7 @@ public final class PersistentTickTasks<E> {
             int place = (first + i) % count;
             E item = this.serialTasks.get(place).item;
             if (deadline == NO_DEADLINE || this.clock.getAsLong() <= deadline || !this.list.canWait(item)) {
-                body.accept(item);
+                this.list.tickSerially(item);
                 continue;
             }
 

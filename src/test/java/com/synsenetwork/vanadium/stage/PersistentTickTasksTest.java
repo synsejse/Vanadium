@@ -95,6 +95,9 @@ final class PersistentTickTasksTest {
         /** What the next dispatch's {@link #participants} returns; set by {@link #dispatch}. */
         private ParticipantChoice choice;
 
+        /** What a member's turn does; set by {@link #dispatch}. */
+        private Consumer<Item> body;
+
         /** What the next dispatch's wave does; set by {@link #dispatch}. */
         private WaveRunner runner;
 
@@ -145,8 +148,13 @@ final class PersistentTickTasksTest {
         }
 
         @Override
-        public void tick(Item item, Consumer<Item> body) {
-            body.accept(item);
+        public void tick(Item item) {
+            this.body.accept(item);
+        }
+
+        @Override
+        public void tickSerially(Item item) {
+            this.body.accept(item);
         }
 
         @Override
@@ -188,8 +196,9 @@ final class PersistentTickTasksTest {
         private void dispatch(ParticipantChoice participants, int homes, long deadline, Consumer<Item> body,
                               WaveRunner runWave) {
             this.choice = participants;
+            this.body = body;
             this.runner = runWave;
-            this.tasks.dispatch(this.rulesKey, homes, body, deadline);
+            this.tasks.dispatch(this.rulesKey, homes, deadline);
         }
 
         /** What every member's tick does. */
