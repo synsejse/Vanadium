@@ -63,9 +63,7 @@ import static com.synsenetwork.vanadium.live.Threads.await;
  * honour the ticket they actually took, on a record still installed. C2ME's POI unloading keeps columns that are in use
  * (during parallel waves, or holding a village centre). Lock edges are probed by holding the monitor a regression would
  * need on a helper thread and waiting a bounded time for the probe; the holder then lets go, so a regression fails the
- * check instead of hanging the server. Column eviction and persistence through C2ME's own unload entry points are in
- * {@link PoiEvictionChecks}, which {@link #run} calls in place; {@link PoiUnloadChecks} drives the real downgrade over
- * ticks.
+ * check instead of hanging the server. {@link PoiUnloadChecks} drives C2ME's unloading over ticks.
  */
 final class PoiChecks {
     /**
@@ -84,8 +82,11 @@ final class PoiChecks {
     private static final Runnable UNDISTURBED = () -> {
     };
 
-    private static final Field DISTANCE_TRACKER = Reflection.field(PoiManager.class, "distanceTracker");
-    private static final Field DIRTY_CHUNKS = Reflection.field(SectionStorage.class, "dirtyChunks");
+    static final Field DISTANCE_TRACKER = Reflection.field(PoiManager.class, "distanceTracker");
+    static final Field LOAD_LOCK = Reflection.field(SectionStorage.class, "loadLock");
+    static final Field LOADED_CHUNKS = Reflection.field(SectionStorage.class, "loadedChunks");
+    private static final Field STORAGE = Reflection.field(SectionStorage.class, "storage");
+    private static final Field PENDING_LOADS = Reflection.field(SectionStorage.class, "pendingLoads");
     private static final Field IS_VALID = Reflection.field(PoiSection.class, "isValid");
 
     private static final Method VALIDATE_BED_POI =
@@ -108,6 +109,7 @@ final class PoiChecks {
 
     /** The manager's distances to the next village centre, and the last monitor that anything takes. */
     private final PoiManager.DistanceTracker graph;
+    private final C2MEPoiUnload c2me;
 
     /**
      * Lithium's {@code ai.poi} option adds {@code takeAt} ({@code ai.poi.tasks} makes {@link AcquirePoi} call it);
@@ -119,6 +121,7 @@ final class PoiChecks {
         this.level = level;
         this.poi = level.getPoiManager();
         this.graph = Reflection.get(DISTANCE_TRACKER, this.poi);
+        this.c2me = new C2MEPoiUnload(this.poi);
         this.lithium = this.poi instanceof PointOfInterestStorageExtended storage ? storage : null;
     }
 
@@ -135,13 +138,9 @@ final class PoiChecks {
         }
         this.checkOneTicketRace(site(6));
         this.checkAcquirePoiOnlyAfterClaim(site(7));
-        // Required, not skipped: default pinned runs must exercise C2ME's POI unloading (PoiUnloadChecks, ticked).
-        PoiEvictionChecks.C2meUnload c2me = PoiEvictionChecks.C2meUnload.require(this.poi);
-        this.checkStaleCandidatesNotClaimed(c2me, site(8));
-        PoiEvictionChecks eviction = new PoiEvictionChecks(this.level, c2me);
-        eviction.checkReloadKeepsTicketsAndCentre(site(9));
-        eviction.checkUnloadKeepsColumnsInUse(site(10));
-        this.checkCreateOnce(site(11));
+        this.checkStaleCandidatesNotClaimed(site(8));
+        this.checkCreateOnce(site(9));
+        this.checkReloadKeepsTicketsAndCentre(site(10));
         this.checkUnloadedBedPoiSkipped();
     }
 
@@ -257,8 +256,6 @@ final class PoiChecks {
             check(this.graph.getLevelFromSource(section) == NO_CENTRE, "free job site is a village centre");
             check(record.acquireTicket(), "free ticket was not acquired");
             check(this.graph.getLevelFromSource(section) == 0, "occupied job site is not a village centre");
-            LongSet dirty = Reflection.get(DIRTY_CHUNKS, this.poi);
-            check(dirty.contains(ChunkPos.containing(pos).pack()), "ticket change did not mark its column for saving");
         } finally {
             this.poi.remove(pos);
         }
@@ -393,11 +390,11 @@ final class PoiChecks {
      * section, or detached by a column unload. Each invalidation runs inside the claim, between the search and the
      * commit (take's filter, takeAt's type test), for both claim routes.
      */
-    private void checkStaleCandidatesNotClaimed(PoiEvictionChecks.C2meUnload c2me, BlockPos base) {
+    private void checkStaleCandidatesNotClaimed(BlockPos base) {
         Map<String, BiConsumer<PoiRecord, PoiRecord>> invalidations = new LinkedHashMap<>();
         invalidations.put("removal", (stale, _) -> this.poi.remove(stale.getPos()));
         invalidations.put("refresh", this::refresh);
-        invalidations.put("unload", (stale, _) -> c2me.unload(ChunkPos.containing(stale.getPos())));
+        invalidations.put("unload", (stale, _) -> this.c2me.unload(ChunkPos.containing(stale.getPos())));
         Map<String, Claim> routes = new LinkedHashMap<>();
         routes.put("take", this::take);
         if (this.lithium != null) {
@@ -510,13 +507,10 @@ final class PoiChecks {
             resultOf(first, "createOnce adder failed");
             resultOf(second, "createOnce adder failed");
 
-            PoiSection created = section(this.poi, sectionPos);
-            synchronized (created) {
-                PoiRecord ofFirst = created.getPoiRecord(pos).orElse(null);
-                PoiRecord ofSecond = created.getPoiRecord(other).orElse(null);
-                check(ofFirst != null && ofSecond != null,
-                        "a first add to an empty section was lost: [" + ofFirst + ", " + ofSecond + "]");
-            }
+            PoiRecord ofFirst = currentRecord(this.poi, pos);
+            PoiRecord ofSecond = currentRecord(this.poi, other);
+            check(ofFirst != null && ofSecond != null,
+                    "a first add to an empty section was lost: [" + ofFirst + ", " + ofSecond + "]");
         } finally {
             this.removeRemaining(pos, other);
         }
@@ -534,9 +528,54 @@ final class PoiChecks {
         throw new AssertionError("SectionStorageMixin's unpack stripes are not merged into SectionStorage");
     }
 
+    /**
+     * Saving and reloading a column keeps its claimed tickets and its village centre: the column is flushed and its
+     * sections dropped as C2ME's unload does (by hand, since that unload keeps occupied columns), then read back.
+     */
+    private void checkReloadKeepsTicketsAndCentre(BlockPos pos) {
+        ChunkPos chunk = ChunkPos.containing(pos);
+        long sectionPos = SectionPos.asLong(pos);
+        PoiRecord record = addArmorer(this.level, pos);
+        try {
+            check(this.take(pos, UNDISTURBED).equals(Optional.of(pos)), "free job site not claimed");
+            check(this.poi.sectionsToVillage(SectionPos.of(pos)) == 0, "claimed job site is not a village centre");
+            PoiSection before = section(this.poi, sectionPos);
+            this.c2me.unload(chunk);
+            check(section(this.poi, sectionPos) == before, "C2ME unloaded a column holding a village centre");
+
+            this.evictLikeC2me(chunk);
+            check(this.poi.get(sectionPos) == null, "evicted column is still loaded");
+            check(this.poi.getType(pos).filter(PoiChecks::isArmorer).isPresent(), "reloaded column lost its job site");
+            PoiRecord reloaded = currentRecord(this.poi, pos);
+            check(reloaded != null, "reloaded job site has no record");
+            check(reloaded != record && section(this.poi, sectionPos) != before, "column was not read back");
+            check(reloaded.pack().freeTickets() == 0, "reloaded job site lost its claimed ticket");
+            check(this.take(pos, UNDISTURBED).isEmpty(), "reloaded job site gave out its claimed ticket again");
+            check(this.poi.sectionsToVillage(SectionPos.of(pos)) == 0,
+                    "reloaded occupied job site is not a village centre");
+            check(this.poi.release(pos), "reloaded ticket not released");
+        } finally {
+            this.removeRemaining(pos);
+        }
+    }
+
+    /** Mirrors pinned C2ME's {@code c2me$unloadPoi} past its checks: flush, drop the sections, forget the column. */
+    private void evictLikeC2me(ChunkPos chunk) {
+        this.poi.flush(chunk);
+        Long2ObjectMap<Optional<PoiSection>> storage = Reflection.get(STORAGE, this.poi);
+        for (int y = this.level.getMinSectionY(); y <= this.level.getMaxSectionY(); y++) {
+            storage.remove(SectionPos.asLong(chunk.x(), y, chunk.z()));
+        }
+
+        synchronized (Reflection.<Object>get(LOAD_LOCK, this.poi)) {
+            Reflection.<LongSet>get(LOADED_CHUNKS, this.poi).remove(chunk.pack());
+            Reflection.<Long2ObjectMap<?>>get(PENDING_LOADS, this.poi).remove(chunk.pack());
+        }
+    }
+
     /** Clears up after a check, however far it got. */
-    private void removeRemaining(BlockPos first, BlockPos second) {
-        for (BlockPos pos : List.of(first, second)) {
+    private void removeRemaining(BlockPos... sites) {
+        for (BlockPos pos : sites) {
             if (this.poi.getType(pos).isPresent()) {
                 this.poi.remove(pos);
             }
@@ -575,10 +614,10 @@ final class PoiChecks {
     static @Nullable PoiRecord currentRecord(PoiManager poi, BlockPos pos) {
         poi.getType(pos);
         PoiSection section = loadedSection(poi, SectionPos.asLong(pos)).orElse(null);
-        if (section == null) {
-            return null;
-        }
+        return section == null ? null : recordIn(section, pos);
+    }
 
+    static @Nullable PoiRecord recordIn(PoiSection section, BlockPos pos) {
         synchronized (section) {
             return section.getPoiRecord(pos).orElse(null);
         }

@@ -18,7 +18,6 @@ import net.minecraft.server.level.TicketType;
 import net.minecraft.world.entity.ai.village.poi.PoiManager;
 import net.minecraft.world.entity.ai.village.poi.PoiRecord;
 import net.minecraft.world.entity.ai.village.poi.PoiSection;
-import net.minecraft.world.entity.ai.village.poi.PoiTypes;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.chunk.storage.RegionFileVersion;
 import net.minecraft.world.level.chunk.storage.SectionStorage;
@@ -82,10 +81,7 @@ final class PoiUnloadChecks {
     private static final BlockPos FREE_SITE = FREE.getMiddleBlockPosition(-40);
     private static final BlockPos OCCUPIED_SITE = OCCUPIED.getMiddleBlockPosition(-40);
 
-    private static final Field DISTANCE_TRACKER = Reflection.field(PoiManager.class, "distanceTracker");
     private static final Field DIRTY_CHUNKS = Reflection.field(SectionStorage.class, "dirtyChunks");
-    private static final Field LOAD_LOCK = Reflection.field(SectionStorage.class, "loadLock");
-    private static final Field LOADED_CHUNKS = Reflection.field(SectionStorage.class, "loadedChunks");
     private static final Field REGION_STORAGE = Reflection.field(SectionStorage.class, "simpleRegionStorage");
 
     /** Of a region file, in bytes. */
@@ -101,7 +97,7 @@ final class PoiUnloadChecks {
     private final ServerLevel level;
     private final PoiManager poi;
     private final ServerChunkCache source;
-    private final PoiEvictionChecks.C2meUnload c2me;
+    private final C2MEPoiUnload c2me;
     private final PoiManager.DistanceTracker tracker;
 
     /** The storage's packed columns to save. */
@@ -124,8 +120,8 @@ final class PoiUnloadChecks {
         this.level = level;
         this.poi = level.getPoiManager();
         this.source = level.getChunkSource();
-        this.c2me = PoiEvictionChecks.C2meUnload.require(this.poi);
-        this.tracker = Reflection.get(DISTANCE_TRACKER, this.poi);
+        this.c2me = new C2MEPoiUnload(this.poi);
+        this.tracker = Reflection.get(PoiChecks.DISTANCE_TRACKER, this.poi);
         this.dirty = Reflection.get(DIRTY_CHUNKS, this.poi);
     }
 
@@ -154,9 +150,8 @@ final class PoiUnloadChecks {
             this.claimAndRelease();
             this.claimAfterFlush();
 
-            check(!this.c2me.unloadVetoed(FREE),
-                    "C2ME would not unload the free column (in PoiManager.loadedChunks?)");
-            check(this.c2me.unloadVetoed(OCCUPIED), "C2ME may unload a column holding a village centre");
+            check(!this.c2me.isKept(FREE), "C2ME would not unload the free column (in PoiManager.loadedChunks?)");
+            check(this.c2me.isKept(OCCUPIED), "C2ME may unload a column holding a village centre");
             this.unloads.clear();
             for (ChunkPos chunk : List.of(FREE, OCCUPIED)) {
                 this.source.removeTicketWithRadius(TicketType.PLAYER_LOADING, chunk, 0);
@@ -184,21 +179,23 @@ final class PoiUnloadChecks {
 
     /** Whether the POI storage has the chunk's column. */
     private boolean isLoaded(ChunkPos chunk) {
-        synchronized (Reflection.<Object>get(LOAD_LOCK, this.poi)) {
-            return Reflection.<LongSet>get(LOADED_CHUNKS, this.poi).contains(chunk.pack());
+        synchronized (Reflection.<Object>get(PoiChecks.LOAD_LOCK, this.poi)) {
+            return Reflection.<LongSet>get(PoiChecks.LOADED_CHUNKS, this.poi).contains(chunk.pack());
         }
     }
 
     private void claimAndRelease() {
         this.freeRecord = PoiChecks.addArmorer(this.level, FREE_SITE);
         check(this.claim(FREE_SITE), "free job site not claimed");
+        // The release alone must mark the column for saving again.
+        this.poi.flush(FREE);
         check(this.poi.release(FREE_SITE), "free job site not released");
         check(this.freeRecord.pack().freeTickets() == 1, "released job site has no free ticket");
         check(this.drainedLevel(FREE_SITE) >= PoiChecks.NOT_A_VILLAGE, "released job site is a village centre");
     }
 
     private boolean claim(BlockPos site) {
-        return this.poi.take(type -> type.is(PoiTypes.ARMORER), (_, pos) -> pos.equals(site), site, 1)
+        return this.poi.take(PoiChecks::isArmorer, (_, pos) -> pos.equals(site), site, 1)
                 .equals(Optional.of(site));
     }
 
@@ -272,18 +269,12 @@ final class PoiUnloadChecks {
         Optional<PoiSection> stored = this.poi.get(SectionPos.asLong(OCCUPIED_SITE));
         check(stored != null && stored.orElse(null) == this.occupiedSection && this.isLoaded(OCCUPIED),
                 "C2ME's downgrade unloaded a POI column holding a village centre (event on " + event.thread + ")");
-        check(installedRecord(this.occupiedSection, OCCUPIED_SITE) == this.occupiedRecord
+        check(PoiChecks.recordIn(this.occupiedSection, OCCUPIED_SITE) == this.occupiedRecord
                 && this.occupiedRecord.pack().freeTickets() == 0, "the kept column lost its claimed record or ticket");
         // ReadFromDisk's chunk save flushes the column before c2me$unloadPoi (a POI tick may have written it first).
         check(!this.dirty.contains(OCCUPIED.pack()), "the downgrade left the kept column's claim unflushed");
         check(this.drainedLevel(OCCUPIED_SITE) == 0, "the kept occupied column is no longer a village centre");
-        check(this.c2me.unloadVetoed(OCCUPIED), "the kept column is no longer vetoed");
-    }
-
-    private static PoiRecord installedRecord(PoiSection section, BlockPos site) {
-        synchronized (section) {
-            return section.getPoiRecord(site).orElse(null);
-        }
+        check(this.c2me.isKept(OCCUPIED), "C2ME may unload the kept column after all");
     }
 
     private void checkFreeRemoved(Unload event) {

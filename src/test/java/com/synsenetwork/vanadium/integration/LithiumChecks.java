@@ -119,7 +119,7 @@ final class LithiumChecks {
 
     /** Threads that ask for the same columns while they load find all that is in them, or wait. */
     private void checkLoadedPoi() {
-        PoiEvictionChecks.C2meUnload c2me = PoiEvictionChecks.C2meUnload.require(this.poi);
+        C2MEPoiUnload c2me = new C2MEPoiUnload(this.poi);
         Holder<PoiType> librarian = this.level.registryAccess().lookupOrThrow(Registries.POINT_OF_INTEREST_TYPE)
                 .getOrThrow(PoiTypes.LIBRARIAN);
         List<BlockPos> centers = new ArrayList<>();
