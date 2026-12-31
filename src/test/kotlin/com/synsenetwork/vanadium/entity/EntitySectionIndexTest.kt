@@ -6,12 +6,15 @@ import net.minecraft.core.SectionPos
 import net.minecraft.util.AbortableIterationConsumer
 import net.minecraft.util.Continuation
 import net.minecraft.world.level.ChunkPos
+import net.minecraft.world.level.Level
 import net.minecraft.world.level.entity.EntityAccess
 import net.minecraft.world.level.entity.EntitySection
 import net.minecraft.world.level.entity.EntityTypeTest
 import net.minecraft.world.level.entity.Visibility
 import net.minecraft.world.phys.AABB
+import org.junit.jupiter.api.assertTimeoutPreemptively
 import java.lang.reflect.Proxy
+import java.time.Duration
 import java.util.IdentityHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
@@ -373,6 +376,53 @@ class EntitySectionIndexTest {
                     if (seen.size == limit) Continuation.ABORT else Continuation.CONTINUE
                 })
                 assertEquals(expected.subList(0, limit), seen, "aborted box $box")
+            }
+        }
+    }
+
+    /**
+     * `@e[distance=..100000]` asks for a box of 156 million chunk columns, of which a few hundred exist. Whoever looks up each of
+     * them stops the server for seconds, and for the whole world for hours.
+     */
+    @Test
+    fun aBoxFarLargerThanWhatExistsVisitsThatInVanillaOrder() {
+        val random = Random(5)
+        val index = EntitySectionIndex<EntityAccess>()
+        val sorted = LongAVLTreeSet() // Vanilla's sectionIds.
+        val keyOf = IdentityHashMap<EntitySection<EntityAccess>, Long>()
+        val border = SectionPos.blockToSectionCoord(Level.MAX_LEVEL_SIZE)
+        for (spread in listOf(4, 40, 4_000, border)) {
+            repeat(300) {
+                val key = SectionPos.asLong(random.nextInt(-spread, spread), random.nextInt(-4, 20), random.nextInt(-spread, spread))
+                val section = index.getOrCreate(key) { EntitySection(EntityAccess::class.java, Visibility.TICKING) }
+                if (sorted.add(key)) {
+                    section.add(entity)
+                    keyOf[section] = key
+                }
+            }
+        }
+        val boxes = listOf(
+            intArrayOf(-border, -4, -border, border, 20, border), intArrayOf(-border, 0, -20, border, 6, 20), intArrayOf(-3_000, -4, 1, 0, 20, border),
+            intArrayOf(-50, 3, -border, 60, 9, -1), intArrayOf(-16, -4, -16, 15, 20, 15), intArrayOf(-17, -4, -16, 15, 20, 15))
+        assertTimeoutPreemptively(Duration.ofSeconds(20)) {
+            for (box in boxes) {
+                val expected = sorted.filter {
+                    SectionPos.x(it) in box[0]..box[3] && SectionPos.y(it) in box[1]..box[4] && SectionPos.z(it) in box[2]..box[5]
+                }
+                val actual = ArrayList<Long>()
+                index.forEachAccessibleNonEmpty(sectionBox(box)) {
+                    actual.add(keyOf.getValue(it))
+                    Continuation.CONTINUE
+                }
+                assertEquals(expected, actual, "box ${box.toList()}")
+                assertTrue(expected.size > 1)
+
+                actual.clear()
+                index.forEachAccessibleNonEmpty(sectionBox(box)) {
+                    actual.add(keyOf.getValue(it))
+                    if (actual.size == expected.size / 2) Continuation.ABORT else Continuation.CONTINUE
+                }
+                assertEquals(expected.subList(0, expected.size / 2), actual, "aborted box ${box.toList()}")
             }
         }
     }

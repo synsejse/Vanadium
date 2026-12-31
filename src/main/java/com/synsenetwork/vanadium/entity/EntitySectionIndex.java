@@ -1,6 +1,8 @@
 package com.synsenetwork.vanadium.entity;
 
 import com.synsenetwork.vanadium.concurrent.StripedLocks;
+import it.unimi.dsi.fastutil.longs.LongArrayList;
+import it.unimi.dsi.fastutil.longs.LongList;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongSet;
 import net.minecraft.core.SectionPos;
@@ -19,12 +21,13 @@ import java.util.function.LongFunction;
 
 /**
  * Entity sections of one level, replacing {@code EntitySectionStorage}'s hash map and AVL tree. Readers (every AI
- * entity query, on every worker) take no lock and allocate nothing; writers serialize.
+ * entity query, on every worker) take no lock and allocate nothing, except for a huge box; writers serialize.
  *
  * <p>The only map is chunk key → {@link Column}, an immutable snapshot of that column's sections sorted by packed Y
  * bits. A change publishes a new column, so a reader sees each column either wholly before or wholly after any write:
  * never a Y without its section, nor a section paired with a removed or replaced key. A box query costs one map read
- * per chunk column in the box, and a key lookup one map read plus a scan of that column's few sections.
+ * per chunk column in the box (or in the level, if that has fewer), and a key lookup one map read plus a scan of that
+ * column's few sections.
  *
  * <p>Visit order matches vanilla's sorted section keys: X ascending, then Z and Y each in the unsigned order of their
  * packed bits (non-negative ascending, then negative ascending).
@@ -42,6 +45,13 @@ public final class EntitySectionIndex<T extends EntityAccess> {
     public static final StripedLocks LOCKS = new StripedLocks(1024);
 
     private static final int INITIAL_SLOTS = 16;
+
+    /**
+     * For a box of more chunk columns than this, and than there are, a query goes through those there are and sorts
+     * them, instead of looking up each column of the box: a selector may ask for a radius of 100,000 blocks.
+     */
+    private static final int MAX_LOOKUPS = 1024;
+
     private static final long[] NO_KEYS = {};
     private static final EntitySection<?>[] NO_SECTIONS = {};
 
@@ -166,7 +176,6 @@ public final class EntitySectionIndex<T extends EntityAccess> {
     }
 
     /** Hands each section to {@code sections} if that isn't null, otherwise asks it for its {@code entities}. */
-    @SuppressWarnings("unchecked")
     private <U extends T> void walk(AABB box, @Nullable AbortableIterationConsumer<EntitySection<T>> sections,
                                     @Nullable EntityTypeTest<T, U> type,
                                     @Nullable AbortableIterationConsumer<U> entities) {
@@ -178,38 +187,77 @@ public final class EntitySectionIndex<T extends EntityAccess> {
         int maxY = SectionPos.posToSectionCoord(box.maxY);
         int maxZ = SectionPos.posToSectionCoord(box.maxZ + 2);
 
-        // Z in unsigned packed order: from 0 on, if the box gets there, and then the negative ones.
         int depth = maxZ - minZ + 1;
+        long area = (maxX - minX + 1L) * depth;
+        if (area > MAX_LOOKUPS && area > this.slotCount) {
+            for (long key : this.sortedColumns(minX, minZ, maxX, maxZ)) {
+                if (visit(this.columns.get(chunkKey(key)), minY, maxY, box, sections, type, entities)) {
+                    return;
+                }
+            }
+            return;
+        }
+
+        // Z in unsigned packed order: from 0 on, if the box gets there, and then the negative ones.
         int firstZ = minZ < 0 && maxZ >= 0 ? 0 : minZ;
         for (int x = minX; x <= maxX; x++) {
             for (int i = 0; i < depth; i++) {
                 int z = firstZ + i;
                 Column<T> column = this.columns.get(ChunkPos.pack(x, z > maxZ ? z - depth : z));
-                if (column == null) {
-                    continue;
-                }
-
-                for (int j = 0; j < column.ys.length; j++) {
-                    int y = column.ys[j];
-                    EntitySection<T> section = column.sections[j];
-                    if (y < minY || y > maxY || section.isEmpty() || !section.getStatus().isAccessible()) {
-                        continue;
-                    }
-
-                    Continuation next;
-                    if (sections != null) {
-                        next = sections.accept(section);
-                    } else if (type == null) {
-                        next = section.getEntities(box, (AbortableIterationConsumer<T>) entities);
-                    } else {
-                        next = section.getEntities(type, box, entities);
-                    }
-                    if (next.shouldAbort()) {
-                        return;
-                    }
+                if (visit(column, minY, maxY, box, sections, type, entities)) {
+                    return;
                 }
             }
         }
+    }
+
+    /** The columns there are between two chunks, as the keys of their sections at Y 0, in vanilla order. */
+    private long[] sortedColumns(int minX, int minZ, int maxX, int maxZ) {
+        LongList keys = new LongArrayList();
+        NonBlockingHashMapLong<Column<T>>.IteratorLong chunks = this.columns.new IteratorLong();
+        while (chunks.hasNext()) {
+            long chunk = chunks.nextLong();
+            int x = ChunkPos.getX(chunk);
+            int z = ChunkPos.getZ(chunk);
+            if (x >= minX && x <= maxX && z >= minZ && z <= maxZ) {
+                keys.add(SectionPos.asLong(x, 0, z));
+            }
+        }
+        long[] sorted = keys.toLongArray();
+        Arrays.sort(sorted);
+        return sorted;
+    }
+
+    /** One column of a {@link #walk}. Returns true when the visitor asked to abort. */
+    @SuppressWarnings("unchecked")
+    private static <T extends EntityAccess, U extends T> boolean visit(
+            @Nullable Column<T> column, int minY, int maxY, AABB box,
+            @Nullable AbortableIterationConsumer<EntitySection<T>> sections, @Nullable EntityTypeTest<T, U> type,
+            @Nullable AbortableIterationConsumer<U> entities) {
+        if (column == null) {
+            return false;
+        }
+
+        for (int i = 0; i < column.ys.length; i++) {
+            int y = column.ys[i];
+            EntitySection<T> section = column.sections[i];
+            if (y < minY || y > maxY || section.isEmpty() || !section.getStatus().isAccessible()) {
+                continue;
+            }
+
+            Continuation next;
+            if (sections != null) {
+                next = sections.accept(section);
+            } else if (type == null) {
+                next = section.getEntities(box, (AbortableIterationConsumer<T>) entities);
+            } else {
+                next = section.getEntities(type, box, entities);
+            }
+            if (next.shouldAbort()) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** Section keys in one chunk column, in vanilla order. */
