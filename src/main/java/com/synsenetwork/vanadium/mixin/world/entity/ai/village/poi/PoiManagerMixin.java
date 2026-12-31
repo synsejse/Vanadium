@@ -4,7 +4,6 @@ import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.synsenetwork.vanadium.concurrent.PoiClaims;
-import com.synsenetwork.vanadium.concurrent.PoiDistanceAccess;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
 import net.minecraft.core.SectionPos;
@@ -25,7 +24,6 @@ import java.util.stream.Stream;
 @Mixin(PoiManager.class)
 public abstract class PoiManagerMixin {
     @Shadow
-    @SuppressWarnings("unused")
     private PoiManager.DistanceTracker distanceTracker;
 
     @Shadow
@@ -38,9 +36,8 @@ public abstract class PoiManagerMixin {
      */
     @WrapMethod(method = "sectionsToVillage")
     private int vanadium$sectionsToVillage(SectionPos sectionPos, Operation<Integer> original) {
-        PoiDistanceAccess tracker = (PoiDistanceAccess) (Object) this.distanceTracker;
-        if (!tracker.vanadium$hasPendingUpdates()) {
-            return tracker.vanadium$storedLevel(sectionPos.asLong());
+        if (!this.distanceTracker.hasWork()) {
+            return this.distanceTracker.getLevel(sectionPos.asLong());
         }
         return original.call(sectionPos);
     }
@@ -57,8 +54,7 @@ public abstract class PoiManagerMixin {
     private void vanadium$publishLevelUnderGraphLock(PoiManager.DistanceTracker tracker, long sectionPos,
                                                      int staleLevel, boolean onlyDecreased, Operation<Void> original) {
         synchronized (tracker) {
-            original.call(tracker, sectionPos,
-                    ((PoiDistanceAccess) (Object) tracker).vanadium$levelFromSource(sectionPos), onlyDecreased);
+            original.call(tracker, sectionPos, tracker.getLevelFromSource(sectionPos), onlyDecreased);
         }
     }
 

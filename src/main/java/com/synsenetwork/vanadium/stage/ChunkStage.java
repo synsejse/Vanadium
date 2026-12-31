@@ -7,15 +7,12 @@ import com.synsenetwork.vanadium.collections.ConcurrentLongByteMap;
 import com.synsenetwork.vanadium.collections.ConcurrentLongSet;
 import com.synsenetwork.vanadium.config.VanadiumConfig;
 import com.synsenetwork.vanadium.diagnostics.TickProfile;
-import com.synsenetwork.vanadium.mixin.server.level.DistanceManagerAccessor;
-import com.synsenetwork.vanadium.mixin.server.level.SimulationChunkTrackerAccessor;
 import com.synsenetwork.vanadium.spawning.SpawnCounts;
 import com.synsenetwork.vanadium.tick.Attempt;
 import com.synsenetwork.vanadium.tick.RegionGrid;
 import com.synsenetwork.vanadium.tick.Stage;
 import com.synsenetwork.vanadium.tick.TickScheduler;
 import com.synsenetwork.vanadium.tick.Turns;
-import it.unimi.dsi.fastutil.longs.Long2ByteMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongConsumer;
 import it.unimi.dsi.fastutil.longs.LongIterator;
@@ -26,7 +23,6 @@ import net.minecraft.server.level.ChunkMap;
 import net.minecraft.server.level.DistanceManager;
 import net.minecraft.server.level.ServerChunkCache;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.server.level.SimulationChunkTracker;
 import net.minecraft.world.entity.MobCategory;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.LocalMobCapCalculator;
@@ -384,9 +380,8 @@ public final class ChunkStage {
     /** Brings the cached positions up to date with the simulation levels. */
     private void refresh() {
         DistanceManager distances = this.cache.chunkMap.getDistanceManager();
-        SimulationChunkTracker tracker = ((DistanceManagerAccessor) distances).vanadium$simulationChunkTracker();
-        Long2ByteMap chunks = ((SimulationChunkTrackerAccessor) tracker).vanadium$chunks();
-        if (!(chunks instanceof ConcurrentLongByteMap levels) || !levels.isVersioned()) {
+        if (!(distances.simulationChunkTracker.chunks instanceof ConcurrentLongByteMap levels)
+                || !levels.isVersioned()) {
             this.version = UNVERSIONED;
             this.rebuild(distances::forEachEntityTickingChunk);
             return;

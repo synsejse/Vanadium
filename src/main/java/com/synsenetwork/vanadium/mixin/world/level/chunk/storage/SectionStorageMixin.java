@@ -5,7 +5,6 @@ import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.synsenetwork.vanadium.VanadiumServer;
 import com.synsenetwork.vanadium.collections.ConcurrentLongSet;
 import com.synsenetwork.vanadium.collections.SectionColumns;
-import com.synsenetwork.vanadium.concurrent.SectionStorageAccess;
 import com.synsenetwork.vanadium.tick.Attempt;
 import it.unimi.dsi.fastutil.HashCommon;
 import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
@@ -31,7 +30,7 @@ import java.util.concurrent.locks.LockSupport;
 
 /** Priority above Lithium's default so its constructor hook runs after Lithium's {@code ai.poi} replaces storage. */
 @Mixin(value = SectionStorage.class, priority = 1100)
-public abstract class SectionStorageMixin<R, P> implements SectionStorageAccess {
+public abstract class SectionStorageMixin<R, P> {
     /** A power of two. */
     @Unique
     private static final int VANADIUM$UNPACK_LOCKS = 32;
@@ -172,11 +171,5 @@ public abstract class SectionStorageMixin<R, P> implements SectionStorageAccess 
     @Unique
     private Object vanadium$unpackLock(long chunkPos) {
         return this.vanadium$unpackLocks[(int) HashCommon.mix(chunkPos) & (this.vanadium$unpackLocks.length - 1)];
-    }
-
-    @Override
-    public Object vanadium$installed(long sectionPos) {
-        Optional<R> section = this.storage.get(sectionPos);
-        return section == null ? null : section.orElse(null);
     }
 }

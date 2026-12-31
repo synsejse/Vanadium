@@ -1,8 +1,5 @@
 package com.synsenetwork.vanadium.integration;
 
-import com.synsenetwork.vanadium.concurrent.PoiDistanceAccess;
-import com.synsenetwork.vanadium.concurrent.PoiSectionAccess;
-import com.synsenetwork.vanadium.concurrent.PoiTicketAccess;
 import com.synsenetwork.vanadium.live.Reflection;
 import com.synsenetwork.vanadium.live.Threads;
 import it.unimi.dsi.fastutil.HashCommon;
@@ -91,7 +88,6 @@ final class PoiChecks {
     private static final Field DISTANCE_TRACKER = Reflection.field(PoiManager.class, "distanceTracker");
     private static final Field DIRTY_CHUNKS = Reflection.field(SectionStorage.class, "dirtyChunks");
     private static final Field IS_VALID = Reflection.field(PoiSection.class, "isValid");
-    private static final Method STORED_SECTION = Reflection.method(SectionStorage.class, "get", long.class);
 
     private static final Method VALIDATE_BED_POI =
             Reflection.method(VillagerGoalPackages.class, "validateBedPoi", ServerLevel.class, BlockPos.class);
@@ -112,7 +108,7 @@ final class PoiChecks {
     private final PoiManager poi;
 
     /** The manager's distances to the next village centre, and the last monitor that anything takes. */
-    private final PoiDistanceAccess graph;
+    private final PoiManager.DistanceTracker graph;
 
     /**
      * Lithium's {@code ai.poi} option adds {@code takeAt} ({@code ai.poi.tasks} makes {@link AcquirePoi} call it);
@@ -202,7 +198,7 @@ final class PoiChecks {
         PoiRecord record = addArmorer(this.level, pos);
         try {
             holding(section(this.poi, SectionPos.asLong(pos)), "section monitor", () -> {
-                check(((PoiTicketAccess) record).vanadium$acquireTicket(), "free ticket was not acquired");
+                check(record.acquireTicket(), "free ticket was not acquired");
                 check(this.poi.sectionsToVillage(SectionPos.of(pos)) == 0,
                         "occupied job site is not a village centre");
             });
@@ -235,7 +231,7 @@ final class PoiChecks {
             start("poi-graph-holder", release);
             await(held, "graph holder did not start");
 
-            FutureTask<Boolean> claim = new FutureTask<>(((PoiTicketAccess) record)::vanadium$acquireTicket);
+            FutureTask<Boolean> claim = new FutureTask<>(record::acquireTicket);
             Thread claimant = start("poi-claimant", claim);
             awaitBlockedOn(claimant, this.graph, "the graph");
             claimantBlocked.countDown();
@@ -259,11 +255,11 @@ final class PoiChecks {
             long above = SectionPos.asLong(pos.above(16));
             long unloaded = SectionPos.asLong(pos.offset(4_096, 0, 0));
             check(loadedSection(this.poi, above).isEmpty(), "section above the POI is not loaded empty");
-            check(this.graph.vanadium$levelFromSource(above) == NO_CENTRE, "empty loaded section is a village centre");
-            check(this.graph.vanadium$levelFromSource(unloaded) == NO_CENTRE, "unloaded section is a village centre");
-            check(this.graph.vanadium$levelFromSource(section) == NO_CENTRE, "free job site is a village centre");
-            check(((PoiTicketAccess) record).vanadium$acquireTicket(), "free ticket was not acquired");
-            check(this.graph.vanadium$levelFromSource(section) == 0, "occupied job site is not a village centre");
+            check(this.graph.getLevelFromSource(above) == NO_CENTRE, "empty loaded section is a village centre");
+            check(this.graph.getLevelFromSource(unloaded) == NO_CENTRE, "unloaded section is a village centre");
+            check(this.graph.getLevelFromSource(section) == NO_CENTRE, "free job site is a village centre");
+            check(record.acquireTicket(), "free ticket was not acquired");
+            check(this.graph.getLevelFromSource(section) == 0, "occupied job site is not a village centre");
             LongSet dirty = Reflection.get(DIRTY_CHUNKS, this.poi);
             check(dirty.contains(ChunkPos.containing(pos).pack()), "ticket change did not mark its column for saving");
         } finally {
@@ -281,7 +277,7 @@ final class PoiChecks {
             Optional<BlockPos> taken = this.poi.take(PoiChecks::isArmorer, (_, candidate) -> {
                 if (stolen.compareAndSet(null, candidate)) {
                     PoiRecord record = candidate.equals(first.getPos()) ? first : second;
-                    check(((PoiTicketAccess) record).vanadium$acquireTicket(), "steal failed");
+                    check(record.acquireTicket(), "steal failed");
                 }
                 return true;
             }, pos, 8);
@@ -369,7 +365,7 @@ final class PoiChecks {
         try {
             Long2ObjectMap<Object> retries = new Long2ObjectOpenHashMap<>();
             retries.put(1, new Object());
-            check(((PoiTicketAccess) record).vanadium$acquireTicket(), "free ticket was not acquired");
+            check(record.acquireTicket(), "free ticket was not acquired");
             this.acquire(pos, villager, memory, retries);
             check(villager.getBrain().getMemory(memory).isEmpty(),
                     "villager remembers a job site it holds no ticket for");
@@ -520,8 +516,8 @@ final class PoiChecks {
 
             PoiSection created = section(this.poi, sectionPos);
             synchronized (created) {
-                PoiRecord ofFirst = ((PoiSectionAccess) created).vanadium$recordAt(pos);
-                PoiRecord ofSecond = ((PoiSectionAccess) created).vanadium$recordAt(other);
+                PoiRecord ofFirst = created.getPoiRecord(pos).orElse(null);
+                PoiRecord ofSecond = created.getPoiRecord(other).orElse(null);
                 check(ofFirst != null && ofSecond != null,
                         "a first add to an empty section was lost: [" + ofFirst + ", " + ofSecond + "]");
             }
@@ -589,7 +585,7 @@ final class PoiChecks {
         }
 
         synchronized (section) {
-            return ((PoiSectionAccess) section).vanadium$recordAt(pos);
+            return section.getPoiRecord(pos).orElse(null);
         }
     }
 
@@ -601,14 +597,9 @@ final class PoiChecks {
 
     /** Empty when the section, whose column must be loaded, has no POI. */
     private static Optional<PoiSection> loadedSection(PoiManager poi, long sectionPos) {
-        Optional<PoiSection> section = stored(poi, sectionPos);
+        Optional<PoiSection> section = poi.get(sectionPos);
         check(section != null, "section " + sectionPos + " not loaded");
         return section;
-    }
-
-    /** The storage slot without loading: null when the column is not loaded. */
-    static @Nullable Optional<PoiSection> stored(PoiManager poi, long sectionPos) {
-        return Reflection.call(STORED_SECTION, poi, sectionPos);
     }
 
     /**

@@ -1,6 +1,5 @@
 package com.synsenetwork.vanadium.mixin.world.entity.ai.village.poi;
 
-import com.synsenetwork.vanadium.concurrent.PoiTicketAccess;
 import net.minecraft.core.Holder;
 import net.minecraft.world.entity.ai.village.poi.PoiRecord;
 import net.minecraft.world.entity.ai.village.poi.PoiType;
@@ -25,7 +24,7 @@ import java.lang.invoke.VarHandle;
  * read (section, then record) take two monitors in opposite orders.
  */
 @Mixin(PoiRecord.class)
-public abstract class PoiRecordMixin implements PoiTicketAccess {
+public abstract class PoiRecordMixin {
     @Unique
     private static final VarHandle vanadium$FREE_TICKETS = vanadium$freeTickets();
 
@@ -49,16 +48,19 @@ public abstract class PoiRecordMixin implements PoiTicketAccess {
     /**
      * @author Vanadium
      * @reason Two claims of the last ticket must not both succeed: vanilla's check-then-decrement relied on the
-     * record's monitor, which is gone. Public: Lithium's access widener opens it. Vanilla's and Lithium's claims go
-     * through {@code PoiClaims} instead, which also checks that the record is still installed; this stays for
-     * other callers.
+     * record's monitor, which is gone. Vanilla's and Lithium's claims go through {@code PoiClaims}, which also checks
+     * that the record is still installed.
      */
     @Overwrite
     public boolean acquireTicket() {
-        if (!this.vanadium$takeTicket()) {
-            return false;
-        }
-
+        PoiRecord self = (PoiRecord) (Object) this;
+        int free;
+        do {
+            free = (int) vanadium$FREE_TICKETS.getVolatile(self);
+            if (free <= 0) {
+                return false;
+            }
+        } while (!vanadium$FREE_TICKETS.compareAndSet(self, free, free - 1));
         this.setDirty.run();
         return true;
     }
@@ -87,28 +89,5 @@ public abstract class PoiRecordMixin implements PoiTicketAccess {
             target = "Lnet/minecraft/world/entity/ai/village/poi/PoiRecord;freeTickets:I", opcode = Opcodes.GETFIELD))
     private int vanadium$readFreeTickets(PoiRecord record) {
         return (int) vanadium$FREE_TICKETS.getVolatile(record);
-    }
-
-    @Override
-    public boolean vanadium$acquireTicket() {
-        return this.acquireTicket();
-    }
-
-    @Override
-    public boolean vanadium$takeTicket() {
-        PoiRecord self = (PoiRecord) (Object) this;
-        int free;
-        do {
-            free = (int) vanadium$FREE_TICKETS.getVolatile(self);
-            if (free <= 0) {
-                return false;
-            }
-        } while (!vanadium$FREE_TICKETS.compareAndSet(self, free, free - 1));
-        return true;
-    }
-
-    @Override
-    public void vanadium$markDirty() {
-        this.setDirty.run();
     }
 }

@@ -1,6 +1,5 @@
 package com.synsenetwork.vanadium.tracking;
 
-import com.synsenetwork.vanadium.mixin.server.level.ServerEntityAccessor;
 import com.synsenetwork.vanadium.network.FrameEncoder;
 import com.synsenetwork.vanadium.stage.LevelCrash;
 import io.netty.buffer.ByteBuf;
@@ -231,7 +230,7 @@ public final class Tracked {
         ServerEntity state = this.tracker.serverEntity;
         this.entity().syncPosition = true;
         this.entity().needsSync = true;
-        ((ServerEntityAccessor) state).vanadium$setTeleportDelay(FORCE_TELEPORT);
+        state.teleportDelay = FORCE_TELEPORT;
         state.sendChanges();
     }
 

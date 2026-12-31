@@ -21,8 +21,7 @@ public abstract class DistanceManagerMixin {
     /** Iterates the concurrent level map directly; vanilla's fastIterable converts every entry. */
     @WrapMethod(method = "forEachEntityTickingChunk")
     private void vanadium$forEachEntityTickingChunk(LongConsumer consumer, Operation<Void> original) {
-        if (((SimulationChunkTrackerAccessor) this.simulationChunkTracker)
-                .vanadium$chunks() instanceof ConcurrentLongByteMap chunks) {
+        if (this.simulationChunkTracker.chunks instanceof ConcurrentLongByteMap chunks) {
             chunks.forEachEntry((key, level) -> {
                 if (ChunkLevel.isEntityTicking(level)) {
                     consumer.accept(key);

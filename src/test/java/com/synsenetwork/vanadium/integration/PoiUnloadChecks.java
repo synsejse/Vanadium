@@ -1,7 +1,5 @@
 package com.synsenetwork.vanadium.integration;
 
-import com.synsenetwork.vanadium.concurrent.PoiDistanceAccess;
-import com.synsenetwork.vanadium.concurrent.PoiSectionAccess;
 import com.synsenetwork.vanadium.live.Reflection;
 import com.synsenetwork.vanadium.tick.CurrentWave;
 import com.synsenetwork.vanadium.tick.WorkerPool;
@@ -104,7 +102,7 @@ final class PoiUnloadChecks {
     private final PoiManager poi;
     private final ServerChunkCache source;
     private final PoiEvictionChecks.C2meUnload c2me;
-    private final PoiDistanceAccess tracker;
+    private final PoiManager.DistanceTracker tracker;
 
     /** The storage's packed columns to save. */
     private final LongSet dirty;
@@ -212,7 +210,7 @@ final class PoiUnloadChecks {
     /** The graph's level with every pending update run; reads installed sections only. */
     private int drainedLevel(BlockPos site) {
         int villageLevel = this.poi.sectionsToVillage(SectionPos.of(site));
-        check(!this.tracker.vanadium$hasPendingUpdates(), "graph still has pending updates after draining");
+        check(!this.tracker.hasWork(), "graph still has pending updates after draining");
         return villageLevel;
     }
 
@@ -276,7 +274,7 @@ final class PoiUnloadChecks {
 
     private void checkOccupiedKept(Unload event) {
         check(!this.isFull(OCCUPIED), "occupied chunk is still FULL after its unload");
-        Optional<PoiSection> stored = PoiChecks.stored(this.poi, SectionPos.asLong(OCCUPIED_SITE));
+        Optional<PoiSection> stored = this.poi.get(SectionPos.asLong(OCCUPIED_SITE));
         check(stored != null && stored.orElse(null) == this.occupiedSection && this.isLoaded(OCCUPIED),
                 "C2ME's downgrade unloaded a POI column holding a village centre (event on " + event.thread + ")");
         check(installedRecord(this.occupiedSection, OCCUPIED_SITE) == this.occupiedRecord
@@ -289,14 +287,14 @@ final class PoiUnloadChecks {
 
     private static PoiRecord installedRecord(PoiSection section, BlockPos site) {
         synchronized (section) {
-            return ((PoiSectionAccess) section).vanadium$recordAt(site);
+            return section.getPoiRecord(site).orElse(null);
         }
     }
 
     private void checkFreeRemoved(Unload event) {
         check(!this.isFull(FREE), "free chunk is still FULL after its unload");
         for (int y = this.level.getMinSectionY(); y <= this.level.getMaxSectionY(); y++) {
-            check(PoiChecks.stored(this.poi, SectionPos.asLong(FREE.x(), y, FREE.z())) == null,
+            check(this.poi.get(SectionPos.asLong(FREE.x(), y, FREE.z())) == null,
                     "C2ME's downgrade left section " + y + " of the free, eligible POI column installed (event on "
                             + event.thread + ")");
         }
@@ -314,7 +312,7 @@ final class PoiUnloadChecks {
     }
 
     private void checkReloaded() {
-        check(PoiChecks.stored(this.poi, SectionPos.asLong(FREE_SITE)) == null,
+        check(this.poi.get(SectionPos.asLong(FREE_SITE)) == null,
                 "the free column was reloaded before its reload check");
         PoiRecord reloaded = Objects.requireNonNull(PoiChecks.currentRecord(this.poi, FREE_SITE),
                 "the removed free job site did not reload");

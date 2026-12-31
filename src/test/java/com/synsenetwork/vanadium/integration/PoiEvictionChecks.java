@@ -131,7 +131,7 @@ final class PoiEvictionChecks {
             check(PoiChecks.section(this.poi, sectionPos) == before, "C2ME unloaded a column holding a village centre");
 
             this.evictLikeC2me(chunk);
-            check(PoiChecks.stored(this.poi, sectionPos) == null, "evicted column is still loaded");
+            check(this.poi.get(sectionPos) == null, "evicted column is still loaded");
             check(this.poi.getType(pos).filter(PoiChecks::isArmorer).isPresent(), "reloaded column lost its job site");
             PoiRecord reloaded = PoiChecks.currentRecord(this.poi, pos);
             check(reloaded != null, "reloaded job site has no record");
@@ -191,7 +191,7 @@ final class PoiEvictionChecks {
             check(this.poi.release(pos), "claimed ticket not released");
             check(!this.c2me.unloadVetoed(chunk), "a released column is still kept");
             this.c2me.unload(chunk);
-            check(PoiChecks.stored(this.poi, sectionPos) == null, "C2ME did not unload the released column");
+            check(this.poi.get(sectionPos) == null, "C2ME did not unload the released column");
             PoiRecord reloaded = PoiChecks.currentRecord(this.poi, pos);
             check(reloaded != null, "unloaded job site did not reload");
             check(reloaded != record && reloaded.pack().freeTickets() == 1,
