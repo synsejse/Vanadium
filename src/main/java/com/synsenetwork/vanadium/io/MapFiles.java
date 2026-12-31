@@ -5,9 +5,7 @@ import net.minecraft.world.level.saveddata.maps.MapId;
 import net.minecraft.world.level.saveddata.maps.MapItemSavedData;
 import org.jspecify.annotations.Nullable;
 
-/**
- * Maps for those who look at one every few ticks, carried or framed, and can do without it until its file is read.
- */
+/** Maps for those who look at one every few ticks, carried or framed, and can do without it until its file is read. */
 public final class MapFiles {
     private MapFiles() {
     }

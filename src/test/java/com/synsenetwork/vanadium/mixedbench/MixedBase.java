@@ -249,9 +249,7 @@ final class MixedBase {
         }
     }
 
-    /**
-     * Four villagers with beds and job sites (farmer, fisherman, butcher, librarian) beside the farm, and a bell.
-     */
+    /** Four villagers with beds and job sites (farmer, fisherman, butcher, librarian) beside the farm, and a bell. */
     private void buildVillage() {
         List<Block> sites = List.of(Blocks.COMPOSTER, Blocks.BARREL, Blocks.SMOKER, Blocks.LECTERN);
         BlockState bed = Blocks.BED.red().defaultBlockState()

@@ -59,7 +59,7 @@ public abstract class PlayerDataStorageMixin {
 
     @WrapMethod(method = "load(Lnet/minecraft/server/players/NameAndId;Ljava/lang/String;)Ljava/util/Optional;")
     private Optional<CompoundTag> vanadium$awaitPendingBeforeLoad(NameAndId nameAndId, String suffix,
-            Operation<Optional<CompoundTag>> original) {
+                                                                  Operation<Optional<CompoundTag>> original) {
         VanadiumServer vanadium = VanadiumServer.instance();
         if (vanadium != null) {
             vanadium.asyncPlayerIo().awaitPending(this.playerDir.toPath().resolve(nameAndId.id() + ".dat"));

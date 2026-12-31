@@ -152,9 +152,7 @@ public abstract class ChunkMapMixin implements EntityTrackerAccess {
         }
     }
 
-    /**
-     * Keeps vanilla's first loop; {@link TrackingStage} does the rest when the tick ends.
-     */
+    /** Keeps vanilla's first loop; {@link TrackingStage} does the rest when the tick ends. */
     @Inject(method = "tick()V", at = @At("HEAD"), cancellable = true)
     private void vanadium$updateChunkTracking(CallbackInfo ci) {
         for (ServerPlayer player : this.playerMap.getAllPlayers()) {

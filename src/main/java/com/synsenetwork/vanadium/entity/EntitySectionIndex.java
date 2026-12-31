@@ -276,9 +276,7 @@ public final class EntitySectionIndex<T extends EntityAccess> {
         return keys;
     }
 
-    /**
-     * Sections in one chunk column, in vanilla order, as they were when this was called. Do not modify the array.
-     */
+    /** Sections in one chunk column, in vanilla order, as they were when this was called. Do not modify the array. */
     @SuppressWarnings("unchecked")
     public EntitySection<T>[] sectionsInChunk(long chunkKey) {
         Column<T> column = this.columns.get(chunkKey);

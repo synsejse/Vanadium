@@ -26,7 +26,7 @@ public abstract class HopperBlockEntityMixin {
      */
     @WrapMethod(method = "entityInside")
     private static void vanadium$moveInTurn(Level level, BlockPos pos, BlockState state, Entity entity,
-            HopperBlockEntity hopper, Operation<Void> original) {
+                                            HopperBlockEntity hopper, Operation<Void> original) {
         if (!(entity instanceof ItemEntity) || ((HopperBlockEntityMixin) (Object) hopper).isOnCooldown()) {
             return;
         }

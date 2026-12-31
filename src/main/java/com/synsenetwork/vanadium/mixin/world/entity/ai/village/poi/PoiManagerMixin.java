@@ -30,7 +30,7 @@ public abstract class PoiManagerMixin {
 
     @Shadow
     public abstract Stream<PoiRecord> getInRange(Predicate<Holder<PoiType>> predicate, BlockPos center, int radius,
-            PoiManager.Occupancy occupancy);
+                                                 PoiManager.Occupancy occupancy);
 
     /**
      * Mobs ask this every tick (village movement goals). Vanilla runs the tracker's pending updates
@@ -74,7 +74,7 @@ public abstract class PoiManagerMixin {
      */
     @Overwrite
     public Optional<BlockPos> take(Predicate<Holder<PoiType>> predicate, BiPredicate<Holder<PoiType>, BlockPos> filter,
-            BlockPos center, int radius) {
+                                   BlockPos center, int radius) {
         return this.getInRange(predicate, center, radius, PoiManager.Occupancy.HAS_SPACE)
                 .filter(poi -> filter.test(poi.getPoiType(), poi.getPos())
                         && PoiClaims.claim((PoiManager) (Object) this, poi))

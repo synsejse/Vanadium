@@ -18,9 +18,7 @@ public abstract class TickThread extends Thread {
     /** This thread's side of the entity wave ({@link Interactions}). */
     public @Nullable Object context;
 
-    /**
-     * Cached {@link PerThreadRandomSource} instance and this thread's stream for it.
-     */
+    /** Cached {@link PerThreadRandomSource} instance and this thread's stream for it. */
     public @Nullable Object randomOwner;
     public @Nullable Object random;
 

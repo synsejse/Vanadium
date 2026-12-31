@@ -41,7 +41,7 @@ public abstract class StructureCheckMixin {
             target = "Ljava/util/Map;computeIfAbsent(Ljava/lang/Object;Ljava/util/function/Function;)"
                     + "Ljava/lang/Object;"))
     private Object vanadium$synchronizeFeatureCheckMap(Map<?, ?> map, Object key, Function<?, ?> factory,
-            Operation<Object> original) {
+                                                       Operation<Object> original) {
         return original.call(map, key,
                 (Function<Object, Object>) _ -> Long2BooleanMaps.synchronize(new Long2BooleanOpenHashMap()));
     }

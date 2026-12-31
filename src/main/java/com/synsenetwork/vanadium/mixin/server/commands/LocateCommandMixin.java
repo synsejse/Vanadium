@@ -158,7 +158,7 @@ public abstract class LocateCommandMixin {
 
     @Unique
     private static void vanadium$sendNotFound(CommandSourceStack source, DynamicCommandExceptionType error,
-            String printable) {
+                                              String printable) {
         source.sendFailure(ComponentUtils.fromMessage(error.create(printable).getRawMessage()));
     }
 }

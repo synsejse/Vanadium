@@ -22,7 +22,7 @@ public abstract class FallingBlockEntityMixin {
             target = "Lnet/minecraft/world/level/Level;setBlockAndUpdate("
                     + "Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;)Z"))
     private boolean vanadium$landInFreeSpot(Level level, BlockPos pos, BlockState landing, Operation<Boolean> original,
-            @Local BlockState replaced) {
+                                            @Local BlockState replaced) {
         VanadiumServer vanadium = VanadiumServer.instance();
         boolean scoped = vanadium != null && vanadium.interactions().enterShared(Interactions.Write.BLOCK);
         try {

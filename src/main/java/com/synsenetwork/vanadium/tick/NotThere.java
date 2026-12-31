@@ -12,9 +12,7 @@ public final class NotThere extends RuntimeException {
         this.request = request;
     }
 
-    /**
-     * Asks for what is missing and completes once it has come; to be called on the server thread, outside waves.
-     */
+    /** Asks for what is missing and completes once it has come; to be called on the server thread, outside waves. */
     public Supplier<? extends CompletableFuture<?>> request() {
         return this.request;
     }

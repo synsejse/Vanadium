@@ -19,7 +19,7 @@ public abstract class EnderDragonMixin {
             + "Lnet/minecraft/world/entity/boss/enderdragon/EnderDragonPart;"
             + "Lnet/minecraft/world/damagesource/DamageSource;F)Z")
     private boolean vanadium$hurtOneAtATime(ServerLevel level, EnderDragonPart part, DamageSource source, float damage,
-            Operation<Boolean> original) {
+                                            Operation<Boolean> original) {
         VanadiumServer vanadium = VanadiumServer.instance();
         boolean scoped = vanadium != null
                 && vanadium.interactions().enter((Entity) (Object) this, Interactions.Write.HURT);

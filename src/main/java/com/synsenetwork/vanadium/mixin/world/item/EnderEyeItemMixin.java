@@ -35,7 +35,7 @@ public abstract class EnderEyeItemMixin extends Item {
 
     @WrapMethod(method = "use")
     private InteractionResult vanadium$useAsync(Level level, Player player, InteractionHand hand,
-            Operation<InteractionResult> original) {
+                                                Operation<InteractionResult> original) {
         VanadiumServer vanadium = VanadiumServer.instance();
         if (vanadium == null || !(level instanceof ServerLevel serverLevel) || !vanadium.asyncLocate().isEnabled()) {
             return original.call(level, player, hand);

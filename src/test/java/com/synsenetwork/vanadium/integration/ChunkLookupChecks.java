@@ -129,9 +129,7 @@ final class ChunkLookupChecks {
         }
     }
 
-    /**
-     * {@code server.properties} may have any simulation distance; C2ME follows players no further than 32 chunks.
-     */
+    /** {@code server.properties} may have any simulation distance; C2ME follows players no further than 32 chunks. */
     private void checkLongSimulationDistance() {
         Object tickets = Reflection.get(PLAYER_TICKETS, this.source.chunkMap.getDistanceManager());
         Field followed = Reflection.field(tickets.getClass(), "viewDistance");

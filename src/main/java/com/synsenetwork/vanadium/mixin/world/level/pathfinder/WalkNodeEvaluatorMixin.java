@@ -144,7 +144,7 @@ public abstract class WalkNodeEvaluatorMixin extends NodeEvaluator {
 
     @Shadow
     protected abstract @Nullable Node findAcceptedNode(int x, int y, int z, int jumpSize, double nodeHeight,
-            Direction travelDirection, PathType blockPathTypeCurrent);
+                                                       Direction travelDirection, PathType blockPathTypeCurrent);
 
     @Shadow
     protected abstract boolean isNeighborValid(@Nullable Node neighbor, Node current);

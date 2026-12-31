@@ -152,9 +152,7 @@ final class PoiChecks {
         System.out.println("POI_CHECKS_PASSED");
     }
 
-    /**
-     * Sites 256 blocks apart: village levels reach six sections (96 blocks), so the checks cannot see each other.
-     */
+    /** Sites 256 blocks apart: village levels reach six sections (96 blocks), so the checks cannot see each other. */
     private static BlockPos site(int index) {
         return new BlockPos(80_000 + index * 256, 64, -80_000);
     }

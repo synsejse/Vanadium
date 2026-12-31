@@ -117,7 +117,7 @@ public final class VanadiumMixinPlugin implements IMixinConfigPlugin {
      * checked here).
      */
     private static void checkOptionalHook(String targetClassName, ClassNode targetClass, String methodName, String hook,
-            String absentReason, String unboundConsequence) {
+                                          String absentReason, String unboundConsequence) {
         MethodNode target = null;
         for (MethodNode method : targetClass.methods) {
             if (method.name.equals(methodName)) {

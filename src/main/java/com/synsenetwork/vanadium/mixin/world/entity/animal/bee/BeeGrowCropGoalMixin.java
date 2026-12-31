@@ -21,7 +21,7 @@ public abstract class BeeGrowCropGoalMixin {
             target = "Lnet/minecraft/world/level/Level;setBlockAndUpdate("
                     + "Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;)Z"))
     private boolean vanadium$growWhatIsThere(Level level, BlockPos pos, BlockState grown, Operation<Boolean> original,
-            @Local(ordinal = 0) BlockState found, @Cancellable CallbackInfo ci) {
+                                             @Local(ordinal = 0) BlockState found, @Cancellable CallbackInfo ci) {
         VanadiumServer vanadium = VanadiumServer.instance();
         boolean scoped = vanadium != null && vanadium.interactions().enterShared(Interactions.Write.BLOCK);
         try {

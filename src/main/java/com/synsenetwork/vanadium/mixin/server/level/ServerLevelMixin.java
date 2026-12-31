@@ -284,10 +284,10 @@ public abstract class ServerLevelMixin implements BlockChangesAccess, PlayerPosi
         }
     }
 
+    /** While it is set, vanilla reports a recursive call, but it is several threads that are in here at once. */
     @Redirect(method = "sendBlockUpdated", at = @At(value = "FIELD",
             target = "Lnet/minecraft/server/level/ServerLevel;isUpdatingNavigations:Z", opcode = Opcodes.PUTFIELD))
     private void vanadium$skipUpdatingFlag(ServerLevel instance, boolean value) {
-
     }
 
     /**

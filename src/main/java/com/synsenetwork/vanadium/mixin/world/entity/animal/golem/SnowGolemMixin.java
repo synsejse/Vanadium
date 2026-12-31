@@ -20,7 +20,7 @@ public abstract class SnowGolemMixin {
             target = "Lnet/minecraft/world/level/Level;setBlockAndUpdate("
                     + "Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;)Z"))
     private boolean vanadium$snowOnFreeSpot(Level level, BlockPos pos, BlockState snow, Operation<Boolean> original,
-            @Cancellable CallbackInfo ci) {
+                                            @Cancellable CallbackInfo ci) {
         VanadiumServer vanadium = VanadiumServer.instance();
         boolean scoped = vanadium != null && vanadium.interactions().enterShared(Interactions.Write.BLOCK);
         try {

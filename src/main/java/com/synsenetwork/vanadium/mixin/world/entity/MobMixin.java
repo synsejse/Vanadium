@@ -64,7 +64,7 @@ public abstract class MobMixin {
             + "Lnet/minecraft/world/entity/ConversionParams;Lnet/minecraft/world/entity/EntitySpawnReason;"
             + "Lnet/minecraft/world/entity/ConversionParams$AfterConversion;)Lnet/minecraft/world/entity/Mob;")
     private @Nullable Mob vanadium$convertWhole(EntityType<?> type, ConversionParams params, EntitySpawnReason reason,
-            ConversionParams.AfterConversion<?> after, Operation<Mob> original) {
+                                                ConversionParams.AfterConversion<?> after, Operation<Mob> original) {
         Mob self = (Mob) (Object) this;
         boolean alive = self.isAlive();
         VanadiumServer vanadium = VanadiumServer.instance();

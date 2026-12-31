@@ -31,7 +31,7 @@ public abstract class EndermanLeaveBlockGoalMixin {
             target = "Lnet/minecraft/world/level/Level;setBlockAndUpdate("
                     + "Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;)Z"))
     private boolean vanadium$placeInFreeSpot(Level level, BlockPos pos, BlockState placed, Operation<Boolean> original,
-            @Cancellable CallbackInfo ci) {
+                                             @Cancellable CallbackInfo ci) {
         BlockState carried = this.enderman.getCarriedBlock();
         this.enderman.setCarriedBlock(null);
         VanadiumServer vanadium = VanadiumServer.instance();

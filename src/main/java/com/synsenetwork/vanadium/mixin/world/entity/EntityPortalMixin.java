@@ -114,7 +114,7 @@ public abstract class EntityPortalMixin implements TravellerAccess {
                     + "getPortalDestination(Lnet/minecraft/server/level/ServerLevel;"
                     + "Lnet/minecraft/world/entity/Entity;)Lnet/minecraft/world/level/portal/TeleportTransition;"))
     private @Nullable TeleportTransition vanadium$depart(PortalProcessor process, ServerLevel level, Entity self,
-            Operation<@Nullable TeleportTransition> original) {
+                                                         Operation<@Nullable TeleportTransition> original) {
         VanadiumServer vanadium = VanadiumServer.instance();
         if (vanadium == null) {
             return original.call(process, level, self);
