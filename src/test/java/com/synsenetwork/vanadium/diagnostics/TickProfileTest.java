@@ -1,7 +1,6 @@
 package com.synsenetwork.vanadium.diagnostics;
 
 import com.google.gson.JsonObject;
-import com.synsenetwork.vanadium.concurrent.Interactions;
 import com.synsenetwork.vanadium.tick.RegionGrid;
 import com.synsenetwork.vanadium.tick.Stage;
 import com.synsenetwork.vanadium.tick.TickScheduler;
@@ -87,7 +86,7 @@ final class TickProfileTest {
     @Test
     void captureCountsRegionsTasksAndWaitWithoutChangingDispatch() {
         try (WorkerPool pool = new WorkerPool(2)) {
-            TickScheduler scheduler = new TickScheduler(pool, new Interactions(pool), 2);
+            TickScheduler scheduler = new TickScheduler(pool, new WaveDiagnostics(System.out::println), 2);
             TickProfile profile = new TickProfile();
             AtomicInteger calls = new AtomicInteger();
             scheduler.setProfile(profile);

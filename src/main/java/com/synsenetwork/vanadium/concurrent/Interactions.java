@@ -15,7 +15,6 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.LongAdder;
 import java.util.function.Consumer;
-import java.util.function.LongSupplier;
 
 /**
  * Ownership of entities while they tick with no spatial separation (the flat entity wave).
@@ -99,16 +98,15 @@ public final class Interactions {
 
     /**
      * Server thread: runs {@code wave}, whose tasks call {@link #tick}, then applies pushes nobody consumed before
-     * returning, so nothing after the wave reads a velocity without them. Returns what {@code wave} returns.
+     * returning, so nothing after the wave reads a velocity without them.
      */
-    public long runWave(LongSupplier wave) {
+    public void runWave(Runnable wave) {
         this.caller = Thread.currentThread();
         this.active = true;
         boolean completed = false;
         try {
-            long result = wave.getAsLong();
+            wave.run();
             completed = true;
-            return result;
         } finally {
             this.active = false;
             try {

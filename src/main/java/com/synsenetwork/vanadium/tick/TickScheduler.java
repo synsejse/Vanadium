@@ -1,6 +1,5 @@
 package com.synsenetwork.vanadium.tick;
 
-import com.synsenetwork.vanadium.concurrent.Interactions;
 import com.synsenetwork.vanadium.config.DeveloperProperties;
 import com.synsenetwork.vanadium.diagnostics.TickProfile;
 import com.synsenetwork.vanadium.diagnostics.WaveDiagnostics;
@@ -57,7 +56,7 @@ public final class TickScheduler {
         private final WaveEvent event = new WaveEvent();
         private final long start;
 
-        /** Null unless wave diagnostics are on. */
+        /** Null while the watchdog is off. */
         private final WaveDiagnostics.@Nullable Watch watch;
 
         /** A flat wave has no {@code regions} and no {@code isolation} (0). */
@@ -71,8 +70,7 @@ public final class TickScheduler {
             this.event.isolation = isolation;
             this.event.begin();
             this.start = System.nanoTime();
-            WaveDiagnostics diagnostics = TickScheduler.this.diagnostics;
-            this.watch = diagnostics != null ? diagnostics.watch(stage, isolation) : null;
+            this.watch = TickScheduler.this.diagnostics.watch(stage, isolation);
         }
 
         /** What to run instead of {@code tasks}, so that the watchdog sees them. */
@@ -99,7 +97,7 @@ public final class TickScheduler {
     }
 
     private final WorkerPool pool;
-    private final Interactions interactions;
+    private final WaveDiagnostics diagnostics;
 
     /** What involving one more thread costs a wave; 0 always uses every worker. */
     private final double participantCostNanos;
@@ -115,7 +113,6 @@ public final class TickScheduler {
 
     private int isolation;
     private @Nullable TickProfile profile;
-    private @Nullable WaveDiagnostics diagnostics;
 
     /**
      * The stage last begun or run, or null before the first. A plain write: the watchdog thread may read a stale value,
@@ -123,22 +120,17 @@ public final class TickScheduler {
      */
     private @Nullable Stage currentStage;
 
-    public TickScheduler(WorkerPool pool, Interactions interactions, int isolation) {
-        this(pool, interactions, isolation, PARTICIPANT_COST_NANOS, CRITICAL_PATH_SHARE);
+    public TickScheduler(WorkerPool pool, WaveDiagnostics diagnostics, int isolation) {
+        this(pool, diagnostics, isolation, PARTICIPANT_COST_NANOS, CRITICAL_PATH_SHARE);
     }
 
-    TickScheduler(WorkerPool pool, Interactions interactions, int isolation, double participantCostNanos,
+    TickScheduler(WorkerPool pool, WaveDiagnostics diagnostics, int isolation, double participantCostNanos,
                   double criticalPathShare) {
         this.pool = pool;
-        this.interactions = interactions;
+        this.diagnostics = diagnostics;
         this.participantCostNanos = participantCostNanos;
         this.criticalPathShare = criticalPathShare;
         this.setIsolation(isolation);
-    }
-
-    /** For checks that want every worker in a wave, however little work it has. */
-    public static TickScheduler usingEveryWorker(WorkerPool pool, Interactions interactions, int isolation) {
-        return new TickScheduler(pool, interactions, isolation, 0, CRITICAL_PATH_SHARE);
     }
 
     public int workerCount() {
@@ -164,12 +156,8 @@ public final class TickScheduler {
         this.profile = profile;
     }
 
-    public @Nullable WaveDiagnostics diagnostics() {
+    public WaveDiagnostics diagnostics() {
         return this.diagnostics;
-    }
-
-    public void setDiagnostics(@Nullable WaveDiagnostics diagnostics) {
-        this.diagnostics = diagnostics;
     }
 
     /** For the watchdog crash report. */
@@ -256,7 +244,7 @@ public final class TickScheduler {
 
     /**
      * Runs {@code tasks} as one wave with no regions or isolation: every task may run beside any other, so each must
-     * protect what it shares ({@link Interactions} for entities).
+     * protect what it shares.
      *
      * @param units the work items the tasks run between them (entities, when each task runs a group of them); costs are
      *              learned and reported per unit
@@ -277,16 +265,7 @@ public final class TickScheduler {
 
         long start = System.nanoTime();
         try (MeasuredWave wave = new MeasuredWave(stage, units, 0, participants, 0)) {
-            List<? extends Runnable> watched = wave.watched(tasks);
-            LongConsumer waitRecorder = wave.waitRecorder();
-            long busyNanos;
-            if (stage == Stage.ENTITY) {
-                busyNanos = this.interactions.runWave(
-                        () -> this.pool.runWave(watched, waitRecorder, participants, homes));
-            } else {
-                busyNanos = this.pool.runWave(watched, waitRecorder, participants, homes);
-            }
-
+            long busyNanos = this.pool.runWave(wave.watched(tasks), wave.waitRecorder(), participants, homes);
             this.learn(stage, busyNanos, units);
             if (recording != null) {
                 recording.recordBusy(stage, busyNanos);

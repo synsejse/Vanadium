@@ -1,6 +1,5 @@
 package com.synsenetwork.vanadium.diagnostics;
 
-import com.synsenetwork.vanadium.concurrent.Interactions;
 import com.synsenetwork.vanadium.tick.Region;
 import com.synsenetwork.vanadium.tick.RegionGrid;
 import com.synsenetwork.vanadium.tick.Stage;
@@ -103,8 +102,7 @@ final class WaveDiagnosticsTest {
         try (WorkerPool pool = new WorkerPool(1);
              WaveDiagnostics diagnostics = new WaveDiagnostics(this.reports::add, this.clock::get)) {
             diagnostics.setThreshold(1);
-            TickScheduler scheduler = new TickScheduler(pool, new Interactions(pool), 2);
-            scheduler.setDiagnostics(diagnostics);
+            TickScheduler scheduler = new TickScheduler(pool, diagnostics, 2);
             RegionGrid grid = new RegionGrid(Stage.BLOCK_ENTITY);
             scheduler.begin(grid);
             Thread caller = Thread.currentThread();

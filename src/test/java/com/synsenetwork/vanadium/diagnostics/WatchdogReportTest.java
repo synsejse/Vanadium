@@ -1,6 +1,5 @@
 package com.synsenetwork.vanadium.diagnostics;
 
-import com.synsenetwork.vanadium.concurrent.Interactions;
 import com.synsenetwork.vanadium.tick.RegionGrid;
 import com.synsenetwork.vanadium.tick.Stage;
 import com.synsenetwork.vanadium.tick.TickScheduler;
@@ -47,8 +46,7 @@ final class WatchdogReportTest {
         };
         try (WaveDiagnostics diagnostics = new WaveDiagnostics(nobody, System::nanoTime)) {
             diagnostics.setThreshold(60_000);
-            TickScheduler scheduler = new TickScheduler(this.pool, new Interactions(this.pool), 2);
-            scheduler.setDiagnostics(diagnostics);
+            TickScheduler scheduler = new TickScheduler(this.pool, diagnostics, 2);
             RegionGrid grid = new RegionGrid(Stage.BLOCK_ENTITY);
             grid.selectWorld("test:hung");
             scheduler.begin(grid);
@@ -85,7 +83,7 @@ final class WatchdogReportTest {
     @Test
     void unwatchedWaveReportsStageProgressAndStacks() throws Exception {
         this.pool = new WorkerPool(1);
-        TickScheduler scheduler = new TickScheduler(this.pool, new Interactions(this.pool), 2);
+        TickScheduler scheduler = new TickScheduler(this.pool, new WaveDiagnostics(System.out::println), 2);
         Map<String, String> before = WatchdogReport.details(scheduler, Thread.getAllStackTraces());
         assertEquals("no stage begun yet", before.get("Wave"));
         scheduler.begin(new RegionGrid(Stage.CHUNK));

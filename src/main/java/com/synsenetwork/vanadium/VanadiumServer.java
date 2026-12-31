@@ -65,8 +65,7 @@ public final class VanadiumServer {
         this.server = server;
         this.pool = new WorkerPool(workers);
         this.interactions = new Interactions(this.pool);
-        this.scheduler = new TickScheduler(this.pool, this.interactions, config.isolation);
-        this.scheduler.setDiagnostics(this.diagnostics);
+        this.scheduler = new TickScheduler(this.pool, this.diagnostics, config.isolation);
         this.frame = new Frame(server, this.scheduler, this.interactions);
         this.tracking = new TrackingStage(server, this.scheduler);
         this.arrivals = new Arrivals(server, this.spareTime);

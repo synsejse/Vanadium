@@ -1,6 +1,6 @@
 package com.synsenetwork.vanadium.tick;
 
-import com.synsenetwork.vanadium.concurrent.Interactions;
+import com.synsenetwork.vanadium.diagnostics.WaveDiagnostics;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -87,7 +87,7 @@ final class TickSchedulerTest {
     void runsEveryEnqueuedTaskExactlyOnce() {
         AtomicIntegerArray runs = new AtomicIntegerArray(256);
         try (WorkerPool pool = new WorkerPool(4)) {
-            TickScheduler scheduler = new TickScheduler(pool, new Interactions(pool), 8);
+            TickScheduler scheduler = scheduler(pool, 8);
             RegionGrid grid = new RegionGrid(Stage.CHUNK);
             scheduler.begin(grid);
             for (int i = 0; i < 256; i++) {
@@ -101,10 +101,14 @@ final class TickSchedulerTest {
         }
     }
 
+    private static TickScheduler scheduler(WorkerPool pool, int isolation) {
+        return new TickScheduler(pool, new WaveDiagnostics(System.out::println), isolation);
+    }
+
     @Test
     void runClearsStageSoNextTickStartsFresh() {
         try (WorkerPool pool = new WorkerPool(2)) {
-            TickScheduler scheduler = new TickScheduler(pool, new Interactions(pool), 8);
+            TickScheduler scheduler = scheduler(pool, 8);
             RegionGrid grid = new RegionGrid(Stage.CHUNK);
             AtomicInteger runs = new AtomicInteger();
             scheduler.begin(grid);
@@ -122,7 +126,7 @@ final class TickSchedulerTest {
         OverlapCheck chunks = new OverlapCheck(size);
         int queued = 0;
         try (WorkerPool pool = new WorkerPool(8)) {
-            TickScheduler scheduler = new TickScheduler(pool, new Interactions(pool), 1);
+            TickScheduler scheduler = scheduler(pool, 1);
             RegionGrid grid = new RegionGrid(Stage.BLOCK_ENTITY);
             for (int round = 0; round < 40; round++) {
                 scheduler.begin(grid);
@@ -147,7 +151,7 @@ final class TickSchedulerTest {
         int size = 6;
         OverlapCheck chunks = new OverlapCheck(size);
         try (WorkerPool pool = new WorkerPool(6)) {
-            TickScheduler scheduler = new TickScheduler(pool, new Interactions(pool), 1);
+            TickScheduler scheduler = scheduler(pool, 1);
             RegionGrid grid = new RegionGrid(Stage.BLOCK_ENTITY);
             for (int round = 0; round < 6; round++) {
                 scheduler.begin(grid);
@@ -178,7 +182,7 @@ final class TickSchedulerTest {
             seen.add(Collections.synchronizedList(new ArrayList<>()));
         }
         try (WorkerPool pool = new WorkerPool(4)) {
-            TickScheduler scheduler = new TickScheduler(pool, new Interactions(pool), 2);
+            TickScheduler scheduler = scheduler(pool, 2);
             RegionGrid grid = new RegionGrid(Stage.CHUNK);
             scheduler.begin(grid);
             for (int i = 0; i < 50; i++) {
@@ -214,7 +218,7 @@ final class TickSchedulerTest {
     }
 
     private static TickScheduler scheduler(WorkerPool pool, int isolation, double participantCostNanos) {
-        return new TickScheduler(pool, new Interactions(pool), isolation, participantCostNanos, 0.8);
+        return new TickScheduler(pool, new WaveDiagnostics(System.out::println), isolation, participantCostNanos, 0.8);
     }
 
     @Test
@@ -232,7 +236,7 @@ final class TickSchedulerTest {
             // The work estimate still bounds first.
             assertEquals(1, scheduler(pool, 1, 1e9).flatParticipants(600, 60e6, 2.5e6));
 
-            TickScheduler unbounded = new TickScheduler(pool, new Interactions(pool), 1, 1, 0);
+            TickScheduler unbounded = new TickScheduler(pool, new WaveDiagnostics(System.out::println), 1, 1, 0);
             assertEquals(36, unbounded.flatParticipants(600, 60e6, 2.5e6), "a share of 0 never bounds");
         }
     }
@@ -287,7 +291,7 @@ final class TickSchedulerTest {
     @Test
     void wavesFinishOtherRegionsAndPropagateFailure() {
         try (WorkerPool pool = new WorkerPool(4)) {
-            TickScheduler scheduler = new TickScheduler(pool, new Interactions(pool), 1);
+            TickScheduler scheduler = scheduler(pool, 1);
             RegionGrid grid = new RegionGrid(Stage.CHUNK);
             AtomicInteger completed = new AtomicInteger();
             IllegalStateException boom = new IllegalStateException("boom");

@@ -4,6 +4,7 @@ import com.google.common.base.Throwables;
 import com.synsenetwork.vanadium.Vanadium;
 import com.synsenetwork.vanadium.concurrent.PerThreadRandomSource;
 import com.synsenetwork.vanadium.config.VanadiumConfig;
+import com.synsenetwork.vanadium.diagnostics.WaveDiagnostics;
 import com.synsenetwork.vanadium.live.LiveServer;
 import com.synsenetwork.vanadium.live.Reflection;
 import com.synsenetwork.vanadium.live.Threads;
@@ -78,9 +79,8 @@ final class TickSafetyChecks {
         boolean parallel = this.config.parallelScheduledTicks;
         try (WorkerPool pool = new WorkerPool(2)) {
             this.config.parallelScheduledTicks = true;
-            // Every wave uses both threads, whatever its measured cost: the check waits for two callbacks at once.
-            ScheduledTickStage stage = new ScheduledTickStage(
-                    TickScheduler.usingEveryWorker(pool, LiveServer.vanadium().interactions(), 1));
+            TickScheduler scheduler = new TickScheduler(pool, new WaveDiagnostics(System.out::println), 1);
+            ScheduledTickStage stage = new ScheduledTickStage(scheduler);
             LevelTicks<String> ticks = new LevelTicks<>(_ -> true);
             ticks.addContainer(new ChunkPos(0, 0), new LevelChunkTicks<>());
             ticks.addContainer(new ChunkPos(2, 0), new LevelChunkTicks<>());
@@ -91,7 +91,8 @@ final class TickSafetyChecks {
                 ticks.schedule(new ScheduledTick<>(TYPE, new BlockPos(x, 100, 0), 1, x));
             }
             AtomicInteger calls = new AtomicInteger();
-            this.runDue(stage, ticks, 1, (pos, type) -> {
+            // A stage that has measured no wave yet uses both threads, however little work there is.
+            this.runDue(new ScheduledTickStage(scheduler), ticks, 1, (pos, type) -> {
                 both.countDown();
                 await(both, "the wave could not run two callbacks at once");
                 ticks.schedule(new ScheduledTick<>(type, pos, 2, pos.getX()));

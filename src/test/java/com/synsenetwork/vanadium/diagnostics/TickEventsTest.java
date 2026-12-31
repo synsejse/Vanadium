@@ -1,6 +1,5 @@
 package com.synsenetwork.vanadium.diagnostics;
 
-import com.synsenetwork.vanadium.concurrent.Interactions;
 import com.synsenetwork.vanadium.tick.RegionGrid;
 import com.synsenetwork.vanadium.tick.Stage;
 import com.synsenetwork.vanadium.tick.TickScheduler;
@@ -54,7 +53,7 @@ final class TickEventsTest {
             recording.start();
             ServerTickEvent tick = new ServerTickEvent();
             tick.begin();
-            TickScheduler scheduler = new TickScheduler(pool, new Interactions(pool), 2);
+            TickScheduler scheduler = new TickScheduler(pool, new WaveDiagnostics(System.out::println), 2);
             RegionGrid grid = new RegionGrid(Stage.BLOCK_ENTITY);
             scheduler.begin(grid);
             Runnable nothing = () -> {

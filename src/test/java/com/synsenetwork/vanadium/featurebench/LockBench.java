@@ -19,7 +19,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Consumer;
-import java.util.function.LongSupplier;
 
 import static com.synsenetwork.vanadium.live.Checks.check;
 
@@ -96,7 +95,7 @@ final class LockBench {
                 ticks.add(() -> this.merge(dirt, stone));
             }
 
-            LongSupplier wave = () -> this.pool.runWave(ticks);
+            Runnable wave = () -> this.pool.runWave(ticks);
             String name = "item-merge-" + pairs + "-pairs";
             this.checkRoutes(name, ticks, wave);
             this.measurements.compare(name, on -> this.parallel = on, () -> {
@@ -120,7 +119,7 @@ final class LockBench {
     }
 
     /** Each arm's route: the wave takes a pair scope for every merge attempt, the serial ticks none. */
-    private void checkRoutes(String name, List<Runnable> ticks, LongSupplier wave) {
+    private void checkRoutes(String name, List<Runnable> ticks, Runnable wave) {
         this.interactions.takeCounts();
         this.interactions.runWave(wave);
         long scoped = this.interactions.takeCounts().get(Interactions.Write.PAIR);

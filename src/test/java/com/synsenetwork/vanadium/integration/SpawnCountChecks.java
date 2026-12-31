@@ -1,6 +1,7 @@
 package com.synsenetwork.vanadium.integration;
 
 import com.mojang.datafixers.util.Pair;
+import com.synsenetwork.vanadium.diagnostics.WaveDiagnostics;
 import com.synsenetwork.vanadium.entity.ColumnScan;
 import com.synsenetwork.vanadium.live.LiveServer;
 import com.synsenetwork.vanadium.live.Reflection;
@@ -194,7 +195,7 @@ final class SpawnCountChecks {
 
         for (int workers : new int[]{1, 3, 8}) {
             try (WorkerPool pool = new WorkerPool(workers)) {
-                TickScheduler scheduler = new TickScheduler(pool, LiveServer.vanadium().interactions(), 1);
+                TickScheduler scheduler = new TickScheduler(pool, new WaveDiagnostics(System.out::println), 1);
                 NaturalSpawner.SpawnState parallel = SpawnPreparation.count(scheduler, CHUNK_COUNT, this.level,
                         SpawnPreparation.capture(CHUNK_COUNT, this.level, chunks, this.caps()), chunks, this.caps(),
                         this::caps);

@@ -273,6 +273,7 @@ public final class EntityStage implements PersistentTickTasks.TickList<Entity> {
 
     @Override
     public void runWave(List<? extends Runnable> groups, int members, int participants, @Nullable WaveHomes homes) {
-        this.scheduler.runFlat(Stage.ENTITY, groups, members, participants, homes);
+        this.interactions.runWave(
+                () -> this.scheduler.runFlat(Stage.ENTITY, groups, members, participants, homes));
     }
 }

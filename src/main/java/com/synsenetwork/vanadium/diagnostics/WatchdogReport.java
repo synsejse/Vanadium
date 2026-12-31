@@ -45,8 +45,7 @@ public final class WatchdogReport {
      * from a stalled wave without a server.
      */
     static Map<String, String> details(TickScheduler scheduler, Map<Thread, StackTraceElement[]> stacks) {
-        WaveDiagnostics diagnostics = scheduler.diagnostics();
-        WaveDiagnostics.Watch watch = diagnostics != null ? diagnostics.watched() : null;
+        WaveDiagnostics.Watch watch = scheduler.diagnostics().watched();
 
         List<Thread> threads = new ArrayList<>(stacks.keySet());
         threads.sort(Comparator.comparingLong(Thread::threadId));
