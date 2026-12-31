@@ -21,7 +21,6 @@ import net.minecraft.world.level.NaturalSpawner;
 import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
-import org.objectweb.asm.Opcodes;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Mutable;
@@ -39,7 +38,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 
-/** Hooks of the level's SPAWNING and CHUNK stages ({@link ChunkStage}) and the chunk cache's thread rules. */
+/** Hooks of the level's SPAWNING and CHUNK stages ({@link ChunkStage}), and a chunk cache without shared arrays. */
 @Mixin(ServerChunkCache.class)
 public abstract class ServerChunkCacheMixin implements ChunkTickAccess {
     @Shadow
@@ -135,14 +134,6 @@ public abstract class ServerChunkCacheMixin implements ChunkTickAccess {
             target = "Lnet/minecraft/server/level/ChunkMap;forEachBlockTickingChunk(Ljava/util/function/Consumer;)V"))
     private void vanadium$tickChunks(ChunkMap map, Consumer<LevelChunk> consumer, Operation<Void> original) {
         this.vanadium$chunkStage.tickChunks(map, consumer, original);
-    }
-
-    @Redirect(method = {"getChunk(IILnet/minecraft/world/level/chunk/status/ChunkStatus;Z)"
-            + "Lnet/minecraft/world/level/chunk/ChunkAccess;", "getChunkNow"}, at = @At(value = "FIELD",
-            target = "Lnet/minecraft/server/level/ServerChunkCache;mainThread:Ljava/lang/Thread;",
-            opcode = Opcodes.GETFIELD))
-    private Thread vanadium$answerAnyThread(ServerChunkCache cache) {
-        return Thread.currentThread();
     }
 
     /**

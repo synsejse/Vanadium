@@ -16,6 +16,7 @@ import net.minecraft.world.level.chunk.status.ChunkStatus;
 import java.lang.reflect.Field;
 import java.time.Duration;
 import java.util.List;
+import java.util.concurrent.FutureTask;
 
 import static com.synsenetwork.vanadium.live.Checks.check;
 
@@ -23,6 +24,10 @@ import static com.synsenetwork.vanadium.live.Checks.check;
 final class ChunkLookupChecks {
     private static final int READERS = 4;
     private static final Duration READING_LIMIT = Duration.ofSeconds(10);
+
+    /** Nothing else goes there. */
+    private static final ChunkPos UNLOADED = new ChunkPos(-70, 90);
+
     private static final Field PLAYER_TICKETS = Reflection.field(DistanceManager.class, "playerTicketManager");
     private static final Field LAST_POS = Reflection.field(ServerChunkCache.class, "lastChunkPos");
     private static final Field LAST_STATUS = Reflection.field(ServerChunkCache.class, "lastChunkStatus");
@@ -73,6 +78,7 @@ final class ChunkLookupChecks {
                 check(this.source.getChunkNow(chunk.getPos().x(), chunk.getPos().z()) == chunk,
                         "loaded chunk was not published");
             }
+            this.checkMissingOnAnotherThread();
             this.checkVanillaCacheIsEmpty();
             System.out.println("CHUNK_LOOKUP_CHECKS_PASSED enabled=on/off");
         } finally {
@@ -111,6 +117,26 @@ final class ChunkLookupChecks {
         check(!this.source.hasChunk(pos.x(), pos.z()), "untracked chunk reported present");
         check(this.source.getChunk(pos.x(), pos.z(), ChunkStatus.FULL, false) == null,
                 "missing lookup returned a chunk");
+    }
+
+    /**
+     * A thread of a mod's leaves a missing chunk to the server thread and waits for it, as in vanilla: until the server
+     * thread gets to that, nothing has asked for the chunk.
+     */
+    private void checkMissingOnAnotherThread() {
+        FutureTask<ChunkAccess> answer = new FutureTask<>(
+                () -> this.source.getChunk(UNLOADED.x(), UNLOADED.z(), ChunkStatus.FULL, true));
+        Thread reader = Thread.ofPlatform().daemon().name("ChunkLookupChecks-Reader").start(answer);
+        long deadline = System.nanoTime() + READING_LIMIT.toNanos();
+        while (reader.getState() != Thread.State.WAITING) {
+            check(System.nanoTime() < deadline, "another thread did not wait for the server thread to load a chunk");
+            Thread.onSpinWait();
+        }
+        check(this.source.getVisibleChunkIfPresent(UNLOADED.pack()) == null, "another thread asked for a chunk itself");
+
+        Fixtures.awaitChunks(this.level, answer::isDone, () -> "another thread got no chunk");
+        check(answer.resultNow() == this.source.getChunkNow(UNLOADED.x(), UNLOADED.z()),
+                "another thread did not get the loaded chunk");
     }
 
     /**

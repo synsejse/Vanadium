@@ -17,7 +17,6 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.Ticket;
 import net.minecraft.server.level.TicketType;
 import net.minecraft.util.Mth;
-import net.minecraft.util.Util;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.chunk.ChunkGenerator;
@@ -37,7 +36,6 @@ import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executor;
-import java.util.concurrent.ForkJoinWorkerThread;
 import java.util.function.Function;
 
 /**
@@ -84,19 +82,12 @@ public final class ParallelChunkCache extends ServerChunkCache {
 
     @Override
     public @Nullable ChunkAccess getChunk(int chunkX, int chunkZ, ChunkStatus status, boolean load) {
-        Thread thread = Thread.currentThread();
-        // A server "Main" worker thread must not load chunks off the main thread; bounce it back.
-        if (isMinecraftMainWorker(thread)) {
-            return CompletableFuture.supplyAsync(() -> this.getChunk(chunkX, chunkZ, status, load),
-                    this.mainThreadProcessor).join();
-        }
-
         long pos = ChunkPos.pack(chunkX, chunkZ);
         LevelChunk full = this.loadedChunks.get(pos);
         if (full != null) {
             return full;
         }
-        if (thread instanceof AsyncLocate.SearchThread) {
+        if (Thread.currentThread() instanceof AsyncLocate.SearchThread) {
             return this.getChunkForSearch(new ChunkPos(chunkX, chunkZ), status, load);
         }
 
@@ -322,7 +313,10 @@ public final class ParallelChunkCache extends ServerChunkCache {
         return Attempt.end(() -> this.load(pos, area, type));
     }
 
-    /** Vanilla's lookup: when the chunk is not there, the server does nothing but load it. */
+    /**
+     * Vanilla's lookup: the server thread does nothing else until the chunk is there. Any other thread, a mod's, hands
+     * it the lookup and waits.
+     */
     private @Nullable ChunkAccess awaitChunk(int chunkX, int chunkZ, ChunkStatus status) {
         ChunkWaitEvent event = new ChunkWaitEvent();
         event.begin();
@@ -423,10 +417,5 @@ public final class ParallelChunkCache extends ServerChunkCache {
 
     private static boolean isStructureStatus(ChunkStatus status) {
         return status == ChunkStatus.STRUCTURE_STARTS || status == ChunkStatus.STRUCTURE_REFERENCES;
-    }
-
-    /** Minecraft owns this shared executor; only its identity is compared. */
-    private static boolean isMinecraftMainWorker(Thread thread) {
-        return thread instanceof ForkJoinWorkerThread worker && worker.getPool() == Util.backgroundExecutor().service();
     }
 }
