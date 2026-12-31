@@ -68,6 +68,8 @@ A standstill lasts from the end of one tick to the end of the next or as long as
 
 With 250 players and 2,000 mobs in the same place (two servers), ticks take 7.0–7.2 ms on average, and the longest standstill is 54–55 ms.
 
+Without the cell grids of crowded sections ([`crowdedSectionIndex`](configuration)) the average tick takes 7.5 % (± 6.7) longer, and 7.9 % (± 3.0) longer with the same crowd on 32×32 blocks. That is one server each at `f0fb63a`, with the option changed in every other of 16 windows of 200 ticks (`-Pcrowd.compare=crowdedSectionIndex=false`).
+
 ### Stutters
 
 The longest standstill for the crowd while something happens in its middle ([what exactly](profiling#stutters)). Those whom it happens to are not counted.
