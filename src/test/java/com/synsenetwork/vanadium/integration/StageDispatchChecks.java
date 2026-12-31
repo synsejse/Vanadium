@@ -230,8 +230,7 @@ final class StageDispatchChecks {
 
         try {
             // A stage of its own: the level's keeps its pending tickers and cached neighbourhood answer.
-            BlockEntityStage stage = new BlockEntityStage(this.level, new ArrayList<>(), this.vanadium.frame(),
-                    this.vanadium.scheduler());
+            BlockEntityStage stage = new BlockEntityStage(this.level, new ArrayList<>(), this.vanadium.frame());
             check(stage.ready(this.pos.pack()), "block-entity fixture chunk " + this.pos + " is not ready");
 
             for (BlockEntityCase tested : cases) {

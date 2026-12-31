@@ -1,11 +1,9 @@
 package com.synsenetwork.vanadium.integration;
 
-import com.synsenetwork.vanadium.concurrent.EntityOwnership;
 import com.synsenetwork.vanadium.concurrent.EntityOwnershipAccess;
 import com.synsenetwork.vanadium.concurrent.ForeignWrite;
 import com.synsenetwork.vanadium.concurrent.OwnerLocks;
 import com.synsenetwork.vanadium.concurrent.OwnershipScope;
-import com.synsenetwork.vanadium.live.LiveServer;
 import com.synsenetwork.vanadium.live.Reflection;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
@@ -38,7 +36,6 @@ final class MidTickChecks {
     private static final Method LIFT = Reflection.method(Shulker.class, "onPeekAmountChange");
 
     private final ServerLevel level;
-    private final EntityOwnership ownership = LiveServer.vanadium().ownership();
     private final Races races;
 
     MidTickChecks(ServerLevel level) {

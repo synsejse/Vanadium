@@ -328,7 +328,7 @@ final class MissingChunkChecks {
         });
         VanadiumServer vanadium = LiveServer.vanadium();
         // Stages of their own: the level's keeps its answer until its next turn.
-        new BlockEntityStage(this.level, new ArrayList<>(), vanadium.frame(), vanadium.scheduler()).tick(ticker);
+        new BlockEntityStage(this.level, new ArrayList<>(), vanadium.frame()).tick(ticker);
         check(ticker.ticks() == 0, "a block entity ticked in a chunk that is not loaded");
 
         this.chunks.addTicketWithRadius(TicketType.FORCED, center, 1);
@@ -338,7 +338,7 @@ final class MissingChunkChecks {
                 check(Fixtures.isLoaded(this.level, pos),
                         "chunk " + pos + " is not loaded although " + center + " ticks");
             }
-            new BlockEntityStage(this.level, new ArrayList<>(), vanadium.frame(), vanadium.scheduler()).tick(ticker);
+            new BlockEntityStage(this.level, new ArrayList<>(), vanadium.frame()).tick(ticker);
             check(ticker.ticks() == 1, "the block entity still does not tick");
         } finally {
             this.chunks.removeTicketWithRadius(TicketType.FORCED, center, 1);

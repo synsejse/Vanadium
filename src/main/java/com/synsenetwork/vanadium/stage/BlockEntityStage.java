@@ -4,7 +4,6 @@ import com.synsenetwork.vanadium.Vanadium;
 import com.synsenetwork.vanadium.config.VanadiumConfig;
 import com.synsenetwork.vanadium.tick.TaskTurns;
 import com.synsenetwork.vanadium.tick.TickAttempt;
-import com.synsenetwork.vanadium.tick.TickScheduler;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
@@ -45,7 +44,6 @@ public final class BlockEntityStage {
     /** The level's active ticker list, which only the server thread changes, at {@link #begin}. */
     private final List<TickingBlockEntity> tickers;
     private final TickFrame frame;
-    private final TickScheduler scheduler;
 
     /** Registrations from any thread, also during a wave; they join {@link #tickers} at the next {@link #begin}. */
     private final Queue<TickingBlockEntity> pending = new ConcurrentLinkedQueue<>();
@@ -55,12 +53,10 @@ public final class BlockEntityStage {
     private long lastChunk;
     private boolean lastReady;
 
-    public BlockEntityStage(ServerLevel level, List<TickingBlockEntity> tickers, TickFrame frame,
-                            TickScheduler scheduler) {
+    public BlockEntityStage(ServerLevel level, List<TickingBlockEntity> tickers, TickFrame frame) {
         this.level = level;
         this.tickers = tickers;
         this.frame = frame;
-        this.scheduler = scheduler;
     }
 
     /** Replaces {@code addBlockEntityTicker}. Any thread. */

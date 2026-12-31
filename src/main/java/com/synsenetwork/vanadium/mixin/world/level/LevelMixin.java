@@ -86,8 +86,7 @@ public abstract class LevelMixin {
         if ((Object) this instanceof ServerLevel level) {
             VanadiumServer vanadium = Objects.requireNonNull(VanadiumServer.instance(),
                     "a level needs a running server");
-            this.vanadium$blockEntityStage = new BlockEntityStage(
-                    level, this.blockEntityTickers, vanadium.frame(), vanadium.scheduler());
+            this.vanadium$blockEntityStage = new BlockEntityStage(level, this.blockEntityTickers, vanadium.frame());
         }
     }
 

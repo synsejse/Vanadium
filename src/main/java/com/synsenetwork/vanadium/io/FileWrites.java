@@ -1,7 +1,5 @@
 package com.synsenetwork.vanadium.io;
 
-import com.synsenetwork.vanadium.Vanadium;
-
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.concurrent.CompletableFuture;

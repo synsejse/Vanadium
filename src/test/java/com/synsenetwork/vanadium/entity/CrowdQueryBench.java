@@ -5,7 +5,6 @@ import com.synsenetwork.vanadium.live.Threads;
 import net.minecraft.core.SectionPos;
 import net.minecraft.util.AbortableIterationConsumer;
 import net.minecraft.util.Continuation;
-import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.entity.EntityAccess;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
