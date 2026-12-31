@@ -24,25 +24,23 @@ tocHeading: 'Sections'
 | `io`                 | Player files, the user cache and maps, read and written in the background (`AsyncPlayerIo`, `MapFiles`).                                                                                          |
 | `diagnostics`        | Tick profiles, JFR events, wave watchdog, crash-report section, benchmarks, summaries and result files.                                                                                           |
 | `collections`        | Fastutil-compatible adapters over JDK/JCTools collections, and village storage by chunk column (`SectionColumns`).                                                                                |
-| `compat`             | What the mixins of Lithium's classes share, C2ME's filter for counted mobs (`C2MEFilter`), and C2ME and Lithium mixin cancellation (Java).                                                        |
+| `compat`             | What the mixins of Lithium's classes share, C2ME's filter for counted mobs (`C2MEFilter`), and C2ME and Lithium mixin cancellation.                                                               |
 | `commands`, `config` | Brigadier commands, TOML configuration, live options, serial-type rules and JVM properties.                                                                                                       |
-| `mixin`              | Java integration with vanilla, C2ME and Lithium, each mixin in its target class's official package (`mixin/server/level/ServerLevelMixin`); Lithium-class mixins in `mixin/compat/lithium`.       |
+| `mixin`              | Integration with vanilla, C2ME and Lithium, each mixin in its target class's official package (`mixin/server/level/ServerLevelMixin`); Lithium-class mixins in `mixin/compat/lithium`.            |
 
-[AGENTS.md](https://github.com/synsejse/Vanadium/blob/dev/AGENTS.md#source-map) maps the same packages to source paths and states which classes must stay Java.
+[AGENTS.md](https://github.com/synsejse/Vanadium/blob/dev/AGENTS.md#source-map) maps the same packages to source paths.
 
 Everything Vanadium keeps has an owner that it comes and goes with:
 
-| Owner                       | What belongs to it                                                                                                                                                                                      |
-| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Server (`VanadiumServer`)   | The worker pool, `Interactions`, `TickScheduler`, `Frame` with its stages, `TrackingStage`, `SpareTime`, `ServerSpin`, `Arrivals`, `PlayerInput`, `AsyncLocate`, `AsyncPlayerIo` and the wave watchdog. |
-| Level                       | `ChunkStage`, `BlockEntityStage`, the loaded chunks and the section index.                                                                                                                              |
-| Entity, connection, section | What a mixin adds to it: an entity's owner and inbox, a player's `Outbox` and `HeldInput`, a section's cell grid.                                                                                       |
-| Thread                      | The running `Attempt`, random numbers, and scratch space.                                                                                                                                               |
-| JVM (`Vanadium`)            | The log and the settings, which hooks on client levels read too.                                                                                                                                        |
+| Owner                       | What belongs to it                                                                                                                                                                                                                       |
+| --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Server (`VanadiumServer`)   | The worker pool, `Interactions`, `TickScheduler`, `Frame` with its stages, `TrackingStage`, `SpareTime`, `ServerSpin`, `Arrivals`, `PlayerInput`, `AsyncLocate`, `AsyncPlayerIo`, the wave watchdog, `TickProfiler` and `TickBenchmark`. |
+| Level                       | `ChunkStage`, `BlockEntityStage`, the loaded chunks and the section index.                                                                                                                                                               |
+| Entity, connection, section | What a mixin adds to it: an entity's owner and inbox, a player's `Outbox` and `HeldInput`, a section's cell grid.                                                                                                                        |
+| Thread                      | The running `Attempt`, random numbers, and scratch space.                                                                                                                                                                                |
+| JVM (`Vanadium`)            | The log and the settings, which hooks on client levels read too.                                                                                                                                                                         |
 
 A `VanadiumServer` is created before the server makes its levels (`VanadiumMod` hangs it on Fabric's lifecycle events) and closed once the server has stopped: first ends what works in the background, then what is queued for the disk is written, then the threads end. An integrated server opens one world after another in the same JVM, and each gets a new one. The objects in it get what they need in their constructors. Mixins, which vanilla creates, reach it through `VanadiumServer.instance()`, the only static way in. While no server runs that is null, and vanilla does what it always did. Not even what every mob asks for many times per tick is static: an entity's tick makes about 14 writes that check for a scope (`Interactions`), and finding the server first costs 0.4 ns more each time than a static flag did, so about 5 ns per entity and tick (Ryzen 5 9600X, crowd bench with 100 players and 1,000 mobs, `6879463`, 2026-12-31).
-
-What is still Kotlin also keeps state in `object`s (`TickProfiler`, `TickBenchmark`), which `VanadiumServer` starts and stops until they are rewritten as parts of it.
 
 ### The frame
 

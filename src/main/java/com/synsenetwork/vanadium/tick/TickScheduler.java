@@ -198,7 +198,7 @@ public final class TickScheduler {
     }
 
     public boolean hasDetailedDiagnostics() {
-        return this.diagnostics != null && this.diagnostics.getDetailed();
+        return this.diagnostics != null && this.diagnostics.isDetailed();
     }
 
     /** For the watchdog crash report. */

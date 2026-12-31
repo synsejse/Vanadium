@@ -41,7 +41,7 @@ class TickProfileTest {
         profile.recordFlatGroups(Stage.ENTITY, 8, 400, 100, 2)
         profile.recordFlatGroups(Stage.ENTITY, 6, 600, 0, 1)
         profile.recordStage(Stage.CHUNK, 2_000)
-        profile.recordRegions(Stage.CHUNK, longArrayOf(500, 700))
+        profile.recordRegions(Stage.CHUNK, longArrayOf(500, 700), 2)
         profile.recordWaveCapacity(Stage.CHUNK, 2_000, 2)
         val stages = profile.toJson().getAsJsonObject("stages")
         val common = listOf("execution", "regionExecution", "callerTailWaitMs", "waves", "regions", "tasks", "carriedOver", "maxTasksPerRegion")

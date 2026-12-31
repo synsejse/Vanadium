@@ -337,7 +337,8 @@ class ColdExplosion : ModInitializer {
                 add("summary", json(summary))
                 add("blastResults", JsonArray().apply { rows.forEach { add(json(it)) } })
             }
-            checkNotNull(PerformanceResults.publish(server, "cold-explosion", body)) { "the cold-explosion result could not be saved" }
+            val scheduler = VanadiumServer.instance()!!.scheduler()
+            checkNotNull(PerformanceResults.publish(server, scheduler, "cold-explosion", body)) { "the cold-explosion result could not be saved" }
             observer.close()
             println("COLD_EXPLOSION_PASSED arm=$arm mode=$mode blasts=$blasts")
             LiveServer.finish(server, "coldExplosion")

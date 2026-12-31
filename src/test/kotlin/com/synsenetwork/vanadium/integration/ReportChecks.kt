@@ -1,8 +1,7 @@
 package com.synsenetwork.vanadium.integration
 
 import com.mojang.serialization.JsonOps
-import com.synsenetwork.vanadium.diagnostics.TickBenchmark
-import com.synsenetwork.vanadium.diagnostics.TickProfiler
+import com.synsenetwork.vanadium.VanadiumServer
 import com.synsenetwork.vanadium.live.runCommand
 import java.nio.file.Files
 import net.minecraft.locale.Language
@@ -31,15 +30,17 @@ internal object ReportChecks {
         reports.mark("benchmark")
         check(server.runCommand("vanadium profile 30") == 1)
         // Finish after one tick without waiting for the normal five-second command minimum.
-        check(TickBenchmark.start(server, source, 0))
+        check(VanadiumServer.instance()!!.benchmark().start(source, 0))
     }
 
     private fun finish(server: MinecraftServer) {
         check(server.runCommand("vanadium profile stop") == 1)
         check(server.runCommand("vanadium profile report") == 1)
         check(server.runCommand("vanadium benchmark report") == 1)
-        check(!TickBenchmark.isActive)
-        for ((kind, summary) in listOf("profile" to TickProfiler.lastReport(), "benchmark" to TickBenchmark.lastReport())) {
+        val profiler = VanadiumServer.instance()!!.profiler()
+        val benchmark = VanadiumServer.instance()!!.benchmark()
+        check(!benchmark.isActive)
+        for ((kind, summary) in listOf("profile" to profiler.lastReport(), "benchmark" to benchmark.lastReport())) {
             val encoded = ComponentSerialization.CODEC.encodeStart(JsonOps.INSTANCE, summary).getOrThrow()
             val json = encoded.toString()
             check("copy_to_clipboard" in json && "show_text" in json) { "The $kind summary's path lost its interactions: $json" }

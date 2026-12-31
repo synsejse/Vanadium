@@ -3,6 +3,7 @@ package com.synsenetwork.vanadium.crowdbench
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.synsenetwork.vanadium.Vanadium
+import com.synsenetwork.vanadium.VanadiumServer
 import com.synsenetwork.vanadium.diagnostics.PerformanceResults
 import com.synsenetwork.vanadium.live.BotClient
 import com.synsenetwork.vanadium.live.BotTraffic
@@ -339,7 +340,8 @@ class CrowdBench : ModInitializer {
                 if (comparison != null) add("comparison", comparison.report())
                 if (causes.isNotEmpty()) add("stutters", stutterRows)
             }
-            checkNotNull(PerformanceResults.publish(server, "crowd-bench", body)) { "the crowd-bench result could not be saved" }
+            val scheduler = VanadiumServer.instance()!!.scheduler()
+            checkNotNull(PerformanceResults.publish(server, scheduler, "crowd-bench", body)) { "the crowd-bench result could not be saved" }
             println("CROWD_BENCH_PASSED windows=$windows")
             LiveServer.finish(server, "crowdBench")
         }

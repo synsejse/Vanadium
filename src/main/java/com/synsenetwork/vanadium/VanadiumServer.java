@@ -47,6 +47,9 @@ public final class VanadiumServer {
     private final PlayerInput playerInput;
     private final AsyncLocate asyncLocate;
     private final AsyncPlayerIo asyncPlayerIo;
+    private final TickProfiler profiler;
+    private final TickBenchmark benchmark;
+
     /** The running tick's, null between ticks. */
     private @Nullable ServerTickEvent tickEvent;
 
@@ -79,6 +82,8 @@ public final class VanadiumServer {
         this.playerInput = new PlayerInput(server);
         this.asyncLocate = new AsyncLocate(server, workers);
         this.asyncPlayerIo = new AsyncPlayerIo(server);
+        this.profiler = new TickProfiler(this.scheduler);
+        this.benchmark = new TickBenchmark(server, this.scheduler);
         PerThreadRandValue.setServerThread(Thread.currentThread());
     }
 
@@ -143,6 +148,14 @@ public final class VanadiumServer {
         return this.asyncPlayerIo;
     }
 
+    public TickProfiler profiler() {
+        return this.profiler;
+    }
+
+    public TickBenchmark benchmark() {
+        return this.benchmark;
+    }
+
     /** What the pool's idle workers do: the config's mode, from the next tick on. */
     public IdleWorkers idleWorkers() {
         return this.pool.idleWorkers();
@@ -156,8 +169,9 @@ public final class VanadiumServer {
         config.refreshSerialRules();
         this.pool.configureIdle(config.idleWorkersMode());
         this.pool.tickStarted();
-        TickProfiler.INSTANCE.onTickStart();
-        this.diagnostics.configure(config.slowWaveMillis, config.detailedTickDiagnostics);
+        this.profiler.beginTick();
+        this.diagnostics.setThreshold(config.slowWaveMillis);
+        this.diagnostics.setDetailed(config.detailedTickDiagnostics);
     }
 
     void endTick() {
@@ -171,8 +185,8 @@ public final class VanadiumServer {
             this.tickEvent.commit();
             this.tickEvent = null;
         }
-        TickBenchmark.INSTANCE.onTickEnd(this.server);
-        TickProfiler.INSTANCE.onTickEnd();
+        this.benchmark.endTick();
+        this.profiler.endTick();
     }
 
     /** The server is about to stop: nothing may ask for chunks any more. */
@@ -185,8 +199,6 @@ public final class VanadiumServer {
         // Again, for a server that never said that it is about to stop.
         this.asyncLocate.stop();
         this.asyncPlayerIo.close();
-        TickBenchmark.INSTANCE.onServerStopped();
-        TickProfiler.INSTANCE.onServerStopped();
         PerThreadRandValue.setServerThread(null);
         this.diagnostics.close();
         this.pool.close();

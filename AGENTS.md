@@ -1,7 +1,7 @@
 # Working on Vanadium
 
-Vanadium is a Fabric mod for Java 25, targeting **Minecraft 26.3 with official unobfuscated names**. It is being
-rewritten from Kotlin to Java: new code is Java, and what is still Kotlin is loaded through Fabric Language Kotlin.
+Vanadium is a Fabric mod for Java 25, targeting **Minecraft 26.3 with official unobfuscated names**. The mod is written
+in Java, as all new code is; its tests are still Kotlin and wait to be rewritten.
 Read `README.md`, `docs/src/content/docs/development.mdx`, and `docs/src/content/docs/architecture.mdx` before changing tick paths.
 Version sources are `gradle.properties`, `build.gradle.kts`, and `gradle/wrapper/gradle-wrapper.properties`.
 Verification conventions and typed tasks live in `buildSrc/`; Loom's pinned version comes from `gradle.properties`.
@@ -42,15 +42,13 @@ ZGC is the only supported collector: runs, fixtures and docs use it, and nothing
 
 ## Source map
 
-Paths below are relative to `com/synsenetwork/vanadium/` under `src/main/kotlin/` (logic) or
-`src/main/java/` (mixins, duck interfaces and the bootstrap-time classes listed below).
+Paths below are relative to `com/synsenetwork/vanadium/` under `src/main/java/`.
 [architecture.mdx](docs/src/content/docs/architecture.mdx) explains how the parts work; the rules below are the invariants.
 
-- **Kotlin vs. Java:** Mixin classes must be Java. So are the duck interfaces they implement
-  (`vanadium$`-prefixed methods; each `*Access.java` lies in the package of the logic that calls it) and code that runs during Mixin bootstrap (`mixin/VanadiumMixinPlugin.java`,
-  `compat/C2ME.java`, `compat/Lithium.java`). What is still Kotlin waits to be rewritten.
-  Kotlin APIs called from mixins are static on the JVM (`@JvmField`/`@JvmStatic`); call `vanadium$` methods from
-  Kotlin with backticks.
+- **Duck interfaces:** what a mixin adds to a vanilla class for our own code. Their methods are prefixed `vanadium$`,
+  and each `*Access.java` lies in the package of the logic that calls it.
+- **Mixin bootstrap:** `mixin/VanadiumMixinPlugin.java`, `compat/C2ME.java` and `compat/Lithium.java` run before the
+  game's classes may load, so they load none of them.
 - **Collection adapters:** an adapter for a field typed by a fastutil interface extends fastutil's
   `Abstract*` base. A field typed by a concrete fastutil class needs a subclass of that class
   (`ConcurrentLongSet` for vanilla's `LongLinkedOpenHashSet` fields, `SynchronizedLongReferenceOpenHashMap` for
@@ -277,10 +275,10 @@ How to write them:
 ## Change and validation discipline
 
 - Follow the surrounding style (four spaces, existing package layout). Avoid broad formatting.
-- Kotlin hot paths: a boxed value (`Long?`, collection element) assigned to a non-null local is unboxed
-  and re-boxed on the next nullable write; keep it in a nullable local instead. Avoid capturing
-  lambdas in per-item paths (enqueue, lookups). Check suspicious hot classes with
-  `javap -c` for `valueOf`/`invokedynamic`, and compare JFR allocation samples against a baseline.
+- Hot paths: a primitive that goes through a generic type or a `java.util` collection is boxed every time; use the
+  primitive interfaces of the JDK and fastutil. Avoid capturing lambdas in per-item paths (enqueue, lookups). Check
+  suspicious hot classes with `javap -c` for `valueOf`/`invokedynamic`, and compare JFR allocation samples against a
+  baseline.
 - Use deterministic gates/latches and bounded waits in new concurrency regression tests;
   do not use throughput thresholds as correctness assertions.
 - Run focused tests during implementation, then `./gradlew build`. For mixin/world/tracking

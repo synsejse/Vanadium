@@ -23,9 +23,10 @@ class WaveDiagnosticsTest {
     @Test
     fun disabledDiagnosticsDoNotCreateWatches() {
         val reports = ArrayList<String>()
-        WaveDiagnostics(reports::add, { 0 }, false).use { diagnostics ->
-            diagnostics.configure(0, true)
-            assertFalse(diagnostics.detailed)
+        WaveDiagnostics(reports::add) { 0 }.use { diagnostics ->
+            diagnostics.setThreshold(0)
+            diagnostics.isDetailed = true
+            assertFalse(diagnostics.isDetailed)
             assertNull(diagnostics.watch(Stage.BLOCK_ENTITY, 3))
             diagnostics.poll()
             assertTrue(reports.isEmpty())
@@ -42,8 +43,9 @@ class WaveDiagnosticsTest {
         val pool = WorkerPool(1)
         val caller = Executors.newSingleThreadExecutor { Thread(it, "diagnostic-caller") }
         try {
-            WaveDiagnostics(reports::add, clock::get, false).use { diagnostics ->
-                diagnostics.configure(100, true)
+            WaveDiagnostics(reports::add, clock::get).use { diagnostics ->
+                diagnostics.setThreshold(100)
+                diagnostics.isDetailed = true
                 val blocked = Runnable {
                     entered.countDown()
                     if (!release.await(5, TimeUnit.SECONDS)) throw AssertionError("fixture timeout")
@@ -93,8 +95,8 @@ class WaveDiagnosticsTest {
         val reports = ArrayList<String>()
         val pool = WorkerPool(1)
         try {
-            WaveDiagnostics(reports::add, clock::get, false).use { diagnostics ->
-                diagnostics.configure(1, false)
+            WaveDiagnostics(reports::add, clock::get).use { diagnostics ->
+                diagnostics.setThreshold(1)
                 val scheduler = TickScheduler(pool, Interactions(pool), 2, null)
                 scheduler.setDiagnostics(diagnostics)
                 val grid = RegionGrid(Stage.BLOCK_ENTITY)

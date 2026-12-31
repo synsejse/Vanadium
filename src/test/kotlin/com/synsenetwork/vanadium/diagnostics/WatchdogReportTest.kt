@@ -20,8 +20,9 @@ class WatchdogReportTest {
         val pool = WorkerPool(2)
         val caller = Executors.newSingleThreadExecutor { Thread(it, "watchdog-caller") }
         try {
-            WaveDiagnostics({}, System::nanoTime, false).use { diagnostics ->
-                diagnostics.configure(60_000, true)
+            WaveDiagnostics({}, System::nanoTime).use { diagnostics ->
+                diagnostics.setThreshold(60_000)
+                diagnostics.isDetailed = true
                 val scheduler = TickScheduler(pool, Interactions(pool), 2, null)
                 scheduler.setDiagnostics(diagnostics)
                 val grid = RegionGrid(Stage.BLOCK_ENTITY)
@@ -36,7 +37,7 @@ class WatchdogReportTest {
                 val wave = caller.submit { scheduler.run(grid) }
                 assertTrue(entered.await(5, TimeUnit.SECONDS))
 
-                val details = WatchdogReport.details(scheduler, Thread.getAllStackTraces()).toMap()
+                val details = WatchdogReport.details(scheduler, Thread.getAllStackTraces())
                 assertEquals("2 workers + server thread, isolation 2 chunks", details["Scheduler"])
                 val summary = details.getValue("Wave")
                 assertTrue("stage=BLOCK_ENTITY isolation=2" in summary, summary)
@@ -66,7 +67,7 @@ class WatchdogReportTest {
         val caller = Executors.newSingleThreadExecutor { Thread(it, "watchdog-caller") }
         try {
             val scheduler = TickScheduler(pool, Interactions(pool), 2, null)
-            val before = WatchdogReport.details(scheduler, Thread.getAllStackTraces()).toMap()
+            val before = WatchdogReport.details(scheduler, Thread.getAllStackTraces())
             assertEquals("no stage begun yet", before["Wave"])
             scheduler.begin(RegionGrid(Stage.CHUNK))
             val blocked = Runnable {
@@ -77,7 +78,7 @@ class WatchdogReportTest {
             val wave = caller.submit { pool.runWave(listOf(blocked, blocked, blocked)) }
             assertTrue(entered.await(5, TimeUnit.SECONDS))
 
-            val details = WatchdogReport.details(scheduler, Thread.getAllStackTraces()).toMap()
+            val details = WatchdogReport.details(scheduler, Thread.getAllStackTraces())
             assertTrue(details.getValue("Wave").startsWith("stage=CHUNK (the stage last begun"), details.toString())
             assertTrue(details.getValue("Latest parallel wave").startsWith("0 of 3 tasks finished, 1 unclaimed, 2 participants"), details.toString())
             val busy = details.getValue("Busy workers")
@@ -85,7 +86,7 @@ class WatchdogReportTest {
 
             release.countDown()
             wave.get(5, TimeUnit.SECONDS)
-            val finished = WatchdogReport.details(scheduler, Thread.getAllStackTraces()).toMap()
+            val finished = WatchdogReport.details(scheduler, Thread.getAllStackTraces())
             assertTrue(finished.getValue("Latest parallel wave").startsWith("3 of 3 tasks finished, 0 unclaimed"), finished.toString())
         } finally {
             release.countDown()

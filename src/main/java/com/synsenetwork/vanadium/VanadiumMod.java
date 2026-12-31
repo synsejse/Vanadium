@@ -18,7 +18,7 @@ public final class VanadiumMod implements ModInitializer {
         DeveloperProperties.warnRetired();
         Vanadium.setConfig(ConfigFile.loadAtStartup());
 
-        CommandRegistrationCallback.EVENT.register((dispatcher, _, _) -> VanadiumCommand.INSTANCE.register(dispatcher));
+        CommandRegistrationCallback.EVENT.register((dispatcher, _, _) -> VanadiumCommand.register(dispatcher));
         ServerLifecycleEvents.SERVER_STARTING.register(VanadiumServer::start);
         ServerTickEvents.START_SERVER_TICK.register(_ -> withServer(VanadiumServer::beginTick));
         ServerTickEvents.END_SERVER_TICK.register(_ -> withServer(VanadiumServer::endTick));

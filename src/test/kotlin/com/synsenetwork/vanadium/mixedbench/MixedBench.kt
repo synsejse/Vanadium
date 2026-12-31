@@ -362,7 +362,8 @@ class MixedBench : ModInitializer {
                 addProperty("jvmArgs", ManagementFactory.getRuntimeMXBean().inputArguments.joinToString(" "))
                 add("windowResults", rows)
             }
-            checkNotNull(PerformanceResults.publish(server, "mixed-bench", body)) { "the mixed-bench result could not be saved" }
+            val scheduler = VanadiumServer.instance()!!.scheduler()
+            checkNotNull(PerformanceResults.publish(server, scheduler, "mixed-bench", body)) { "the mixed-bench result could not be saved" }
             finished = true
             walkers.forEach { it.client.close() }
             println("MIXED_BENCH_PASSED mode=$mode windows=$windows")
