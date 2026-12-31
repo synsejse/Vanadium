@@ -164,6 +164,6 @@ fun registerBench(name: String, summary: String, mainClass: String) = tasks.regi
     jvmArgs("-XX:+UseZGC")
 }
 
-registerBench("benchScheduler", "Runs the scheduler micro-benchmark", "bench.SchedulerBench")
+registerBench("benchScheduler", "Runs the scheduler micro-benchmark", "tick.SchedulerBench")
 registerBench("benchWorkerPool", "Compares small, large, balanced and uneven worker waves", "tick.WorkerPoolBench")
 registerBench("benchCrowdQueries", "Compares push-sized queries in crowded entity sections: full scan against cells, with moving entities", "entity.CrowdQueryBench")

@@ -1,11 +1,7 @@
-package com.synsenetwork.vanadium.bench;
+package com.synsenetwork.vanadium.tick;
 
 import com.sun.management.ThreadMXBean;
 import com.synsenetwork.vanadium.diagnostics.WaveWatchdog;
-import com.synsenetwork.vanadium.tick.RegionGrid;
-import com.synsenetwork.vanadium.tick.Stage;
-import com.synsenetwork.vanadium.tick.TickScheduler;
-import com.synsenetwork.vanadium.tick.WorkerPool;
 
 import java.lang.management.ManagementFactory;
 import java.util.Locale;
