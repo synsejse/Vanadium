@@ -7,11 +7,12 @@ interface Props {
   title: string;
   before: string;
   after: string;
+  unit?: string;
   /** Log scale for rows that differ by orders of magnitude. */
   log?: boolean;
 }
-const { data, title, before, after, log = false } = Astro.props;
-const config = JSON.stringify({ rows: datasets[data], before, after, log });
+const { data, title, before, after, unit = 'TPS', log = false } = Astro.props;
+const config = JSON.stringify({ rows: datasets[data], before, after, unit, log });
 ---
 
 <figure class="not-prose my-6 bg-surface p-5">
@@ -36,10 +37,11 @@ const config = JSON.stringify({ rows: datasets[data], before, after, log });
 
   type Row = { label: string; before: number; after: number; change: string };
   for (const el of document.querySelectorAll<HTMLElement>('.dumbbell')) {
-    const { rows, before, after, log } = JSON.parse(el.dataset.config!) as {
+    const { rows, before, after, unit, log } = JSON.parse(el.dataset.config!) as {
       rows: Row[];
       before: string;
       after: string;
+      unit: string;
       log: boolean;
     };
     const narrow = () => el.clientWidth < 560;
@@ -50,7 +52,13 @@ const config = JSON.stringify({ rows: datasets[data], before, after, log });
         marginLeft: narrow() ? 8 : 230,
         marginRight: 64,
         style: baseStyle(p),
-        x: { type: log ? 'log' : 'linear', grid: true, label: log ? 'TPS (log scale)' : 'TPS', nice: true, zero: !log },
+        x: {
+          type: log ? 'log' : 'linear',
+          grid: true,
+          label: log ? `${unit} (log scale)` : unit,
+          nice: true,
+          zero: !log,
+        },
         y: { label: null, domain: rows.map((r) => r.label), axis: narrow() ? null : 'left', tickSize: 0 },
         marks: [
           Plot.gridX({ stroke: p.rule, strokeOpacity: 1 }),
@@ -83,7 +91,7 @@ const config = JSON.stringify({ rows: datasets[data], before, after, log });
               x: 'after',
               y: 'label',
               title: (r: Row) =>
-                `${r.label}\n${before}: ${r.before.toLocaleString()} TPS\n${after}: ${r.after.toLocaleString()} TPS\n${r.change}`,
+                `${r.label}\n${before}: ${r.before.toLocaleString()} ${unit}\n${after}: ${r.after.toLocaleString()} ${unit}\n${r.change}`,
               fill: p.surface,
               stroke: p.ruleStrong,
             }),

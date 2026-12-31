@@ -36,9 +36,8 @@ object WatchdogReport {
         val stage = scheduler.currentStage
         val wave = when {
             watch != null -> watch.summary()
-            stage != null -> "stage=$stage dimension=${scheduler.currentDimension} " +
-                "(the stage last begun; slowWaveMillis above 0 adds its wave's progress)"
-            else -> "dimension=${scheduler.currentDimension}; no stage begun in it yet"
+            stage != null -> "stage=$stage (the stage last begun; slowWaveMillis above 0 adds its wave's progress)"
+            else -> "no stage begun yet"
         }
         val busy = StringBuilder()
         val idle = ArrayList<String>()

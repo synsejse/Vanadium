@@ -43,10 +43,8 @@ import net.minecraft.world.level.storage.LevelResource
  * thread, which (in one synchronous task) fires Fabric's CHUNK_UNLOAD, flushes the POI column, and calls
  * `c2me$unloadPoi`. The event is the observed downgrade; the POI storage is read afterwards, without loading.
  *
- * - Free column (claimed, then released; eligible: no wave, no village centre): its sections must be physically
- *   gone from storage, and the column forgotten. If the downgrade happened to run inside a parallel wave (the
- *   server thread serving a worker's chunk load), Vanadium's wave veto keeps it; that attempt is checked as kept and
- *   the chunk is loaded and released again, up to [ATTEMPTS] times.
+ * - Free column (claimed, then released, so no village centre): its sections must be physically gone from storage, and the
+ *   column forgotten. No downgrade may run while a wave does: villagers in it could be claiming a ticket of the column.
  * - Occupied column: claimed by a worker inside a real WorkerPool wave right after the caller flushed the column (an
  *   early flush, as C2ME's chunk save does): the claim must mark it dirty again. This fixture forces that order by
  *   calling flush and take; it does not show that natural ticking produces it. The real downgrade must then happen
@@ -57,7 +55,6 @@ import net.minecraft.world.level.storage.LevelResource
  *   the file read shows it reached disk (as written by the OS; no claim about power-loss durability).
  */
 internal object PoiUnloadChecks {
-    private const val ATTEMPTS = 3
     private const val LOAD_TICKS = 200
     private const val UNLOAD_TICKS = 200
     private const val IO_TICKS = 100
@@ -97,11 +94,8 @@ internal object PoiUnloadChecks {
         }
 
         lateinit var freeRecord: PoiRecord
-        lateinit var freeSection: PoiSection
         lateinit var occupiedRecord: PoiRecord
         lateinit var occupiedSection: PoiSection
-        var attempts = 0
-        var freeTicketed = false
         var freeRemoved = false
         var occupiedKept = false
         var io: CompletableFuture<Void>? = null
@@ -112,7 +106,6 @@ internal object PoiUnloadChecks {
                 check(!loaded(chunk)) { "POI unload fixture column $chunk is already loaded" }
                 source.addTicketWithRadius(TicketType.PLAYER_LOADING, chunk, 0)
             }
-            freeTicketed = true
         }
         checks.awaitAsync("POI unload fixture chunks FULL", LOAD_TICKS) {
             source.getChunkNow(FREE.x(), FREE.z()) != null && source.getChunkNow(OCCUPIED.x(), OCCUPIED.z()) != null
@@ -123,7 +116,6 @@ internal object PoiUnloadChecks {
             check(poi.release(freePos)) { "free job site not released" }
             check(freeRecord.pack().freeTickets() == 1) { "released job site has no free ticket" }
             check(drainedLevel(freePos) >= PoiChecks.NOT_A_VILLAGE) { "released job site is a village centre" }
-            freeSection = PoiChecks.section(poi, freeSectionPos) ?: throw AssertionError("free POI section missing")
 
             occupiedRecord = PoiChecks.addArmorer(level, occupiedPos)
             occupiedSection = PoiChecks.section(poi, occupiedSectionPos) ?: throw AssertionError("occupied POI section missing")
@@ -156,24 +148,24 @@ internal object PoiUnloadChecks {
             check(dirty.contains(OCCUPIED.pack())) { "a claim after an early flush did not mark its column for saving" }
             check(occupiedRecord.pack().freeTickets() == 0 && drainedLevel(occupiedPos) == 0) { "claimed job site is not a village centre" }
 
-            check(!c2me.unloadVetoed(FREE)) { "C2ME would not unload the free column outside waves (in PoiManager.loadedChunks?)" }
+            check(!c2me.unloadVetoed(FREE)) { "C2ME would not unload the free column (in PoiManager.loadedChunks?)" }
             check(c2me.unloadVetoed(OCCUPIED)) { "C2ME may unload a column holding a village centre" }
             unloads.clear()
             for (chunk in listOf(FREE, OCCUPIED)) source.removeTicketWithRadius(TicketType.PLAYER_LOADING, chunk, 0)
-            freeTicketed = false
         }
         var waited = 0
         checks.awaitAsync("C2ME downgrades the POI fixture chunks", UNLOAD_TICKS + 1) {
             if (++waited > UNLOAD_TICKS) {
                 throw AssertionError("no C2ME downgrade within $UNLOAD_TICKS ticks: events=${unloads.mapValues { it.value.thread }} " +
-                    "freeRemoved=$freeRemoved occupiedKept=$occupiedKept attempts=$attempts " +
+                    "freeRemoved=$freeRemoved occupiedKept=$occupiedKept " +
                     "holders free=${source.getVisibleChunkIfPresent(FREE.pack()) != null} occupied=${source.getVisibleChunkIfPresent(OCCUPIED.pack()) != null} " +
                     "(needs C2ME's chunk-system rewrite and Fabric lifecycle events, which C2ME fires on unload)")
             }
+            check(unloads.values.none { it.inWave }) { "a chunk was unloaded during a wave" }
             unloads.remove(OCCUPIED)?.let { event ->
                 check(source.getChunkNow(OCCUPIED.x(), OCCUPIED.z()) == null) { "occupied chunk is still FULL after its unload" }
                 check(PoiChecks.stored(poi, occupiedSectionPos)?.orElse(null) === occupiedSection && loaded(OCCUPIED)) {
-                    "C2ME's downgrade unloaded a POI column holding a village centre (event on ${event.thread}, inWave=${event.inWave})"
+                    "C2ME's downgrade unloaded a POI column holding a village centre (event on ${event.thread})"
                 }
                 check(installed(occupiedSection, occupiedPos) === occupiedRecord && occupiedRecord.pack().freeTickets() == 0) {
                     "the kept column lost its claimed record or ticket"
@@ -186,26 +178,14 @@ internal object PoiUnloadChecks {
             }
             unloads.remove(FREE)?.let { event ->
                 check(source.getChunkNow(FREE.x(), FREE.z()) == null) { "free chunk is still FULL after its unload" }
-                if (event.inWave) {
-                    // Vetoed by the wave: kept, as on a natural wave; load and release it again.
-                    check(PoiChecks.stored(poi, freeSectionPos)?.orElse(null) === freeSection) { "C2ME unloaded POI inside a parallel wave" }
-                    check(++attempts < ATTEMPTS) { "every free-column downgrade ran inside a parallel wave ($attempts attempts)" }
-                    source.addTicketWithRadius(TicketType.PLAYER_LOADING, FREE, 0)
-                    freeTicketed = true
-                } else {
-                    for (y in sectionYs) {
-                        check(PoiChecks.stored(poi, SectionPos.asLong(FREE.x(), y, FREE.z())) == null) {
-                            "C2ME's downgrade left section $y of the free, eligible POI column installed (event on ${event.thread})"
-                        }
+                for (y in sectionYs) {
+                    check(PoiChecks.stored(poi, SectionPos.asLong(FREE.x(), y, FREE.z())) == null) {
+                        "C2ME's downgrade left section $y of the free, eligible POI column installed (event on ${event.thread})"
                     }
-                    check(!loaded(FREE)) { "the removed free column is still marked loaded" }
-                    check(drainedLevel(freePos) >= PoiChecks.NOT_A_VILLAGE) { "the removed free column is a village centre" }
-                    freeRemoved = true
                 }
-            }
-            if (freeTicketed && source.getChunkNow(FREE.x(), FREE.z()) != null) {
-                source.removeTicketWithRadius(TicketType.PLAYER_LOADING, FREE, 0)
-                freeTicketed = false
+                check(!loaded(FREE)) { "the removed free column is still marked loaded" }
+                check(drainedLevel(freePos) >= PoiChecks.NOT_A_VILLAGE) { "the removed free column is a village centre" }
+                freeRemoved = true
             }
             freeRemoved && occupiedKept
         }
@@ -227,7 +207,7 @@ internal object PoiUnloadChecks {
             check(drainedLevel(occupiedPos) == 0) { "the kept occupied job site is no longer a village centre" }
             poi.remove(freePos)
             poi.remove(occupiedPos)
-            println("POI_UNLOAD_CHECKS_PASSED attempts=${attempts + 1}")
+            println("POI_UNLOAD_CHECKS_PASSED")
         }
     }
 

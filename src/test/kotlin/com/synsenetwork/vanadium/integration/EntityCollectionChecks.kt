@@ -3,8 +3,7 @@ package com.synsenetwork.vanadium.integration
 import com.synsenetwork.vanadium.Vanadium
 import com.synsenetwork.vanadium.concurrent.Interactions
 import com.synsenetwork.vanadium.live.runCommand
-import com.synsenetwork.vanadium.stage.EntityTickAccess
-import com.synsenetwork.vanadium.stage.PersistentTickTasks
+import java.util.Collections
 import net.minecraft.core.BlockPos
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.world.entity.Entity
@@ -12,7 +11,6 @@ import net.minecraft.world.entity.EntityTypes
 import net.minecraft.world.entity.animal.pig.Pig
 import net.minecraft.world.entity.decoration.ArmorStand
 import net.minecraft.world.level.levelgen.Heightmap
-import java.util.Collections
 
 /**
  * Persistent entity tick tasks against real ticks: entities spawned during the wave start next tick and
@@ -40,7 +38,7 @@ internal object EntityCollectionChecks {
 
     fun schedule(level: ServerLevel, checks: TickedChecks) {
         val server = level.server
-        val tasks: PersistentTickTasks<Entity> = (level as EntityTickAccess).`vanadium$entityStage`().tasks
+        val tasks = Vanadium.frame.entities.tasks
         val center = BlockPos(CHUNK_X * 16 + 8, 0, CHUNK_Z * 16 + 8)
         val config = { Vanadium.config }
         var spawner: Probe? = null

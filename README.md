@@ -14,10 +14,12 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPLv3-3f3f46?style=flat-square" alt="GPLv3 license"></a>
 </p>
 
-Vanadium spreads a Minecraft server's tick across every core: entities, block entities, scheduled and
-chunk ticks, natural spawning and entity tracking run in parallel, while each stage keeps vanilla's
-behaviour. On a 36-core server it ran busy worlds **9–14× faster** than the same server with Lithium
-alone ([measurements](docs/src/content/docs/performance.mdx)).
+Vanadium replaces a Minecraft server's tick loop. Entities, players, block entities, scheduled and chunk
+ticks, natural spawning and entity tracking of all worlds run in parallel across every core, in one frame with a
+time budget: what does not fit waits for its turn, and players keep 20 TPS. Chunks, joins, portals and saves are
+worked off between ticks, so nobody waits for what somebody else needs. On a 36-core server it ran busy worlds
+**9–14× faster** than the same server with Lithium alone
+([measurements](docs/src/content/docs/performance.mdx)).
 
 ## Getting started
 

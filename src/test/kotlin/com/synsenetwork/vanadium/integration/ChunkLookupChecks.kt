@@ -2,6 +2,8 @@ package com.synsenetwork.vanadium.integration
 
 import com.synsenetwork.vanadium.Vanadium
 import com.synsenetwork.vanadium.chunk.ParallelChunkCache
+import net.minecraft.server.level.DistanceManager
+import net.minecraft.server.level.ServerChunkCache
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.world.level.ChunkPos
 import net.minecraft.world.level.chunk.LevelChunk
@@ -12,6 +14,7 @@ import java.util.concurrent.TimeUnit
 internal object ChunkLookupChecks {
     fun run(level: ServerLevel) {
         val source = level.chunkSource
+        checkLongSimulationDistance(source)
         check(source is ParallelChunkCache, "parallel chunk cache was not installed")
         // Untracked positions distinguish setLoaded publication from vanilla holder lookup.
         val positions = listOf(ChunkPos(-100000, -1), ChunkPos(-1, -100000), ChunkPos(100000, 0))
@@ -79,6 +82,18 @@ internal object ChunkLookupChecks {
                 Vanadium.config.enabled = enabled
             }
         }
+    }
+
+    /** `server.properties` may have any simulation distance; C2ME follows players no further than 32 chunks. */
+    private fun checkLongSimulationDistance(source: ServerChunkCache) {
+        val tickets = DistanceManager::class.java.getDeclaredField("playerTicketManager").apply { isAccessible = true }
+            .get(source.chunkMap.distanceManager)
+        val followed = tickets.javaClass.getDeclaredField("viewDistance").apply { isAccessible = true }
+        val usual = followed.getInt(tickets)
+        source.setSimulationDistance(40)
+        check(followed.getInt(tickets) == 32) { "players are followed for ${followed.getInt(tickets)} chunks" }
+        source.setSimulationDistance(usual)
+        check(followed.getInt(tickets) == usual, "the simulation distance could not be set back")
     }
 
     private fun serverChunkCacheField(source: net.minecraft.server.level.ServerChunkCache, name: String): Any =

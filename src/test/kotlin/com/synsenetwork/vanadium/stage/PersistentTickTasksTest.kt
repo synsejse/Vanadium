@@ -20,6 +20,7 @@ class PersistentTickTasksTest {
     private class Item(val id: Int, val kind: String = "a", var cost: Long = 1_000) {
         var fixed = false
         var changing = false
+        var urgent = false
         var owner: Item? = null
         val passengers = ArrayList<Item>()
     }
@@ -48,7 +49,7 @@ class PersistentTickTasksTest {
                 return item.changing || item.passengers.any { it.fixed || it.changing }
             }
             override fun owner(item: Item) = item.owner
-            override fun label(item: Item) = "item${item.id}"
+            override fun canWait(item: Item) = !item.urgent
             override fun kind(item: Item) = item.kind
             override fun tick(item: Item, body: Consumer<Item>) = body.accept(item)
             override fun forEachMember(action: Consumer<Item>) = members.sortedBy { it.id }.forEach(action::accept)
@@ -64,12 +65,13 @@ class PersistentTickTasksTest {
 
         /** One dispatch with these [participants] and this wave runner. */
         fun dispatch(
-            participants: (members: Int, longestNanos: Double) -> Int, body: Consumer<Item>, homes: Int = 0, labels: Boolean = false,
+            participants: (members: Int, longestNanos: Double) -> Int, body: Consumer<Item>, homes: Int = 0,
+            deadline: Long = PersistentTickTasks.NO_DEADLINE,
             runWave: (groups: List<Runnable>, members: Int, participants: Int, homes: WaveHomes?) -> Unit,
         ) {
             chooseParticipants = participants
             waveRunner = runWave
-            tasks.dispatch(rulesKey, labels, homes, body)
+            tasks.dispatch(rulesKey, homes, body, deadline)
         }
 
         fun add(item: Item) {
@@ -88,8 +90,11 @@ class PersistentTickTasksTest {
         /** The last wave's homes as (phase, home) to the member ids of that cell's groups; filled by [tick]. */
         val cells = HashMap<Pair<Int, Int>, List<Int>>()
 
-        /** One tick: serial items in order, then the wave's groups run in list order on this thread. */
-        fun tick(labels: Boolean = false, participants: Int = 4, homes: Int = 0, during: (Item) -> Unit = {}): Pair<List<Int>, List<Int>> {
+        /**
+         * One tick: serial items in order, then the wave's groups run in list order on this thread. With [nanos] the
+         * tick has that long.
+         */
+        fun tick(participants: Int = 4, homes: Int = 0, nanos: Long? = null, during: (Item) -> Unit = {}): Pair<List<Int>, List<Int>> {
             val serial = ArrayList<Int>()
             val wave = ArrayList<Int>()
             var inWave = false
@@ -99,8 +104,8 @@ class PersistentTickTasksTest {
                 (if (inWave) wave else serial).add(item.id)
                 clock.addAndGet(item.cost)
                 during(item)
-            }, homes, labels) { list, units, _, layout ->
-                assertEquals(homes > 1 && participants >= homes, layout != null)
+            }, homes, if (nanos == null) PersistentTickTasks.NO_DEADLINE else clock.get() + nanos) { list, units, _, layout ->
+                if (nanos == null) assertEquals(homes > 1 && participants >= homes, layout != null)
                 inWave = true
                 if (layout != null) {
                     assertEquals(homes, layout.homes)
@@ -114,7 +119,7 @@ class PersistentTickTasksTest {
                     group.run()
                     groups.add(wave.subList(before, wave.size).toList())
                 }
-                assertEquals(wave.size, units)
+                if (nanos == null) assertEquals(wave.size, units)
                 if (layout != null) for (phase in 0 until layout.phases) for (home in 0 until layout.homes) {
                     val cell = phase * layout.homes + home
                     cells[phase to home] = (layout.starts[cell] until layout.starts[cell + 1]).flatMap { groups[it] }
@@ -202,19 +207,6 @@ class PersistentTickTasksTest {
         root.passengers.clear()
         vehicle.owner = null
         assertEquals(listOf(1) to listOf(0, 2, 3, 4), f.tick())
-    }
-
-    @Test
-    fun labelsWrapTasksOnlyWhileEnabled() {
-        val f = Fixture()
-        repeat(3) { f.add(Item(it)) }
-        f.tick()
-        assertTrue(f.tasks.waveTasks.none { it is WaveDiagnostics.NamedTask })
-        assertEquals(emptyList<Int>() to listOf(0, 1, 2), f.tick(labels = true))
-        val named = f.tasks.waveTasks.map { (it as WaveDiagnostics.NamedTask).label }
-        assertEquals(listOf("item0", "item1", "item2"), named)
-        f.tick(labels = false)
-        assertTrue(f.tasks.waveTasks.none { it is WaveDiagnostics.NamedTask })
     }
 
     @Test
@@ -345,11 +337,11 @@ class PersistentTickTasksTest {
         }
         // Heavy members (each costlier than a group's share of the wave) run alone and first.
         assertEquals(items.take(40).map { listOf(it.id) }, f.groups.take(40))
-        // Light ones in about equal groups, few enough that the pool claims them singly (< 16 per participant).
+        // Light ones in about equal groups.
         val light = f.groups.drop(40).map { it.size }
         assertTrue(light.max() - light.min() <= 1, "unequal light groups: $light")
         assertTrue(light.max() > 1)
-        assertTrue(f.groups.size < 16 * 25, "${f.groups.size} groups")
+        assertTrue(f.groups.size <= 40 + 10 * 25, "${f.groups.size} groups")
         // An unchanged list keeps its groups from tick to tick.
         val groups = f.groups.toList()
         f.tick(participants = 25)
@@ -551,20 +543,6 @@ class PersistentTickTasksTest {
     }
 
     @Test
-    fun roundingDownNeverMakesTooManyGroupsToClaimSingly() {
-        val f = Fixture()
-        // 38 equal members over 2 participants: each is 1.9 members' share of a group, which rounds down to 1.
-        val items = List(38) { Item(it, "a", 1_000) }
-        items.forEach(f::add)
-        repeat(3) { f.tick(participants = 2) }
-        assertTrue(f.groups.size <= 15 * 2, "${f.groups.size} groups")
-        assertEquals(items.map { it.id }, f.groups.flatten())
-        val groups = f.groups.toList()
-        f.tick(participants = 2)
-        assertEquals(groups, f.groups, "the capped cut is not kept")
-    }
-
-    @Test
     fun homesAreEqualSlicesOfEachKindInWaveOrder() {
         val f = Fixture()
         val heavy = List(7) { Item(it, "heavy", 20_000) }
@@ -617,5 +595,82 @@ class PersistentTickTasksTest {
         val groups = f.tasks.waveGroups.toList()
         repeat(3) { f.tick(participants = 3, homes = 3) }
         assertEquals(groups, f.tasks.waveGroups, "equal cost per member: no new cut")
+    }
+
+    /** Ten ticks' worth of work in every tick's time: the members take turns, each as often as the others. */
+    @Test
+    fun membersWithoutTimeWaitAndGoFirstNextTime() {
+        val f = Fixture()
+        val items = List(100) { Item(it, "a", 100_000) }
+        items.forEach(f::add)
+        repeat(2) { f.tick(participants = 1) }
+        val ticked = IntArray(items.size)
+        var next = 0
+        repeat(50) { round ->
+            val (_, wave) = f.tick(participants = 1, nanos = 1_000_000)
+            // Groups are cut for the time there is, so the last one overruns it by little.
+            assertTrue(wave.size in 10..12, "round $round ran ${wave.size}")
+            assertEquals(List(wave.size) { (next + it) % items.size }, wave, "round $round")
+            next = (next + wave.size) % items.size
+            for (id in wave) ticked[id]++
+        }
+        assertTrue(ticked.max() - ticked.min() <= 1, "${ticked.toList()}")
+        assertEquals(50L * items.size - ticked.sum(), f.tasks.waited)
+        // With time again: those that waited first, then the usual order.
+        assertEquals(List(items.size) { (next + it) % items.size }, f.tick(participants = 1).second)
+        assertEquals(items.map { it.id }, f.tick(participants = 1).second)
+    }
+
+    @Test
+    fun membersThatCannotWaitTickAfterTheDeadline() {
+        val f = Fixture()
+        val items = List(60) { Item(it, "a", 100_000).apply { urgent = it % 20 == 7 } }
+        items.forEach(f::add)
+        repeat(2) { f.tick(participants = 1) }
+        val urgent = items.filter { it.urgent }.map { it.id }
+        val ticked = IntArray(items.size)
+        repeat(30) {
+            val (_, wave) = f.tick(participants = 1, nanos = 1_000_000)
+            assertEquals(wave.toSet().size, wave.size, "a member ticked twice")
+            assertTrue(wave.containsAll(urgent), "$wave")
+            assertTrue(wave.size < 16, "$wave")
+            for (id in wave) ticked[id]++
+        }
+        val others = items.filter { !it.urgent }.map { ticked[it.id] }
+        assertTrue(others.min() >= 3 && others.max() - others.min() <= 1, "$others")
+    }
+
+    @Test
+    fun serialMembersGetHalfOfTheTimeAndTakeTurnsToo() {
+        val f = Fixture()
+        val serial = List(10) { Item(it, "bomb", 400_000).apply { fixed = true } }
+        val parallel = List(10) { Item(100 + it, "mob", 100_000) }
+        (serial + parallel).forEach(f::add)
+        serial[9].urgent = true
+        f.tick(participants = 1)
+        // Of 2 ms: serial members begin until 1 ms is over (at 0, 0.4 and 0.8), the urgent one always runs.
+        assertEquals(listOf(0, 1, 2, 9), f.tick(participants = 1, nanos = 2_000_000).first)
+        assertEquals(listOf(3, 4, 5, 9), f.tick(participants = 1, nanos = 2_000_000).first)
+        val (first, wave) = f.tick(participants = 1, nanos = 2_000_000)
+        assertEquals(listOf(6, 7, 8, 9), first)
+        assertTrue(wave.isNotEmpty(), "serial members left the wave no time")
+        assertEquals(serial.map { it.id }.toSet(), f.tick(participants = 1).first.toSet())
+    }
+
+    /** What did not tick says nothing about a kind's cost, and a wave that begins with it has no homes. */
+    @Test
+    fun waitingMembersTeachNothing() {
+        val f = Fixture()
+        val items = List(40) { Item(it, "a", 100_000) }
+        items.forEach(f::add)
+        repeat(3) { f.tick(participants = 2, homes = 2) }
+        assertEquals(2, f.cells.size)
+        repeat(5) { f.tick(participants = 2, homes = 2, nanos = 1_000_000) }
+        assertEquals(100_000.0, f.tasks.learnedKind("a")!!.nanosPerTask, 1e-6)
+        assertTrue(f.cells.isEmpty())
+        f.tick(participants = 2, homes = 2, nanos = 100_000_000)
+        assertTrue(f.cells.isEmpty(), "the first wave with time begins with those that waited")
+        f.tick(participants = 2, homes = 2, nanos = 100_000_000)
+        assertEquals(2, f.cells.size, "homes return with the next")
     }
 }

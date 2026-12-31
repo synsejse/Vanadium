@@ -1,7 +1,9 @@
 package com.synsenetwork.vanadium.featurebench
 
 import com.synsenetwork.vanadium.Vanadium
+import com.synsenetwork.vanadium.live.LiveServer
 import com.synsenetwork.vanadium.diagnostics.TickProfile
+import com.synsenetwork.vanadium.tick.RegionGrid
 import com.synsenetwork.vanadium.tick.Stage
 import com.synsenetwork.vanadium.tick.TickScheduler
 import com.synsenetwork.vanadium.tick.WorkerPool
@@ -13,7 +15,7 @@ import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents
 /** Paired feature benchmarks at server start; packaged only by featureBenchJar. */
 class FeatureBench : ModInitializer {
     override fun onInitialize() {
-        com.synsenetwork.vanadium.live.LiveServer.start()
+        LiveServer.start()
         ServerLifecycleEvents.SERVER_STARTED.register { server ->
             val previous = Vanadium.scheduler
             val workers = Integer.getInteger("vanadium.bench.workers", 4)
@@ -34,9 +36,6 @@ class FeatureBench : ModInitializer {
                                         "${it.metadata.id}=${it.metadata.version.friendlyString}"
                                     } + "\n")
                         val level = server.overworld()
-                        NavigationTrackingBench.navigation(level, measurements)
-                        NavigationTrackingBench.tracking(level, measurements, 256)
-                        NavigationTrackingBench.tracking(level, measurements, 2048)
                         SpawnPacketBench.spawning(level, measurements)
                         LockBench.items(level, measurements, pool)
                         LockBench.neighbors(level, measurements)
@@ -66,24 +65,18 @@ class FeatureBench : ModInitializer {
             }
         }
         val profile = TickProfile()
+        val grid = RegionGrid(Stage.BLOCK_ENTITY)
         measurements.compare("profiler-128-cells-work-$work", { on -> Vanadium.scheduler.profile = if (on) profile else null }) {
             val scheduler = Vanadium.scheduler
-            scheduler.setDimension("benchmark")
-            scheduler.begin(Stage.BLOCK_ENTITY)
-            tasks.forEachIndexed { i, task -> scheduler.enqueue(Stage.BLOCK_ENTITY, i % 16 * 2, i / 16 * 2, task, null) }
-            scheduler.run(Stage.BLOCK_ENTITY)
-            scheduler.finishWorld()
+            scheduler.begin(grid)
+            tasks.forEachIndexed { i, task -> grid.enqueue(i % 16 * 2, i / 16 * 2, task) }
+            scheduler.run(grid)
         }
         Vanadium.scheduler.profile = null
         sink = output
     }
 
     companion object {
-        /** Read by the TrackingPreparationSwitch test mixin. */
-        @JvmField
-        @Volatile
-        var parallelTrackingPreparation = true
-
         @Volatile
         internal var sink: Any? = null
     }

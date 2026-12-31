@@ -14,7 +14,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
  * Gives the block and sky light storages a section map whose {@code clone} shares structure, so publishing the
- * visible snapshot ({@code LayerLightSectionStorage.swapSectionMap}) no longer copies every section. Both
+ * visible snapshot ({@code LayerLightSectionStorage.swapSectionMap}) does not copy every section. Both
  * {@code copy()} overrides build their snapshot from {@code map.clone()}, which already returns the shared map;
  * only the storages' initial empty maps are replaced. Sky light's {@code topSections} is still cloned in full: it
  * holds one entry per column and was under 1% of the snapshot allocation.

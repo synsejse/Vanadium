@@ -34,20 +34,20 @@ import net.minecraft.world.level.storage.LevelResource
  * Writes are chained per normalized [Path] so repeated saves for one player always hit disk in strict
  * FIFO order, reads wait on any pending write for that path, and [drainAndShutdown] flushes all queued
  * writes before server exit. During login configuration (`PrepareSpawnTask`), `.dat`, `stats/<uuid>.json`
- * and `advancements/<uuid>.json` are preloaded off-thread into a short-lived cache consumed during spawn and
- * evicted on completion or disconnect.
+ * and `advancements/<uuid>.json` are read ahead off-thread, on Minecraft's I/O pool: a read may wait for a
+ * write, which must not need the same threads.
  */
 object AsyncPlayerIo {
     private const val POOL_THREADS = 2
     private const val KEEP_ALIVE_SECONDS = 60L
     private const val DRAIN_WAIT_SECONDS = 30L
 
-    /** Marker thread so [PlayerListMixin] bypasses the preload cache while the preload itself reads disk. */
-    internal class PlayerIoThread(target: Runnable, name: String) : Thread(target, name) {
-        init {
-            isDaemon = true
-        }
-    }
+    /**
+     * A file read ahead for a joining player; [content] is null while it is being read, and empty if there is no file. It
+     * is gone as soon as the file is saved: two logins of one account can overlap, and nobody may join with what they had
+     * before the other one left.
+     */
+    private class Preloaded<T : Any>(val content: Optional<T>?)
 
     @Volatile
     private var executor: ThreadPoolExecutor? = null
@@ -57,14 +57,13 @@ object AsyncPlayerIo {
     /** Tail write future per normalized file path, preserving FIFO write order and read-after-write visibility. */
     private val pendingWrites = ConcurrentHashMap<Path, CompletableFuture<Void>>()
 
-    /** Preloaded player `.dat` snapshots awaiting `PrepareSpawnTask.start` / `Ready.spawn`, keyed by UUID. */
-    private val preloadedData = ConcurrentHashMap<UUID, Optional<CompoundTag>>()
+    /** Players' `.dat` files, awaiting `PrepareSpawnTask.start` / `Ready.spawn`. */
+    private val preloadedData = ConcurrentHashMap<UUID, Preloaded<CompoundTag>>()
 
-    /** Preloaded UTF-8 JSON file contents (`Optional.empty()` = file absent on disk), keyed by normalized path. */
-    private val preloadedText = ConcurrentHashMap<Path, Optional<String>>()
+    /** JSON files, keyed by normalized path. */
+    private val preloadedText = ConcurrentHashMap<Path, Preloaded<String>>()
 
-    @JvmStatic
-    fun isIoThread(): Boolean = Thread.currentThread() is PlayerIoThread
+    private val userCacheQueued = AtomicBoolean()
 
     @JvmStatic
     fun isEnabled(): Boolean = Vanadium.config.enabled && Vanadium.config.asyncPlayerIo && executor != null
@@ -81,7 +80,7 @@ object AsyncPlayerIo {
             KEEP_ALIVE_SECONDS,
             TimeUnit.SECONDS,
             LinkedBlockingQueue(),
-        ) { task -> PlayerIoThread(task, "Vanadium-PlayerIO-${threadIds.incrementAndGet()}") }
+        ) { task -> Thread(task, "Vanadium-PlayerIO-${threadIds.incrementAndGet()}").apply { isDaemon = true } }
         pool.allowCoreThreadTimeOut(true)
         executor = pool
     }
@@ -113,7 +112,7 @@ object AsyncPlayerIo {
         preloadedText.clear()
     }
 
-    /** Blocks until every currently queued async write finishes (used on shutdown and by tests). */
+    /** Blocks until every currently queued async write finishes: on shutdown, and for `/save-all flush`. */
     @JvmStatic
     fun drainPendingWrites() {
         val snapshot = pendingWrites.values.toTypedArray()
@@ -138,7 +137,7 @@ object AsyncPlayerIo {
 
     /** Queues a serialized player `.dat` write using vanilla's temp-file + `safeReplaceFile` backup flow. */
     @JvmStatic
-    fun savePlayerData(playerDir: Path, uuid: String, tag: CompoundTag) {
+    fun savePlayerData(playerDir: Path, uuid: UUID, tag: CompoundTag) {
         val dat = playerDir.resolve("$uuid.dat")
         val datOld = playerDir.resolve("$uuid.dat_old")
         enqueueWrite(dat, "player $uuid") {
@@ -151,6 +150,8 @@ object AsyncPlayerIo {
                 throw e
             }
         }
+        // After the write was queued, which a read that begins now waits for.
+        preloadedData.remove(uuid)
     }
 
     /** Queues a serialized JSON file write (advancements or stats) with atomic temp-file replacement. */
@@ -170,6 +171,32 @@ object AsyncPlayerIo {
                 throw e
             }
         }
+        preloadedText.remove(normalize(path))
+    }
+
+    /** While this is turned off: runs vanilla's [save], which writes [path] now, after what is still queued. */
+    @JvmStatic
+    fun saveNow(path: Path, save: Runnable) {
+        awaitPending(path)
+        save.run()
+        preloadedText.remove(normalize(path))
+    }
+
+    /** [saveNow] for a player's `.dat`. */
+    @JvmStatic
+    fun savePlayerDataNow(playerDir: Path, uuid: UUID, save: Runnable) {
+        saveNow(playerDir.resolve("$uuid.dat"), save)
+        preloadedData.remove(uuid)
+    }
+
+    /** Queues [save], which writes the whole user cache to [path]. One that has not started yet covers later calls. */
+    @JvmStatic
+    fun saveUserCache(path: Path, save: Runnable) {
+        if (!userCacheQueued.compareAndSet(false, true)) return
+        enqueueWrite(path, "user cache") {
+            userCacheQueued.set(false)
+            save.run()
+        }
     }
 
     /**
@@ -179,7 +206,6 @@ object AsyncPlayerIo {
      */
     @JvmStatic
     fun preloadPlayer(server: MinecraftServer, nameAndId: NameAndId, cancelled: AtomicBoolean): CompletableFuture<Void> {
-        val pool = executor ?: return CompletableFuture.completedFuture(null)
         val uuid = nameAndId.id()
         val statsPath = statsPathIfStandard(server, nameAndId)
         val advancementsPath = server.getWorldPath(LevelResource.PLAYER_ADVANCEMENTS_DIR).resolve("$uuid.json")
@@ -187,9 +213,7 @@ object AsyncPlayerIo {
             val start = System.nanoTime()
             try {
                 if (cancelled.get()) return@runAsync
-                val data = server.playerList.loadPlayerData(nameAndId)
-                if (cancelled.get()) return@runAsync
-                preloadedData[uuid] = data
+                preload(preloadedData, uuid) { server.playerList.loadPlayerData(nameAndId) }
                 if (statsPath != null && !cancelled.get()) preloadTextFile(statsPath)
                 if (!cancelled.get()) preloadTextFile(advancementsPath)
                 if (cancelled.get()) {
@@ -202,28 +226,32 @@ object AsyncPlayerIo {
                 Vanadium.LOGGER.warn("Async player preload failed for {}; falling back to synchronous load", nameAndId.name(), t)
                 evictPreloaded(server, uuid)
             }
-        }, pool)
+        }, Util.ioPool())
     }
 
-    /** Returns the preloaded `.dat` result for [uuid], or `null` if not preloaded (or on an I/O thread). */
-    @JvmStatic
-    fun getPreloadedPlayerData(uuid: UUID): Optional<CompoundTag>? {
-        if (isIoThread()) return null
-        return preloadedData[uuid]
+    /** Reads a file ahead. What is saved or given up meanwhile is not kept. */
+    private fun <K : Any, T : Any> preload(files: ConcurrentHashMap<K, Preloaded<T>>, key: K, read: () -> Optional<T>) {
+        val reading = Preloaded<T>(null)
+        files[key] = reading
+        files.replace(key, reading, Preloaded(read()))
     }
+
+    /** The preloaded `.dat` of [uuid], or null when it has to be read. */
+    @JvmStatic
+    fun getPreloadedPlayerData(uuid: UUID): Optional<CompoundTag>? = preloadedData[uuid]?.content
 
     /** Peeks a preloaded JSON text entry for [path]; removes empty (file-absent) markers on hit. */
     @JvmStatic
     fun peekPreloadedText(path: Path): Optional<String>? {
         val key = normalize(path)
-        val entry = preloadedText[key] ?: return null
-        if (entry.isEmpty) preloadedText.remove(key, entry)
-        return entry
+        val content = preloadedText[key]?.content ?: return null
+        if (content.isEmpty) preloadedText.remove(key)
+        return content
     }
 
     /** Consumes and removes a preloaded JSON text entry for [path]. */
     @JvmStatic
-    fun consumePreloadedText(path: Path): Optional<String>? = preloadedText.remove(normalize(path))
+    fun consumePreloadedText(path: Path): Optional<String>? = preloadedText.remove(normalize(path))?.content
 
     /** Clears any remaining preload cache entries for [uuid] after spawn completes or configuration aborts. */
     @JvmStatic
@@ -248,12 +276,9 @@ object AsyncPlayerIo {
     }
 
     private fun preloadTextFile(path: Path) {
-        awaitPending(path)
-        val key = normalize(path)
-        if (Files.isRegularFile(path)) {
-            preloadedText[key] = Optional.of(Files.readString(path, StandardCharsets.UTF_8))
-        } else {
-            preloadedText[key] = Optional.empty()
+        preload(preloadedText, normalize(path)) {
+            awaitPending(path)
+            if (Files.isRegularFile(path)) Optional.of(Files.readString(path, StandardCharsets.UTF_8)) else Optional.empty()
         }
     }
 

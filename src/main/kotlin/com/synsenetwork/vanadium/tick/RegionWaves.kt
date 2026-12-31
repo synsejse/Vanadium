@@ -66,11 +66,9 @@ internal class ClaimWave(
     override val busyNanos: Long get() = busy.get()
 
     private fun participate(slot: Int, waiters: AtomicReferenceArray<Thread?>) {
-        val caller = WorkerPool.waveCaller()
         var spent = 0L
         var interrupted = false
         while (true) {
-            if (caller != null && caller.hasRequests) caller.serveRequests()
             val seen = remaining.get()
             if (seen == 0) break
             val ran = claimAndRunOne(waiters)
@@ -83,12 +81,6 @@ internal class ClaimWave(
             var spins = 0
             var parkAt = 0L
             while (remaining.get() == seen) {
-                if (caller != null && caller.hasRequests) {
-                    caller.serveRequests()
-                    spins = 0
-                    parkAt = 0L
-                    continue
-                }
                 if (spins < SPIN_BATCH) {
                     spins++
                     Thread.onSpinWait()
@@ -105,7 +97,7 @@ internal class ClaimWave(
                     continue
                 }
                 waiters.set(slot, Thread.currentThread())
-                if (remaining.get() == seen && (caller == null || !caller.hasRequests)) {
+                if (remaining.get() == seen) {
                     LockSupport.park(this)
                     if (Thread.interrupted()) interrupted = true
                 }
@@ -235,7 +227,9 @@ internal class ClaimWave(
  *
  * Ready indices are published once into monotonic slots. Participants reserve a slot and wait on
  * that slot alone, avoiding shared queue polling. Cheap regions complete in tens of microseconds, so
- * spinning on the slot avoids kernel park/unpark latency across colour layers. Failed regions still
+ * spinning on the slot avoids kernel park/unpark latency across colour layers. One that takes much longer is
+ * mostly one whose thread the system has suspended, because other work wants the processors too. Then the
+ * waiting participants park instead of spinning on the processors that thread needs. Failed regions still
  * release their successors.
  *
  * Instances may be reused across waves through [reset] to avoid per-wave atomic array and participant
@@ -254,6 +248,9 @@ internal class DataflowWave() : RegionWave {
 
     /** Region index + 1 in the order regions became ready; 0 while a slot is unfilled. */
     private var slots = AtomicIntegerArray(0)
+
+    /** The participant parked on each slot. */
+    private var waiters = AtomicReferenceArray<Thread?>(0)
     private val published = AtomicInteger()
     private val taken = AtomicInteger()
     private val firstFailure = AtomicReference<Throwable?>()
@@ -301,7 +298,10 @@ internal class DataflowWave() : RegionWave {
         this.count = n
         val neededWaiting = n * STRIDE
         if (waiting.length() < neededWaiting) waiting = AtomicIntegerArray(maxOf(neededWaiting, waiting.length() * 2))
-        if (slots.length() < n) slots = AtomicIntegerArray(maxOf(n, slots.length() * 2))
+        if (slots.length() < n) {
+            slots = AtomicIntegerArray(maxOf(n, slots.length() * 2))
+            waiters = AtomicReferenceArray(slots.length())
+        }
         for (i in 0 until n) waiting.set(i * STRIDE, inDegree[i])
         // Regions are sorted largest first, so the initially ready ones start in that order.
         for (i in 0 until initialReadyCount) slots.set(i, initialReady[i] + 1)
@@ -325,19 +325,12 @@ internal class DataflowWave() : RegionWave {
     override val busyNanos: Long get() = busy.get()
 
     private fun participate() {
-        val caller = WorkerPool.waveCaller()
         var spent = 0L
         while (true) {
-            if (caller != null && caller.hasRequests) caller.serveRequests()
             val slot = taken.getAndIncrement()
             if (slot >= count) break
             var entry = slots.get(slot)
-            while (entry == 0) {
-                // The predecessor holding this slot back may be waiting for the caller.
-                if (caller != null && caller.hasRequests) caller.serveRequests()
-                Thread.onSpinWait()
-                entry = slots.get(slot)
-            }
+            if (entry == 0) entry = awaitRegion(slot)
             val region = entry - 1
             val start = System.nanoTime()
             try {
@@ -355,6 +348,27 @@ internal class DataflowWave() : RegionWave {
         busy.addAndGet(spent)
     }
 
+    private fun awaitRegion(slot: Int): Int {
+        val parkAt = System.nanoTime() + PARK_AFTER_NANOS
+        var interrupted = false
+        var entry = 0
+        while (entry == 0) {
+            if (System.nanoTime() < parkAt) {
+                Thread.onSpinWait()
+            } else {
+                waiters.set(slot, Thread.currentThread())
+                if (slots.get(slot) == 0) {
+                    LockSupport.park(this)
+                    if (Thread.interrupted()) interrupted = true
+                }
+                waiters.set(slot, null)
+            }
+            entry = slots.get(slot)
+        }
+        if (interrupted) Thread.currentThread().interrupt()
+        return entry
+    }
+
     /** Lets higher-coloured conflicts of a finished region proceed. */
     private fun release(region: Int) {
         val colour = colours[region]
@@ -365,12 +379,18 @@ internal class DataflowWave() : RegionWave {
     }
 
     private fun publish(region: Int) {
-        slots.set(published.getAndIncrement(), region + 1)
+        val slot = published.getAndIncrement()
+        slots.set(slot, region + 1)
+        val waiter = waiters.get(slot)
+        if (waiter != null) LockSupport.unpark(waiter)
     }
 
     private companion object {
         /** One counter per 64-byte line: releases of one region do not invalidate a neighbor's line. */
         const val STRIDE = 16
+
+        /** Longer than cheap regions take, so that only a suspended thread is waited for this long. */
+        const val PARK_AFTER_NANOS = 200_000L
         val EMPTY_INTS = IntArray(0)
     }
 }

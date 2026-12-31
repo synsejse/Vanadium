@@ -1,14 +1,20 @@
 package com.synsenetwork.vanadium.integration
 
+import it.unimi.dsi.fastutil.longs.Long2ObjectMap
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicIntegerArray
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.abs
 import net.minecraft.core.BlockPos
+import net.minecraft.core.SectionPos
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.world.level.LightLayer
 import net.minecraft.world.level.block.Blocks
+import net.minecraft.world.level.chunk.DataLayer
+import net.minecraft.world.level.chunk.LightChunkGetter
+import net.minecraft.world.level.lighting.BlockLightEngine
+import net.minecraft.world.level.lighting.BlockLightSectionStorage
 
 /**
  * Light that other threads read while the light engine changes it. A sealed stone box high above the terrain gets a
@@ -32,6 +38,37 @@ internal object LightChecks {
     private class Light(val block: IntArray, val sky: IntArray)
 
     private class Transition(val name: String, val before: Light, val after: Light, val change: () -> Unit)
+
+    private class Queue(source: LightChunkGetter) : BlockLightSectionStorage(source) {
+        private val engine = BlockLightEngine(source)
+
+        fun map(): Long2ObjectMap<DataLayer> = queuedSections
+
+        fun queue(section: Long, data: DataLayer?) = queueSectionData(section, data)
+
+        fun pass() = markNewInconsistencies(engine)
+    }
+
+    /** What waits for its light stays when the queue gets a new map, which it does once most of a lot has left it. */
+    fun run(level: ServerLevel) {
+        val queue = Queue(level.chunkSource)
+        val first = queue.map()
+        val layers = LongArray(5_000) { SectionPos.asLong(it % 100 - 50, it % 24 - 4, it / 100) }.associateWith { DataLayer(it.toInt() and 15) }
+        for ((section, layer) in layers) queue.queue(section, layer)
+        queue.pass()
+        check(queue.map() === first) { "a full queue got a new map" }
+        val left = layers.entries.drop(4_990)
+        for ((section, _) in layers.entries.take(4_990)) queue.queue(section, null)
+        queue.queue(left.first().key, left.first().value)
+        queue.pass()
+        val second = queue.map()
+        check(second !== first) { "a queue with 5000 used slots for 10 sections kept its map" }
+        check(second.size == left.size && left.all { (section, layer) -> queue.getDataLayerData(section) === layer }) { "sections were lost: $second" }
+        queue.queue(left.first().key, left.first().value)
+        queue.pass()
+        check(queue.map() === second) { "a new map was replaced at once" }
+        println("LIGHT_QUEUE_CHECKS_PASSED")
+    }
 
     fun schedule(level: ServerLevel, ticked: TickedChecks) {
         // Box cells 3..11 in x, y and z of one section, so the light changes stay in one section of one chunk.

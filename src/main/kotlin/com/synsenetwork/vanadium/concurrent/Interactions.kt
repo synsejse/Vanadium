@@ -13,7 +13,8 @@ import java.util.function.Consumer
 /**
  * Ownership of entities while they tick with no spatial separation (the flat entity wave).
  *
- * Every entity tick owns its vehicle tree for the tick ([tick]). Anything it changes on another tree is a
+ * Every entity tick owns its vehicle tree for the tick ([tick]), whichever that is after the entity has got on or off
+ * a vehicle ([followRoot]). Anything it changes on another tree is a
  * foreign write: mixins at the mutation points call [enter] and [exit], which follow [OwnerLocks], so the
  * write waits for the target's own tick and nothing else. Operations two entities start on each other
  * (merging, breeding) own both through [enterPair]. Block changes and other writes to state that
@@ -21,6 +22,9 @@ import java.util.function.Consumer
  * write in a crowd, never wait: [deferPush] adds them to the target's inbox and the target applies them when
  * it next owns itself, or the wave's end does ([drainImpulses]). Reads of other entities take no lock, as between
  * regions.
+ *
+ * What a tick creates is its own until it is in the level. A scope would leave the tick's entity open to others while
+ * it drops something: a burning shulker box was picked up between losing its contents and disappearing.
  *
  * Mixins open a scope as `boolean scoped = Interactions.active && Interactions.enter(…); try { … } finally
  * { if (scoped) Interactions.exit(); }`. Outside the flat wave [active] is false and every hook is a no-op.
@@ -63,7 +67,7 @@ object Interactions {
     private var waves = 0L
 
     private class Context(val pushed: DeferredQueue.Local<Entity>) : OwnerLocks.Context() {
-        /** The entity whose wave task runs on this thread, and the vehicle tree it owns. */
+        /** The entity whose tick runs on this thread, and the vehicle tree the thread owns for it. */
         @JvmField var self: Entity? = null
         @JvmField var root: Entity? = null
     }
@@ -97,7 +101,10 @@ object Interactions {
         }
     }
 
-    /** Runs one entity's wave task as the owner of its vehicle tree. */
+    /**
+     * Runs one entity's wave task as the owner of its vehicle tree. Nothing ticks twice at once: who has been pulled off a
+     * vehicle while that ticked it ([beginPassenger]) finishes that tick only.
+     */
     @JvmStatic
     fun tick(entity: Entity, body: Consumer<Entity>) {
         val context = context()
@@ -105,41 +112,102 @@ object Interactions {
             body.accept(entity)
             return
         }
+        val access = entity as InteractionAccess
         owning(context, entity) {
+            if (access.`vanadium$isTicking`()) return
+            access.`vanadium$setTicking`(true)
             try {
                 applyImpulse(entity)
                 body.accept(entity)
-                val access = entity as InteractionAccess
                 if (access.`vanadium$failedTicks`() != 0) access.`vanadium$setFailedTicks`(0)
             } catch (e: Exception) {
                 survive(entity, e)
+            } finally {
+                access.`vanadium$setTicking`(false)
             }
+        }
+    }
+
+    /**
+     * Before [vehicle]'s tick runs that of [passenger], who may leave in the middle of it: until [endPassenger] the thread
+     * owns the passenger's vehicle tree. False when the passenger's own tick is not over, because the vehicle has just
+     * picked it up: that one goes on, and this one must not run.
+     */
+    @JvmStatic
+    fun beginPassenger(vehicle: Entity, passenger: Entity): Boolean {
+        val context = context()
+        if (context?.self == null) return true
+        context.self = passenger
+        followRoot(context)
+        val access = passenger as InteractionAccess
+        if (access.`vanadium$isTicking`()) {
+            context.self = vehicle
+            followRoot(context)
+            return false
+        }
+        access.`vanadium$setTicking`(true)
+        return true
+    }
+
+    @JvmStatic
+    fun endPassenger(vehicle: Entity, passenger: Entity) {
+        val context = context()
+        if (context?.self == null) return
+        (passenger as InteractionAccess).`vanadium$setTicking`(false)
+        context.self = vehicle
+        followRoot(context)
+    }
+
+    /** The entity whose tick runs on this thread. */
+    @JvmStatic
+    fun ticking(): Entity? {
+        if (!active) return null
+        return context()?.self
+    }
+
+    /** After a change of vehicle, which the ticking entity itself may have made outside a scope. */
+    @JvmStatic
+    fun followVehicle() {
+        val context = context() ?: return
+        followRoot(context)
+    }
+
+    /**
+     * Has the thread own the vehicle tree that its ticking entity belongs to now. A tick can change that itself, and
+     * everybody else can while it is in a scope: a boat picks up the mob that has just hit somebody.
+     */
+    private fun followRoot(context: Context) {
+        val self = context.self ?: return
+        while (true) {
+            val root = self.rootVehicle
+            if (root === context.root) return
+            context.root = root
+            locks.changeOwn(context, lock(root))
         }
     }
 
     /**
      * Before a write to [target]: true when the caller must pair it with [exit], having taken the target's
      * tree exclusively. That is the case for another tick's entity, and for the caller's own tree while it
-     * is inside a foreign scope (its lock is released there). False for the caller's own tree otherwise and
-     * for threads not ticking an entity.
+     * is inside a foreign scope (its lock is released there). False for the caller's own tree otherwise, for what
+     * its tick has created, and for threads not ticking an entity.
      */
     @JvmStatic
     fun enter(target: Entity, write: Write): Boolean {
         val context = context() ?: return false
-        val root = context.root ?: return false
-        val targetRoot = if (target === context.self) root else target.rootVehicle
-        if (targetRoot === root) {
-            if (context.depth == 0) return false
-            val own = context.ownLock ?: return false
-            if (own.isHeldByCurrentThread) return false
-            locks.enterForeign(context, own)
-            return true
-        }
+        val self = context.self ?: return false
+        if (target === self && context.depth == 0) return false
+        val targetRoot = target.rootVehicle
+        if (creator(targetRoot) === self) return false
         val lock = lock(targetRoot)
-        if (context.depth > 0 && lock.isHeldByCurrentThread) return false
-        counts[write.ordinal].increment()
+        val owned = if (context.depth == 0) targetRoot === context.root else lock.isHeldByCurrentThread
+        if (owned) return false
+        if (targetRoot !== context.root) counts[write.ordinal].increment()
         locks.enterForeign(context, lock)
-        return true
+        if (target.rootVehicle === targetRoot) return true
+        // It got on or off a vehicle while this thread waited.
+        exit()
+        return enter(target, write)
     }
 
     /**
@@ -151,13 +219,16 @@ object Interactions {
     @JvmStatic
     fun enterPair(other: Entity, write: Write): Boolean {
         val context = context() ?: return false
-        val root = context.root ?: return false
-        val own = context.ownLock ?: return false
-        val otherRoot = if (other === context.self) root else other.rootVehicle
-        if (otherRoot === root) return false
+        val self = context.self ?: return false
+        followRoot(context)
+        val root = checkNotNull(context.root) { "a tick without a vehicle tree" }
+        val otherRoot = other.rootVehicle
+        if (otherRoot === root || creator(otherRoot) === self) return false
         counts[write.ordinal].increment()
         locks.enterPair(context, lock(otherRoot), root.id < otherRoot.id)
-        return true
+        if (other.rootVehicle === otherRoot && self.rootVehicle === root) return true
+        exitPair()
+        return enterPair(other, write)
     }
 
     @JvmStatic
@@ -165,6 +236,7 @@ object Interactions {
         val context = checkNotNull(context()) { "exit without a scope" }
         locks.exitForeign(context)
         locks.exitForeign(context)
+        followRoot(context)
     }
 
     /**
@@ -184,23 +256,26 @@ object Interactions {
     fun exit() {
         val context = checkNotNull(context()) { "exit without a scope" }
         locks.exitForeign(context)
+        followRoot(context)
     }
 
     /**
      * A push on [target] from another entity's tick: true when it was added to the target's inbox instead of
      * being applied. The target applies it at the start of its own tick, or [runWave] does after the wave.
+     * [sync]: whether clients hear of it at once ([pushQuietly]).
      */
     @JvmStatic
-    fun deferPush(target: Entity, x: Double, y: Double, z: Double): Boolean {
+    fun deferPush(target: Entity, x: Double, y: Double, z: Double, sync: Boolean): Boolean {
         val context = context() ?: return false
         val root = context.root ?: return false
         if (target === context.self) return false
         val targetRoot = target.rootVehicle
+        if (creator(targetRoot) === context.self) return false
         // Inside a scope that owns the target, or that left the caller's own tree open, apply directly: the
         // caller's remaining writes to it are few and take its lock through setDeltaMovement.
         if (targetRoot === root || context.depth > 0 && lock(targetRoot).isHeldByCurrentThread) return false
         val inbox = (target as InteractionAccess).`vanadium$impulse`()
-        if (inbox.add(x, y, z)) context.pushed.add(target)
+        if (inbox.add(x, y, z, sync)) context.pushed.add(target)
         counts[Write.PUSH.ordinal].increment()
         return true
     }
@@ -234,10 +309,12 @@ object Interactions {
     /** Runs [block] as the owner of [entity]'s vehicle tree, as [entity]'s own tick does. */
     private inline fun owning(context: Context, entity: Entity, block: () -> Unit) {
         val root = entity.rootVehicle
+        locks.beginOwn(context, lock(root))
         context.self = entity
         context.root = root
-        locks.beginOwn(context, lock(root))
         try {
+            // It may have got on or off a vehicle while this thread waited.
+            followRoot(context)
             block()
         } finally {
             locks.endOwn(context)
@@ -249,13 +326,30 @@ object Interactions {
     private fun applyImpulse(entity: Entity) {
         val inbox = (entity as InteractionAccess).`vanadium$impulse`()
         if (inbox.isEmpty()) return
-        inbox.drain { x, y, z -> entity.push(x, y, z) }
+        inbox.drain { x, y, z, sync -> if (sync) entity.push(x, y, z) else pushQuietly(entity, x, y, z) }
+    }
+
+    /** Pushes [entity], which the caller owns, without having it sent to clients before its next regular update. */
+    private fun pushQuietly(entity: Entity, x: Double, y: Double, z: Double) {
+        val synced = entity.needsSync
+        entity.push(x, y, z)
+        entity.needsSync = synced
+    }
+
+    /**
+     * The push one body gives another it touches, in every tick they touch. Vanilla has both sent at once, so in a crowd
+     * every mob goes to every client 20 times a second instead of at its type's rate (for most, every third tick), which
+     * was two thirds of all packets.
+     */
+    @JvmStatic
+    fun pushByContact(target: Entity, x: Double, y: Double, z: Double) {
+        if (!active || !deferPush(target, x, y, z, false)) pushQuietly(target, x, y, z)
     }
 
     /**
      * Applies pushes whose target had already ticked in the wave, or does not tick in it. Each target was listed
      * by the thread that first filled its inbox; one that consumed it in its tick has an empty inbox by now, and
-     * removed entities keep theirs unapplied, as before. A few apply here; many apply as a wave in which each
+     * removed entities keep theirs unapplied. A few apply here; many apply as a wave in which each
      * target is owned as in its own tick, so a push whose override writes elsewhere still takes the usual scopes.
      */
     private fun drainImpulses(pool: WorkerPool?) {
@@ -293,6 +387,8 @@ object Interactions {
     val parallelPushDrains: Long get() = parallelDrains.sum()
 
     private fun lock(root: Entity) = (root as InteractionAccess).`vanadium$tickLock`()
+
+    private fun creator(root: Entity) = (root as InteractionAccess).`vanadium$creator`()
 
     /**
      * This thread's context: a pool thread keeps its own on the thread object (no thread-local lookup), and the

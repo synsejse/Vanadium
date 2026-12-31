@@ -33,7 +33,9 @@ accessible field net/minecraft/world/level/entity/EntitySection storage Lnet/min
 accessible field net/minecraft/world/level/chunk/ChunkAccess structureReferences Ljava/util/Map;
 accessible field net/minecraft/world/level/NaturalSpawner MAGIC_NUMBER I
 accessible class net/minecraft/server/level/DistanceManager$FixedPlayerDistanceChunkTracker
+accessible class net/minecraft/server/level/DistanceManager$PlayerTicketTracker
 accessible class net/minecraft/world/entity/Entity$Movement
+accessible field net/minecraft/world/entity/Entity firstTick Z
 accessible field net/minecraft/world/entity/Entity dimensions Lnet/minecraft/world/entity/EntityDimensions;
 accessible method net/minecraft/world/entity/Entity makeBoundingBox (Lnet/minecraft/world/phys/Vec3;)Lnet/minecraft/world/phys/AABB;
 accessible method net/minecraft/world/entity/Entity onInsideBlock (Lnet/minecraft/world/level/block/state/BlockState;)V
@@ -46,4 +48,37 @@ mutable field net/minecraft/world/level/pathfinder/Node z I
 mutable field net/minecraft/world/level/pathfinder/Node hash I
 accessible field net/minecraft/world/level/Level neighborUpdater Lnet/minecraft/world/level/redstone/CollectingNeighborUpdater;
 accessible field net/minecraft/server/level/ChunkMap playerMap Lnet/minecraft/server/level/PlayerMap;
+accessible field net/minecraft/server/level/ChunkMap entityMap Lit/unimi/dsi/fastutil/ints/Int2ObjectMap;
 accessible method net/minecraft/world/level/LocalMobCapCalculator$MobCounts <init> ()V
+accessible field net/minecraft/server/level/ChunkMap$TrackedEntity entity Lnet/minecraft/world/entity/Entity;
+accessible field net/minecraft/server/level/ChunkMap$TrackedEntity serverEntity Lnet/minecraft/server/level/ServerEntity;
+accessible field net/minecraft/server/level/ChunkMap$TrackedEntity seenBy Ljava/util/Set;
+accessible field net/minecraft/server/level/ChunkMap$TrackedEntity range I
+accessible method net/minecraft/server/level/ChunkMap$TrackedEntity getEffectiveRange ()I
+accessible field net/minecraft/server/network/ServerCommonPacketListenerImpl connection Lnet/minecraft/network/Connection;
+accessible field net/minecraft/util/debug/LevelDebugSynchronizers sleeping Z
+accessible field net/minecraft/network/PacketProcessor packetsToBeHandled Ljava/util/Queue;
+accessible class net/minecraft/network/PacketProcessor$ListenerAndPacket
+accessible method net/minecraft/util/thread/BlockableEventLoop runAllTasks ()V
+accessible method net/minecraft/server/level/ServerChunkCache broadcastChangedChunks (Lnet/minecraft/util/profiling/ProfilerFiller;)V
+accessible field net/minecraft/server/network/ServerGamePacketListenerImpl ackBlockChangesUpTo I
+accessible class net/minecraft/world/level/chunk/storage/SectionStorage$PackedChunk
+accessible field net/minecraft/world/level/chunk/storage/EntityStorage level Lnet/minecraft/server/level/ServerLevel;
+accessible field net/minecraft/world/entity/ai/targeting/TargetingConditions range D
+accessible field net/minecraft/server/level/ServerLevel handlingTick Z
+accessible field net/minecraft/server/level/ServerLevel emptyTime I
+accessible field net/minecraft/server/level/ServerLevel sleepStatus Lnet/minecraft/server/players/SleepStatus;
+accessible field net/minecraft/server/level/ServerLevel entityTickList Lnet/minecraft/world/level/entity/EntityTickList;
+accessible field net/minecraft/server/level/ServerLevel entityManager Lnet/minecraft/world/level/entity/PersistentEntitySectionManager;
+accessible method net/minecraft/server/level/ServerLevel advanceWeatherCycle ()V
+accessible method net/minecraft/server/level/ServerLevel wakeUpAllPlayers ()V
+accessible method net/minecraft/server/level/ServerLevel tickTime ()V
+accessible method net/minecraft/server/level/ServerLevel tickBlock (Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/Block;)V
+accessible method net/minecraft/server/level/ServerLevel tickFluid (Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/material/Fluid;)V
+accessible method net/minecraft/server/level/ServerLevel runBlockEvents ()V
+accessible field net/minecraft/world/level/entity/EntityTickList active Lit/unimi/dsi/fastutil/ints/Int2ObjectMap;
+accessible class net/minecraft/server/network/config/PrepareSpawnTask$State
+accessible class net/minecraft/server/network/config/PrepareSpawnTask$Ready
+accessible field net/minecraft/server/network/config/PrepareSpawnTask state Lnet/minecraft/server/network/config/PrepareSpawnTask$State;
+accessible field net/minecraft/server/network/config/PrepareSpawnTask$Ready spawnLevel Lnet/minecraft/server/level/ServerLevel;
+accessible field net/minecraft/server/network/config/PrepareSpawnTask$Ready spawnPosition Lnet/minecraft/world/phys/Vec3;

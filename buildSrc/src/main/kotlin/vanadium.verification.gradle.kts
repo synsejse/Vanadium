@@ -3,6 +3,7 @@ import com.synsenetwork.vanadium.gradle.CheckModDependencies
 import com.synsenetwork.vanadium.gradle.InstallRuntimeMods
 import com.synsenetwork.vanadium.gradle.LiveFixture
 import com.synsenetwork.vanadium.gradle.LiveLaunch
+import com.synsenetwork.vanadium.gradle.LiveServerTurn
 import com.synsenetwork.vanadium.gradle.PrepareLiveRun
 import com.synsenetwork.vanadium.gradle.PrepareRuntimeMod
 import com.synsenetwork.vanadium.gradle.VerifyLiveRun
@@ -52,6 +53,8 @@ val liveRuns = LiveFixture.entries.associateWith { fixture ->
     LiveRun(layout.projectDirectory.dir(".vanadium/runs/${fixture.runName}-${UUID.randomUUID()}"), providers.provider { launch.value })
 }
 
+val liveServerLock = gradle.gradleUserHomeDir.resolve("vanadium-live-server.lock")
+
 loom.runs {
     liveRuns.forEach { (fixture, run) ->
         create(fixture.runName) {
@@ -59,6 +62,7 @@ loom.runs {
             runDirectory.set(run.directory)
             generateRunConfig.set(false)
             systemProperties.putAll(run.launch.map { it.systemProperties })
+            systemProperties.put("vanadium.live.lock", liveServerLock.path)
             jvmArguments.addAll(run.launch.map { it.jvmArgs })
         }
     }
@@ -122,12 +126,25 @@ listOf("runClient", "runServer").forEach { name ->
     tasks.named(name) { dependsOn(setupRuntimeMods) }
 }
 
+val liveServerTurn = gradle.sharedServices.registerIfAbsent("liveServerTurn", LiveServerTurn::class) {
+    parameters.lockFile.set(liveServerLock)
+    // Nor do the live runs of one build overlap.
+    maxParallelUsages = 1
+}
+// A task of its own, and the last before the server starts: a run's timeout must not count the wait, and nobody waits for a compiler.
+val awaitLiveServerTurn = tasks.register("awaitLiveServerTurn") {
+    mustRunAfter(runtimeMods, liveRuns.keys.map { it.jarTask })
+    usesService(liveServerTurn)
+    doLast { liveServerTurn.get().await() }
+}
+
 val configurationCache = objects.newInstance(BuildFeaturesAccess::class.java).features.configurationCache.requested.getOrElse(false)
 liveRuns.forEach { (fixture, run) ->
     tasks.named<JavaExec>(fixture.runTask) {
         group = fixture.group
         fixture.description?.let { description = it }
-        dependsOn(runtimeMods, fixture.jarTask)
+        dependsOn(runtimeMods, fixture.jarTask, awaitLiveServerTurn)
+        usesService(liveServerTurn)
         timeout.set(run.launch.map { Duration.ofMinutes(it.timeoutMinutes) })
         args("nogui")
         doFirst(PrepareLiveRun(run.directory.asFile, configurationCache, layout.projectDirectory.file(".vanadium/eula.txt").asFile,
@@ -148,6 +165,5 @@ fun registerBench(name: String, summary: String, mainClass: String) = tasks.regi
 
 registerBench("benchScheduler", "Runs the scheduler micro-benchmark", "SchedulerBench")
 registerBench("benchWorkerPool", "Compares small, large, balanced and uneven worker waves", "WorkerPoolBench")
-registerBench("benchAreaMap", "Measures tracking-area moves, teleports and radius changes", "AreaMapBench")
 registerBench("benchSectionIndex", "Compares entity section box queries on the column index and the previous two-map layout", "SectionIndexBench")
 registerBench("benchCrowdQueries", "Compares push-sized queries in crowded entity sections: full scan against cells, with moving entities", "CrowdQueryBench")

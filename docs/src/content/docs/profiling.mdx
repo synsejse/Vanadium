@@ -2,7 +2,7 @@
 title: 'Profiling Vanadium'
 nav: 'Profiling'
 order: 5
-summary: 'Finding out where tick time goes: in-game captures, spark, Flight Recorder events, and the whole-server and cold-explosion benchmark fixtures.'
+summary: 'Finding out where tick time goes: in-game captures, spark, Flight Recorder events, and the whole-server, crowd and cold-explosion benchmark fixtures.'
 meta: ['JDK tools via nix develop', 'Inspect JFR in Mission Control or jfr']
 tocHeading: 'Sections'
 ---
@@ -39,13 +39,22 @@ jfr summary /absolute/path/vanadium.jfr
 jfr print --events 'vanadium.*,jdk.JavaMonitorEnter,jdk.ThreadPark' /absolute/path/vanadium.jfr
 ```
 
-Vanadium emits `vanadium.ServerTick` (the server's tick work, from Fabric's `START_SERVER_TICK` to `END_SERVER_TICK`), `vanadium.Wave` (one stage wave: stage, world, regions, tasks, participants and isolation) and `vanadium.Preparation` (independent jobs), all on the server thread. They are durations of work. A completion gap, the time between two ticks' completions that the live fixtures report, also holds the pacing wait, tasks the server thread runs between ticks and JVM stops before the tick, so a long gap can hold a short `ServerTick`; see [tick timing](#tick-timing) for the fixtures' clocks. Correlate these intervals with worker samples, monitor blocking, parks and allocation samples in Mission Control. A wave's duration includes its lock waits and does not establish CPU utilization by itself.
+Vanadium emits these events on the server thread:
+
+- **`vanadium.ServerTick`**: the server's tick work, from Fabric's `START_SERVER_TICK` to `END_SERVER_TICK`.
+- **`vanadium.Wave`**: one stage's wave: stage, regions, tasks, participants and isolation. A wave holds the work of all levels, except spawning's and the chunk ticks', which have one per level.
+- **`vanadium.Preparation`**: independent jobs across the pool, such as counting mobs.
+- **`vanadium.ChunkWait`**: the server thread did nothing for at least 1 ms but wait for a chunk (its position and status, and the stack of what needed it). Everybody feels each of these as a freeze. Neither ticks nor travelling cause any; commands (`/forceload`) and mods that load chunks outside ticks still do.
+- **`vanadium.ChunkMiss`**: a tick, a block's update or a search for a place to arrive ended because it needed a chunk that was not there (its position and status, and the stack of what needed it). Nobody waited; it starts over once the chunk has come ([missing chunks](architecture#missing-chunks)). The same stack again and again is something that looks far away in every tick.
+- **`vanadium.Arrival`**: how long somebody waited for the place behind a portal or for the one where they respawn, how often the search for it started, and whether it was a preparation. The server did not wait with them ([arrivals](architecture#arrivals)).
+
+The first three are durations of work. A completion gap, the time between two ticks' completions that the live fixtures report, also holds the pacing wait, tasks the server thread runs between ticks and JVM stops before the tick, so a long gap can hold a short `ServerTick`; see [tick timing](#tick-timing) for the fixtures' clocks. Correlate these intervals with worker samples, monitor blocking, parks and allocation samples in Mission Control. A wave's duration includes its lock waits and does not establish CPU utilization by itself.
 
 `./gradlew runIntegration -Plive.jfr=true` captures the isolated live suite with 100 µs monitor thresholds. `./gradlew runFeatureBench` writes separate on/off JFR recordings and paired timing/allocation CSV files. See [Development](development) for filters and scale. Feature timing samples exclude active JFR and are subsystem measurements rather than multiplayer TPS or p99 latency. Published chart inputs and workload limits are documented in [Performance evidence](performance).
 
 ## Mixed whole-server benchmark
 
-`./gradlew runMixedBench` starts a fresh dedicated server (with the pinned C2ME and Lithium) in `.vanadium/runs/mixedBench-UUID/` and measures a workload shaped like a small survival server. It is manual only: it needs the accepted `.vanadium/eula.txt`, takes several minutes, and is never part of `build` or `runIntegration`. Run one live server at a time.
+`./gradlew runMixedBench` starts a fresh dedicated server (with the pinned C2ME and Lithium) in `.vanadium/runs/mixedBench-UUID/` and measures a workload shaped like a small survival server. It is manual only: it needs the accepted `.vanadium/eula.txt`, takes several minutes, and is never part of `build` or `runIntegration`.
 
 Workload, identical in both modes for the same properties:
 
@@ -121,9 +130,83 @@ See [Architecture](architecture#spawning-participants) for what the cap bounds. 
 ./gradlew runMixedBench --no-configuration-cache -Pmixed.parallelSpawning=false    # serial-spawning
 ```
 
+## Crowd benchmark
+
+`./gradlew runCrowdBench` answers what [the mixed benchmark](#mixed-whole-server-benchmark) does not: what players feel where hundreds of them and of mobs share one small place, and what they feel when something happens that makes servers stutter. It is manual only (accepted `.vanadium/eula.txt`, two to five minutes, never part of `build` or `runIntegration`).
+
+Workload:
+
+- A fenced square on a flat world at night, `crowd.radius` blocks from its centre to each side, with `crowd.mobs` mobs (four animals, three villagers and three monsters in ten) and `crowd.items` items. Mobs that die and items that are picked up are replaced; natural spawning adds its own.
+- `crowd.players` clients on real TCP connections, so login, packet decoding, encoding, compression and the network threads belong to the measured server. Each runs on its own 20 Hz clock: it walks between random points, jumps, hits an enemy in reach about once a second, and starts and aborts breaking a block once a second to measure how long the server takes to acknowledge it. The clients share the JVM; their CPU time is reported apart. Nobody dies, starves or leaves.
+- The server runs at its normal 20 TPS.
+
+| Property                                          | Default              | Meaning                                                                                                                                |
+| ------------------------------------------------- | -------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `crowd.players` / `crowd.mobs` / `crowd.items`    | `60` / `800` / `100` | Clients, mobs and items.                                                                                                               |
+| `crowd.radius`                                    | `24`                 | Half the side of the square, in blocks.                                                                                                |
+| `crowd.warmup` / `crowd.window` / `crowd.windows` | `600` / `400` / `2`  | Ticks before measuring, ticks per window, window count.                                                                                |
+| `crowd.stutters`                                  | none                 | What happens after the windows, one after the other: names separated by commas, or `all`, which needs 90 players ([below](#stutters)). |
+| `crowd.compare`                                   | none                 | Live options as `name=value,…` that every other window changes ([below](#comparing-options)).                                          |
+| `crowd.options`                                   | none                 | More `vanadium.toml` entries for this run, as `name=value,…`.                                                                          |
+| `crowd.enabled`                                   | `true`               | `false` runs the same crowd with `enabled = false` (structural mixins remain, not a no-mod control).                                   |
+| `crowd.workers`                                   | `0`                  | `vanadium.toml` value (0 = automatic).                                                                                                 |
+| `crowd.viewDistance` / `crowd.simulationDistance` | `8` / `6`            | Server view and simulation distance.                                                                                                   |
+| `crowd.compression`                               | `256`                | `network-compression-threshold`; `-1` turns compression off, as behind a proxy.                                                        |
+| `crowd.clientThreads`                             | `2`                  | Threads that run the clients.                                                                                                          |
+| `crowd.heap` / `crowd.jvmArgs`                    | `2g` / none          | `-Xms`/`-Xmx` and extra JVM flags, separated by spaces.                                                                                |
+| `live.jfr`                                        | `false`              | Record into `live.jfr` from 100 ticks before the first window to the end.                                                              |
+
+Outputs in `.vanadium/runs/crowdBench-UUID/`:
+
+- `crowd-bench/windows.csv`: one row per window with the tick times, CPU by role, allocation, GC, entity counts and [timing columns](#tick-timing) of the mixed benchmark, and besides:
+  - `network_cpu_ms` and `client_cpu_ms`: the server's network threads, and the simulated clients, which do not belong to the server and are left out of `cpu_per_tick_ms`.
+  - `client_packets`, `client_mb`, `client_corrections`: what all clients received, and how often the server moved one back.
+  - `update_gap_p50_ms`, `_p99_ms`, `_max_ms`: the time between two updates that a client received, 50 ms on a server without delays. Shorter gaps than 5 ms are parts of one update and do not count.
+  - `block_ack_p50_ms`, `_p99_ms`, `_max_ms`: the time from a client's block action until the server's acknowledgement.
+- `crowd-bench/packets.csv`: packets and bytes that the clients received during the windows, by type.
+- `crowd-bench/threads.csv`: CPU and allocation per thread over all windows.
+- `vanadium/results/crowd-bench-*.json`: the same with settings, versions and configuration, and the only place for the stutters and comparisons (both are logged too, as `CROWD_BENCH_STUTTER` and `CROWD_BENCH_COMPARE` lines).
+
+### Stutters
+
+Each cause happens at the end of a tick, in the middle of the crowd, and is watched for at least 80 ticks:
+
+| Cause                                                   | What happens                                                                                                 |
+| ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `nothing`                                               | Nothing, to compare the others with.                                                                         |
+| `autosave`                                              | The autosave becomes due.                                                                                    |
+| `join_20`                                               | Twenty more players join at once.                                                                            |
+| `summon_500`, `kill_500`                                | 500 zombies appear; they die.                                                                                |
+| `tnt_40`                                                | 40 blocks of TNT explode in one tick.                                                                        |
+| `fill_64000`, `clear_64000`                             | 40×40×40 blocks change to stone; back to air. The work itself (`cause_ms`) is the command's, not the tick's. |
+| `locate`                                                | `/locate` for a stronghold.                                                                                  |
+| `new_terrain_10`, `new_terrain_20`                      | So many players are teleported, each to a place that has never been generated.                               |
+| `respawn_20`                                            | Twenty players die whose respawn places have never been generated.                                           |
+| `nether_portal_20`, `nether_return_20`, `end_portal_20` | Twenty players each enter a portal of their own; the return needs `nether_portal_20` before it.              |
+| `gateway_5`                                             | Five end gateways are used for the first time; it needs `end_portal_20` before it.                           |
+| `overload`                                              | 4,000 zombies join the crowd and stay, more than a small machine ticks in 50 ms.                             |
+
+Per cause the result holds `cause_ms` (its own work on the server thread, between two ticks), `done_ms` (until everyone had joined or arrived with their surroundings loaded, 0 if that did not happen), the ticks' durations (`tick_*`), the time from the end of one tick to the end of the next (`cycle_*`, from the tick at whose end the cause happened; this also shows what kept the next tick from starting on time), and the crowd's update gaps and acknowledgements. The players who left the crowd are in the `travellers_*` columns: they are meant to wait, nobody else.
+
+```sh title="Shell"
+./gradlew runCrowdBench -Pcrowd.players=100 -Pcrowd.mobs=1000 -Pcrowd.heap=6g -Pcrowd.stutters=nothing,autosave,tnt_40,new_terrain_20
+```
+
+Generating terrain for many players who are each alone needs memory: let at most 40 travel per run, with 6 GiB. A full heap shows up as allocation stalls (`jdk.ZAllocationStall` in a recording), which stop the server thread as well ([JVM flags](performance#jvm-flags)).
+
+### Comparing options
+
+Two runs differ by more than most options do: the machine's other load, the JIT, the crowd's state. `crowd.compare` changes live options within one run instead, window by window in the order A B B A, so slow changes of either kind fall on both sides:
+
+```sh title="Shell"
+./gradlew runCrowdBench -Pcrowd.windows=16 -Pcrowd.window=200 -Pcrowd.compare=leanEntityUpdates=false
+```
+
+It takes a multiple of four windows. Each follows 20 ticks for settling, and the warm-up has already run both ways. The result (`comparison`) holds for tick time, CPU per tick by role and packets the mean of either side, and the changed side's difference in percent, with half the width of its 95 % confidence interval over the pairs: a difference smaller than that may be chance. Four windows are only two pairs, whose interval is very wide; take sixteen or more.
+
 ## Cold first-use explosion
 
-`./gradlew runColdExplosion` reproduces the JVM's first `ServerExplosion` class load and Mixin/ASM transform inside a creeper's fuse tick in the flat entity wave against warmed blasts on the same path. It is manual only (accepted `.vanadium/eula.txt`, about a minute of ticks, never part of `build` or `runIntegration`); run one live server at a time.
+`./gradlew runColdExplosion` reproduces the JVM's first `ServerExplosion` class load and Mixin/ASM transform inside a creeper's fuse tick in the flat entity wave against warmed blasts on the same path. It is manual only (accepted `.vanadium/eula.txt`, about a minute of ticks, never part of `build` or `runIntegration`).
 
 Twelve identical arenas sit on a ring 32 blocks from one creative observer player, each with a no-AI creeper and a no-AI pig five blocks outward, plus a fenced pen of `cold.filler` AI cows so the entity wave offers workers. Setup hurts a temporary pig with explosion and generic damage so damage paths are warm in every arm.
 

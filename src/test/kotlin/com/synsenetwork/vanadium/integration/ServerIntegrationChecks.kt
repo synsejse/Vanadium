@@ -1,6 +1,7 @@
 package com.synsenetwork.vanadium.integration
 
 import com.mojang.authlib.GameProfile
+import com.synsenetwork.vanadium.live.LiveServer
 import it.unimi.dsi.fastutil.longs.LongSet
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
@@ -32,7 +33,8 @@ import net.minecraft.world.level.chunk.LevelChunk
 /** Live Fabric regression checks; packaged only by integrationChecksJar. */
 class ServerIntegrationChecks : ModInitializer {
     override fun onInitialize() {
-        com.synsenetwork.vanadium.live.LiveServer.start()
+        LiveServer.start()
+        TrackingPayload.register()
         ServerLifecycleEvents.SERVER_STARTED.register { server ->
             // JVM start to a started server: Fabric, Minecraft and C2ME startup plus spawn preparation.
             println("LIVE_SERVER_STARTED uptimeMs=${java.lang.management.ManagementFactory.getRuntimeMXBean().uptime}")
@@ -43,8 +45,7 @@ class ServerIntegrationChecks : ModInitializer {
             val level = server.overworld()
             runCheck("CollectionReplacementChecks.run") { CollectionReplacementChecks.run(level) }
             runCheck("ChunkLookupChecks.run") { ChunkLookupChecks.run(level) }
-            runCheck("ServerThreadChunkChecks.run") { ServerThreadChunkChecks.run(level) }
-            runCheck("ChunkWaitChecks.run") { ChunkWaitChecks.run(level) }
+            runCheck("MissingChunkChecks.run") { MissingChunkChecks.run(level) }
             runCheck("LithiumChecks.run") { LithiumChecks.run(level) }
             runCheck("PoiChecks.run") { PoiChecks.run(level) }
             runCheck("FlatEntityChecks.run") { FlatEntityChecks.run(level) }
@@ -52,12 +53,19 @@ class ServerIntegrationChecks : ModInitializer {
             runCheck("TickSafetyChecks.run") { TickSafetyChecks.run(level) }
             runCheck("NavigationChecks.run") { NavigationChecks.run(level) }
             runCheck("PathfindingParityChecks.run") { PathfindingParityChecks.run(level) }
-            runCheck("TrackingChecks.run") { TrackingChecks.run(level) }
+            runCheck("PlayerPositionsChecks.run") { PlayerPositionsChecks.run(level) }
+            runCheck("OutboxChecks.run") { OutboxChecks.run(level) }
             runCheck("SpawnChecks.run") { SpawnChecks.run(level) }
             runCheck("EntitySectionChecks.run") { EntitySectionChecks.run(level) }
             runCheck("SpawnCountChecks.run") { SpawnCountChecks.run(server) }
             runCheck("ItemChecks.run") { ItemChecks.run(level) }
+            runCheck("MidTickChecks.run") { MidTickChecks.run(level) }
+            runCheck("BlockRaceChecks.run") { BlockRaceChecks.run(level) }
+            runCheck("EntityRaceChecks.run") { EntityRaceChecks.run(level) }
+            runCheck("MobRaceChecks.run") { MobRaceChecks.run(level) }
+            runCheck("LightChecks.run") { LightChecks.run(level) }
             runCheck("ChunkPacketChecks.run") { ChunkPacketChecks.run(level) }
+            runCheck("MapFileChecks.run") { MapFileChecks.run(level) }
             // Last: its forced chunk changes tickets.
             runCheck("EntityHotPathChecks.run") { EntityHotPathChecks.run(level) }
             println("INTEGRATION_CHECKS_PASSED")
@@ -79,17 +87,42 @@ class ServerIntegrationChecks : ModInitializer {
             IdleWorkerChecks.schedule(level, ticked)
             ticked.phase("PlayerChecks")
             PlayerChecks.schedule(level, ticked)
+            ticked.phase("TrackingChecks")
+            TrackingChecks.schedule(level, ticked)
+            ticked.phase("PlayerTickChecks")
+            PlayerTickChecks.schedule(level, ticked)
+            ticked.phase("MissingChunkChecks")
+            MissingChunkChecks.schedule(level, ticked)
+            ticked.phase("LoginChecks")
+            LoginChecks.schedule(server, ticked)
+            ticked.phase("HeldInputChecks")
+            HeldInputChecks.schedule(level, ticked)
+            ticked.phase("ArrivalChecks")
+            ArrivalChecks.schedule(level, ticked)
+            ticked.phase("JourneyChecks")
+            JourneyChecks.schedule(level, ticked)
+            ticked.phase("BetweenTicksChecks")
+            BetweenTicksChecks.schedule(level, ticked)
+            ticked.phase("AutosaveChecks")
+            AutosaveChecks.schedule(level, ticked)
             ticked.phase("AsyncLocateChecks")
             AsyncLocateChecks.schedule(level, ticked)
-            ticked.phase("AsyncPlayerIoAndPortalChecks")
-            AsyncPlayerIoAndPortalChecks.schedule(level, ticked)
-            ticked.phase("ParallelDimensionsChecks")
-            ParallelDimensionsChecks.schedule(server, ticked)
+            ticked.phase("AsyncPlayerIoChecks")
+            AsyncPlayerIoChecks.schedule(level, ticked)
+            ticked.phase("FrameChecks")
+            FrameChecks.schedule(server, ticked)
+            ticked.phase("NavigationChecks")
+            NavigationChecks.schedule(level, ticked)
+            ticked.phase("CarryOverChecks")
+            CarryOverChecks.schedule(level, ticked)
             ticked.phase("LightChecks")
             LightChecks.schedule(level, ticked)
             ticked.phase("ReportChecks")
             ReportChecks.schedule(server, ticked)
-            ticked.start { com.synsenetwork.vanadium.live.LiveServer.finish(server, "integration", settleTicks = 2) }
+            ticked.start {
+                JourneyChecks.searchUntilStopped(level)
+                LiveServer.finish(server, "integration", settleTicks = 2)
+            }
         }
     }
 

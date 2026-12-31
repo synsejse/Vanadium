@@ -34,7 +34,7 @@ public abstract class ServerStatsCounterMixin {
     @WrapMethod(method = "save")
     private void vanadium$saveAsync(Operation<Void> original) {
         if (!AsyncPlayerIo.isEnabled()) {
-            original.call();
+            AsyncPlayerIo.saveNow(this.file, original::call);
             return;
         }
         AsyncPlayerIo.saveJson(this.file, "stats", GSON, this.toJson());

@@ -129,6 +129,37 @@ class RegionWaveTest {
         }
     }
 
+    /** A region takes long when the system has suspended its thread, which then needs a processor of one that waits. */
+    @Test
+    fun aParticipantThatWaitsLongLeavesItsProcessor() {
+        for (claiming in listOf(false, true)) {
+            var threads = emptyList<Thread>()
+            val completed = AtomicInteger()
+            val slow = Runnable {
+                val other = threads.first { it !== Thread.currentThread() }
+                val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+                while (other.state != Thread.State.WAITING) {
+                    assertTrue(System.nanoTime() < deadline, "the waiting participant is ${other.state} (claiming=$claiming)")
+                    Thread.sleep(1)
+                }
+                completed.incrementAndGet()
+            }
+            val work = listOf(slow, Runnable { completed.incrementAndGet() })
+            val start = intArrayOf(0, 1, 2)
+            val neighbors = intArrayOf(1, 0)
+            val wave: RegionWave = if (claiming) ClaimWave(work, start, neighbors)
+            else DataflowWave(work, start, neighbors, intArrayOf(0, 1))
+            threads = wave.participants(2).map(::Thread)
+            threads.forEach(Thread::start)
+            for (thread in threads) {
+                thread.join(10_000)
+                assertFalse(thread.isAlive, "a participant was never woken (claiming=$claiming)")
+            }
+            assertNull(wave.failure)
+            assertEquals(2, completed.get())
+        }
+    }
+
     @Test
     fun interruptedCallerStillCompletesWaveAndPreservesInterruptFlag() {
         for (claiming in listOf(false, true)) {

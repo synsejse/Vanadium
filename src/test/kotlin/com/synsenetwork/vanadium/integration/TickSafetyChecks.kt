@@ -2,9 +2,16 @@ package com.synsenetwork.vanadium.integration
 
 import com.synsenetwork.vanadium.Vanadium
 import com.synsenetwork.vanadium.concurrent.PerThreadRandomSource
-import com.synsenetwork.vanadium.stage.EntityTickAccess
+import com.synsenetwork.vanadium.stage.ScheduledTickStage
+import com.synsenetwork.vanadium.tick.Pace
 import com.synsenetwork.vanadium.tick.TickScheduler
 import com.synsenetwork.vanadium.tick.WorkerPool
+import java.util.Collections
+import java.util.IdentityHashMap
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Vec3i
 import net.minecraft.server.level.ServerLevel
@@ -18,16 +25,8 @@ import net.minecraft.world.level.levelgen.structure.BoundingBox
 import net.minecraft.world.ticks.LevelChunkTicks
 import net.minecraft.world.ticks.LevelTicks
 import net.minecraft.world.ticks.ScheduledTick
-import java.lang.reflect.InvocationTargetException
-import java.util.Collections
-import java.util.IdentityHashMap
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.Executors
-import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicInteger
-import java.util.function.BiConsumer
 
-/** Exercises transformed vanilla classes, including the actual scheduled-tick dispatch injection. */
+/** Exercises transformed vanilla classes, and the scheduled-tick stage on a list of its own. */
 internal object TickSafetyChecks {
     fun run(level: ServerLevel) {
         checkScheduledTicks(level)
@@ -38,18 +37,15 @@ internal object TickSafetyChecks {
     }
 
     private fun checkScheduledTicks(level: ServerLevel) {
-        val dispatch = ServerLevel::class.java.declaredMethods.first { it.name.endsWith("dispatchScheduledTicks") }
-            .apply { isAccessible = true }
+        val stage = ScheduledTickStage()
         fun run(ticks: LevelTicks<String>, time: Long, callback: (BlockPos, String) -> Unit) =
-            dispatch.invoke(level, ticks, time, 100, BiConsumer(callback))
+            stage.runDue(listOf(ScheduledTickStage.Source(level, ticks, time, callback)), Pace(least = 1), Long.MAX_VALUE)
         val previous = Vanadium.scheduler
-        val enabled = Vanadium.config.enabled
         val parallel = Vanadium.config.parallelScheduledTicks
         WorkerPool(2).use { pool ->
             try {
                 // Every wave uses both threads, whatever its measured cost: the check waits for two callbacks at once.
                 Vanadium.scheduler = TickScheduler(pool, 1, participantCostNanos = 0.0)
-                Vanadium.config.enabled = true
                 Vanadium.config.parallelScheduledTicks = true
                 val ticks = LevelTicks<String> { true }
                 ticks.addContainer(ChunkPos(0, 0), LevelChunkTicks())
@@ -89,22 +85,16 @@ internal object TickSafetyChecks {
                 try {
                     run(ticks, 2) { _, _ -> throw IllegalStateException("expected fixture failure") }
                     throw AssertionError("callback failure swallowed")
-                } catch (expected: InvocationTargetException) {
-                    check(expected.cause is RuntimeException, "wrong callback failure")
+                } catch (expected: RuntimeException) {
+                    check(generateSequence<Throwable>(expected) { it.cause }.last().message == "expected fixture failure", "wrong callback failure")
                 }
                 check(!ticks.willTickThisTick(first, "test"), "failed wave leaked bookkeeping")
                 Vanadium.config.parallelScheduledTicks = false
                 ticks.schedule(ScheduledTick("test", first, 3, 0))
                 run(ticks, 3) { _, _ -> calls.incrementAndGet() }
                 check(calls.get() == 3, "serial fallback failed")
-                Vanadium.config.parallelScheduledTicks = true
-                Vanadium.config.enabled = false
-                ticks.schedule(ScheduledTick("test", first, 4, 0))
-                run(ticks, 4) { _, _ -> calls.incrementAndGet() }
-                check(calls.get() == 4, "disabled fallback failed")
             } finally {
                 Vanadium.scheduler = previous
-                Vanadium.config.enabled = enabled
                 Vanadium.config.parallelScheduledTicks = parallel
             }
         }
@@ -113,7 +103,7 @@ internal object TickSafetyChecks {
     private fun checkPassengers(level: ServerLevel) {
         val previous = Vanadium.config.serialEntityTypes
         try {
-            val ticks = (level as EntityTickAccess).`vanadium$entityStage`()
+            val ticks = Vanadium.frame.entities
             val root = Pig(EntityTypes.PIG, level)
             val middle = Pig(EntityTypes.PIG, level)
             val passenger = ArmorStand(level, 0.0, 100.0, 0.0)

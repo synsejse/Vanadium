@@ -1,24 +1,33 @@
 package com.synsenetwork.vanadium.mixin.world.entity;
 
+import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import com.synsenetwork.vanadium.Vanadium;
+import com.synsenetwork.vanadium.chunk.ParallelChunkCache;
 import com.synsenetwork.vanadium.concurrent.ImpulseSlot;
 import com.synsenetwork.vanadium.concurrent.InteractionAccess;
 import com.synsenetwork.vanadium.concurrent.Interactions;
 import com.synsenetwork.vanadium.concurrent.OwnerLocks;
 import com.synsenetwork.vanadium.entity.CrowdAccess;
 import com.synsenetwork.vanadium.entity.CrowdGrid;
-import com.synsenetwork.vanadium.navigation.NavigationIndex;
+import java.util.Optional;
+import java.util.Set;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.PositionMoveRotation;
+import net.minecraft.world.entity.Relative;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.entity.EntityInLevelCallback;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Overwrite;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
@@ -33,6 +42,18 @@ public abstract class EntityMixin implements InteractionAccess, CrowdAccess {
     @Shadow
     public abstract BlockPos blockPosition();
 
+    @Shadow
+    public abstract AABB getBoundingBox();
+
+    @Shadow
+    public abstract boolean isRemoved();
+
+    @Shadow
+    public Optional<BlockPos> mainSupportingBlockPos;
+
+    @Shadow
+    private @Nullable Entity vehicle;
+
     /**
      * Vanilla reads {@code inBlockState} twice, so a concurrent {@code setPosRaw} clearing it on another thread
      * between the two reads makes it return null, and a pushability or climbable check throws.
@@ -43,6 +64,20 @@ public abstract class EntityMixin implements InteractionAccess, CrowdAccess {
             return state;
         }
         return this.level().getBlockState(this.blockPosition());
+    }
+
+    /** A chunk that is still loading counts as unloaded here: whoever asks would wait for it next. */
+    @WrapMethod(method = "touchingUnloadedChunk")
+    private boolean vanadium$touchingUnloadedChunk(Operation<Boolean> original) {
+        if (this.level().getChunkSource() instanceof ParallelChunkCache chunks) return !chunks.isLoaded(this.getBoundingBox());
+        return original.call();
+    }
+
+    /** Vanilla keeps the block it stood on, and the next tick loads that block's chunk to read how slippery it was. */
+    @Inject(method = "teleportSetPosition(Lnet/minecraft/world/entity/PositionMoveRotation;Lnet/minecraft/world/entity/PositionMoveRotation;Ljava/util/Set;)V",
+            at = @At("TAIL"))
+    private void vanadium$leaveSupportingBlock(PositionMoveRotation from, PositionMoveRotation to, Set<Relative> relatives, CallbackInfo ci) {
+        this.mainSupportingBlockPos = Optional.empty();
     }
 
     @Unique
@@ -72,6 +107,40 @@ public abstract class EntityMixin implements InteractionAccess, CrowdAccess {
     @Override
     public void vanadium$setFailedTicks(int ticks) {
         vanadium$failedTicks = ticks;
+    }
+
+    @Unique
+    private @Nullable Entity vanadium$creator;
+
+    @Override
+    public @Nullable Entity vanadium$creator() {
+        return vanadium$creator;
+    }
+
+    /** Before the constructor's first write, which would open a scope. */
+    @WrapOperation(method = "<init>", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/Entity;setPos(DDD)V"))
+    private void vanadium$rememberCreator(Entity self, double x, double y, double z, Operation<Void> original) {
+        vanadium$creator = Interactions.ticking();
+        original.call(self, x, y, z);
+    }
+
+    /** Called before anybody can find it in its section. */
+    @Inject(method = "setLevelCallback", at = @At("HEAD"))
+    private void vanadium$enterLevel(EntityInLevelCallback callback, CallbackInfo ci) {
+        vanadium$creator = null;
+    }
+
+    @Unique
+    private boolean vanadium$ticking;
+
+    @Override
+    public boolean vanadium$isTicking() {
+        return vanadium$ticking;
+    }
+
+    @Override
+    public void vanadium$setTicking(boolean ticking) {
+        vanadium$ticking = ticking;
     }
 
     @Unique
@@ -134,10 +203,30 @@ public abstract class EntityMixin implements InteractionAccess, CrowdAccess {
     @WrapMethod(method = "push(DDD)V")
     private void vanadium$push(double x, double y, double z, Operation<Void> original) {
         if (Interactions.active && Double.isFinite(x) && Double.isFinite(y) && Double.isFinite(z)
-                && Interactions.deferPush((Entity) (Object) this, x, y, z)) {
+                && Interactions.deferPush((Entity) (Object) this, x, y, z, true)) {
             return;
         }
         original.call(x, y, z);
+    }
+
+    @WrapOperation(method = "push(Lnet/minecraft/world/entity/Entity;)V", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/world/entity/Entity;push(DDD)V"))
+    private void vanadium$pushByContact(Entity target, double x, double y, double z, Operation<Void> original) {
+        if (Vanadium.config.enabled && Vanadium.config.leanEntityUpdates) {
+            Interactions.pushByContact(target, x, y, z);
+        } else {
+            original.call(target, x, y, z);
+        }
+    }
+
+    /** What another entity's tick adds, a player to a sulfur cube they walk into, is a push. Clients hear of it as they would. */
+    @WrapMethod(method = "addDeltaMovement")
+    private void vanadium$addDeltaMovement(Vec3 momentum, Operation<Void> original) {
+        if (Interactions.active && momentum.isFinite()
+                && Interactions.deferPush((Entity) (Object) this, momentum.x, momentum.y, momentum.z, false)) {
+            return;
+        }
+        original.call(momentum);
     }
 
     /** Velocity, position and removal of another tick's entity wait for that tick. */
@@ -171,12 +260,15 @@ public abstract class EntityMixin implements InteractionAccess, CrowdAccess {
         }
     }
 
-    /** Damage to non-living targets (frames, minecarts, crystals) waits for their tick too; LivingEntity re-enters cheaply. */
+    /**
+     * Damage waits for the target's own tick and is not dealt if that was its last: some targets, such as items, do not look
+     * themselves. What calls {@code hurtServer} directly waits in {@link HurtServerMixin}.
+     */
     @WrapMethod(method = "hurt")
     private void vanadium$hurt(DamageSource source, float amount, Operation<Void> original) {
         boolean scoped = Interactions.active && Interactions.enter((Entity) (Object) this, Interactions.Write.HURT);
         try {
-            original.call(source, amount);
+            if (!scoped || !this.isRemoved()) original.call(source, amount);
         } finally {
             if (scoped) Interactions.exit();
         }
@@ -186,7 +278,7 @@ public abstract class EntityMixin implements InteractionAccess, CrowdAccess {
     private boolean vanadium$hurtOrSimulate(DamageSource source, float amount, Operation<Boolean> original) {
         boolean scoped = Interactions.active && Interactions.enter((Entity) (Object) this, Interactions.Write.HURT);
         try {
-            return original.call(source, amount);
+            return (!scoped || !this.isRemoved()) && original.call(source, amount);
         } finally {
             if (scoped) Interactions.exit();
         }
@@ -203,23 +295,48 @@ public abstract class EntityMixin implements InteractionAccess, CrowdAccess {
         }
     }
 
-    @Inject(method = "setPosRaw", at = @At("HEAD"))
-    private void invalidateNavigationPosition(double x, double y, double z, CallbackInfo ci) {
-        NavigationIndex.invalidateIfActive((Entity) (Object) this);
+    /**
+     * What follows the first-tick check only updates the locator bar, which looks for moved players once per tick
+     * ({@link com.synsenetwork.vanadium.tracking.LocatorBar}).
+     */
+    @ModifyExpressionValue(method = "setPosRaw", at = @At(value = "FIELD", target = "Lnet/minecraft/world/entity/Entity;firstTick:Z"))
+    private boolean vanadium$skipWaypointUpdates(boolean firstTick) {
+        return true;
     }
 
-    /** Mounting joins two vehicle trees, so it owns both; one of them is the caller's. */
+    /** Vanilla reads each vehicle twice and fails when a rider gets off in between. */
+    @Overwrite
+    public Entity getRootVehicle() {
+        Entity root = (Entity) (Object) this;
+        for (Entity above = this.vehicle; above != null; above = above.getVehicle()) root = above;
+        return root;
+    }
+
+    /** Mounting joins two vehicle trees, so it owns both; one of them is usually the caller's. */
     @WrapMethod(method = "startRiding(Lnet/minecraft/world/entity/Entity;ZZ)Z")
     private boolean vanadium$startRiding(Entity vehicle, boolean force, boolean events, Operation<Boolean> original) {
         if (!Interactions.active) return original.call(vehicle, force, events);
-        boolean rider = Interactions.enter((Entity) (Object) this, Interactions.Write.OTHER);
+        boolean rider = Interactions.enterPair((Entity) (Object) this, Interactions.Write.OTHER);
         boolean ridden = false;
         try {
-            ridden = Interactions.enter(vehicle, Interactions.Write.OTHER);
+            ridden = Interactions.enterPair(vehicle, Interactions.Write.OTHER);
             return original.call(vehicle, force, events);
         } finally {
-            if (ridden) Interactions.exit();
-            if (rider) Interactions.exit();
+            if (ridden) Interactions.exitPair();
+            if (rider) Interactions.exitPair();
+            Interactions.followVehicle();
+        }
+    }
+
+    /** Rewrites the vehicle's list of passengers, which someone else may be getting off as well. */
+    @WrapMethod(method = "removeVehicle")
+    private void vanadium$removeVehicle(Operation<Void> original) {
+        boolean scoped = Interactions.active && Interactions.enter((Entity) (Object) this, Interactions.Write.OTHER);
+        try {
+            original.call();
+        } finally {
+            if (scoped) Interactions.exit();
+            Interactions.followVehicle();
         }
     }
 }

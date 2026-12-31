@@ -15,9 +15,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class AsyncPlayerIoTest {
-    private fun ioPool() = Executors.newFixedThreadPool(2) { task ->
-        AsyncPlayerIo.PlayerIoThread(task, "Vanadium-PlayerIO-Test")
-    }
+    private fun ioPool() = Executors.newFixedThreadPool(2)
 
     @Test
     fun serializesWritesToSamePathInFifoOrder() {
@@ -32,7 +30,6 @@ class AsyncPlayerIoTest {
             val maxOverlap = AtomicInteger()
 
             val first = AsyncPlayerIo.enqueueSerialized(pool, pending, key, "write-1", {
-                assertTrue(AsyncPlayerIo.isIoThread())
                 maxOverlap.accumulateAndGet(active.incrementAndGet(), ::maxOf)
                 firstStarted.countDown()
                 assertTrue(releaseFirst.await(5, TimeUnit.SECONDS))

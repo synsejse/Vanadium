@@ -17,12 +17,17 @@ import kotlin.math.ceil
  * distance of each other (Chebyshev, in chunks). Every chunk lies in its region's box, so any two chunks
  * within the isolation distance belong to conflicting regions. Boxes are disjoint, so each region stamps
  * its box into its tile, and scanning the ring around a box finds exactly the conflicting boxes; the
- * relation is symmetric, as [ClaimWave] and [DataflowWave] require.
+ * relation is symmetric, as [ClaimWave] and [DataflowWave] require. Work of different [world]s never conflicts.
  *
  * Server-thread only outside a wave; workers only run the planned regions.
  */
-class RegionGrid {
-    private class Tile(@JvmField val tileX: Int, @JvmField val tileZ: Int) {
+class RegionGrid(val stage: Stage) {
+    /** One level's tiles, by packed tile position. */
+    internal class World(val name: String) {
+        @JvmField val tiles = Long2ObjectOpenHashMap<Tile>()
+    }
+
+    internal class Tile(@JvmField val world: World, @JvmField val tileX: Int, @JvmField val tileZ: Int) {
         @JvmField val buckets = arrayOfNulls<Bucket>(TILE * TILE)
 
         /** 2D prefix sums of task counts over (TILE + 1)² entries; row and column 0 stay zero. */
@@ -40,7 +45,7 @@ class RegionGrid {
         @JvmField var bucketCount = 0
     }
 
-    private class Bucket {
+    internal class Bucket {
         @JvmField var count = 0
         @JvmField var lastActiveTick = 0L
 
@@ -52,7 +57,8 @@ class RegionGrid {
         @JvmField var planGeneration = 0
     }
 
-    private val tiles = Long2ObjectOpenHashMap<Tile>()
+    private val worlds = HashMap<String, World>()
+    private var world = World("")
     private var lastTileKey = Long.MIN_VALUE
     private var lastTile: Tile? = null
     private val activeTiles = ArrayList<Tile>()
@@ -124,7 +130,17 @@ class RegionGrid {
 
     val taskCount: Int get() = logSize
 
-    internal val bucketCount: Int get() = tiles.values.sumOf { it.bucketCount }
+    internal val bucketCount: Int get() = worlds.values.sumOf { world -> world.tiles.values.sumOf { it.bucketCount } }
+
+    init {
+        worlds[world.name] = world
+    }
+
+    /** The level whose chunks the following [enqueue]s mean. */
+    fun world(name: String) {
+        world = worlds.getOrPut(name) { World(name) }
+        lastTile = null
+    }
 
     fun enqueue(chunkX: Int, chunkZ: Int, task: Runnable) {
         val tileX = chunkX shr TILE_SHIFT
@@ -133,10 +149,10 @@ class RegionGrid {
         var tile = lastTile
         if (tile == null || lastTileKey != key) {
             // Plain get/put: a capturing computeIfAbsent lambda would allocate on every enqueue.
-            tile = tiles.get(key)
+            tile = world.tiles.get(key)
             if (tile == null) {
-                tile = Tile(tileX, tileZ)
-                tiles.put(key, tile)
+                tile = Tile(world, tileX, tileZ)
+                world.tiles.put(key, tile)
             }
             lastTileKey = key
             lastTile = tile
@@ -296,6 +312,10 @@ class RegionGrid {
     fun beginTick() {
         tick++
         endTick()
+        for (world in worlds.values) evictIdle(world.tiles)
+    }
+
+    private fun evictIdle(tiles: Long2ObjectOpenHashMap<Tile>) {
         val iterator = tiles.values.iterator()
         while (iterator.hasNext()) {
             val tile = iterator.next()
@@ -384,6 +404,7 @@ class RegionGrid {
         }
         val baseX = tile.tileX shl TILE_SHIFT
         val baseZ = tile.tileZ shl TILE_SHIFT
+        region.tile = tile
         region.minX = baseX + minX
         region.minZ = baseZ + minZ
         region.maxX = baseX + maxX
@@ -393,8 +414,7 @@ class RegionGrid {
 
     /** Writes [value] over the region's box in its tile's owner array. */
     private fun stampBox(region: Region, value: Int) {
-        val tile = tiles.get(pack(region.minX shr TILE_SHIFT, region.minZ shr TILE_SHIFT)) ?: return
-        val owners = tile.owners
+        val owners = region.tile!!.owners
         for (x in (region.minX and TILE_MASK)..(region.maxX and TILE_MASK)) {
             for (z in (region.minZ and TILE_MASK)..(region.maxZ and TILE_MASK)) owners[x * TILE + z] = value
         }
@@ -413,14 +433,14 @@ class RegionGrid {
         for (tile in activeTiles) {
             for (dz in -1..1) for (dx in -1..1) {
                 tile.around[(dx + 1) + 3 * (dz + 1)] =
-                    if (dx == 0 && dz == 0) tile else tiles.get(pack(tile.tileX + dx, tile.tileZ + dz))
+                    if (dx == 0 && dz == 0) tile else tile.world.tiles.get(pack(tile.tileX + dx, tile.tileZ + dz))
             }
         }
         var count = 0
         for (i in 0 until n) {
             neighborStart[i] = count
             val r = planned[i]
-            val tile = tiles.get(pack(r.minX shr TILE_SHIFT, r.minZ shr TILE_SHIFT))!!
+            val tile = r.tile!!
             // Tile-local box; the ring reaches at most MAX_ISOLATION into neighbouring tiles.
             val bx0 = r.minX and TILE_MASK
             val bz0 = r.minZ and TILE_MASK
@@ -560,6 +580,7 @@ class RegionGrid {
  * pooled by their [RegionGrid], which replans them as the work moves. Coordinates are chunk coordinates, inclusive.
  */
 class Region : Runnable {
+    internal var tile: RegionGrid.Tile? = null
     var minX = 0
         internal set
     var minZ = 0
@@ -594,5 +615,9 @@ class Region : Runnable {
         }
     }
 
-    override fun toString(): String = "chunks ($minX,$minZ)..($maxX,$maxZ)"
+    override fun toString(): String {
+        val world = tile?.world?.name.orEmpty()
+        val chunks = "chunks ($minX,$minZ)..($maxX,$maxZ)"
+        return if (world.isEmpty()) chunks else "$world $chunks"
+    }
 }

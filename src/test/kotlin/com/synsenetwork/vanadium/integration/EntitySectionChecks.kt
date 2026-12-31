@@ -16,7 +16,6 @@ import net.minecraft.world.level.LocalMobCapCalculator
 import net.minecraft.world.level.NaturalSpawner
 import net.minecraft.world.level.entity.EntitySectionStorage
 import net.minecraft.world.level.entity.EntityTypeTest
-import net.minecraft.world.level.entity.PersistentEntitySectionManager
 import net.minecraft.world.phys.AABB
 
 /**
@@ -45,7 +44,7 @@ internal object EntitySectionChecks {
             }
             check(zombies.none { it.isPersistenceRequired }, "fixture zombies must count toward spawning")
             // Full chunks make their sections accessible (tracked or ticking) once the status change lands.
-            val storage = storage(level)
+            val storage = sectionStorage(level)
             fun ready() = zombies.all { storage.getSection(SectionPos.asLong(it.blockPosition()))?.status?.isAccessible == true }
             val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30)
             level.chunkSource.mainThreadProcessor.managedBlock { System.nanoTime() >= deadline || ready() }
@@ -68,15 +67,8 @@ internal object EntitySectionChecks {
         println("ENTITY_SECTION_CHECKS_PASSED")
     }
 
-    @Suppress("UNCHECKED_CAST")
-    private fun storage(level: ServerLevel): EntitySectionStorage<Entity> {
-        val manager = ServerLevel::class.java.getDeclaredField("entityManager").apply { isAccessible = true }.get(level)
-        return PersistentEntitySectionManager::class.java.getDeclaredField("sectionStorage").apply { isAccessible = true }
-            .get(manager) as EntitySectionStorage<Entity>
-    }
-
     private fun checkStorage(level: ServerLevel, zombies: List<Zombie>) {
-        val storage = storage(level)
+        val storage = sectionStorage(level)
         val sections = EntitySectionStorage::class.java.getDeclaredField("sections").apply { isAccessible = true }.get(storage) as Map<*, *>
         check(sections.isEmpty(), "vanilla section map is in use")
         val ids = EntitySectionStorage::class.java.getDeclaredField("sectionIds").apply { isAccessible = true }.get(storage) as Collection<*>
@@ -114,7 +106,7 @@ internal object EntitySectionChecks {
 
     @Suppress("UNCHECKED_CAST")
     private fun checkSpawnCounts(level: ServerLevel, zombies: List<Zombie>) {
-        val storage = storage(level)
+        val storage = sectionStorage(level)
         if (storage is ChunkAwareEntityIterable<*>) {
             val iterated = (storage as ChunkAwareEntityIterable<Entity>).`lithium$IterateEntitiesInTrackedSections`().toList()
             check(iterated.size == iterated.toSet().size, "chunk-aware iteration repeated an entity")

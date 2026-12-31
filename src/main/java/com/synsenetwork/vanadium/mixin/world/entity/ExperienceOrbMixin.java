@@ -3,15 +3,32 @@ package com.synsenetwork.vanadium.mixin.world.entity;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.synsenetwork.vanadium.concurrent.Interactions;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.ExperienceOrb;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.entity.EntityTypeTest;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
 
 /**
- * Two orbs can pick each other to merge into in the same tick. The merge owns both, and is
- * skipped when either was already merged away, so their experience is never dropped.
+ * Two orbs can pick each other to merge into in the same tick, and several players can touch one. Each owns both sides
+ * and is skipped when an orb is already gone, so its experience is given once.
  */
 @Mixin(ExperienceOrb.class)
 public abstract class ExperienceOrbMixin {
+    @Shadow
+    private int count;
+
+    @Shadow
+    private int age;
+
+    @Shadow
+    private static boolean canMerge(ExperienceOrb orb, int id, int value) {
+        throw new AssertionError();
+    }
+
     @WrapMethod(method = "merge")
     private void vanadium$merge(ExperienceOrb other, Operation<Void> original) {
         if (Interactions.active && Interactions.enterPair(other, Interactions.Write.PAIR)) {
@@ -23,5 +40,40 @@ public abstract class ExperienceOrbMixin {
         } else {
             original.call(other);
         }
+    }
+
+    @WrapMethod(method = "playerTouch")
+    private void vanadium$pickUpOnce(Player player, Operation<Void> original) {
+        ExperienceOrb self = (ExperienceOrb) (Object) this;
+        if (Interactions.active && Interactions.enterPair(self, Interactions.Write.PAIR)) {
+            try {
+                if (!self.isRemoved() && player.isAlive()) original.call(player);
+            } finally {
+                Interactions.exitPair();
+            }
+        } else {
+            original.call(player);
+        }
+    }
+
+    /** Vanilla's method, but it asks again once the orb it found is its own: that one may just be picked up, or merge. */
+    @WrapMethod(method = "tryMergeToExisting")
+    private static boolean vanadium$growOnce(ServerLevel level, Vec3 pos, int value, Operation<Boolean> original) {
+        if (!Interactions.active) return original.call(level, pos, value);
+        int id = level.getRandom().nextInt(40);
+        for (ExperienceOrb orb : level.getEntities(EntityTypeTest.forClass(ExperienceOrb.class), AABB.ofSize(pos, 1, 1, 1),
+                found -> canMerge(found, id, value))) {
+            boolean scoped = Interactions.enter(orb, Interactions.Write.OTHER);
+            try {
+                if (!canMerge(orb, id, value)) continue;
+                ExperienceOrbMixin grown = (ExperienceOrbMixin) (Object) orb;
+                grown.count++;
+                grown.age = 0;
+                return true;
+            } finally {
+                if (scoped) Interactions.exit();
+            }
+        }
+        return false;
     }
 }

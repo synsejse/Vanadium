@@ -45,10 +45,6 @@ abstract class TickThread(name: String) : Thread(name) {
     @JvmField
     var walkScratch: Any? = null
 
-    /** Per-thread reusable candidate buffer for [com.synsenetwork.vanadium.navigation.NavigationIndex]. */
-    @JvmField
-    var navScratch: Any? = null
-
     /** Per-thread scratch `BlockPos.MutableBlockPos` for non-reentrant block queries (`EntitySuffocationMixin`). */
     @JvmField
     var scratchPos: Any? = null

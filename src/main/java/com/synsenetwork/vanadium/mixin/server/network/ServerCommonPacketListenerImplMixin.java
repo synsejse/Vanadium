@@ -1,5 +1,7 @@
 package com.synsenetwork.vanadium.mixin.server.network;
 
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.synsenetwork.vanadium.Vanadium;
 import com.synsenetwork.vanadium.tick.WorkerPool;
 import net.minecraft.server.MinecraftServer;
@@ -12,19 +14,30 @@ import org.spongepowered.asm.mixin.injection.Redirect;
 public abstract class ServerCommonPacketListenerImplMixin {
 
     /**
-     * Vanilla only marks a send no-flush when it happens on the server thread inside the
-     * tick's disableFlush window ({@code !flushDisabled || !server.isOnThread()}). Packets
-     * sent from Vanadium's workers — the whole TRACKING wave — fail the thread check and go
-     * out as one write+flush+selector-wakeup each. Waves only run inside the tick, so worker
-     * sends are always inside the flush window: treat workers as on-thread here and they
-     * batch into the same end-of-tick flush as main-thread sends.
+     * A tick's packets are flushed together at its end, but vanilla counts only those the server thread sends. Waves run
+     * only inside the tick, so the workers' belong to it too.
      */
     @Redirect(method = "send(Lnet/minecraft/network/protocol/Packet;Lio/netty/channel/ChannelFutureListener;)V",
             at = @At(value = "INVOKE", target = "Lnet/minecraft/server/MinecraftServer;isSameThread()Z"))
     private boolean vanadium$workersAreInFlushWindow(MinecraftServer server) {
-        if (Vanadium.config.enabled && Vanadium.config.consolidateFlushes && WorkerPool.isWorkerThread()) {
+        if (Vanadium.config.enabled && WorkerPool.isWorkerThread()) {
             return true;
         }
         return server.isSameThread();
+    }
+
+    /**
+     * Vanilla makes any other thread wait here until the server thread has taken the player out of the game. A worker would
+     * wait for its own wave to end, and a network thread for the tick, with the players of all its connections. During a
+     * wave nobody leaves: its tasks go through the lists of players.
+     */
+    @WrapOperation(method = "disconnect(Lnet/minecraft/network/DisconnectionDetails;)V",
+            at = @At(value = "INVOKE", target = "Lnet/minecraft/server/MinecraftServer;executeBlocking(Ljava/lang/Runnable;)V"))
+    private void vanadium$leaveWithoutWaiting(MinecraftServer server, Runnable leave, Operation<Void> original) {
+        if (server.isSameThread() || WorkerPool.isWorkerThread()) {
+            WorkerPool.runAfterParallelWave(() -> original.call(server, leave));
+        } else {
+            server.execute(leave);
+        }
     }
 }

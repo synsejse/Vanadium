@@ -1,6 +1,7 @@
 package com.synsenetwork.vanadium.diagnostics
 
 import com.synsenetwork.vanadium.tick.PreparationKind
+import com.synsenetwork.vanadium.tick.RegionGrid
 import com.synsenetwork.vanadium.tick.Stage
 import com.synsenetwork.vanadium.tick.TickScheduler
 import com.synsenetwork.vanadium.tick.WorkerPool
@@ -23,11 +24,11 @@ class TickEventsTest {
                 val tick = ServerTickEvent()
                 tick.begin()
                 val scheduler = TickScheduler(pool, 2)
-                scheduler.setDimension("test:world")
-                scheduler.begin(Stage.BLOCK_ENTITY)
-                for (x in intArrayOf(0, 0, 4, 8)) scheduler.enqueue(Stage.BLOCK_ENTITY, x, 0, {}, null)
-                scheduler.run(Stage.BLOCK_ENTITY)
-                scheduler.prepare(PreparationKind.TRACKING_DIFFS, List(5) { Runnable {} })
+                val grid = RegionGrid(Stage.BLOCK_ENTITY)
+                scheduler.begin(grid)
+                for (x in intArrayOf(0, 0, 4, 8)) grid.enqueue(x, 0) {}
+                scheduler.run(grid)
+                scheduler.prepare(PreparationKind.SPAWN_COUNTS, List(5) { Runnable {} })
                 tick.commit()
                 recording.stop()
                 recording.dump(file)
@@ -35,13 +36,12 @@ class TickEventsTest {
             val events = RecordingFile.readAllEvents(file).groupBy { it.eventType.name }
             val wave = events.getValue("vanadium.Wave").single()
             assertEquals("BLOCK_ENTITY", wave.getString("stage"))
-            assertEquals("test:world", wave.getString("dimension"))
             assertEquals(3, wave.getInt("regions"))
             assertEquals(4, wave.getInt("tasks"))
             assertEquals(3, wave.getInt("participants")) // Two workers plus the calling thread.
             assertEquals(2, wave.getInt("isolation"))
             val preparation = events.getValue("vanadium.Preparation").single()
-            assertEquals("TRACKING_DIFFS", preparation.getString("kind"))
+            assertEquals("SPAWN_COUNTS", preparation.getString("kind"))
             assertEquals(5, preparation.getInt("jobs"))
             assertTrue(events.getValue("vanadium.ServerTick").single().duration >= wave.duration)
         } finally {

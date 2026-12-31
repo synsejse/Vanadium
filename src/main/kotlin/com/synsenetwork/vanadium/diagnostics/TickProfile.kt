@@ -20,12 +20,25 @@ class TickProfile {
 
     fun recordStage(stage: Stage, nanos: Long) = stages.getValue(stage).durations.add(nanos)
 
-    fun recordPhase(dimension: String, phase: String, nanos: Long) =
-        phases.getOrPut("$dimension / $phase") { Samples() }.add(nanos)
+    /** One step of the frame (`Frame.run`): its waves and what the server thread does around them. */
+    fun recordPhase(phase: String, nanos: Long) = phases.getOrPut(phase) { Samples() }.add(nanos)
 
     fun recordRegions(stage: Stage, durations: LongArray, count: Int = durations.size) {
-        val regions = stages.getValue(stage).regionDurations
-        for (i in 0 until count) regions.add(durations[i])
+        val stats = stages.getValue(stage)
+        for (i in 0 until count) {
+            stats.regionDurations.add(durations[i])
+            stats.busyNanos += durations[i]
+        }
+    }
+
+    /** What the threads of a flat wave spent on its tasks, together. */
+    fun recordBusy(stage: Stage, nanos: Long) {
+        stages.getValue(stage).busyNanos += nanos
+    }
+
+    /** Tasks that did not run for want of time and wait for the next tick (`carryOver`). */
+    fun recordCarriedOver(stage: Stage, tasks: Long) {
+        stages.getValue(stage).carriedOver += tasks
     }
 
     fun recordWait(stage: Stage, nanos: Long) {
@@ -104,10 +117,12 @@ class TickProfile {
         val durations = Samples()
         val regionDurations = Samples()
         var waitNanos = 0L
+        var busyNanos = 0L
         var capacityNanos = 0L
         var waves = 0L
         var regions = 0L
         var tasks = 0L
+        var carriedOver = 0L
         var maxTasksPerRegion = 0
         val flatGroups = FlatGroupStats()
         var participantWaves = 0L
@@ -120,8 +135,9 @@ class TickProfile {
             addProperty("waves", waves)
             addProperty("regions", regions)
             addProperty("tasks", tasks)
+            addProperty("carriedOver", carriedOver)
             addProperty("maxTasksPerRegion", maxTasksPerRegion)
-            if (capacityNanos > 0) addProperty("utilization", minOf(1.0, regionDurations.totalNanos.toDouble() / capacityNanos))
+            if (capacityNanos > 0) addProperty("utilization", minOf(1.0, busyNanos.toDouble() / capacityNanos))
             if (participantWaves > 0) addProperty("avgParticipants", participants.toDouble() / participantWaves)
             flatGroups.addTo(this)
         }

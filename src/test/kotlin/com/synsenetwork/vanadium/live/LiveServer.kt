@@ -6,12 +6,37 @@ import net.minecraft.server.MinecraftServer
 import jdk.jfr.Configuration
 import jdk.jfr.Recording
 import java.time.Duration
+import java.nio.channels.FileChannel
 import java.nio.file.Files
 import java.nio.file.Path
+import java.nio.file.StandardOpenOption.WRITE
+import kotlin.concurrent.thread
 
 /** Completes a live fixture only after real ticks, a flushed save and normal server shutdown. */
 object LiveServer {
+    /** Keeps the lock: a channel that nobody holds any more is closed. */
+    private var turn: FileChannel? = null
+
+    /**
+     * This process's own part of the turn to run a live server on this machine, which lasts as long as the process. A build that is
+     * cancelled or runs out of time gives up its part while its server may still be stopping, or hang there. After a minute of that
+     * this process ends itself.
+     */
+    fun takeTurn() {
+        val channel = FileChannel.open(Path.of(System.getProperty("vanadium.live.lock")), WRITE)
+        channel.lock(SERVER_PART, 1, false)
+        turn = channel
+        Runtime.getRuntime().addShutdownHook(Thread {
+            thread(isDaemon = true) {
+                Thread.sleep(60_000)
+                Runtime.getRuntime().halt(1)
+            }
+        })
+    }
+
+    /** Records the whole run, if it is asked for. */
     fun start() {
+        takeTurn()
         if (!java.lang.Boolean.getBoolean("vanadium.live.jfr")) return
         val recording = recording()
         recording.start()
@@ -56,4 +81,7 @@ object LiveServer {
             }
         }
     }
+
+    /** `LiveServerTurn` locks the byte before it for the build. */
+    private const val SERVER_PART = 1L
 }

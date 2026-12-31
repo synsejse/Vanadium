@@ -32,6 +32,10 @@ dependencies {
 
     include(implementation("org.jctools:jctools-core:${property("jctools_version")}")!!)
 
+    // C2ME nests older night-config and JCTools mods. The release jar's nested mods win over them by version; the
+    // plain jars above have no version the loader can see, so Gradle runs load the same nested mods.
+    localRuntime(files(tasks.named("processIncludeJars").map { it.outputs.files.asFileTree }))
+
     testImplementation(kotlin("test-junit5"))
     testImplementation("org.junit.jupiter:junit-jupiter:5.10.2")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")

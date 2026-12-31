@@ -4,14 +4,16 @@ import com.llamalad7.mixinextras.injector.wrapoperation.Operation
 import com.synsenetwork.vanadium.Vanadium
 import com.synsenetwork.vanadium.chunk.ParallelChunkCache
 import com.synsenetwork.vanadium.collections.ConcurrentLongByteMap
+import com.synsenetwork.vanadium.collections.ConcurrentLongSet
 import com.synsenetwork.vanadium.mixin.server.level.DistanceManagerAccessor
 import com.synsenetwork.vanadium.mixin.server.level.SimulationChunkTrackerAccessor
 import com.synsenetwork.vanadium.spawning.SpawnCounts
+import com.synsenetwork.vanadium.tick.Attempt
+import com.synsenetwork.vanadium.tick.RegionGrid
 import com.synsenetwork.vanadium.tick.Stage
-import com.synsenetwork.vanadium.tick.WorkerPool
+import com.synsenetwork.vanadium.tick.Turns
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap
 import it.unimi.dsi.fastutil.longs.LongConsumer
-import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.function.Consumer
 import net.minecraft.server.level.ChunkLevel
 import net.minecraft.server.level.ChunkMap
@@ -19,6 +21,7 @@ import net.minecraft.server.level.ServerChunkCache
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.world.entity.MobCategory
 import net.minecraft.world.level.ChunkPos
+import net.minecraft.world.level.LocalMobCapCalculator
 import net.minecraft.world.level.NaturalSpawner
 import net.minecraft.world.level.chunk.ChunkAccess
 import net.minecraft.world.level.chunk.ImposterProtoChunk
@@ -29,11 +32,11 @@ import net.minecraft.world.level.gamerules.GameRules
 /**
  * One level's SPAWNING and CHUNK stages: what `ServerChunkCache.tickChunks` queues, created with its chunk cache.
  * A tick runs, in vanilla's order:
- * 1. [beginTick] (`tickChunks` HEAD) starts the spawning stage. The spawn count ([spawnCounts]) follows.
+ * 1. [beginTick] (`tickChunks` HEAD) starts the spawning stage. The spawn count ([countMobs]) follows.
  * 2. For each spawning chunk in vanilla's shuffled order, `tickSpawningChunk`: [tickSpawningChunk] when the
  *    whole call is queued, [spawn] when only the attempt is.
- * 3. [tickChunks] (`forEachBlockTickingChunk`): the spawning wave, then the chunks it deferred, on this thread,
- *    then the separate block-ticking pass as the CHUNK wave. Both waves end before vanilla's next step.
+ * 3. [tickChunks] (`forEachBlockTickingChunk`): the spawning wave, then the separate block-ticking pass as the CHUNK
+ *    wave. Both waves end before vanilla's next step.
  *
  * What runs where, by option:
  *
@@ -47,15 +50,21 @@ import net.minecraft.world.level.gamerules.GameRules
  *
  * Inline, a chunk's thunder runs at vanilla's call, before that chunk's eligibility checks and spawn attempt,
  * whether or not an attempt follows. With both options on, vanilla's whole `tickSpawningChunk` body (inhabited
- * time, thunder, eligibility, attempt) is one task of that chunk, so the server thread no longer runs the
+ * time, thunder, eligibility, attempt) is one task of that chunk, so the server thread does not run the
  * per-chunk prelude serially. Server-thread only, except the tasks.
  */
 class ChunkStage(private val cache: ServerChunkCache, private val level: ServerLevel) {
     /** The spawn count `tickChunks` makes before spawning, skipped while nothing can use it. */
     val spawnCounts = SpawnCounts(level, cache.chunkMap)
 
+    private val spawning = RegionGrid(Stage.SPAWNING)
+    private val spawningTurns = Turns(least = 200)
+    private val chunkTicks = RegionGrid(Stage.CHUNK)
+    private val chunkTurns = Turns(least = 500)
     private val structures = cache as? ParallelChunkCache
-    private val deferred = ConcurrentLinkedQueue<SpawnTask>()
+
+    /** Chunks with structures that reach into a spawning chunk and could not be looked up; the wave fills it. */
+    private val missingStarts = ConcurrentLongSet()
     private val spawnPool = ArrayList<SpawnTask>()
     private var spawnCount = 0
     private var spawnState: NaturalSpawner.SpawnState? = null
@@ -68,14 +77,29 @@ class ChunkStage(private val cache: ServerChunkCache, private val level: ServerL
     private var positions = LongArray(INITIAL_CAPACITY)
     private var tasks = arrayOfNulls<ChunkTask>(INITIAL_CAPACITY)
     private var count = 0
+
+    /** Kept as an object: a reference made per chunk would allocate. */
+    private val tickChunk = Consumer<LevelChunk> { level.tickChunk(it, tickSpeed) }
     private var byPosition = Long2ObjectOpenHashMap<ChunkTask>()
     private var spare = Long2ObjectOpenHashMap<ChunkTask>()
 
-    /** `tickChunks` HEAD: starts the spawning stage and drops what a failed wave left deferred. */
+    init {
+        val name = level.dimension().identifier().toString()
+        spawning.world(name)
+        chunkTicks.world(name)
+    }
+
+    /** `tickChunks` HEAD: starts the spawning stage. */
     fun beginTick() {
-        Vanadium.scheduler.begin(Stage.SPAWNING)
+        Vanadium.scheduler.begin(spawning)
         clearSpawningTasks()
-        deferred.clear()
+    }
+
+    /** Replaces `NaturalSpawner.createState`. The spawning chunks share the time that is left after it. */
+    fun countMobs(spawningChunks: Int, chunks: NaturalSpawner.ChunkGetter, caps: LocalMobCapCalculator): NaturalSpawner.SpawnState {
+        val state = spawnCounts.prepare(spawningChunks, chunks, caps)
+        spawningTurns.begin(Vanadium.frame.timeFor(Frame.Part.SPAWNING))
+        return state
     }
 
     /**
@@ -83,11 +107,15 @@ class ChunkStage(private val cache: ServerChunkCache, private val level: ServerL
      * per chunk that increments inhabited time, checks thunder eligibility, and runs spawning in vanilla's order.
      */
     fun tickSpawningChunk(chunk: LevelChunk, categories: List<MobCategory>, state: NaturalSpawner.SpawnState) {
+        if (!spawningTurns.next()) {
+            chunk.incrementInhabitedTime()
+            return
+        }
         spawnState = state
         spawnCategories = categories
         val pos = chunk.pos
         val task = borrowSpawnTask(chunk, withThunder = true)
-        Vanadium.scheduler.enqueue(Stage.SPAWNING, pos.x(), pos.z(), task, null)
+        spawning.enqueue(pos.x(), pos.z(), task)
     }
 
     /** Replaces `tickSpawningChunk`'s `spawnForChunk` when `parallelSpawning` is on without `parallelChunkTicks`. */
@@ -101,7 +129,7 @@ class ChunkStage(private val cache: ServerChunkCache, private val level: ServerL
         spawnCategories = categories
         val pos = chunk.pos
         val task = borrowSpawnTask(chunk, withThunder = false)
-        Vanadium.scheduler.enqueue(Stage.SPAWNING, pos.x(), pos.z(), task, null)
+        spawning.enqueue(pos.x(), pos.z(), task)
     }
 
     /**
@@ -111,46 +139,44 @@ class ChunkStage(private val cache: ServerChunkCache, private val level: ServerL
      */
     fun tickChunks(map: ChunkMap, consumer: Consumer<LevelChunk>, original: Operation<Void>) {
         val scheduler = Vanadium.scheduler
+        val spawningBegan = System.nanoTime()
         try {
             structures?.beginStructureWave()
             try {
-                scheduler.run(Stage.SPAWNING)
+                scheduler.run(spawning)
             } finally {
                 structures?.endStructureWave()
             }
-            runDeferred()
         } finally {
             clearSpawningTasks()
         }
-        scheduler.begin(Stage.CHUNK)
+        spawningTurns.end(System.nanoTime() - spawningBegan)
+        loadMissingStarts()
+        scheduler.profile?.recordCarriedOver(Stage.SPAWNING, spawningTurns.waiting.toLong())
+        scheduler.begin(chunkTicks)
         val config = Vanadium.config
         if (config.enabled && config.parallelChunkTicks) {
             tickSpeed = level.gameRules.get(GameRules.RANDOM_TICK_SPEED)
+            val began = System.nanoTime()
+            chunkTurns.begin(Vanadium.frame.timeFor(Frame.Part.CHUNK_TICKS))
             refresh()
             for (i in 0 until count) {
+                if (!chunkTurns.next()) continue
                 val pos = positions[i]
-                scheduler.enqueue(Stage.CHUNK, ChunkPos.getX(pos), ChunkPos.getZ(pos), tasks[i]!!, null)
+                chunkTicks.enqueue(ChunkPos.getX(pos), ChunkPos.getZ(pos), tasks[i]!!)
             }
+            scheduler.run(chunkTicks)
+            chunkTurns.end(System.nanoTime() - began)
+            scheduler.profile?.recordCarriedOver(Stage.CHUNK, chunkTurns.waiting.toLong())
         } else {
             original.call(map, consumer)
         }
-        scheduler.run(Stage.CHUNK)
     }
 
-    /** After the spawning wave: reruns the deferred chunks on this thread in the order they were deferred; returns how many. */
-    internal fun runDeferred(): Int {
-        var count = 0
-        while (true) {
-            val task = deferred.poll() ?: break
-            count++
-            try {
-                task.spawn.run()
-            } finally {
-                task.chunk = null
-                task.withThunder = false
-            }
-        }
-        return count
+    /** Asks for them; the chunks that need them spawn nothing until they are there. */
+    internal fun loadMissingStarts() {
+        val structures = structures ?: return
+        while (!missingStarts.isEmpty()) structures.loadForAWhile(missingStarts.removeFirstLong(), ChunkStatus.STRUCTURE_STARTS)
     }
 
     private fun borrowSpawnTask(chunk: LevelChunk, withThunder: Boolean): SpawnTask {
@@ -181,12 +207,9 @@ class ChunkStage(private val cache: ServerChunkCache, private val level: ServerL
 
     /**
      * One chunk's spawning-pass task: optionally runs inhabited-time/thunder and spawn-eligibility checks
-     * ([withThunder]), then the spawn attempt. Spawn checks look up structure starts, which can be chunks that
-     * only the server thread can still load or generate, and the server thread is busy in the same wave (and loading
-     * there would run chunk-system work alongside the workers). Such a chunk's spawning is deferred instead, then
-     * reruns on the server thread after the wave ([runDeferred]), where vanilla's blocking lookup is safe. Deferred
-     * chunks keep their thunder-then-spawn order; deferral is rare outside joins and exploration, when nearby
-     * structure chunks are still generating.
+     * ([withThunder]), then the spawn attempt. That looks up the structures that reach into the chunk, whose starts can lie
+     * in chunks that are not loaded: near players who have just arrived, or where only the terrain around the players is.
+     * Vanilla waits for them. Here such a chunk's spawning is left out until they are there.
      */
     internal inner class SpawnTask(
         var chunk: ChunkAccess? = null,
@@ -194,12 +217,16 @@ class ChunkStage(private val cache: ServerChunkCache, private val level: ServerL
     ) : Runnable {
         var withThunder: Boolean = false
 
-        val spawn: Runnable = customSpawn ?: Runnable {
+        private val spawn: Runnable = customSpawn ?: Runnable {
             val target = chunk as? LevelChunk ?: return@Runnable
             NaturalSpawner.spawnForChunk(level, target, spawnState!!, spawnCategories!!)
         }
 
         override fun run() {
+            Attempt.tick(PASS, this)
+        }
+
+        internal fun pass() {
             val target = chunk ?: return
             if (withThunder) {
                 val levelChunk = target as LevelChunk
@@ -209,36 +236,29 @@ class ChunkStage(private val cache: ServerChunkCache, private val level: ServerL
                     level.tickThunder(levelChunk)
                 }
                 val categories = spawnCategories
-                if (categories == null || categories.isEmpty() || !level.canSpawnEntitiesInChunk(pos)) {
-                    chunk = null
-                    withThunder = false
-                    return
-                }
+                if (categories == null || categories.isEmpty() || !level.canSpawnEntitiesInChunk(pos)) return
             }
-            // Checking first keeps the common deferral free of partial spawns; the signal catches other lookups.
-            if (!structureStartsAvailable(target) || !WorkerPool.runDeferrable(spawn)) {
-                deferred.add(this)
-            } else {
-                chunk = null
-                withThunder = false
-            }
+            if (findStructureStarts(target)) spawn.run()
         }
     }
 
-    /** Whether every structure start referenced by [chunk] can be read without the server thread. */
-    private fun structureStartsAvailable(chunk: ChunkAccess): Boolean {
+    /** Whether every structure start referenced by [chunk] is loaded; those that are not go to [missingStarts]. */
+    private fun findStructureStarts(chunk: ChunkAccess): Boolean {
         val structures = structures ?: return true
-        if (!WorkerPool.isWorkerThread() && !WorkerPool.isParallelWaveCaller()) return true
         // Read the backing map directly: getAllReferences() allocates an unmodifiable wrapper on every spawn task.
         val references = if (chunk is ImposterProtoChunk) chunk.wrapped.structureReferences else chunk.structureReferences
         if (references.isEmpty()) return true
+        var found = true
         for (starts in references.values) {
             val iterator = starts.iterator()
             while (iterator.hasNext()) {
-                if (!structures.isAvailable(iterator.nextLong(), ChunkStatus.STRUCTURE_STARTS)) return false
+                val start = iterator.nextLong()
+                if (structures.isAvailable(start, ChunkStatus.STRUCTURE_STARTS)) continue
+                missingStarts.add(start)
+                found = false
             }
         }
-        return true
+        return found
     }
 
     /**
@@ -247,7 +267,7 @@ class ChunkStage(private val cache: ServerChunkCache, private val level: ServerL
      * map's [ConcurrentLongByteMap.version] changes ([refresh]), so an unchanged level only re-enqueues its cached
      * tasks. Each task resolves the visible holder and its ticking chunk when it runs, as vanilla does while it
      * iterates, so holders that appear, finish loading or unload without a level change are seen the same tick.
-     * The order is the level map's, as before; vanilla shuffles only the separate spawning pass.
+     * The order is the level map's, as in vanilla, which shuffles only the separate spawning pass.
      */
     private inner class ChunkTask(private val pos: Long) : Runnable {
         override fun run() {
@@ -256,7 +276,7 @@ class ChunkStage(private val cache: ServerChunkCache, private val level: ServerL
             } else {
                 cache.getVisibleChunkIfPresent(pos)?.tickingChunk
             } ?: return
-            level.tickChunk(chunk, tickSpeed)
+            Attempt.tick(tickChunk, chunk)
         }
     }
 
@@ -300,5 +320,6 @@ class ChunkStage(private val cache: ServerChunkCache, private val level: ServerL
     private companion object {
         const val INITIAL_CAPACITY = 256
         const val UNVERSIONED = Long.MIN_VALUE
+        val PASS = Consumer<SpawnTask> { it.pass() }
     }
 }

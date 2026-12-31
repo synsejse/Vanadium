@@ -57,8 +57,9 @@ class LiveOptionsTest {
             listOf(
                 "enabled", "isolation", "parallelEntities", "skipFailedEntityTicks", "parallelBlockEntities",
                 "parallelChunkTicks", "parallelScheduledTicks", "parallelSpawning", "parallelTracking",
-                "parallelChunkPackets", "consolidateFlushes", "crowdedSectionIndex", "fastPaths", "asyncLocate",
-                "asyncPortals", "asyncPlayerIo", "parallelDimensions", "idleWorkers", "slowWaveMillis", "detailedTickDiagnostics",
+                "parallelChunkPackets", "batchPackets", "leanEntityUpdates", "inputOnArrival", "crowdedSectionIndex",
+                "fastPaths", "asyncLocate", "asyncPortals", "asyncPlayerIo", "carryOver", "idleWorkers", "slowWaveMillis",
+                "detailedTickDiagnostics",
             ),
             LiveOptions.names.toList(),
         )

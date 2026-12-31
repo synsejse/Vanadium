@@ -1,9 +1,17 @@
 package com.synsenetwork.vanadium.chunk
 
 import com.mojang.datafixers.DataFixer
-import com.synsenetwork.vanadium.Vanadium
+import com.synsenetwork.vanadium.diagnostics.ChunkMissEvent
+import com.synsenetwork.vanadium.diagnostics.ChunkWaitEvent
+import com.synsenetwork.vanadium.tick.Attempt
+import com.synsenetwork.vanadium.tick.NotThere
 import com.synsenetwork.vanadium.tick.WorkerPool
-import org.jctools.maps.NonBlockingHashMapLong
+import java.util.concurrent.CancellationException
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.Executor
+import java.util.concurrent.ForkJoinWorkerThread
+import net.minecraft.core.SectionPos
 import net.minecraft.server.level.ChunkHolder
 import net.minecraft.server.level.ChunkLevel
 import net.minecraft.server.level.GenerationChunkHolder
@@ -11,6 +19,7 @@ import net.minecraft.server.level.ServerChunkCache
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.server.level.Ticket
 import net.minecraft.server.level.TicketType
+import net.minecraft.util.Mth
 import net.minecraft.util.Util
 import net.minecraft.world.level.ChunkPos
 import net.minecraft.world.level.chunk.ChunkAccess
@@ -21,16 +30,12 @@ import net.minecraft.world.level.chunk.status.ChunkStatus
 import net.minecraft.world.level.entity.ChunkStatusUpdateListener
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplateManager
 import net.minecraft.world.level.storage.LevelStorageSource
-import java.util.concurrent.CancellationException
-import java.util.concurrent.CompletableFuture
-import java.util.concurrent.ExecutionException
-import java.util.concurrent.Executor
-import java.util.concurrent.ForkJoinWorkerThread
-import java.util.concurrent.atomic.AtomicLong
+import net.minecraft.world.phys.AABB
+import org.jctools.maps.NonBlockingHashMapLong
 
 /**
- * Unconditional loaded-FULL lookups; vanilla/C2ME synchronous misses on wave helpers are handed to the
- * wave caller (the server thread) via [WorkerPool.callOnWaveCaller].
+ * Finds loaded full chunks without a lock, on any thread. One that is missing ends the [Attempt] that needs it; for anything
+ * else the server thread waits as in vanilla.
  */
 class ParallelChunkCache(
     level: ServerLevel,
@@ -80,81 +85,56 @@ class ParallelChunkCache(
         if (AsyncTasks.isAsyncTaskThread()) {
             return getChunkAsync(chunkX, chunkZ, pos, requiredStatus, load)
         }
-        val worker = WorkerPool.isWorkerThread()
-        var stalled: Runnable? = null
-        if (worker || WorkerPool.isParallelWaveCaller()) {
-            val cacheStructure = structureWaveActive && isStructureStatus(requiredStatus)
-            if (cacheStructure) {
-                val cached = waveStructureChunks[pos]
-                if (cached != null && cached.persistedStatus.isOrAfter(requiredStatus)) return cached
-            }
-            // A wave participant: only a chunk the chunk system has already completed is used where it stands.
-            // Anything else needs the server thread, mid-wave: chunk-system work would overlap the other
-            // participants, so a deferrable task reruns after the wave instead.
-            val holder = getVisibleChunkIfPresent(pos)
-            if (holder != null) {
-                val chunk = completed(holder, requiredStatus)
-                if (chunk != null) {
-                    if (cacheStructure) waveStructureChunks.putIfAbsent(pos, chunk)
-                    return chunk
-                }
-            } else if (!load) {
-                return null
-            }
-            val deferral = WorkerPool.deferToServerThread("chunk ($chunkX, $chunkZ) at $requiredStatus")
-            if (deferral != null) throw deferral
-            if (worker) {
-                warnWorkerWait(chunkX, chunkZ, requiredStatus)
-                stalled = Runnable { warnStalledWait(chunkX, chunkZ, requiredStatus) }
-            }
+        val inWave = WorkerPool.isInWave()
+        val cacheStructure = inWave && structureWaveActive && isStructureStatus(requiredStatus)
+        if (cacheStructure) {
+            val cached = waveStructureChunks[pos]
+            if (cached != null && cached.persistedStatus.isOrAfter(requiredStatus)) return cached
         }
-        // A worker's lookup runs on the wave's caller, the server thread, which serves it between its tasks.
-        if (worker) {
-            return WorkerPool.callOnWaveCaller(
-                { loadedChunks[pos] ?: super.getChunk(chunkX, chunkZ, requiredStatus, load) },
-                stalled,
-            )
+        // Only a chunk the chunk system has already completed is used where it stands. Whoever can do without gets nothing
+        // for one that is still loading; vanilla waits for it.
+        val holder = getVisibleChunkIfPresent(pos)
+        val chunk = if (holder == null) null else completed(holder, requiredStatus)
+        if (chunk != null) {
+            if (cacheStructure) waveStructureChunks.putIfAbsent(pos, chunk)
+            return chunk
         }
-        return loadedChunks[pos] ?: super.getChunk(chunkX, chunkZ, requiredStatus, load)
+        if (!load) return null
+        if (Attempt.isRunning()) throw notThere(ChunkPos(chunkX, chunkZ), requiredStatus)
+        // Only the server thread can load it, and that waits for the wave to end.
+        check(!inWave) { "part of a wave needs the chunk at $chunkX, $chunkZ ($requiredStatus), which is not loaded, but is no attempt" }
+        return awaitChunk(chunkX, chunkZ, requiredStatus)
     }
 
-    /**
-     * Non-blocking region preload for [AsyncPortal]: adds a `TicketType.PORTAL` ticket (300-tick lifetime,
-     * avoiding `TicketType.UNKNOWN`'s 1-tick expiry on ungenerated `FULL` chunks) and schedules all chunks in
-     * the `(2*radius+1)^2` square concurrently on the server thread, waiting interruptibly off-thread.
-     */
-    fun preloadPortalChunks(center: ChunkPos, radius: Int, isCancelled: () -> Boolean) {
-        if (AsyncTasks.isShuttingDown() || isCancelled()) return
-        val futures = CompletableFuture.supplyAsync(
-            {
-                if (AsyncTasks.isShuttingDown() || isCancelled()) {
-                    emptyList()
-                } else {
-                    addTicketWithRadius(TicketType.PORTAL, center, radius)
-                    val list = ArrayList<CompletableFuture<*>>((radius * 2 + 1) * (radius * 2 + 1))
-                    for (dx in -radius..radius) {
-                        for (dz in -radius..radius) {
-                            list.add(getChunkFutureMainThread(center.x() + dx, center.z() + dz, ChunkStatus.FULL, true))
-                        }
-                    }
-                    list
-                }
-            },
-            mainThreadProcessor,
-        )
+    /** What ends the running [Attempt]. */
+    private fun notThere(pos: ChunkPos, status: ChunkStatus): NotThere {
+        val event = ChunkMissEvent()
+        if (event.shouldCommit()) {
+            event.x = pos.x()
+            event.z = pos.z()
+            event.status = status.toString()
+            event.commit()
+        }
+        val area = Arrivals.Area(if (status === ChunkStatus.FULL) MISSED_RADIUS else 0, status)
+        // For a tick the chunk only has to load: nothing in it ticks, and it goes again soon. A search needs all of its chunks at once.
+        val type = if (Arrivals.isSearching()) TicketType.PORTAL else TicketType.PLAYER_SPAWN
+        return Attempt.end { Arrivals.load(this, pos, area, type) }
+    }
+
+    /** Vanilla's lookup: when the chunk is not there, the server does nothing but load it. */
+    private fun awaitChunk(chunkX: Int, chunkZ: Int, status: ChunkStatus): ChunkAccess? {
+        val event = ChunkWaitEvent()
+        event.begin()
         try {
-            val scheduled = futures.get()
-            for (future in scheduled) {
-                if (AsyncTasks.isShuttingDown() || isCancelled()) return
-                future.get()
+            return super.getChunk(chunkX, chunkZ, status, true)
+        } finally {
+            event.end()
+            if (event.shouldCommit()) {
+                event.x = chunkX
+                event.z = chunkZ
+                event.status = status.toString()
+                event.commit()
             }
-        } catch (e: InterruptedException) {
-            Thread.currentThread().interrupt()
-            throw CancellationException("Async portal chunk preload interrupted").apply { initCause(e) }
-        } catch (e: ExecutionException) {
-            val cause = e.cause
-            if (cause is CancellationException) throw cause
-            throw RuntimeException("Async portal chunk preload failed around $center", cause ?: e)
         }
     }
 
@@ -209,6 +189,10 @@ class ParallelChunkCache(
         return null
     }
 
+    /** Loads the chunk at packed [pos] up to [status] and keeps it for a while; does not wait. Server thread. */
+    fun loadForAWhile(pos: Long, status: ChunkStatus) =
+        addTicket(Ticket(TicketType.PORTAL, ChunkLevel.byStatus(status)), ChunkPos.unpack(pos))
+
     /** Enables the short-lived spawning-wave proto-chunk structure cache; server thread, before `Stage.SPAWNING`. */
     fun beginStructureWave() {
         structureWaveActive = true
@@ -248,26 +232,6 @@ class ParallelChunkCache(
         return if (chunk is ImposterProtoChunk) chunk.wrapped else chunk
     }
 
-    /**
-     * A worker task that cannot be deferred hands its lookup to the server thread and waits: that task stalls until
-     * the server thread finishes its current task, and the chunk-system work runs beside the other workers.
-     */
-    private fun warnWorkerWait(chunkX: Int, chunkZ: Int, status: ChunkStatus) {
-        val now = System.nanoTime()
-        val last = lastWorkerWaitWarning.get()
-        if (last != 0L && now - last < WORKER_WAIT_WARNING_NANOS || !lastWorkerWaitWarning.compareAndSet(last, now)) return
-        Vanadium.LOGGER.warn("{} needs chunk ({}, {}) at {}, which only the server thread can load; the task waits while " +
-            "the server thread loads it mid-wave. If this repeats, make this caller deferrable or serial",
-            Thread.currentThread().name, chunkX, chunkZ, status, Throwable("waiting caller"))
-    }
-
-    /** The server thread has not served a worker's lookup for a long time: its own task is blocked or very slow. */
-    private fun warnStalledWait(chunkX: Int, chunkZ: Int, status: ChunkStatus) {
-        Vanadium.LOGGER.warn("{} is still waiting for the server thread to load chunk ({}, {}) at {}; the server " +
-            "thread's current task has not finished. If it is blocked on a lock this task holds, the wave cannot end",
-            Thread.currentThread().name, chunkX, chunkZ, status, Throwable("waiting caller"))
-    }
-
     /** Packed positions of the published full chunks, for diagnostics and live checks. */
     fun loadedChunkPositions(): LongArray = loadedChunks.keySetLong()
 
@@ -278,9 +242,28 @@ class ParallelChunkCache(
     /** Packed-position overload for callers that already hold the packed chunk key. */
     fun getChunkNow(pos: Long): LevelChunk? = loadedChunks[pos]
 
-    /** Preserve ticket-level presence for chunks still loading, beyond the published FULL index. */
-    override fun hasChunk(chunkX: Int, chunkZ: Int): Boolean =
-        loadedChunks[ChunkPos.pack(chunkX, chunkZ)] != null || super.hasChunk(chunkX, chunkZ)
+    /** Chunks that are still loading count, as in vanilla, but not while the levels tick: who asks reads a block there next. */
+    override fun hasChunk(chunkX: Int, chunkZ: Int): Boolean {
+        if (loadedChunks[ChunkPos.pack(chunkX, chunkZ)] != null) return true
+        return !WorkerPool.isInWave() && !Attempt.isInFrame() && super.hasChunk(chunkX, chunkZ)
+    }
+
+    /** Whether every chunk within a block of [box] is loaded. */
+    fun isLoaded(box: AABB): Boolean = !anyChunk(box) { x, z -> getChunkNow(x, z) == null }
+
+    /** Whether a chunk within a block of [box] is on its way. One that nothing loads does not count: it never comes. */
+    fun isLoading(box: AABB): Boolean = anyChunk(box) { x, z -> getChunkNow(x, z) == null && super.hasChunk(x, z) }
+
+    private inline fun anyChunk(box: AABB, test: (Int, Int) -> Boolean): Boolean {
+        val lastX = SectionPos.blockToSectionCoord(Mth.floor(box.maxX + 1))
+        val lastZ = SectionPos.blockToSectionCoord(Mth.floor(box.maxZ + 1))
+        for (x in SectionPos.blockToSectionCoord(Mth.floor(box.minX - 1))..lastX) {
+            for (z in SectionPos.blockToSectionCoord(Mth.floor(box.minZ - 1))..lastZ) {
+                if (test(x, z)) return true
+            }
+        }
+        return false
+    }
 
     /** Whether C2ME's `c2me$setBlockTicking` hook is feeding [tickingChunks]. */
     fun isTrackingTickingChunks(): Boolean = trackingTickingChunks
@@ -334,11 +317,10 @@ class ParallelChunkCache(
     }
 
     private companion object {
-        const val WORKER_WAIT_WARNING_NANOS = 60_000_000_000L
         const val ASYNC_CHUNK_RETRIES = 3
 
-        /** Shared by all worlds: one warning a minute is enough to name the caller. */
-        val lastWorkerWaitWarning = AtomicLong()
+        /** Around a full chunk that an [Attempt] lacks: what it reads next is mostly in a neighbour. */
+        const val MISSED_RADIUS = 1
 
         fun isStructureStatus(status: ChunkStatus): Boolean =
             status === ChunkStatus.STRUCTURE_STARTS || status === ChunkStatus.STRUCTURE_REFERENCES

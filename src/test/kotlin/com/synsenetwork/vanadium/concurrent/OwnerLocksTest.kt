@@ -62,6 +62,27 @@ class OwnerLocksTest {
     }
 
     @Test
+    fun aTaskHoldsWhateverLockItsObjectHasNow() {
+        val locks = OwnerLocks(long)
+        val first = OwnerLocks.Lock()
+        val second = OwnerLocks.Lock()
+        val context = OwnerLocks.Context()
+        locks.beginOwn(context, first)
+        locks.changeOwn(context, second)
+        assertTrue(second.isHeldByCurrentThread && !first.isLocked)
+
+        // Inside a scope the task's object is open to others, and stays so.
+        locks.enterForeign(context, OwnerLocks.Lock())
+        locks.changeOwn(context, first)
+        assertFalse(first.isLocked || second.isLocked)
+        locks.exitForeign(context)
+        assertTrue(first.isHeldByCurrentThread && !second.isLocked)
+
+        locks.endOwn(context)
+        assertFalse(first.isLocked)
+    }
+
+    @Test
     fun foreignWriteWaitsForTheOwnersTask() {
         val locks = OwnerLocks(long)
         val target = OwnerLocks.Lock()

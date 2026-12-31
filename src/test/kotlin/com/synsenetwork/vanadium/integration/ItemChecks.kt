@@ -26,7 +26,7 @@ internal object ItemChecks {
         println("ITEM_MERGE_PICKUP_CHECKS_PASSED merges=16 pickups=8")
     }
 
-    private fun wave(pool: WorkerPool, ticks: List<Pair<Entity, (Entity) -> Unit>>) {
+    internal fun wave(pool: WorkerPool, ticks: List<Pair<Entity, (Entity) -> Unit>>) {
         val tasks = ticks.map { (entity, body) -> Runnable { Interactions.tick(entity, Consumer(body)) } }
         Interactions.runWave({ pool.runWave(tasks) }, pool)
     }

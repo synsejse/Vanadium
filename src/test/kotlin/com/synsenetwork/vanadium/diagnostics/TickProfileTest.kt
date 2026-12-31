@@ -1,6 +1,7 @@
 package com.synsenetwork.vanadium.diagnostics
 
 import com.synsenetwork.vanadium.tick.PreparationKind
+import com.synsenetwork.vanadium.tick.RegionGrid
 import com.synsenetwork.vanadium.tick.Stage
 import com.synsenetwork.vanadium.tick.TickScheduler
 import com.synsenetwork.vanadium.tick.WorkerPool
@@ -42,7 +43,7 @@ class TickProfileTest {
         profile.recordRegions(Stage.CHUNK, longArrayOf(500, 700))
         profile.recordWaveCapacity(Stage.CHUNK, 2_000, 2)
         val stages = profile.toJson().getAsJsonObject("stages")
-        val common = listOf("execution", "regionExecution", "callerTailWaitMs", "waves", "regions", "tasks", "maxTasksPerRegion")
+        val common = listOf("execution", "regionExecution", "callerTailWaitMs", "waves", "regions", "tasks", "carriedOver", "maxTasksPerRegion")
         val entity = stages.getAsJsonObject("ENTITY")
         assertEquals(common + listOf("utilization", "avgParticipants", "groups", "longestGroup", "longestGroupStart",
             "groupsRunningAtTailStart"), entity.keySet().toList())
@@ -72,21 +73,18 @@ class TickProfileTest {
             val profile = TickProfile()
             val calls = AtomicInteger()
             scheduler.profile = profile
-            scheduler.setDimension("test:world")
-            scheduler.begin(Stage.BLOCK_ENTITY)
-            scheduler.enqueue(Stage.BLOCK_ENTITY, 0, 0, { calls.incrementAndGet() }, null)
-            scheduler.enqueue(Stage.BLOCK_ENTITY, 0, 0, { calls.incrementAndGet() }, null)
-            scheduler.enqueue(Stage.BLOCK_ENTITY, 4, 0, { calls.incrementAndGet() }, null)
-            scheduler.run(Stage.BLOCK_ENTITY)
+            val grid = RegionGrid(Stage.BLOCK_ENTITY)
+            scheduler.begin(grid)
+            for (chunkX in intArrayOf(0, 0, 4)) grid.enqueue(chunkX, 0) { calls.incrementAndGet() }
+            scheduler.run(grid)
             assertEquals(3, calls.get())
             scheduler.prepare(PreparationKind.SPAWN_COUNTS, List(3) { Runnable { calls.incrementAndGet() } })
             assertEquals(6, calls.get())
             // Entities: one flat wave, no regions.
-            scheduler.begin(Stage.ENTITY)
             scheduler.runFlat(Stage.ENTITY, List(5) { Runnable { calls.addAndGet(100) } })
             assertEquals(506, calls.get())
             calls.addAndGet(-500)
-            scheduler.finishWorld()
+            profile.recordPhase("entities", 1_000_000)
             profile.recordTick(1_000_000_000) // Longer than any fixture wave, so the serial share is positive.
             val json = profile.toJson()
             assertEquals(1, json.getAsJsonObject("ticks").get("count").asInt)
@@ -100,19 +98,16 @@ class TickProfileTest {
             assertEquals(5, flat.get("tasks").asInt)
             assertEquals(0, flat.get("regions").asInt)
             assertEquals(1, flat.get("waves").asInt)
-            for (phase in listOf("BLOCK_ENTITY preparation", "BLOCK_ENTITY execution", "ENTITY preparation",
-                "ENTITY execution", "world total")) {
-                assertEquals(1, json.getAsJsonObject("phases").getAsJsonObject("test:world / $phase").get("count").asInt)
-            }
+            assertEquals(1, json.getAsJsonObject("phases").getAsJsonObject("entities").get("count").asInt)
             assertTrue(entity.get("utilization").asDouble in 0.0..1.0)
             assertEquals(3, json.getAsJsonObject("preparations").getAsJsonObject("SPAWN_COUNTS").get("jobs").asInt)
             val split = json.getAsJsonObject("split")
             val shares = listOf("stageWaves", "preparation", "serial").sumOf { split.get(it).asDouble }
             assertEquals(1.0, shares, 1e-9)
             scheduler.profile = null
-            scheduler.begin(Stage.BLOCK_ENTITY)
-            scheduler.enqueue(Stage.BLOCK_ENTITY, 0, 0, { calls.incrementAndGet() }, null)
-            scheduler.run(Stage.BLOCK_ENTITY)
+            scheduler.begin(grid)
+            grid.enqueue(0, 0) { calls.incrementAndGet() }
+            scheduler.run(grid)
             scheduler.prepare(PreparationKind.SPAWN_COUNTS, List(2) { Runnable { calls.incrementAndGet() } })
             assertEquals(9, calls.get())
             assertEquals(json, profile.toJson())

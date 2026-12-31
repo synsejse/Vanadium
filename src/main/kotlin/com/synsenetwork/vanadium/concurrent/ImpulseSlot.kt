@@ -25,14 +25,18 @@ class ImpulseSlot {
     @PublishedApi
     internal var z = 0.0
 
+    @PublishedApi
+    internal var sync = false
+
     /** Fast wait-free check; returns true when no push is pending or being added. */
     fun isEmpty(): Boolean = state == EMPTY
 
     /**
-     * Adds `(dx, dy, dz)` to this slot. Returns true when this call moved the slot from empty to pending
-     * (the caller is then responsible for registering the entity for post-wave drain).
+     * Adds `(dx, dy, dz)` to this slot; [sync] when clients have to hear of it at once. Returns true when this call
+     * moved the slot from empty to pending (the caller is then responsible for registering the entity for post-wave
+     * drain).
      */
-    fun add(dx: Double, dy: Double, dz: Double): Boolean {
+    fun add(dx: Double, dy: Double, dz: Double, sync: Boolean): Boolean {
         while (true) {
             val current = state
             if (current == LOCKED) {
@@ -43,6 +47,7 @@ class ImpulseSlot {
                 x += dx
                 y += dy
                 z += dz
+                this.sync = this.sync or sync
                 state = PENDING
                 return current == EMPTY
             }
@@ -56,11 +61,12 @@ class ImpulseSlot {
      * Atomically clears any pending impulse and passes its components to [apply] outside the lock.
      * Returns true if a pending impulse was drained, false if the slot was empty.
      */
-    inline fun drain(apply: (dx: Double, dy: Double, dz: Double) -> Unit): Boolean {
+    inline fun drain(apply: (dx: Double, dy: Double, dz: Double, sync: Boolean) -> Unit): Boolean {
         if (state == EMPTY) return false
         var dx: Double
         var dy: Double
         var dz: Double
+        var synced: Boolean
         while (true) {
             val current = state
             if (current == EMPTY) return false
@@ -72,14 +78,16 @@ class ImpulseSlot {
                 dx = x
                 dy = y
                 dz = z
+                synced = sync
                 x = 0.0
                 y = 0.0
                 z = 0.0
+                sync = false
                 state = EMPTY
                 break
             }
         }
-        apply(dx, dy, dz)
+        apply(dx, dy, dz, synced)
         return true
     }
 

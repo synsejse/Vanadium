@@ -29,7 +29,7 @@ public abstract class PlayerDataStorageMixin {
     @WrapMethod(method = "save")
     private void vanadium$saveAsync(Player player, Operation<Void> original) {
         if (!AsyncPlayerIo.isEnabled()) {
-            original.call(player);
+            AsyncPlayerIo.savePlayerDataNow(this.playerDir.toPath(), player.getUUID(), () -> original.call(player));
             return;
         }
         CompoundTag tag;
@@ -37,8 +37,12 @@ public abstract class PlayerDataStorageMixin {
             TagValueOutput output = TagValueOutput.createWithContext(collector, player.registryAccess());
             player.saveWithoutId(output);
             tag = output.buildResult();
+        } catch (Exception e) {
+            // As in vanilla: a mod's data that cannot be saved must not keep everybody else's from it.
+            LOGGER.warn("Failed to save player data for {}", player.getPlainTextName(), e);
+            return;
         }
-        AsyncPlayerIo.savePlayerData(this.playerDir.toPath(), player.getStringUUID(), tag);
+        AsyncPlayerIo.savePlayerData(this.playerDir.toPath(), player.getUUID(), tag);
     }
 
     @WrapMethod(method = "load(Lnet/minecraft/server/players/NameAndId;Ljava/lang/String;)Ljava/util/Optional;")

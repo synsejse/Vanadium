@@ -31,7 +31,8 @@ import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 
 /**
- * Synchronizes {@link PathFinder#findPath} per finder instance and eliminates per-search stream pipelines,
+ * Synchronizes {@link PathFinder#findPath} per finder instance (a villager uses its neighbour's: {@code YieldJobSiteMixin})
+ * and eliminates per-search stream pipelines,
  * per-pop/per-neighbor {@code HashMap$KeyIterator} allocations, and O(N²) path reconstruction while preserving
  * exact target order, tie-breaking and float arithmetic. Vanilla's search runs instead, still synchronized, while
  * {@code fastPaths} is off or the finder captures debug data.

@@ -1,5 +1,8 @@
 package com.synsenetwork.vanadium.concurrent;
 
+import net.minecraft.world.entity.Entity;
+import org.jspecify.annotations.Nullable;
+
 /** Per-entity state for {@link Interactions}, implemented on {@code Entity} by {@code EntityMixin}. */
 public interface InteractionAccess {
     /** Held by whoever may change this entity's vehicle tree during a flat entity wave. */
@@ -12,4 +15,12 @@ public interface InteractionAccess {
     int vanadium$failedTicks();
 
     void vanadium$setFailedTicks(int ticks);
+
+    /** The entity whose tick created this one, which nobody else knows then, until it is in the level. */
+    @Nullable Entity vanadium$creator();
+
+    /** Whether a thread of a flat entity wave is in the middle of this entity's tick. Guarded by its vehicle tree's lock. */
+    boolean vanadium$isTicking();
+
+    void vanadium$setTicking(boolean ticking);
 }

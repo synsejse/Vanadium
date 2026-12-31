@@ -1,6 +1,7 @@
 /**
- * Benchmark data behind the performance page's charts. Same numbers as the tables on that page and the CSV in
- * docs/benchmarks/ (dual Xeon E5-2699 v3 VM, Minecraft 26.3 with Lithium, uncapped TPS: mean, min, max).
+ * Benchmark data behind the performance page's charts. Same numbers as the tables on that page and, for the worker
+ * counts, the CSV in docs/benchmarks/. In TPS (uncapped: mean, min, max) on a dual Xeon E5-2699 v3 VM, unless a
+ * constant says otherwise.
  */
 export type Sample = { mean: number; min: number; max: number };
 export type Workload = { key: string; name: string; detail: string; lithium: Sample; byWorkers: [number, Sample][] };
@@ -75,4 +76,24 @@ export const jvmFlags: Pair[] = [
   { label: 'Combat', before: 295, after: 329, change: '+12%' },
 ];
 
-export const datasets = { jvmFlags };
+/**
+ * Longest time in ms that a crowd goes without an update, at `a413ce0` and with this version: means of two servers on a
+ * Ryzen 5 9600X.
+ */
+export const stutters: Pair[] = [
+  { label: 'Nothing', before: 77, after: 38, change: '−50%' },
+  { label: 'World saved', before: 82, after: 39, change: '−52%' },
+  { label: '20 players join', before: 186, after: 35, change: '−81%' },
+  { label: '500 zombies appear', before: 334, after: 38, change: '−88%' },
+  { label: '500 zombies die', before: 198, after: 38, change: '−81%' },
+  { label: '40 TNT explode', before: 359, after: 50, change: '−86%' },
+  { label: '64,000 blocks to stone', before: 1182, after: 122, change: '−90%' },
+  { label: '64,000 blocks to air', before: 1218, after: 64, change: '−95%' },
+  { label: '4,000 zombies more', before: 1086, after: 60, change: '−94%' },
+  { label: '20 to new terrain', before: 452, after: 156, change: '−66%' },
+  { label: '20 respawn far away', before: 553, after: 82, change: '−85%' },
+  { label: '20 to the Nether', before: 226, after: 115, change: '−49%' },
+  { label: '20 to the End', before: 210, after: 54, change: '−74%' },
+];
+
+export const datasets = { jvmFlags, stutters };

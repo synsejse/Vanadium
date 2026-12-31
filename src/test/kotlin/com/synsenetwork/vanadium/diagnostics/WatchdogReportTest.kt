@@ -1,5 +1,6 @@
 package com.synsenetwork.vanadium.diagnostics
 
+import com.synsenetwork.vanadium.tick.RegionGrid
 import com.synsenetwork.vanadium.tick.Stage
 import com.synsenetwork.vanadium.tick.TickScheduler
 import com.synsenetwork.vanadium.tick.WorkerPool
@@ -22,25 +23,25 @@ class WatchdogReportTest {
                 diagnostics.configure(60_000, true)
                 val scheduler = TickScheduler(pool, 2)
                 scheduler.diagnostics = diagnostics
-                scheduler.setDimension("test:hung")
-                scheduler.begin(Stage.BLOCK_ENTITY)
+                val grid = RegionGrid(Stage.BLOCK_ENTITY)
+                grid.world("test:hung")
+                scheduler.begin(grid)
                 val blocked = Runnable {
                     entered.countDown()
                     if (!release.await(5, TimeUnit.SECONDS)) throw AssertionError("fixture timeout")
                 }
                 // Far enough apart to be separate, non-conflicting regions: the caller and one worker run them.
-                scheduler.enqueue(Stage.BLOCK_ENTITY, 0, 0, blocked, "example:machine")
-                scheduler.enqueue(Stage.BLOCK_ENTITY, 64, 0, blocked, "example:machine")
-                val wave = caller.submit { scheduler.run(Stage.BLOCK_ENTITY) }
+                for (chunkX in intArrayOf(0, 64)) grid.enqueue(chunkX, 0, WaveDiagnostics.NamedTask("example:machine", blocked))
+                val wave = caller.submit { scheduler.run(grid) }
                 assertTrue(entered.await(5, TimeUnit.SECONDS))
 
                 val details = WatchdogReport.details(scheduler, Thread.getAllStackTraces()).toMap()
                 assertEquals("2 workers + server thread, isolation 2 chunks", details["Scheduler"])
                 val summary = details.getValue("Wave")
-                assertTrue("stage=BLOCK_ENTITY dimension=test:hung isolation=2" in summary, summary)
+                assertTrue("stage=BLOCK_ENTITY isolation=2" in summary, summary)
                 assertTrue("2 participants" in details.getValue("Latest parallel wave"), details.toString())
                 val busy = details.getValue("Busy workers")
-                for (expected in listOf("Vanadium-Worker-1 [", "region=chunks (", "task=example:machine", javaClass.name)) {
+                for (expected in listOf("Vanadium-Worker-1 [", "region=test:hung chunks (", "task=example:machine", javaClass.name)) {
                     assertTrue(expected in busy, busy)
                 }
                 assertTrue("Vanadium-Worker-2" in details.getValue("Idle workers"), details.toString())
@@ -57,17 +58,16 @@ class WatchdogReportTest {
     }
 
     @Test
-    fun unwatchedWaveReportsStageDimensionProgressAndStacks() {
+    fun unwatchedWaveReportsStageProgressAndStacks() {
         val entered = CountDownLatch(2)
         val release = CountDownLatch(1)
         val pool = WorkerPool(1)
         val caller = Executors.newSingleThreadExecutor { Thread(it, "watchdog-caller") }
         try {
             val scheduler = TickScheduler(pool, 2)
-            scheduler.setDimension("test:unwatched")
             val before = WatchdogReport.details(scheduler, Thread.getAllStackTraces()).toMap()
-            assertEquals("dimension=test:unwatched; no stage begun in it yet", before["Wave"])
-            scheduler.begin(Stage.CHUNK)
+            assertEquals("no stage begun yet", before["Wave"])
+            scheduler.begin(RegionGrid(Stage.CHUNK))
             val blocked = Runnable {
                 entered.countDown()
                 if (!release.await(5, TimeUnit.SECONDS)) throw AssertionError("fixture timeout")
@@ -77,7 +77,7 @@ class WatchdogReportTest {
             assertTrue(entered.await(5, TimeUnit.SECONDS))
 
             val details = WatchdogReport.details(scheduler, Thread.getAllStackTraces()).toMap()
-            assertTrue(details.getValue("Wave").startsWith("stage=CHUNK dimension=test:unwatched (the stage last begun"), details.toString())
+            assertTrue(details.getValue("Wave").startsWith("stage=CHUNK (the stage last begun"), details.toString())
             assertTrue(details.getValue("Latest parallel wave").startsWith("0 of 3 tasks finished, 1 unclaimed, 2 participants"), details.toString())
             val busy = details.getValue("Busy workers")
             assertTrue("Vanadium-Worker-1 [" in busy && javaClass.name in busy, busy)
@@ -86,9 +86,6 @@ class WatchdogReportTest {
             wave.get(5, TimeUnit.SECONDS)
             val finished = WatchdogReport.details(scheduler, Thread.getAllStackTraces()).toMap()
             assertTrue(finished.getValue("Latest parallel wave").startsWith("3 of 3 tasks finished, 0 unclaimed"), finished.toString())
-            scheduler.setDimension("test:next")
-            val next = WatchdogReport.details(scheduler, Thread.getAllStackTraces()).toMap()
-            assertEquals("dimension=test:next; no stage begun in it yet", next["Wave"], "a stage outlived its world")
         } finally {
             release.countDown()
             caller.shutdownNow()
