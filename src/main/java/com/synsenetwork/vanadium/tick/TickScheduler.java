@@ -281,9 +281,8 @@ public final class TickScheduler {
             LongConsumer waitRecorder = wave.waitRecorder();
             long busyNanos;
             if (stage == Stage.ENTITY) {
-                // Singly: after the deadline exactly the last groups are left to wait (PersistentTickTasks).
                 busyNanos = this.interactions.runWave(
-                        () -> this.pool.runWaveSingly(watched, waitRecorder, participants, homes));
+                        () -> this.pool.runWave(watched, waitRecorder, participants, homes));
             } else {
                 busyNanos = this.pool.runWave(watched, waitRecorder, participants, homes);
             }

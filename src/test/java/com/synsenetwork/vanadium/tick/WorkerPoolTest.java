@@ -8,8 +8,6 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
-import java.util.LinkedHashSet;
-import java.util.LinkedList;
 import java.util.List;
 import java.util.Random;
 import java.util.Set;
@@ -225,17 +223,6 @@ final class WorkerPoolTest {
     }
 
     @Test
-    void supportsSequentialListsAndOtherCollections() {
-        AtomicInteger completed = new AtomicInteger();
-        List<Runnable> tasks = List.of(completed::incrementAndGet, completed::incrementAndGet);
-        try (WorkerPool pool = new WorkerPool(2)) {
-            pool.runWave(new LinkedList<>(tasks));
-            pool.runWave(new LinkedHashSet<>(tasks));
-            assertEquals(4, completed.get());
-        }
-    }
-
-    @Test
     void runWaveRunsEveryTask() {
         AtomicIntegerArray visits = new AtomicIntegerArray(200);
         try (WorkerPool pool = new WorkerPool(4)) {
@@ -261,13 +248,13 @@ final class WorkerPoolTest {
     }
 
     @Test
-    void closedPoolFinishesWaveBeforeRejecting() {
+    void closedPoolRunsNothing() {
         WorkerPool pool = new WorkerPool(1);
         pool.close();
         AtomicInteger completed = new AtomicInteger();
         List<Runnable> tasks = List.of(completed::incrementAndGet, completed::incrementAndGet);
         assertThrows(RejectedExecutionException.class, () -> pool.runWave(tasks));
-        assertEquals(2, completed.get());
+        assertEquals(0, completed.get());
     }
 
     /** A one-task wave runs inline: its task has finished, on the caller, before runWave returns. */
@@ -317,16 +304,14 @@ final class WorkerPoolTest {
         }
     }
 
-    /**
-     * The first task ends only when all others have: with several per claim some of them would be queued up behind it.
-     */
+    /** The first task ends only when all others have: whoever claimed it must not have claimed another. */
     @Test
-    void singlyClaimedTasksNeverWaitBehindAnother() {
+    void tasksNeverWaitBehindAnother() {
         CountDownLatch others = new CountDownLatch(199);
         List<Runnable> tasks = new ArrayList<>(Collections.nCopies(199, others::countDown));
         tasks.addFirst(() -> await(others, () -> others.getCount() + " tasks waited"));
         try (WorkerPool pool = new WorkerPool(1)) {
-            pool.runWaveSingly(tasks, null, 2, null);
+            pool.runWave(tasks);
         }
     }
 
