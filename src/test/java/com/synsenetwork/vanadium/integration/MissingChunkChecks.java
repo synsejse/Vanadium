@@ -50,6 +50,7 @@ import net.minecraft.world.ticks.ScheduledTick;
 import org.jspecify.annotations.Nullable;
 
 import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
@@ -68,6 +69,11 @@ import static com.synsenetwork.vanadium.live.Checks.check;
  */
 final class MissingChunkChecks {
     private static final Field BLOCK_EVENTS = Reflection.field(ServerLevel.class, "blockEvents");
+
+    private static final Method FIND_STRUCTURE_STARTS =
+            Reflection.method(ChunkStage.class, "findStructureStarts", LevelChunk.class);
+
+    private static final Method LOAD_MISSING_STARTS = Reflection.method(ChunkStage.class, "loadMissingStarts");
 
     private static final Field CONNECTION_TICKS =
             Reflection.field(ServerGamePacketListenerImpl.class, "tickCount");
@@ -254,15 +260,13 @@ final class MissingChunkChecks {
         LevelChunk chunk = new LevelChunk(this.level, new ChunkPos(-100_000, 7));
         chunk.addReferenceForStructure(this.mineshaft(), start.pack());
         ChunkStage stage = ((ChunkTickAccess) this.level.getChunkSource()).vanadium$chunkStage();
-        AtomicInteger spawned = new AtomicInteger();
-        Runnable spawn = spawned::incrementAndGet;
-        pool.runWave(List.of(stage.new SpawnTask(chunk, spawn), stage.new SpawnTask(chunk, spawn)));
-        check(spawned.get() == 0, spawned + " spawns ran with a structure start missing");
+        inWave(pool, () -> check(!Reflection.<Boolean>call(FIND_STRUCTURE_STARTS, stage, chunk),
+                "a chunk may spawn with a structure start missing"));
 
-        stage.loadMissingStarts();
+        Reflection.call(LOAD_MISSING_STARTS, stage);
         this.awaitChunk(start, ChunkStatus.STRUCTURE_STARTS);
-        pool.runWave(List.of(stage.new SpawnTask(chunk, spawn), stage.new SpawnTask(chunk, spawn)));
-        check(spawned.get() == 2, spawned + " of 2 spawns ran once the structure start was there");
+        inWave(pool, () -> check(Reflection.<Boolean>call(FIND_STRUCTURE_STARTS, stage, chunk),
+                "a chunk may not spawn although the structure start is there"));
     }
 
     private Structure mineshaft() {

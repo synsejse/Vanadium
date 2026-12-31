@@ -71,25 +71,13 @@ public final class ChunkStage {
      * starts can lie in chunks that are not loaded: near players who have just arrived, or where only the terrain
      * around the players is. Vanilla waits for them. Here such a chunk's spawning is left out until they are there.
      */
-    public final class SpawnTask implements Runnable {
+    private final class SpawnTask implements Runnable {
         /** Kept as an object: a reference made per chunk would allocate. */
         private static final Consumer<SpawnTask> PASS = SpawnTask::pass;
-
-        private final Runnable spawn;
 
         /** Null while the task is not in use. */
         private @Nullable LevelChunk chunk;
         private boolean withThunder;
-
-        private SpawnTask() {
-            this.spawn = this::spawnMobs;
-        }
-
-        /** For the live checks: {@code spawn} takes the place of the attempt. */
-        public SpawnTask(LevelChunk chunk, Runnable spawn) {
-            this.chunk = chunk;
-            this.spawn = spawn;
-        }
 
         @Override
         public void run() {
@@ -110,13 +98,9 @@ public final class ChunkStage {
                 }
             }
             if (ChunkStage.this.findStructureStarts(chunk)) {
-                this.spawn.run();
+                NaturalSpawner.spawnForChunk(ChunkStage.this.level, chunk,
+                        Objects.requireNonNull(ChunkStage.this.spawnState), ChunkStage.this.spawnCategories);
             }
-        }
-
-        private void spawnMobs() {
-            NaturalSpawner.spawnForChunk(ChunkStage.this.level, Objects.requireNonNull(this.chunk),
-                    Objects.requireNonNull(ChunkStage.this.spawnState), ChunkStage.this.spawnCategories);
         }
     }
 
@@ -329,9 +313,8 @@ public final class ChunkStage {
 
     /**
      * Asks for the structure starts that were missing; the chunks that need them spawn nothing until they are there.
-     * Public for the live checks.
      */
-    public void loadMissingStarts() {
+    private void loadMissingStarts() {
         while (!this.missingStarts.isEmpty()) {
             this.cache.loadForAWhile(this.missingStarts.pollFirst(), ChunkStatus.STRUCTURE_STARTS);
         }
