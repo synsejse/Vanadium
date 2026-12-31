@@ -70,9 +70,6 @@ final class CollectionReplacementChecks {
         Object entityTicks = value(this.level, "entityTickList");
         this.expect(source, "chunkHoldersToBroadcast", CONCURRENT_HASH_SET, SET_FROM_MAP);
         this.expect(chunkMap, "entityMap", COLLECTIONS + "ConcurrentIntObjectMap");
-        this.expect(chunkMap, "pendingGenerationTasks", COPY_ON_WRITE_LIST);
-        this.expect(distanceManager, "chunksToUpdateFutures", SET_FROM_MAP);
-        this.expect(distanceManager, "ticketsToRelease", COLLECTIONS + "ConcurrentLongSet");
         this.expectLevels(value(distanceManager, "simulationChunkTracker"), "chunks", SIMULATION_DEFAULT_LEVEL);
         this.expectLevels(value(distanceManager, "naturalSpawnChunkCounter"), "chunks", NATURAL_SPAWN_DEFAULT_LEVEL);
         this.expectLevels(value(this.level.getPoiManager(), "distanceTracker"), "levels", POI_DEFAULT_LEVEL);

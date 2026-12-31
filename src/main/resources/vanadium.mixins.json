@@ -23,7 +23,6 @@
     "server.ServerTickRateManagerMixin",
     "server.commands.LocateCommandMixin",
     "server.dedicated.ServerWatchdogMixin",
-    "server.level.ChunkGenerationTaskMixin",
     "server.level.ChunkHolderMixin",
     "server.level.ChunkMapMixin",
     "server.level.DistanceManagerMixin",

@@ -6,7 +6,6 @@ import com.synsenetwork.vanadium.Vanadium;
 import com.synsenetwork.vanadium.VanadiumServer;
 import com.synsenetwork.vanadium.chunk.ParallelChunkCache;
 import com.synsenetwork.vanadium.collections.ConcurrentIntObjectMap;
-import com.synsenetwork.vanadium.collections.ConcurrentLongSet;
 import com.synsenetwork.vanadium.spawning.SpawningPlayerSnapshot;
 import com.synsenetwork.vanadium.tick.CurrentWave;
 import com.synsenetwork.vanadium.tracking.EntityTracker;
@@ -20,7 +19,6 @@ import it.unimi.dsi.fastutil.longs.LongIterator;
 import it.unimi.dsi.fastutil.longs.LongSet;
 import it.unimi.dsi.fastutil.objects.ObjectCollection;
 import it.unimi.dsi.fastutil.objects.ObjectLists;
-import net.minecraft.server.level.ChunkGenerationTask;
 import net.minecraft.server.level.ChunkHolder;
 import net.minecraft.server.level.ChunkMap;
 import net.minecraft.server.level.DistanceManager;
@@ -45,12 +43,11 @@ import java.util.Arrays;
 import java.util.Iterator;
 import java.util.List;
 import java.util.concurrent.ConcurrentLinkedQueue;
-import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.BooleanSupplier;
 
 /**
- * The level's entities, dirty chunks and tickets in concurrent collections, tracking by {@link EntityTracker} instead
- * of vanilla's trackers, lock-free lookups of ticking chunks for spawning, and autosaves in spare time.
+ * The level's entities and dirty chunks in concurrent collections, tracking by {@link EntityTracker} instead of
+ * vanilla's trackers, lock-free lookups of ticking chunks for spawning, and autosaves in spare time.
  */
 @Mixin(ChunkMap.class)
 public abstract class ChunkMapMixin implements EntityTrackerAccess {
@@ -58,16 +55,6 @@ public abstract class ChunkMapMixin implements EntityTrackerAccess {
     @Final
     @Mutable
     private Int2ObjectMap<ChunkMap.TrackedEntity> entityMap;
-
-    @Shadow
-    @Final
-    @Mutable
-    private List<ChunkGenerationTask> pendingGenerationTasks;
-
-    @Shadow
-    @Final
-    @Mutable
-    LongSet toDrop;
 
     @Shadow
     @Final
@@ -116,8 +103,6 @@ public abstract class ChunkMapMixin implements EntityTrackerAccess {
     @Inject(method = "<init>", at = @At("RETURN"))
     private void vanadium$install(CallbackInfo ci) {
         this.entityMap = new ConcurrentIntObjectMap<>();
-        this.pendingGenerationTasks = new CopyOnWriteArrayList<>();
-        this.toDrop = new ConcurrentLongSet();
         this.vanadium$tracker = new EntityTracker(this.level);
     }
 
