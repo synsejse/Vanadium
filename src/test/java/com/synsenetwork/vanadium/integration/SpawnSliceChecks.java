@@ -27,7 +27,7 @@ import static com.synsenetwork.vanadium.integration.Fixtures.player;
 import static com.synsenetwork.vanadium.live.Checks.check;
 
 /** Mobs counted in slices add up to vanilla's count of all of them, for inputs of every size and kind. */
-final class SpawnChecks {
+final class SpawnSliceChecks {
     private static final int MOBS = 2048;
 
     /** Spawnable chunks, for the caps: as many as around one player. */
@@ -56,7 +56,7 @@ final class SpawnChecks {
     /** Whichever chunk is asked for, it is the one at the origin. */
     private final NaturalSpawner.ChunkGetter chunks;
 
-    SpawnChecks(ServerLevel level) {
+    SpawnSliceChecks(ServerLevel level) {
         this.level = level;
         LevelChunk chunk = level.getChunkAt(new BlockPos(0, 100, 0));
         this.chunks = (_, consumer) -> consumer.accept(chunk);

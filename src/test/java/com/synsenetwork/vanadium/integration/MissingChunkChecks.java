@@ -183,7 +183,7 @@ final class MissingChunkChecks {
 
     MissingChunkChecks(ServerLevel level) {
         this.level = level;
-        check(level.getChunkSource() instanceof LoadedChunkCache, "parallel chunk cache was not installed");
+        check(level.getChunkSource() instanceof LoadedChunkCache, "the loaded-chunk cache was not installed");
         this.chunks = (LoadedChunkCache) level.getChunkSource();
     }
 

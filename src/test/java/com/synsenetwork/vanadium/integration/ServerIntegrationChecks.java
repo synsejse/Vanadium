@@ -41,7 +41,7 @@ public final class ServerIntegrationChecks implements ModInitializer {
         run("PathfindingFastPathChecks", () -> new PathfindingFastPathChecks(level).run());
         run("PlayerPositionsChecks", () -> new PlayerPositionsChecks(level).run());
         run("OutboxChecks", () -> new OutboxChecks(level).run());
-        run("SpawnChecks", () -> new SpawnChecks(level).run());
+        run("SpawnSliceChecks", () -> new SpawnSliceChecks(level).run());
         run("EntitySectionChecks", () -> new EntitySectionChecks(level).run());
         run("SpawnCountChecks", () -> new SpawnCountChecks(server).run());
         run("MidTickChecks", () -> new MidTickChecks(level).run());
@@ -72,7 +72,7 @@ public final class ServerIntegrationChecks implements ModInitializer {
         // First: its downgrades should not meet the entity fixtures' waves.
         ticked.phase("PoiUnloadChecks", new PoiUnloadChecks(level)::schedule);
         ticked.phase("EntityTickTaskChecks", new EntityTickTaskChecks(level)::schedule);
-        ticked.phase("CrowdChecks", new CrowdChecks(level)::schedule);
+        ticked.phase("CrowdGridChecks", new CrowdGridChecks(level)::schedule);
         ticked.phase("SpawnSkipChecks", new SpawnSkipChecks(level)::schedule);
         // Before players join: it freezes the server, then turns parallel entities and tracking off so that nothing
         // runs in parallel and no worker may spin.

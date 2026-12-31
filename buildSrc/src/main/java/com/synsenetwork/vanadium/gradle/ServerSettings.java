@@ -14,7 +14,7 @@ import java.util.Map;
  * @param c2meParallelism  null leaves C2ME on its own default
  */
 public record ServerSettings(Map<String, String> serverProperties, Map<String, String> vanadium,
-                           @Nullable Integer c2meParallelism) implements Serializable {
+                             @Nullable Integer c2meParallelism) implements Serializable {
 
     /** For the fixtures that don't measure a whole server: four workers for Vanadium and for C2ME. */
     static ServerSettings small(Map<String, String> serverProperties) {

@@ -40,9 +40,9 @@ public final class FeatureBench implements ModInitializer {
             Vanadium.config().enabled = true;
 
             SpawnPacketBench chunkWork = new SpawnPacketBench(server.overworld(), scheduler, measurements);
-            ItemMergeBench locks = new ItemMergeBench(server.overworld(), pool, measurements);
+            ItemMergeBench itemMerges = new ItemMergeBench(server.overworld(), pool, measurements);
             chunkWork.spawning();
-            locks.items();
+            itemMerges.items();
             chunkWork.packets();
             profile(scheduler, measurements, 0);
             profile(scheduler, measurements, 2000);

@@ -37,7 +37,7 @@ import static com.synsenetwork.vanadium.live.Checks.check;
  */
 final class IdleWorkerChecks {
     private static final ChunkPos CHUNK = new ChunkPos(40, -40);
-    private static final BlockPos CENTER = CHUNK.getMiddleBlockPosition(CrowdChecks.FLOOR_Y + 1);
+    private static final BlockPos CENTER = CHUNK.getMiddleBlockPosition(CrowdGridChecks.FLOOR_Y + 1);
     private static final int MOBS = 96;
 
     /** How long after a tick ends workers may take to park, or must keep spinning. */
@@ -79,7 +79,7 @@ final class IdleWorkerChecks {
         checks.forceChunks("idle workers", this.level, List.of(CHUNK));
 
         checks.then("idle workers: enough mobs in a pen for parallel entity waves", () -> {
-            CrowdChecks.buildPen(this.level, CHUNK);
+            CrowdGridChecks.buildPen(this.level, CHUNK);
             this.spawnMobs();
             this.workers = Thread.getAllStackTraces().keySet().stream()
                     .filter(thread -> thread.getName().startsWith("Vanadium-Worker-")).toList();

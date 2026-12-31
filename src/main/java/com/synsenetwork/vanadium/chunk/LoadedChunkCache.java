@@ -71,10 +71,10 @@ public final class LoadedChunkCache extends ServerChunkCache {
     private volatile boolean structureWaveActive;
 
     public LoadedChunkCache(ServerLevel level, LevelStorageSource.LevelStorageAccess storage, DataFixer dataFixer,
-                              StructureTemplateManager structureManager, Executor workerExecutor,
-                              ChunkGenerator generator, int viewDistance, int simulationDistance, boolean syncWrites,
-                              ChunkStatusUpdateListener statusListener, ArrivalSearches arrivals,
-                              AsyncLocate asyncLocate) {
+                            StructureTemplateManager structureManager, Executor workerExecutor,
+                            ChunkGenerator generator, int viewDistance, int simulationDistance, boolean syncWrites,
+                            ChunkStatusUpdateListener statusListener, ArrivalSearches arrivals,
+                            AsyncLocate asyncLocate) {
         super(level, storage, dataFixer, structureManager, workerExecutor, generator, viewDistance, simulationDistance,
                 syncWrites, statusListener);
         this.arrivals = arrivals;

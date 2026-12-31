@@ -43,7 +43,7 @@ final class ChunkLookupChecks {
 
     void run() {
         this.checkLongSimulationDistance();
-        check(this.source instanceof LoadedChunkCache, "parallel chunk cache was not installed");
+        check(this.source instanceof LoadedChunkCache, "the loaded-chunk cache was not installed");
         // Untracked positions distinguish setLoaded publication from vanilla holder lookup.
         LevelChunk first = new LevelChunk(this.level, new ChunkPos(-100000, -1));
         List<LevelChunk> chunks = List.of(first, new LevelChunk(this.level, new ChunkPos(-1, -100000)),

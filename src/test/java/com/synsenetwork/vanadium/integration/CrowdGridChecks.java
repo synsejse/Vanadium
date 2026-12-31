@@ -41,7 +41,7 @@ import static com.synsenetwork.vanadium.live.Checks.check;
  * between waves returns exactly what the same query returns with the index off, in the same order, and the set brute
  * force over all entities gives; and a packed crowd pushes apart as far with the index as without it.
  */
-final class CrowdChecks {
+final class CrowdGridChecks {
     /** Section y 12 (192..207): a pen and everything in it stay in one section. */
     static final int FLOOR_Y = 200;
 
@@ -88,7 +88,7 @@ final class CrowdChecks {
     /** The same without it. */
     private final List<Double> spreadsOff = new ArrayList<>();
 
-    CrowdChecks(ServerLevel level) {
+    CrowdGridChecks(ServerLevel level) {
         this.level = level;
     }
 
