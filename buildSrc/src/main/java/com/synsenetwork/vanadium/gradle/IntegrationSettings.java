@@ -10,7 +10,7 @@ final class IntegrationSettings {
 
     static FixtureSettings of(StrictProperties properties) {
         // What the scenarios take together at most.
-        properties.integer("live.ticks", 1_500, 1, 1_000_000);
+        properties.integer("live.ticks", 1_500, 1, 100_000);
         // False keeps the ticks at normal speed, for debugging.
         properties.flag("live.sprint", true);
 

@@ -25,7 +25,6 @@ import static com.synsenetwork.vanadium.live.Checks.check;
  * before it.
  */
 final class TickedChecks {
-    private static final int MAX_BUDGET = 100_000;
     private static final int FORCING_TICKS = 150;
 
     /** @param isPaced whether the server doesn't sprint while the step waits */
@@ -53,10 +52,6 @@ final class TickedChecks {
     private int phaseSteps;
 
     TickedChecks(MinecraftServer server) {
-        if (this.budget < 1 || this.budget > MAX_BUDGET) {
-            throw new IllegalArgumentException("live.ticks must be between 1 and " + MAX_BUDGET);
-        }
-
         this.server = server;
     }
 
