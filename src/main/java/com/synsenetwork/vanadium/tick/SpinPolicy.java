@@ -11,7 +11,8 @@ import com.synsenetwork.vanadium.config.DeveloperProperties;
  * spin {@link #longNanos} through every gap, including the one between ticks: throughput is what matters, and the next
  * wave is close.
  * <li>With slack, workers spin {@link #shortNanos} between waves of a tick ({@link #hotNanos} in
- * {@link IdleWorkers#HOT}); when the tick ends, {@link #betweenTicks} says what the pool does until the next one.
+ * {@link IdleWorkers#HOT}). When the tick ends they park at once, or in {@link IdleWorkers#HOT} once the next one
+ * should have started.
  * </ul>
  *
  * <p>Without tick events (tests, benchmarks, before the first tick) workers spin {@link #longNanos}. Events come from
@@ -31,6 +32,12 @@ final class SpinPolicy {
     private static final long HOT_SPIN_NANOS = 50_000_000;
 
     /**
+     * How long past the due time {@link IdleWorkers#HOT} workers keep spinning for a tick that has not started: the
+     * server thread's own wake-up and packet handling come first. A tick that starts later wakes them.
+     */
+    private static final long HOT_GRACE_NANOS = 1_000_000;
+
+    /**
      * Caller spin for a wave's tail under pressure ({@code vanadium.callerPressureSpinMicros}): well past a combat
      * tick's tail, which is one long entity tick (1 to 2.5 ms on average in a 600-mob fight at 36 to 48 workers, one
      * villager's path search; measured for 2d4cc99 on 2026-11-14), so the caller parks only for waves that run long.
@@ -47,18 +54,6 @@ final class SpinPolicy {
     private static final long CALLER_PRESSURE_SPIN_NANOS = 1_000 * DeveloperProperties.integer(
             "vanadium.callerPressureSpinMicros", CALLER_PRESSURE_SPIN_MICROS, 0, MAX_SPIN_OVERRIDE_MICROS);
 
-    /** What the pool does at the end of a tick. */
-    enum Gap {
-        /** Under pressure: keep the spin budget, nothing more. */
-        PRESSURE,
-
-        /** Spin until just after the next tick is due. */
-        SPIN_THROUGH,
-
-        /** Park now; the next tick's start wakes them. */
-        PARK,
-    }
-
     private final long longNanos;
     private final long shortNanos;
     private final long hotNanos;
@@ -66,14 +61,15 @@ final class SpinPolicy {
     /** How long a wave's caller spins for its tail under pressure; see {@link #callerSpinNanos}. */
     private final long callerPressureNanos;
 
-    private IdleWorkers mode = IdleWorkers.BALANCED;
+    private IdleWorkers mode = IdleWorkers.LEAN;
     private boolean inTick = true;
+
+    /** Whether the last tick ended with the next one due soon (see the class comment), or the server was sprinting. */
     private boolean underPressure = true;
-    private Gap betweenTicks = Gap.PRESSURE;
     private volatile long workerSpinNanos;
     private long callerSpinNanos;
     private volatile long spinUntil = System.nanoTime();
-    private long serverWindowNanos;
+    private boolean serverSpins;
 
     SpinPolicy(long longNanos, long shortNanos) {
         this(longNanos, shortNanos, HOT_SPIN_NANOS, CALLER_PRESSURE_SPIN_NANOS);
@@ -94,28 +90,6 @@ final class SpinPolicy {
      */
     static SpinPolicy fromSystemProperties() {
         return new SpinPolicy(LONG_SPIN_NANOS, SLACK_SPIN_NANOS);
-    }
-
-    IdleWorkers mode() {
-        return this.mode;
-    }
-
-    /** For tests. */
-    boolean isInTick() {
-        return this.inTick;
-    }
-
-    /**
-     * Whether the last tick ended with the next one due soon (see the class comment), or the server was sprinting; for
-     * tests.
-     */
-    boolean isUnderPressure() {
-        return this.underPressure;
-    }
-
-    /** Set by {@link #tickEnded}: what the pool does until the next tick; for tests. */
-    Gap betweenTicks() {
-        return this.betweenTicks;
     }
 
     long workerSpinNanos() {
@@ -143,14 +117,13 @@ final class SpinPolicy {
     }
 
     /**
-     * Set by {@link #tickEnded}: how long before the next tick the server thread spins instead of sleeping
-     * ({@link ServerSpin}). {@link IdleWorkers#BALANCED} and {@link IdleWorkers#HOT} spin through the whole gap
-     * ({@link Long#MAX_VALUE}): a 1 or 5 ms window measured no faster than none
-     * (docs/src/content/docs/performance.mdx). Zero in {@link IdleWorkers#LEAN} and after a tick that ran nothing in
-     * parallel.
+     * Set by {@link #tickEnded}: whether the server thread spins until the next tick instead of sleeping
+     * ({@link ServerSpin}). It does in {@link IdleWorkers#BALANCED} and {@link IdleWorkers#HOT} after a tick that ran
+     * something in parallel, and then through the whole wait: spinning only for the last 1 or 5 ms measured no faster
+     * than sleeping (docs/src/content/docs/performance.mdx).
      */
-    long serverWindowNanos() {
-        return this.serverWindowNanos;
+    boolean serverSpins() {
+        return this.serverSpins;
     }
 
     /** Applies {@code mode} from the next tick event. */
@@ -163,25 +136,16 @@ final class SpinPolicy {
         this.update();
     }
 
-    /**
-     * Decides {@link #betweenTicks}. Spinning through the gap is arranged before the spin budget drops, so no worker
-     * parks in between; {@code graceNanos} is how long past the due time workers keep spinning for a late tick. Without
-     * parallel work in the tick ({@code ranParallel} false) nobody spins through the gap.
-     */
-    void tickEnded(long nanosUntilNextTick, boolean sprinting, long graceNanos, boolean ranParallel) {
+    /** Without parallel work in the tick ({@code ranParallel} false) nobody spins through the gap. */
+    void tickEnded(long nanosUntilNextTick, boolean sprinting, boolean ranParallel) {
         this.inTick = false;
         this.underPressure = sprinting || nanosUntilNextTick < this.longNanos;
-        this.serverWindowNanos = !ranParallel || this.mode == IdleWorkers.LEAN ? 0 : Long.MAX_VALUE;
-        long now = System.nanoTime();
-        if (this.underPressure) {
-            this.betweenTicks = Gap.PRESSURE;
-        } else if (this.mode == IdleWorkers.HOT && ranParallel) {
-            this.betweenTicks = Gap.SPIN_THROUGH;
-            this.spinUntil = now + nanosUntilNextTick + graceNanos;
-        } else {
-            this.betweenTicks = Gap.PARK;
-            // A spin-through for a tick that ended within its grace period must not keep workers spinning.
-            this.spinUntil = now;
+        this.serverSpins = ranParallel && this.mode != IdleWorkers.LEAN;
+        if (!this.underPressure) {
+            long spin = this.mode == IdleWorkers.HOT && ranParallel ? nanosUntilNextTick + HOT_GRACE_NANOS : 0;
+            // Before the spin budget drops, so that no worker parks in between. 0 ends what is left of the grace period
+            // of the last gap.
+            this.spinUntil = System.nanoTime() + spin;
         }
         this.update();
     }

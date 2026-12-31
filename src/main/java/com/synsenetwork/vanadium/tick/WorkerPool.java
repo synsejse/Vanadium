@@ -41,12 +41,6 @@ public final class WorkerPool implements AutoCloseable {
      */
     private static final long CALLER_SPIN_FLOOR_NANOS = 200_000;
 
-    /**
-     * How long past the due time {@link IdleWorkers#HOT} workers keep spinning for a tick that has not started: the
-     * server thread's own wake-up and packet handling come first. A tick that starts later wakes them.
-     */
-    private static final long HOT_GRACE_NANOS = 1_000_000;
-
     private static final LongBinaryOperator SET_BIT = (word, bit) -> word | bit;
     private static final LongBinaryOperator CLEAR_BIT = (word, bit) -> word & ~bit;
 
@@ -203,16 +197,9 @@ public final class WorkerPool implements AutoCloseable {
         return this.workers.length;
     }
 
-    /** Idle-worker behaviour in effect. */
-    public IdleWorkers idleWorkers() {
-        return this.spin.mode();
-    }
-
-    /**
-     * After {@link #tickEnded}: how long before the next tick the server thread should spin ({@link ServerSpin#arm}).
-     */
-    public long serverSpinNanos() {
-        return this.spin.serverWindowNanos();
+    /** After {@link #tickEnded}: whether the server thread should spin until the next tick ({@link ServerSpin}). */
+    public boolean serverSpins() {
+        return this.spin.serverSpins();
     }
 
     /**
@@ -356,10 +343,10 @@ public final class WorkerPool implements AutoCloseable {
      * one (zero or less when it is behind). With slack, idle workers park at once, except in {@link IdleWorkers#HOT},
      * where they spin until just after it is due. A tick that ran nothing in parallel (an idle or frozen server) keeps
      * nobody spinning. Under pressure (sprinting, or the next tick due within the long spin) workers keep their long
-     * spin budget across the gap ({@link SpinPolicy.Gap#PRESSURE}).
+     * spin budget across the gap.
      */
     public void tickEnded(long nanosUntilNextTick, boolean sprinting) {
-        this.spin.tickEnded(nanosUntilNextTick, sprinting, HOT_GRACE_NANOS, this.tickPeakHelpers > 0);
+        this.spin.tickEnded(nanosUntilNextTick, sprinting, this.tickPeakHelpers > 0);
     }
 
     /** Server thread: idle-worker behaviour chosen by configuration, applied from the next tick event. */

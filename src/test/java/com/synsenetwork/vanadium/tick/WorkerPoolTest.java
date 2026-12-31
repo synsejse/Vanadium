@@ -770,20 +770,17 @@ final class WorkerPoolTest {
         List<IdleWorkers> modes = List.of(
                 IdleWorkers.LEAN, IdleWorkers.HOT, IdleWorkers.BALANCED, IdleWorkers.HOT, IdleWorkers.LEAN);
         try (WorkerPool pool = tickingPool(threads, MINUTE)) {
-            assertEquals(IdleWorkers.BALANCED, pool.idleWorkers());
             for (IdleWorkers mode : modes) {
                 pool.configureIdle(mode);
-                assertEquals(mode, pool.idleWorkers());
                 tick(pool, threads, HOUR);
                 if (mode == IdleWorkers.HOT) {
                     assertFalse(awaitConditionFor(200, () -> IntStream.range(0, threads).anyMatch(pool::isParked)),
                             "a hot worker parked between ticks");
-                    assertEquals(Long.MAX_VALUE, pool.serverSpinNanos());
                 } else {
                     awaitCondition(mode + " workers did not park when the tick ended",
                             () -> IntStream.range(0, threads).allMatch(pool::isParked));
-                    assertEquals(mode == IdleWorkers.BALANCED ? Long.MAX_VALUE : 0, pool.serverSpinNanos());
                 }
+                assertEquals(mode != IdleWorkers.LEAN, pool.serverSpins());
             }
         }
     }

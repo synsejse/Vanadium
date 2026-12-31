@@ -123,15 +123,11 @@ final class IdleWorkerChecks {
 
     /** Applied at the next tick start; a tick that ran nothing in parallel arms nothing, so wait for one. */
     private boolean behavesAs(IdleWorkers mode) {
-        if (this.vanadium.idleWorkers() != mode) {
-            return false;
-        }
-
-        long armedNanos = this.vanadium.serverSpin().armedWindowNanos();
+        boolean serverSpins = this.vanadium.serverSpin().isArmed();
         return switch (mode) {
-            case LEAN -> armedNanos == 0 && this.allPark();
-            case BALANCED -> armedNanos > 0 && this.allPark();
-            case HOT -> armedNanos == Long.MAX_VALUE && this.someKeepSpinning();
+            case LEAN -> !serverSpins && this.allPark();
+            case BALANCED -> serverSpins && this.allPark();
+            case HOT -> serverSpins && this.someKeepSpinning();
         };
     }
 
@@ -222,14 +218,14 @@ final class IdleWorkerChecks {
 
         check(config.parallelEntities, "the entity wave must stay enabled for this check");
         // Three ticks in a row with nothing armed and every worker parked.
-        boolean isParked = this.vanadium.serverSpin().armedWindowNanos() == 0 && this.allPark();
+        boolean isParked = !this.vanadium.serverSpin().isArmed() && this.allPark();
         this.parkedTicks = isParked ? this.parkedTicks + 1 : 0;
         return this.parkedTicks >= 3;
     }
 
     /** A stepped tick runs normally: every pig ticks, and the wave makes it a parallel one. */
     private boolean hasStepped() {
-        if (this.vanadium.serverSpin().armedWindowNanos() == Long.MAX_VALUE) {
+        if (this.vanadium.serverSpin().isArmed()) {
             this.hasSteppedInParallel = true;
         }
         if (this.tickRate.isSteppingForward() || this.mobs.stream().anyMatch(mob -> this.pigTicks(mob) < 2)) {

@@ -13,7 +13,6 @@ import com.synsenetwork.vanadium.io.AsyncPlayerIo;
 import com.synsenetwork.vanadium.locate.AsyncLocate;
 import com.synsenetwork.vanadium.network.PlayerInput;
 import com.synsenetwork.vanadium.stage.Frame;
-import com.synsenetwork.vanadium.tick.IdleWorkers;
 import com.synsenetwork.vanadium.tick.ServerSpin;
 import com.synsenetwork.vanadium.tick.SpareTime;
 import com.synsenetwork.vanadium.tick.TickScheduler;
@@ -154,11 +153,6 @@ public final class VanadiumServer {
         return this.benchmark;
     }
 
-    /** What the pool's idle workers do: the config's mode, from the next tick on; for live checks. */
-    public IdleWorkers idleWorkers() {
-        return this.pool.idleWorkers();
-    }
-
     void beginTick() {
         this.tickEvent = new ServerTickEvent();
         this.tickEvent.begin();
@@ -176,7 +170,11 @@ public final class VanadiumServer {
         // woken again.
         long nextTick = this.server.getNextTickTime();
         this.pool.tickEnded(nextTick - Util.getNanos(), this.server.tickRateManager().isSprinting());
-        this.serverSpin.arm(nextTick, this.pool.serverSpinNanos());
+        if (this.pool.serverSpins()) {
+            this.serverSpin.arm(nextTick);
+        } else {
+            this.serverSpin.disarm();
+        }
 
         if (this.tickEvent != null) {
             this.tickEvent.commit();

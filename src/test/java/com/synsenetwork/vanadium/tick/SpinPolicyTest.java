@@ -23,15 +23,14 @@ final class SpinPolicyTest {
     void spinsLongWithoutTickEvents() {
         SpinPolicy policy = new SpinPolicy(LONG, SHORT);
         assertEquals(LONG, policy.workerSpinNanos());
-        assertTrue(policy.isInTick() && policy.isUnderPressure());
     }
 
     @Test
     void parksBetweenTicksWithSlackAndSpinsShortInsideThem() {
         SpinPolicy policy = new SpinPolicy(LONG, SHORT);
         endTick(policy, SLACK);
-        assertFalse(policy.isUnderPressure());
         assertEquals(0, policy.workerSpinNanos(), "workers kept spinning through a sleep");
+        assertTrue(policy.spinUntil() - System.nanoTime() <= 0, "workers kept spinning through the gap");
         policy.tickStarted();
         assertEquals(SHORT, policy.workerSpinNanos());
         // Exactly a long spin of slack still parks.
@@ -41,7 +40,7 @@ final class SpinPolicyTest {
 
     /** One that ran parallel work. */
     private static void endTick(SpinPolicy policy, long nanosUntilNextTick) {
-        policy.tickEnded(nanosUntilNextTick, false, 0, true);
+        policy.tickEnded(nanosUntilNextTick, false, true);
     }
 
     @Test
@@ -64,12 +63,11 @@ final class SpinPolicyTest {
     }
 
     private static void endSprintingTick(SpinPolicy policy, long nanosUntilNextTick) {
-        policy.tickEnded(nanosUntilNextTick, true, 0, true);
+        policy.tickEnded(nanosUntilNextTick, true, true);
     }
 
     /** Between ticks and inside the next one. */
     private static void assertSpinsLong(SpinPolicy policy, String lastTick) {
-        assertTrue(policy.isUnderPressure(), lastTick);
         assertEquals(LONG, policy.workerSpinNanos(), "between ticks: " + lastTick);
         policy.tickStarted();
         assertEquals(LONG, policy.workerSpinNanos(), "inside a tick: " + lastTick);
@@ -99,36 +97,17 @@ final class SpinPolicyTest {
     }
 
     @Test
-    void balancedParksWorkersUntilTheTickStartsAndTreatsShortGapsAsPressure() {
-        SpinPolicy policy = new SpinPolicy(LONG, SHORT);
-        assertEquals(IdleWorkers.BALANCED, policy.mode());
-        endTick(policy, SLACK);
-        assertEquals(SpinPolicy.Gap.PARK, policy.betweenTicks());
-        assertEquals(0, policy.workerSpinNanos());
-        assertTrue(policy.spinUntil() - System.nanoTime() <= 0, "balanced workers kept spinning through the gap");
-        // A gap shorter than the long spin is pressure, as in every mode.
-        endTick(policy, LONG - 1);
-        assertEquals(SpinPolicy.Gap.PRESSURE, policy.betweenTicks());
-        assertEquals(LONG, policy.workerSpinNanos());
-        endSprintingTick(policy, SLACK);
-        assertEquals(SpinPolicy.Gap.PRESSURE, policy.betweenTicks());
-    }
-
-    @Test
     void hotSpinsThroughGapsAndLeanParks() {
         SpinPolicy policy = new SpinPolicy(LONG, SHORT, HOT, CALLER);
         policy.configure(IdleWorkers.HOT);
         policy.tickStarted();
         assertEquals(HOT, policy.workerSpinNanos(), "hot workers parked between waves of a tick");
         endTick(policy, SLACK);
-        assertEquals(SpinPolicy.Gap.SPIN_THROUGH, policy.betweenTicks());
         assertTrue(policy.spinUntil() - System.nanoTime() > 40_000_000, "spin-through ends before the next tick");
         // A frozen or idle tick ran nothing in parallel: nothing to keep hot.
         endIdleTick(policy, SLACK);
-        assertEquals(SpinPolicy.Gap.PARK, policy.betweenTicks());
         assertTrue(policy.spinUntil() - System.nanoTime() <= 0, "parking left a spin-through in place");
         endTick(policy, -1);
-        assertEquals(SpinPolicy.Gap.PRESSURE, policy.betweenTicks());
         assertEquals(HOT, policy.workerSpinNanos());
 
         endTick(policy, SLACK);
@@ -136,28 +115,25 @@ final class SpinPolicyTest {
         policy.tickStarted();
         assertEquals(SHORT, policy.workerSpinNanos());
         endTick(policy, SLACK);
-        assertEquals(SpinPolicy.Gap.PARK, policy.betweenTicks());
         assertEquals(0, policy.workerSpinNanos());
+        assertTrue(policy.spinUntil() - System.nanoTime() <= 0, "lean workers kept spinning through the gap");
     }
 
     /** One that ran nothing in parallel. */
     private static void endIdleTick(SpinPolicy policy, long nanosUntilNextTick) {
-        policy.tickEnded(nanosUntilNextTick, false, 0, false);
+        policy.tickEnded(nanosUntilNextTick, false, false);
     }
 
     @Test
     void serverSpinsBeforeTicksThatRanParallelWork() {
         SpinPolicy policy = new SpinPolicy(LONG, SHORT);
-        endTick(policy, SLACK);
-        assertEquals(Long.MAX_VALUE, policy.serverWindowNanos(), "a balanced server spins through the whole gap");
-        endIdleTick(policy, SLACK);
-        assertEquals(0, policy.serverWindowNanos(), "an idle or frozen tick made the server spin");
-        policy.configure(IdleWorkers.HOT);
-        endTick(policy, SLACK);
-        assertEquals(Long.MAX_VALUE, policy.serverWindowNanos());
-        policy.configure(IdleWorkers.LEAN);
-        endTick(policy, SLACK);
-        assertEquals(0, policy.serverWindowNanos());
+        for (IdleWorkers mode : IdleWorkers.values()) {
+            policy.configure(mode);
+            endTick(policy, SLACK);
+            assertEquals(mode != IdleWorkers.LEAN, policy.serverSpins(), mode.name());
+            endIdleTick(policy, SLACK);
+            assertFalse(policy.serverSpins(), "an idle or frozen tick made the server spin in " + mode);
+        }
     }
 
     @Test
@@ -166,8 +142,8 @@ final class SpinPolicyTest {
         assertEquals(2_000_000, policy.workerSpinNanos());
         assertEquals(10_000_000, policy.callerSpinNanos());
         endTick(policy, SLACK);
-        assertEquals(SpinPolicy.Gap.PARK, policy.betweenTicks());
-        assertEquals(Long.MAX_VALUE, policy.serverWindowNanos(), "balanced spins the server through the gap");
+        assertEquals(0, policy.workerSpinNanos());
+        assertFalse(policy.serverSpins());
         policy.tickStarted();
         assertEquals(500_000, policy.workerSpinNanos());
         assertEquals(500_000, policy.callerSpinNanos());
