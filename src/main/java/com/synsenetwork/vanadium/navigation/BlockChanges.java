@@ -30,7 +30,13 @@ public final class BlockChanges {
 
     /** Any thread. */
     public void note(BlockPos pos) {
-        this.noted.compute(SectionPos.asLong(pos), (_, box) ->
+        long section = SectionPos.asLong(pos);
+        BoundingBox known = this.noted.get(section);
+        if (known != null && known.isInside(pos)) {
+            return;
+        }
+
+        this.noted.compute(section, (_, box) ->
                 box == null ? new BoundingBox(pos) : BoundingBox.encapsulating(box, new BoundingBox(pos)));
     }
 
