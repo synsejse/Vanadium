@@ -199,7 +199,6 @@ public final class ChunkStage {
     /** {@code tickChunks} HEAD: starts the spawning stage. */
     public void beginTick() {
         this.scheduler.begin(this.spawning);
-        this.clearSpawning();
     }
 
     /** Replaces {@code NaturalSpawner.createState}. The spawning chunks share the time that is left after it. */

@@ -19,7 +19,7 @@ public final class Region implements Runnable {
 
     final List<Runnable> tasks = new ArrayList<>();
 
-    /** Tasks when the plan was made; fallback ordering before region costs are measured. */
+    /** Tasks when the plan was made; orders regions while their costs are not measured. */
     int weight;
 
     /** Estimated work in nanoseconds from chunk history; orders regions longest-first on replan. */

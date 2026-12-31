@@ -2,7 +2,7 @@ package com.synsenetwork.vanadium.tick;
 
 import org.jspecify.annotations.Nullable;
 
-import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicIntegerArray;
@@ -59,7 +59,6 @@ final class DataflowWave implements RegionWave {
     private final AtomicReference<@Nullable Throwable> firstFailure = new AtomicReference<>();
     private final AtomicLong busyNanos = new AtomicLong();
     private final Runnable participantLoop = this::participate;
-    private final List<Runnable> participantPool = new ArrayList<>();
 
     /**
      * Takes over a plan of {@code count} regions: the conflicts of region i are {@code neighbors} from neighborStart[i]
@@ -126,10 +125,7 @@ final class DataflowWave implements RegionWave {
     /** Each returns once every region has been taken and run. */
     @Override
     public List<Runnable> participants(int participants) {
-        while (this.participantPool.size() < participants) {
-            this.participantPool.add(this.participantLoop);
-        }
-        return this.participantPool.subList(0, participants);
+        return Collections.nCopies(participants, this.participantLoop);
     }
 
     @Override

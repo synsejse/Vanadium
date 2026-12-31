@@ -216,10 +216,9 @@ public final class TickScheduler {
         return Math.min(threads, Math.max(1, 1 + others));
     }
 
-    /** Starts a region stage's tick: ages {@code grid}'s idle chunks and drops what a failed wave left in it. */
+    /** The server thread begins to collect {@code grid}'s tasks. */
     public void begin(RegionGrid grid) {
         this.currentStage = grid.stage();
-        grid.beginTick();
     }
 
     /** Runs the work queued in {@code grid} as one wave, then clears it. */
@@ -236,7 +235,7 @@ public final class TickScheduler {
             if (recording != null) {
                 recording.recordStage(grid.stage(), System.nanoTime() - start);
             }
-            grid.endTick();
+            grid.endWave();
         }
     }
 
@@ -302,8 +301,7 @@ public final class TickScheduler {
         if (recording != null) {
             recording.recordWave(stage, regions.size(), grid.taskCount());
         }
-        int participants = this.participants(
-                Math.min(regions.size(), Math.max(1, grid.maxConcurrency())), grid.estimatedNanos());
+        int participants = this.participants(grid.maxConcurrency(), grid.estimatedNanos());
 
         try (MeasuredWave wave =
                      new MeasuredWave(stage, grid.taskCount(), regions.size(), participants, this.isolation)) {

@@ -7,7 +7,6 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
-import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 
@@ -46,10 +45,10 @@ public final class RegionGrid {
 
     /** Waves a plan may be reused before it is rebuilt from the current load. */
     static final int MAX_REUSES = 20;
-    static final int IDLE_EVICT_TICKS = 100;
-    private static final int INITIAL_CAPACITY = 256;
 
-    private static final Comparator<Region> HEAVIEST_FIRST = (a, b) -> Integer.compare(b.weight, a.weight);
+    /** Waves without tasks after which a tile is forgotten. */
+    static final int IDLE_WAVES = 100;
+    private static final int INITIAL_CAPACITY = 256;
 
     private static final Comparator<Region> COSTLIEST_FIRST = (a, b) -> a.costNanos != b.costNanos
             ? Long.compare(b.costNanos, a.costNanos) : Integer.compare(b.weight, a.weight);
@@ -70,7 +69,7 @@ public final class RegionGrid {
         private final int tileX;
         private final int tileZ;
 
-        /** By (x * {@link #TILE} + z) within the tile; null for a chunk without tasks lately. */
+        /** By (x * {@link #TILE} + z) within the tile; null for a chunk that has had no tasks. */
         private final @Nullable Bucket[] buckets = new Bucket[TILE * TILE];
 
         /** 2D prefix sums of task counts over (TILE + 1)² entries; row and column 0 stay zero. */
@@ -81,15 +80,9 @@ public final class RegionGrid {
 
         /** Neighbouring tiles by (dx + 1) + 3 * (dz + 1), refreshed when building conflicts; null when absent. */
         private final @Nullable Tile[] around = new Tile[9];
-        private long activeWave = -1;
-        private long lastActiveTick;
 
-        /**
-         * Lower bound on every live bucket's {@link Bucket#lastActiveTick} in this tile; avoids scanning active tiles
-         * every tick.
-         */
-        private long earliestBucketTick = Long.MAX_VALUE;
-        private int bucketCount;
+        /** The last {@link #wave} with tasks in the tile. */
+        private long activeWave = -1;
 
         private Tile(World world, int tileX, int tileZ) {
             this.world = world;
@@ -102,7 +95,6 @@ public final class RegionGrid {
     private static final class Bucket {
         /** Tasks of the coming wave. */
         private int count;
-        private long lastActiveTick;
 
         /** Smoothed measured execution time (ns) of this chunk's tasks in recent waves; 0 until measured. */
         private long costNanos;
@@ -126,7 +118,8 @@ public final class RegionGrid {
     private @Nullable Runnable[] logTasks = new Runnable[INITIAL_CAPACITY];
     private @Nullable Bucket[] logOwners = new Bucket[INITIAL_CAPACITY];
     private int logSize;
-    private long tick;
+
+    /** Counts the waves, the coming one included. */
     private long wave;
 
     private final List<Region> pool = new ArrayList<>();
@@ -218,15 +211,9 @@ public final class RegionGrid {
         return this.maxConcurrency;
     }
 
-    /** For tests: chunks with tasks lately. */
-    int bucketCount() {
-        int count = 0;
-        for (World world : this.worlds.values()) {
-            for (Tile tile : world.tiles.values()) {
-                count += tile.bucketCount;
-            }
-        }
-        return count;
+    /** For tests. */
+    int tileCount() {
+        return this.worlds.values().stream().mapToInt(world -> world.tiles.size()).sum();
     }
 
     /** Returns a reusable duration buffer with at least {@code count} slots. */
@@ -255,13 +242,9 @@ public final class RegionGrid {
         if (bucket == null) {
             bucket = new Bucket();
             tile.buckets[slot] = bucket;
-            tile.bucketCount++;
-            tile.earliestBucketTick = Math.min(tile.earliestBucketTick, this.tick);
         }
         if (bucket.count++ == 0) {
             this.activeBuckets.add(bucket);
-            bucket.lastActiveTick = this.tick;
-            tile.lastActiveTick = this.tick;
             if (tile.activeWave != this.wave) {
                 tile.activeWave = this.wave;
                 this.activeTiles.add(tile);
@@ -300,8 +283,9 @@ public final class RegionGrid {
     }
 
     /**
-     * Plans this wave's regions, largest first, with conflict lists for {@code isolation} and a colouring that orders
-     * conflicting regions. The returned list and the arrays stay valid until the next plan.
+     * Plans the regions of this wave, which has tasks: largest first, with conflict lists for {@code isolation} (up to
+     * {@link #MAX_ISOLATION}) and a colouring that orders conflicting regions. The returned list and the arrays stay
+     * valid until the next plan.
      *
      * <p>Planning a crowded stage costs hundreds of microseconds on the server thread, mostly cache misses, so the
      * previous plan is kept while every active chunk still belongs to one of its regions, for up to {@link #MAX_REUSES}
@@ -310,16 +294,11 @@ public final class RegionGrid {
      * is exactly as safe as a fresh one; regions whose chunks went quiet simply run empty.
      */
     List<Region> plan(int participants, int isolation) {
-        if (this.logSize == 0) {
-            return List.of();
-        }
-
-        int clamped = Math.clamp(isolation, 1, MAX_ISOLATION);
         int target = this.targetTasks(participants);
-        if (this.canReuse(participants, clamped, target)) {
+        if (this.canReuse(participants, isolation, target)) {
             this.reuses++;
         } else {
-            this.replan(participants, clamped, target);
+            this.replan(participants, isolation, target);
         }
         for (int i = 0; i < this.logSize; i++) {
             this.logOwners[i].region.tasks.add(this.logTasks[i]);
@@ -464,19 +443,13 @@ public final class RegionGrid {
             region.costNanos = 0;
         }
 
-        boolean hasCost = false;
         long fallbackPerTask = (long) this.nanosPerTask;
         for (Bucket bucket : this.activeBuckets) {
             Region region = bucket.region;
             region.weight += bucket.count;
-            if (bucket.costNanos > 0) {
-                hasCost = true;
-                region.costNanos += bucket.costNanos;
-            } else {
-                region.costNanos += bucket.count * fallbackPerTask;
-            }
+            region.costNanos += bucket.costNanos > 0 ? bucket.costNanos : bucket.count * fallbackPerTask;
         }
-        this.planned.sort(hasCost ? COSTLIEST_FIRST : HEAVIEST_FIRST);
+        this.planned.sort(COSTLIEST_FIRST);
     }
 
     /**
@@ -644,13 +617,9 @@ public final class RegionGrid {
 
     /**
      * Feeds back this wave's busy time (for region sizing) and per-region durations (for longest-first ordering on the
-     * next plan). Must be called before {@link #endTick} clears the wave.
+     * next plan). Must be called before {@link #endWave} clears the wave.
      */
     void recordWave(long busyNanos, long[] regionNanos) {
-        if (this.logSize == 0) {
-            return;
-        }
-
         double sample = (double) busyNanos / this.logSize;
         this.nanosPerTask = this.nanosPerTask == 0
                 ? sample : this.nanosPerTask + (sample - this.nanosPerTask) * COST_SMOOTHING;
@@ -659,59 +628,14 @@ public final class RegionGrid {
         }
         for (Bucket bucket : this.activeBuckets) {
             Region region = bucket.region;
-            if (region == null || region.tasks.isEmpty()) {
-                continue;
-            }
-
             long share = Math.max(1, region.measuredNanos * bucket.count / region.tasks.size());
             bucket.costNanos = bucket.costNanos == 0
                     ? share : bucket.costNanos + ((share - bucket.costNanos) >> 2);
         }
     }
 
-    /** Starts a new tick: evicts chunks and tiles idle for {@link #IDLE_EVICT_TICKS} stage begins. */
-    void beginTick() {
-        this.tick++;
-        this.endTick();
-        for (World world : this.worlds.values()) {
-            this.evictIdle(world.tiles);
-        }
-    }
-
-    private void evictIdle(Long2ObjectOpenHashMap<Tile> tiles) {
-        Iterator<Tile> iterator = tiles.values().iterator();
-        while (iterator.hasNext()) {
-            Tile tile = iterator.next();
-            if (this.tick - tile.lastActiveTick > IDLE_EVICT_TICKS) {
-                if (this.lastTile == tile) {
-                    this.lastTile = null;
-                }
-                iterator.remove();
-                continue;
-            }
-            if (this.tick - tile.earliestBucketTick <= IDLE_EVICT_TICKS) {
-                continue;
-            }
-
-            long earliest = Long.MAX_VALUE;
-            for (int slot = 0; slot < tile.buckets.length; slot++) {
-                Bucket bucket = tile.buckets[slot];
-                if (bucket == null) {
-                    continue;
-                }
-                if (this.tick - bucket.lastActiveTick > IDLE_EVICT_TICKS) {
-                    tile.buckets[slot] = null;
-                    tile.bucketCount--;
-                } else {
-                    earliest = Math.min(earliest, bucket.lastActiveTick);
-                }
-            }
-            tile.earliestBucketTick = earliest;
-        }
-    }
-
-    /** Clears this wave's tasks; keeps the plan, tiles, buckets and scratch for reuse. */
-    void endTick() {
+    /** Clears this wave's tasks and forgets idle tiles; keeps the plan, the other tiles and scratch for reuse. */
+    void endWave() {
         for (Bucket bucket : this.activeBuckets) {
             bucket.count = 0;
         }
@@ -724,5 +648,10 @@ public final class RegionGrid {
         Arrays.fill(this.logTasks, 0, this.logSize, null);
         Arrays.fill(this.logOwners, 0, this.logSize, null);
         this.logSize = 0;
+
+        for (World world : this.worlds.values()) {
+            world.tiles.values().removeIf(tile -> this.wave - tile.activeWave > IDLE_WAVES);
+        }
+        this.lastTile = null;
     }
 }
