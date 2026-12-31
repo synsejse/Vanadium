@@ -3,7 +3,6 @@ package com.synsenetwork.vanadium.tick;
 import com.synsenetwork.vanadium.concurrent.Interactions;
 import com.synsenetwork.vanadium.concurrent.PerThreadRandValue;
 import com.synsenetwork.vanadium.concurrent.PerThreadRandomSource;
-import com.synsenetwork.vanadium.concurrent.StableDistance;
 import com.synsenetwork.vanadium.entity.CrowdGrid;
 import com.synsenetwork.vanadium.navigation.WalkScratch;
 import org.jspecify.annotations.Nullable;
@@ -24,9 +23,6 @@ public abstract class TickThread extends Thread {
 
     /** {@code Level.randValue}'s LCG state ({@link PerThreadRandValue}). */
     public int randValue = ThreadLocalRandom.current().nextInt();
-
-    /** Buffers for {@link StableDistance#sortByDistance}. */
-    public @Nullable Object sortScratch;
 
     /** Cached primary {@code CollectingNeighborUpdater} and this thread's delegate updater for it. */
     public @Nullable Object neighborUpdaterOwner;

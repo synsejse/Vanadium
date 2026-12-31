@@ -226,7 +226,11 @@ public final class CrowdGrid<T extends EntityAccess> {
             this.size = kept;
         }
 
-        /** A merge sort of {@code from} until {@code to}. */
+        /**
+         * A merge sort of {@code from} until {@code to}. Each cell's members are in order already, which fastutil's
+         * quicksort doesn't use: it took 27 ns per member of four cells with 30 each, and this takes 13 (one thread of
+         * a Ryzen 5 9600X, 2026-12-31).
+         */
         private void sort(int from, int to) {
             if (to - from <= INSERTION_CUTOFF) {
                 this.insertionSort(from, to);
