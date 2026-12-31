@@ -260,7 +260,7 @@ final class ClaimWave implements RegionWave {
                     break;
                 }
 
-                // A higher-index claimant resolves without waiting on us.
+                // A higher-index claimant resolves without waiting for this one.
                 Thread.onSpinWait();
             }
         }

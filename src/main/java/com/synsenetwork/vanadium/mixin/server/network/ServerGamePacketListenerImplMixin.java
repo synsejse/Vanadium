@@ -190,7 +190,7 @@ public abstract class ServerGamePacketListenerImplMixin extends ServerCommonPack
 
         this.vanadium$respawning = true;
         vanadium.arrivals().search(
-                () -> dead.findRespawnPositionAndUseSpawnBlock(false, TeleportTransition.DO_NOTHING), place -> {
+                () -> dead.findRespawnPositionAndUseSpawnBlock(false, TeleportTransition.DO_NOTHING), _ -> {
             this.vanadium$respawning = false;
             if (this.player == dead && this.connection.isConnected()) {
                 original.call(packet);

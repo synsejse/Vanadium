@@ -31,12 +31,12 @@ public abstract class PathNavigationMixin implements NavigationAccess {
     @Shadow
     protected boolean hasDelayedRecomputation;
 
-    @Shadow
-    public abstract void recomputePath();
-
     /** The {@link BlockChanges#latest() publication} this navigation looked at last, -1 before the first look. */
     @Unique
     private int vanadium$seen = -1;
+
+    @Shadow
+    public abstract void recomputePath();
 
     /**
      * Vanilla's {@code shouldRecomputePath}, asked by the mob for all changes at once instead of by each change. A mob

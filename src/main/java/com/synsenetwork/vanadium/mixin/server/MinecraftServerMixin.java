@@ -44,6 +44,16 @@ public abstract class MinecraftServerMixin {
     @Unique
     private int vanadium$turn;
 
+    @Shadow
+    private boolean waitingForNextTick;
+
+    @Shadow
+    private long nextTickTimeNanos;
+
+    @Shadow
+    @Final
+    private ServerTickRateManager tickRateManager;
+
     /** One frame for all levels instead of vanilla's loop over them. */
     @WrapOperation(method = "tickChildren", at = @At(value = "INVOKE",
             target = "Lnet/minecraft/server/MinecraftServer;getAllLevels()Ljava/lang/Iterable;"))
@@ -116,16 +126,6 @@ public abstract class MinecraftServerMixin {
 
     @Shadow
     public abstract PlayerList getPlayerList();
-
-    @Shadow
-    private boolean waitingForNextTick;
-
-    @Shadow
-    private long nextTickTimeNanos;
-
-    @Shadow
-    @Final
-    private ServerTickRateManager tickRateManager;
 
     /** Players who join or travel share the time between two ticks with the chunk tasks. */
     @Inject(method = "pollTaskInternal", cancellable = true, at = @At(value = "INVOKE",

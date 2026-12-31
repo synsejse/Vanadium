@@ -53,7 +53,10 @@ public final class PerformanceResults {
     private PerformanceResults() {
     }
 
-    /** Logs and saves {@code body} as a {@code kind} result; returns the saved file, or null if writing failed. */
+    /**
+     * Logs and saves {@code body} as a {@code kind} result; returns the saved file, or null if writing failed. Public
+     * for the test mods' benchmarks.
+     */
     public static @Nullable Path publish(MinecraftServer server, TickScheduler scheduler, String kind,
                                          JsonObject body) {
         LocalDateTime now = LocalDateTime.now();

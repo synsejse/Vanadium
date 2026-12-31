@@ -95,7 +95,7 @@ public final class LiveOptions {
         if (option.type() == int.class) {
             try {
                 return Integer.valueOf(text);
-            } catch (NumberFormatException e) {
+            } catch (NumberFormatException _) {
                 return null;
             }
         }

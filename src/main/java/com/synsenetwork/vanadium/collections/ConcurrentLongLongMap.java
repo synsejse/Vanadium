@@ -21,7 +21,6 @@ public final class ConcurrentLongLongMap extends AbstractLong2LongMap {
 
     /** Removals reach the backing map. */
     private record EntryIterator(Iterator<Map.Entry<Long, Long>> source) implements ObjectIterator<Long2LongMap.Entry> {
-
         @Override
         public boolean hasNext() {
             return this.source.hasNext();

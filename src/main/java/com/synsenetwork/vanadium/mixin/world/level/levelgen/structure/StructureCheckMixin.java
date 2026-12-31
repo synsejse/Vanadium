@@ -43,6 +43,6 @@ public abstract class StructureCheckMixin {
     private Object vanadium$synchronizeFeatureCheckMap(Map<?, ?> map, Object key, Function<?, ?> factory,
             Operation<Object> original) {
         return original.call(map, key,
-                (Function<Object, Object>) ignored -> Long2BooleanMaps.synchronize(new Long2BooleanOpenHashMap()));
+                (Function<Object, Object>) _ -> Long2BooleanMaps.synchronize(new Long2BooleanOpenHashMap()));
     }
 }

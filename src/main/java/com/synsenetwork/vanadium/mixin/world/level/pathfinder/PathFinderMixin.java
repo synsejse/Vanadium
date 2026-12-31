@@ -268,22 +268,23 @@ public abstract class PathFinderMixin {
                 }
             }
         } else {
-            double bestDist = Double.POSITIVE_INFINITY;
+            double bestDistance = Double.POSITIVE_INFINITY;
             int bestCount = Integer.MAX_VALUE;
             for (int t = 0; t < targetCount; t++) {
                 Target target = targetArray[t];
                 Path candidate = vanadium$reconstructPath(target.getBestNode(), targetMap.get(target), false);
-                double dist = candidate.getDistToTarget();
+                double distance = candidate.getDistToTarget();
                 int nodeCount = candidate.getNodeCount();
+
                 if (bestPath == null) {
                     bestPath = candidate;
-                    bestDist = dist;
+                    bestDistance = distance;
                     bestCount = nodeCount;
                 } else {
-                    int cmp = Double.compare(dist, bestDist);
-                    if (cmp < 0 || (cmp == 0 && nodeCount < bestCount)) {
+                    int order = Double.compare(distance, bestDistance);
+                    if (order < 0 || (order == 0 && nodeCount < bestCount)) {
                         bestPath = candidate;
-                        bestDist = dist;
+                        bestDistance = distance;
                         bestCount = nodeCount;
                     }
                 }
@@ -318,13 +319,14 @@ public abstract class PathFinderMixin {
             nodes.add(node);
         }
         Collections.reverse(nodes);
-        Node prev = null;
+
+        Node previous = null;
         for (int i = 0, size = nodes.size(); i < size; i++) {
-            Node src = nodes.get(i);
-            Node copy = src.cloneAndMove(src.x, src.y, src.z);
-            copy.cameFrom = prev;
+            Node pooled = nodes.get(i);
+            Node copy = pooled.cloneAndMove(pooled.x, pooled.y, pooled.z);
+            copy.cameFrom = previous;
             nodes.set(i, copy);
-            prev = copy;
+            previous = copy;
         }
         return new Path(nodes, target, reached);
     }

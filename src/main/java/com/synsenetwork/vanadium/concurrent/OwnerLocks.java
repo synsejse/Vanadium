@@ -68,6 +68,7 @@ public final class OwnerLocks {
         /** The last to join a stack of waiting threads, those that gave up included. */
         private volatile @Nullable Waiter waiters;
 
+        /** For tests. */
         public boolean isLocked() {
             return this.owner != null;
         }

@@ -73,7 +73,7 @@ public abstract class ExperienceOrbMixin {
             return original.call(level, pos, value);
         }
 
-        int id = level.getRandom().nextInt(40);
+        int id = level.getRandom().nextInt(ExperienceOrb.ORB_GROUPS_PER_AREA);
         for (ExperienceOrb orb : level.getEntities(EntityTypeTest.forClass(ExperienceOrb.class),
                 AABB.ofSize(pos, 1, 1, 1), found -> canMerge(found, id, value))) {
             boolean scoped = vanadium.interactions().enter(orb, Interactions.Write.OTHER);

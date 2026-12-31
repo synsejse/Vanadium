@@ -16,6 +16,7 @@ import java.util.function.Function;
 final class ColdExplosionSettings implements FixtureSettings {
     /** Every loaded class with its JVM uptime in nanoseconds ({@code [<n>ns] <class> source: ...}). */
     static final String CLASS_LOG = "-Xlog:class+load=info:file=class-load.log:uptimenanos";
+
     /** Ticks that a run records besides those between its blasts. */
     private static final int FIXED_TICKS = 300;
 
@@ -24,18 +25,23 @@ final class ColdExplosionSettings implements FixtureSettings {
      * {@code load} (load-only control).
      */
     private final String arm;
+
     /**
      * {@code serial} sets {@code enabled = false} (structural mixins stay): the same blasts off the parallel entity
      * wave.
      */
     private final String mode;
+
     /** Measured blasts (arenas 1..N); the first is the comparison, the rest are warm in every arm. */
     private final int blasts;
+
     /** Ticks from one blast to the next. */
     private final int spacing;
+
     /** AI cows in the pen, so the entity wave is large enough to use workers; 0 leaves a tiny wave. */
     private final int filler;
     private final int workers;
+
     /**
      * Class-load unified logging into the run's {@code class-load.log}, on the JVM-uptime clock of {@code ticks.csv}.
      */

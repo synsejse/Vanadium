@@ -88,6 +88,18 @@ public abstract class ChunkMapMixin implements EntityTrackerAccess {
     @Final
     private Long2LongMap nextChunkSaveTime;
 
+    @Unique
+    private final ConcurrentLinkedQueue<ChunkPos> vanadium$dirtyChunks = new ConcurrentLinkedQueue<>();
+
+    @Unique
+    private EntityTracker vanadium$tracker;
+
+    @Unique
+    private double[] vanadium$spawnPlayerX = new double[16];
+
+    @Unique
+    private double[] vanadium$spawnPlayerZ = new double[16];
+
     @Shadow
     private boolean saveChunkIfNeeded(ChunkHolder chunk, long now) {
         throw new AssertionError();
@@ -100,18 +112,6 @@ public abstract class ChunkMapMixin implements EntityTrackerAccess {
     private void updateChunkTracking(ServerPlayer player) {
         throw new AssertionError();
     }
-
-    @Unique
-    private final ConcurrentLinkedQueue<ChunkPos> vanadium$dirtyChunks = new ConcurrentLinkedQueue<>();
-
-    @Unique
-    private EntityTracker vanadium$tracker;
-
-    @Unique
-    private double[] vanadium$spawnPlayerX = new double[16];
-
-    @Unique
-    private double[] vanadium$spawnPlayerZ = new double[16];
 
     @Inject(method = "<init>", at = @At("RETURN"))
     private void vanadium$install(CallbackInfo ci) {
@@ -223,11 +223,11 @@ public abstract class ChunkMapMixin implements EntityTrackerAccess {
                 continue;
             }
 
-            double cx = (double) ((ChunkPos.getX(packed) << 4) + 8);
-            double cz = (double) ((ChunkPos.getZ(packed) << 4) + 8);
+            double centreX = (ChunkPos.getX(packed) << 4) + 8;
+            double centreZ = (ChunkPos.getZ(packed) << 4) + 8;
             for (int i = 0; i < playerCount; i++) {
-                double dx = cx - xs[i];
-                double dz = cz - zs[i];
+                double dx = centreX - xs[i];
+                double dz = centreZ - zs[i];
                 if (dx * dx + dz * dz < SpawningPlayerSnapshot.SPAWN_DISTANCE_SQR) {
                     output.add(chunk);
                     break;

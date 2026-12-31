@@ -44,7 +44,6 @@ public final class DeferredQueue<T> {
 
     /** One task of a parallel round. */
     private record Slice<T>(List<T> items, int from, int to, Consumer<T> apply) implements Runnable {
-
         @Override
         public void run() {
             for (int i = this.from; i < this.to; i++) {

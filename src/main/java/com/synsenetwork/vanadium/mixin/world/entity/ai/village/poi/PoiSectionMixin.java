@@ -32,6 +32,10 @@ import java.util.function.Function;
  */
 @Mixin(PoiSection.class)
 public abstract class PoiSectionMixin implements PoiSectionAccess {
+    @Unique
+    private static final Function<Holder<PoiType>, Set<PoiRecord>> VANADIUM$NEW_TYPE_SET = _ ->
+            ConcurrentHashMap.newKeySet();
+
     @Shadow
     @Final
     private Short2ObjectMap<PoiRecord> records;
@@ -40,10 +44,6 @@ public abstract class PoiSectionMixin implements PoiSectionAccess {
     @Final
     @Mutable
     private Map<Holder<PoiType>, Set<PoiRecord>> byType;
-
-    @Unique
-    private static final Function<Holder<PoiType>, Set<PoiRecord>> vanadium$newTypeSet = type ->
-            ConcurrentHashMap.newKeySet();
 
     /** Replaces the initializer's map before the constructor adds any records. */
     @Redirect(method = "<init>(Ljava/lang/Runnable;ZLjava/util/List;)V", at = @At(value = "FIELD",
@@ -58,7 +58,7 @@ public abstract class PoiSectionMixin implements PoiSectionAccess {
                     + "Ljava/lang/Object;"))
     private Object vanadium$concurrentTypeSet(Map<Holder<PoiType>, Set<PoiRecord>> byType, Object type,
                                               Function<?, ?> vanilla, Operation<Object> original) {
-        return original.call(byType, type, vanadium$newTypeSet);
+        return original.call(byType, type, VANADIUM$NEW_TYPE_SET);
     }
 
     @Override

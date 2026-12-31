@@ -10,7 +10,6 @@ import net.minecraft.server.MinecraftServer;
 
 /** How frames for a server's players are encoded: the play protocol and the server's compression threshold. */
 record PlayFrames(ProtocolInfo<?> protocol, int threshold) {
-
     static PlayFrames of(MinecraftServer server) {
         ProtocolInfo<?> protocol = GameProtocols.CLIENTBOUND_TEMPLATE
                 .bind(RegistryFriendlyByteBuf.decorator(server.registryAccess()));

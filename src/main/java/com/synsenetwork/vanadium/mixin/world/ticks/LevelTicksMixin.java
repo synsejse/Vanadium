@@ -18,6 +18,7 @@ import net.minecraft.world.level.levelgen.structure.BoundingBox;
 import net.minecraft.world.ticks.LevelChunkTicks;
 import net.minecraft.world.ticks.LevelTicks;
 import net.minecraft.world.ticks.ScheduledTick;
+import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Mutable;
@@ -92,12 +93,6 @@ public abstract class LevelTicksMixin<T> implements ScheduledTickAccess<T> {
     @Final
     private Set<ScheduledTick<?>> toRunThisTickSet;
 
-    @Shadow
-    protected abstract void collectTicks(long time, int limit, ProfilerFiller profiler);
-
-    @Shadow
-    protected abstract void cleanupAfterTick();
-
     @Unique
     private final Object vanadium$waveIndexLock = new Object();
 
@@ -111,7 +106,13 @@ public abstract class LevelTicksMixin<T> implements ScheduledTickAccess<T> {
     private AtomicIntegerArray vanadium$waveStates = new AtomicIntegerArray(0);
 
     @Unique
-    private volatile Object2IntOpenCustomHashMap<ScheduledTick<?>> vanadium$waveIndex;
+    private volatile @Nullable Object2IntOpenCustomHashMap<ScheduledTick<?>> vanadium$waveIndex;
+
+    @Shadow
+    protected abstract void collectTicks(long time, int limit, ProfilerFiller profiler);
+
+    @Shadow
+    protected abstract void cleanupAfterTick();
 
     /** Installed explicitly: Mixin may drop shadow-field initializers once the class adds fields of its own. */
     @Inject(method = "<init>", at = @At("RETURN"))

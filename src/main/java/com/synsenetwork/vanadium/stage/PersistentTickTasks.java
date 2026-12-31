@@ -458,6 +458,7 @@ public final class PersistentTickTasks<E> {
             this.pending.decrementAndGet();
             this.sync(item);
         }
+
         if (rulesKey != this.rulesKey) {
             this.rulesKey = rulesKey;
             for (int i = 0; i < this.size; i++) {
@@ -468,6 +469,7 @@ public final class PersistentTickTasks<E> {
                 }
             }
         }
+
         for (E item = this.reclassifications.poll(); item != null; item = this.reclassifications.poll()) {
             this.pending.decrementAndGet();
             this.classifyWithOwners(item);

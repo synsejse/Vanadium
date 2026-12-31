@@ -75,14 +75,14 @@ public abstract class PersistentEntitySectionManagerMixin<T extends EntityAccess
     @WrapOperation(method = "addEntity", at = @At(value = "INVOKE",
             target = "Lnet/minecraft/world/level/entity/EntitySection;add("
                     + "Lnet/minecraft/world/level/entity/EntityAccess;)V"))
-    private void vanadium$findableLater(EntitySection<T> section, EntityAccess entity, Operation<Void> original) {
+    private void vanadium$addLater(EntitySection<T> section, EntityAccess entity, Operation<Void> original) {
     }
 
     @WrapOperation(method = "addEntity", at = @At(value = "INVOKE",
             target = "Lnet/minecraft/world/level/entity/EntityAccess;setLevelCallback("
                     + "Lnet/minecraft/world/level/entity/EntityInLevelCallback;)V"))
-    private void vanadium$findableNow(EntityAccess entity, EntityInLevelCallback callback, Operation<Void> original,
-                                      @Local(argsOnly = true) T added, @Local EntitySection<T> section) {
+    private void vanadium$addNow(EntityAccess entity, EntityInLevelCallback callback, Operation<Void> original,
+                                 @Local(argsOnly = true) T added, @Local EntitySection<T> section) {
         original.call(entity, callback);
         section.add(added);
     }

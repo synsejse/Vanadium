@@ -36,7 +36,7 @@ public abstract class EntityTickListMixin {
 
     /** Adds and removes (from any thread, also during waves) reach the persistent tasks at the next dispatch. */
     @Inject(method = {"add", "remove"}, at = @At("RETURN"))
-    private void vanadium$changed(Entity entity, CallbackInfo ci) {
+    private void vanadium$noteChange(Entity entity, CallbackInfo ci) {
         VanadiumServer vanadium = VanadiumServer.instance();
         if (vanadium != null && entity.level() instanceof ServerLevel) {
             vanadium.frame().entities().tasks().changed(entity);

@@ -42,6 +42,7 @@ public final class Arrivals {
     /** Someone's search, step by step. */
     private final class Search<T> {
         private final Supplier<T> find;
+
         /** Null for one that only prepares. */
         private final @Nullable Consumer<T> arrive;
         private final Consumer<RuntimeException> fail;

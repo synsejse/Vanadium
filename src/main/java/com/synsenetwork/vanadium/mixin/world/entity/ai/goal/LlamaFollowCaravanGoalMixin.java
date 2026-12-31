@@ -48,7 +48,7 @@ public abstract class LlamaFollowCaravanGoalMixin {
         }
 
         Llama head = llama.getCaravanHead();
-        while (head != null && counter <= 8) {
+        while (head != null && counter <= LlamaFollowCaravanGoal.CARAVAN_LIMIT) {
             if (head.isLeashed()) {
                 return true;
             }

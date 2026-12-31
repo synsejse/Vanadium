@@ -194,7 +194,7 @@ Paths below are relative to `com/synsenetwork/vanadium/` under `src/main/java/`.
   and code may rely on that: don't load a chunk from a wave, not on the server thread either.
 - Replace a vanilla method with `@WrapMethod` and call `original` wherever vanilla's body is still valid: the
   fallback cases, and for an exact rewrite of vanilla logic (pathfinding, line of sight, `isInWall`, inside-block
-  checks) also `Vanadium.config.fastPaths == false`, which the parity checks use as their reference
+  checks) also `Vanadium.config().fastPaths == false`, which the parity checks use as their reference
   (`withVanillaPaths`). Keep a hot handler small, with a long body in its own `@Unique` method, so the JIT inlines
   it and never allocates the `Operation`. `@Overwrite` only where vanilla's body can never run on a worker (a
   replaced data structure, a check-then-act that became atomic).

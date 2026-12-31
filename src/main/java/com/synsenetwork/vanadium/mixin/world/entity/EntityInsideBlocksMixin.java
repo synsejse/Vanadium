@@ -38,7 +38,7 @@ public abstract class EntityInsideBlocksMixin {
                 try {
                     current.getDeclaredMethod("makeBoundingBox", Vec3.class);
                     return false;
-                } catch (NoSuchMethodException ignored) {
+                } catch (NoSuchMethodException _) {
                     current = current.getSuperclass();
                 }
             }
@@ -52,11 +52,11 @@ public abstract class EntityInsideBlocksMixin {
     @Shadow
     private Level level;
 
-    @Shadow
-    protected abstract boolean isAffectedByBlocks();
-
     @Unique
     private boolean vanadium$defaultMakeBB;
+
+    @Shadow
+    protected abstract boolean isAffectedByBlocks();
 
     @Inject(method = "<init>", at = @At("RETURN"))
     private void vanadium$initMakeBBFlag(CallbackInfo ci) {

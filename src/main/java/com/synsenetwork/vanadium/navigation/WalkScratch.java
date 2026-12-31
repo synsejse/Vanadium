@@ -29,7 +29,7 @@ public final class WalkScratch {
 
     private static final ThreadLocal<WalkScratch> LOCAL = ThreadLocal.withInitial(WalkScratch::new);
 
-    /** Keeps the fields below off the cache lines of another thread's objects. */
+    /** Keeps the counters below off the cache line of whatever lies before this, which may be another thread's. */
     @SuppressWarnings("unused")
     private long pad0, pad1, pad2, pad3, pad4, pad5, pad6, pad7;
 
@@ -84,6 +84,7 @@ public final class WalkScratch {
         this.inUse = false;
     }
 
+    /** For tests. */
     boolean isInUse() {
         return this.inUse;
     }

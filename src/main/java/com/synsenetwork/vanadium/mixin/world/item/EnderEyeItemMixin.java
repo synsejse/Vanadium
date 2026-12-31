@@ -20,10 +20,15 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Unique;
 
 /** An Eye of Ender's stronghold is searched in the background ({@link AsyncLocate}). */
 @Mixin(EnderEyeItem.class)
 public abstract class EnderEyeItemMixin extends Item {
+    /** In chunks, as in vanilla. */
+    @Unique
+    private static final int VANADIUM$SEARCH_RADIUS = 100;
+
     private EnderEyeItemMixin(Properties properties) {
         super(properties);
     }
@@ -51,7 +56,8 @@ public abstract class EnderEyeItemMixin extends Item {
         BlockPos origin = player.blockPosition();
         vanadium.asyncLocate().locate(
                 "eye of ender",
-                () -> serverLevel.findNearestMapStructure(StructureTags.EYE_OF_ENDER_LOCATED, origin, 100, false),
+                () -> serverLevel.findNearestMapStructure(StructureTags.EYE_OF_ENDER_LOCATED, origin,
+                        VANADIUM$SEARCH_RADIUS, false),
                 found -> {
                     if (found != null) {
                         EyesOfEnder.launch(serverLevel, player, stack, found);

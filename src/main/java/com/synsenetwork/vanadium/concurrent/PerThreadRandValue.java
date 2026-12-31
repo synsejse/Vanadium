@@ -17,7 +17,7 @@ import org.jspecify.annotations.Nullable;
  * random tick.
  */
 public final class PerThreadRandValue {
-    private static final ThreadLocal<int[]> VALUE = ThreadLocal.withInitial(() -> new int[] {uniqueValue()});
+    private static final ThreadLocal<int[]> VALUE = ThreadLocal.withInitial(() -> new int[]{uniqueValue()});
 
     /** The running server's, null while none runs. */
     private static volatile @Nullable Thread serverThread;

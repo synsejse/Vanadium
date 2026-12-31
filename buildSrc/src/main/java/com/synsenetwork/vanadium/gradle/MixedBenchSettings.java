@@ -32,6 +32,7 @@ final class MixedBenchSettings implements FixtureSettings {
     private final String mode;
     private final int players;
     private final int bases;
+
     /** Long enough for an explorer's first round trip (≈1,370 ticks), which generates its view corridor. */
     private final int warmupTicks;
     private final int windowTicks;
@@ -39,19 +40,23 @@ final class MixedBenchSettings implements FixtureSettings {
     private final boolean sprint;
     private final int workers;
     private final int isolation;
+
     /**
      * False writes {@code parallelSpawning = false} (vanilla serial spawn count, and vanilla's per-chunk thunder,
      * checks and attempt inline in its order) for a serial-spawning arm of an enabled run. Only meaningful with
      * {@code mixed.mode=enabled}.
      */
     private final boolean parallelSpawning;
+
     /** Null leaves C2ME on its own default. */
     private final @Nullable Integer c2meParallelism;
     private final int viewDistance;
     private final int simulationDistance;
     private final String heap;
+
     /** GC and safepoint logging into the run directory's {@code gc.log}. */
     private final boolean gcLog;
+
     /**
      * Ticks of JFR ({@code -Plive.jfr=true}) before the first window, so starting the recording is not measured. At
      * least one: with no lead, starting JFR would fall inside the first window's first completion gap.

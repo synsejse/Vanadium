@@ -78,7 +78,8 @@ public abstract class LocateCommandMixin {
                 "structure " + structure.asPrintable(),
                 () -> {
                     Pair<BlockPos, Holder<Structure>> pair = level.getChunkSource().getGenerator()
-                            .findNearestMapStructure(level, holderSet, origin, 100, false);
+                            .findNearestMapStructure(level, holderSet, origin,
+                                    LocateCommand.MAX_STRUCTURE_SEARCH_RADIUS, false);
                     stopwatch.stop();
                     return pair;
                 },
@@ -107,7 +108,9 @@ public abstract class LocateCommandMixin {
         vanadium.asyncLocate().locate(
                 "biome " + biome.asPrintable(),
                 () -> {
-                    Pair<BlockPos, Holder<Biome>> pair = level.findClosestBiome3d(biome, origin, 6400, 32, 64);
+                    Pair<BlockPos, Holder<Biome>> pair = level.findClosestBiome3d(biome, origin,
+                            LocateCommand.MAX_BIOME_SEARCH_RADIUS, LocateCommand.BIOME_SAMPLE_RESOLUTION_HORIZONTAL,
+                            LocateCommand.BIOME_SAMPLE_RESOLUTION_VERTICAL);
                     stopwatch.stop();
                     return pair;
                 },
@@ -137,7 +140,8 @@ public abstract class LocateCommandMixin {
                 "poi " + poi.asPrintable(),
                 () -> {
                     Optional<Pair<Holder<PoiType>, BlockPos>> found = level.getPoiManager()
-                            .findClosestWithType(poi, origin, 256, PoiManager.Occupancy.ANY);
+                            .findClosestWithType(poi, origin, LocateCommand.POI_SEARCH_RADIUS,
+                                    PoiManager.Occupancy.ANY);
                     stopwatch.stop();
                     return found;
                 },

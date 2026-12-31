@@ -66,6 +66,8 @@ public final class LocatorBar implements Runnable {
     /** An entity that transmits, as it was when this tick's changes were collected. */
     private static final class Source {
         private final LivingEntity entity;
+
+        /** Its index in {@link #sources} and in what each {@link Receiver} knows. */
         private final int slot;
         private boolean stopped;
 

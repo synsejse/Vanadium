@@ -36,7 +36,7 @@ final class InsideBlockSweep {
 
     private static final ThreadLocal<InsideBlockSweep> LOCAL = ThreadLocal.withInitial(InsideBlockSweep::new);
 
-    /** Keeps the fields below off the cache lines of another thread's objects. */
+    /** Keeps the counters below off the cache line of whatever lies before this, which may be another thread's. */
     @SuppressWarnings("unused")
     private long pad0, pad1, pad2, pad3, pad4, pad5, pad6, pad7;
 
@@ -94,6 +94,8 @@ final class InsideBlockSweep {
     private @Nullable LevelChunkSection section;
 
     private final BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+
+    /** The step at which the last block was visited. */
     private int lastStep;
 
     /** This thread's; a new one within another movement, when a block teleports the entity. */
@@ -129,6 +131,7 @@ final class InsideBlockSweep {
         this.inUse = false;
     }
 
+    /** For tests. */
     boolean isInUse() {
         return this.inUse;
     }
@@ -249,6 +252,7 @@ final class InsideBlockSweep {
         int y = Mth.floor(startY);
         int z = Mth.floor(startZ);
         int steps = 0;
+
         while (tMaxX <= 1 || tMaxY <= 1 || tMaxZ <= 1) {
             if (tMaxX < tMaxY) {
                 if (tMaxX < tMaxZ) {
@@ -304,6 +308,7 @@ final class InsideBlockSweep {
         int width = Math.abs(x1 - x0);
         int height = Math.abs(y1 - y0);
         int depth = Math.abs(z1 - z0);
+
         boolean zBeforeX = Math.abs(this.dx) < Math.abs(this.dz);
         int outer = zBeforeX ? depth : width;
         int inner = zBeforeX ? width : depth;

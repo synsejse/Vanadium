@@ -114,6 +114,7 @@ public final class WorkerPool implements AutoCloseable {
                     }
                     continue;
                 }
+
                 if (this.pool.closed) {
                     return;
                 }
@@ -305,6 +306,7 @@ public final class WorkerPool implements AutoCloseable {
             // Thrown once the after-wave tasks have run, as the primary failure.
             failure = t;
         }
+
         if (caller != null && --caller.parallelWaves == 0) {
             failure = caller.runAfterWave(failure);
         }
@@ -412,7 +414,7 @@ public final class WorkerPool implements AutoCloseable {
             while (worker.isAlive()) {
                 try {
                     worker.join();
-                } catch (InterruptedException e) {
+                } catch (InterruptedException _) {
                     interrupted = true;
                 }
             }

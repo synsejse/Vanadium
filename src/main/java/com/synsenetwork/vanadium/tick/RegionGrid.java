@@ -116,6 +116,7 @@ public final class RegionGrid {
     private final Map<String, World> worlds = new HashMap<>();
     private World world = new World("");
     private long lastTileKey;
+
     /** The tile of the last {@link #enqueue}d task, at {@link #lastTileKey}, or null. */
     private @Nullable Tile lastTile;
     private final List<Tile> activeTiles = new ArrayList<>();
@@ -136,6 +137,7 @@ public final class RegionGrid {
     private int planParticipants;
     private int planIsolation;
     private int planTasks;
+
     /** Tasks a region of the plan may hold before it splits. */
     private int planTarget;
     private int reuses;
@@ -202,6 +204,7 @@ public final class RegionGrid {
         return this.neighbors;
     }
 
+    /** For tests. */
     int[] colours() {
         return this.colours;
     }

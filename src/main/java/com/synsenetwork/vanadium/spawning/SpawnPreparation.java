@@ -34,13 +34,13 @@ public final class SpawnPreparation {
     private static final int COLUMN_COST = 2;
 
     /** Set while this thread's {@code createState} only tells what it would count. */
-    private static final ThreadLocal<Source> SOURCE = new ThreadLocal<>();
+    private static final ThreadLocal<@Nullable Source> SOURCE = new ThreadLocal<>();
 
     /** What this thread's {@code createState} counts. */
-    private static final ThreadLocal<Iterable<Entity>> SLICE = new ThreadLocal<>();
+    private static final ThreadLocal<@Nullable Iterable<Entity>> SLICE = new ThreadLocal<>();
 
     /** Whose players the calculator shares that this thread is making. */
-    private static final ThreadLocal<LocalMobCapCalculator> SHARED_CAPS = new ThreadLocal<>();
+    private static final ThreadLocal<@Nullable LocalMobCapCalculator> SHARED_CAPS = new ThreadLocal<>();
 
     /** What {@code createState} would count. */
     private static final class Source {

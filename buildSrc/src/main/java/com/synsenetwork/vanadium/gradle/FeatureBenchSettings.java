@@ -15,8 +15,10 @@ final class FeatureBenchSettings implements FixtureSettings {
     private final String workers;
     private final int rounds;
     private final String scale;
+
     /** A regex over case names; empty selects every case. */
     private final String filter;
+
     /** One recording per case and arm, taken after the timing samples. */
     private final boolean jfr;
 

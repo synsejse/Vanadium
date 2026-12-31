@@ -23,6 +23,9 @@ final class WorkBatch {
     /** Longs per 64-byte cache line. */
     private static final int CELLS_PER_LINE = 8;
 
+    /** In about so many claims a participant takes its share of a wave that is claimed in list order. */
+    private static final int CLAIMS_PER_SHARE = 8;
+
     /** A task claimed from the front of a cell. */
     private static final long ONE_FROM_FRONT = 1L << 32;
 
@@ -81,7 +84,7 @@ final class WorkBatch {
         this.homeCount = homes != null ? homes.homes() : 0;
         this.stride = Math.max(1, Math.ceilDiv(this.phases, CELLS_PER_LINE)) * CELLS_PER_LINE;
         this.cells = homes != null ? this.copyCells(homes) : null;
-        this.tasksPerClaim = Math.clamp(this.taskCount / ((helpers + 1) * 8), 1, mostPerClaim);
+        this.tasksPerClaim = Math.clamp(this.taskCount / ((helpers + 1) * CLAIMS_PER_SHARE), 1, mostPerClaim);
         this.counters.set(REMAINING, this.taskCount);
     }
 

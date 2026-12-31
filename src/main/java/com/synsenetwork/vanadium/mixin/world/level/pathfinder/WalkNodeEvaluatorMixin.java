@@ -72,7 +72,7 @@ public abstract class WalkNodeEvaluatorMixin extends NodeEvaluator {
                         int.class)
                         .getDeclaringClass() == WalkNodeEvaluator.class;
             } catch (NoSuchMethodException e) {
-                return false;
+                throw new IllegalStateException(type + " is no WalkNodeEvaluator", e);
             }
         }
     };
@@ -86,7 +86,7 @@ public abstract class WalkNodeEvaluatorMixin extends NodeEvaluator {
                 try {
                     current.getDeclaredMethod("getFloorLevel", BlockPos.class);
                     return false;
-                } catch (NoSuchMethodException ignored) {
+                } catch (NoSuchMethodException _) {
                     current = current.getSuperclass();
                 }
             }
@@ -101,6 +101,37 @@ public abstract class WalkNodeEvaluatorMixin extends NodeEvaluator {
     @Shadow
     @Final
     private Node[] reusableNeighbors;
+
+    @Unique
+    private final float[] vanadium$malus = new float[PathType.values().length];
+
+    @Unique
+    private final BlockPos.MutableBlockPos vanadium$pos = new BlockPos.MutableBlockPos();
+
+    /** Non-null from {@code prepare} to {@code done} of a search that started with {@code fastPaths} on. */
+    @Unique
+    private @Nullable WalkScratch vanadium$scratch;
+
+    @Unique
+    private boolean vanadium$ownsScratch;
+
+    @Unique
+    private double vanadium$mobJumpHeight = 1.125;
+
+    @Unique
+    private int vanadium$jumpSize = 1;
+
+    @Unique
+    private boolean vanadium$malusLoaded;
+
+    @Unique
+    private boolean vanadium$exactWalkClass;
+
+    @Unique
+    private boolean vanadium$usesDefaultMobBB;
+
+    @Unique
+    private boolean vanadium$usesDefaultFloorLevel;
 
     @Shadow
     protected abstract boolean isAmphibious();
@@ -159,37 +190,6 @@ public abstract class WalkNodeEvaluatorMixin extends NodeEvaluator {
     private Node tryFindFirstGroundNodeBelow(int x, int y, int z) {
         throw new AssertionError();
     }
-
-    @Unique
-    private final float[] vanadium$malus = new float[PathType.values().length];
-
-    @Unique
-    private final BlockPos.MutableBlockPos vanadium$pos = new BlockPos.MutableBlockPos();
-
-    /** Non-null from {@code prepare} to {@code done} of a search that started with {@code fastPaths} on. */
-    @Unique
-    private @Nullable WalkScratch vanadium$scratch;
-
-    @Unique
-    private boolean vanadium$ownsScratch;
-
-    @Unique
-    private double vanadium$mobJumpHeight = 1.125;
-
-    @Unique
-    private int vanadium$jumpSize = 1;
-
-    @Unique
-    private boolean vanadium$malusLoaded;
-
-    @Unique
-    private boolean vanadium$exactWalkClass;
-
-    @Unique
-    private boolean vanadium$usesDefaultMobBB;
-
-    @Unique
-    private boolean vanadium$usesDefaultFloorLevel;
 
     @Inject(method = "<init>", at = @At("RETURN"))
     private void vanadium$install(CallbackInfo ci) {

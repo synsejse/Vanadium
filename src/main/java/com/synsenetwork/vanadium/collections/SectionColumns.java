@@ -98,7 +98,7 @@ public final class SectionColumns<V> extends AbstractLong2ObjectMap<Optional<V>>
     private @Nullable Optional<V> write(long section, @Nullable Optional<V> value) {
         int index = this.indexOf(section);
         AtomicReference<Optional<V>> previous = new AtomicReference<>();
-        this.columns.compute(chunkOf(section), (chunk, column) -> {
+        this.columns.compute(chunkOf(section), (_, column) -> {
             Optional<V>[] sections = column != null ? column.sections.clone() : this.newSections();
             previous.set(sections[index]);
             sections[index] = value;

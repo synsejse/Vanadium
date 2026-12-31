@@ -33,6 +33,10 @@ import org.spongepowered.asm.mixin.Unique;
  */
 @Mixin(Entity.class)
 public abstract class EntitySuffocationMixin {
+    @Unique
+    private static final ThreadLocal<BlockPos.MutableBlockPos> VANADIUM$FALLBACK_POS =
+            ThreadLocal.withInitial(BlockPos.MutableBlockPos::new);
+
     @Shadow
     public boolean noPhysics;
 
@@ -58,10 +62,6 @@ public abstract class EntitySuffocationMixin {
         }
         return !this.noPhysics && this.vanadium$eyeInWall();
     }
-
-    @Unique
-    private static final ThreadLocal<BlockPos.MutableBlockPos> VANADIUM$FALLBACK_POS =
-            ThreadLocal.withInitial(BlockPos.MutableBlockPos::new);
 
     @Unique
     private static BlockPos.MutableBlockPos vanadium$scratchPos() {
@@ -90,6 +90,7 @@ public abstract class EntitySuffocationMixin {
         double maxX = Math.max(x0, x1), maxY = Math.max(y0, y1), maxZ = Math.max(z0, z1);
         int fromX = Mth.floor(minX), fromY = Mth.floor(minY), fromZ = Mth.floor(minZ);
         int toX = Mth.floor(maxX), toY = Mth.floor(maxY), toZ = Mth.floor(maxZ);
+
         Level level = this.level();
         BlockPos.MutableBlockPos pos = vanadium$scratchPos();
         @Nullable VoxelShape eye = null;
@@ -101,6 +102,7 @@ public abstract class EntitySuffocationMixin {
                     if (state.isAir() || !state.isSuffocating(level, pos)) {
                         continue;
                     }
+
                     if (eye == null) {
                         eye = Shapes.create(new AABB(minX, minY, minZ, maxX, maxY, maxZ));
                     }

@@ -15,8 +15,6 @@ import java.util.concurrent.TimeUnit;
  * thread.
  */
 public final class TickBenchmark {
-    public static final int DEFAULT_SECONDS = 30;
-
     private static final long WINDOW_NANOS = TimeUnit.SECONDS.toNanos(1);
 
     /** A running benchmark. */

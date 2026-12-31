@@ -70,7 +70,10 @@ public final class Outbox implements Runnable {
     private final PacketContextProvider packetContext;
     private final Channel channel;
     private final ProtocolInfo<?> protocol;
+
+    /** Of the compression, in bytes; -1 without one. */
     private final int threshold;
+
     /** Whether {@link FrameEncoder}'s frames are what the pipeline would have made. */
     private final boolean framed;
 
@@ -221,6 +224,7 @@ public final class Outbox implements Runnable {
                     }
                 }
             }
+
             if (this.batch != null && this.batch.readableBytes() >= MAX_BATCH) {
                 this.writeBatch();
             }

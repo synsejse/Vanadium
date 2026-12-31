@@ -68,6 +68,7 @@ public final class InsideBlockFastPath {
             double dx = to.x - from.x;
             double dy = to.y - from.y;
             double dz = to.z - from.z;
+
             int maxSteps = MAX_STEPS;
             if (movement.axisDependentOriginalMovement().isPresent() && dx * dx + dy * dy + dz * dz > 0) {
                 List<Direction.Axis> axes =
@@ -136,6 +137,7 @@ public final class InsideBlockFastPath {
             double y1 = toY + dimensions.height() - DEFLATION;
             double z0 = toZ - halfWidth + DEFLATION;
             double z1 = toZ + halfWidth - DEFLATION;
+
             // As AABB's constructor: a box thinner than what is taken off it is turned round.
             minX = x0 <= x1 ? x0 : x1;
             maxX = x0 <= x1 ? x1 : x0;

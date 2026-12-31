@@ -29,7 +29,7 @@ final class CpuTopology {
         try {
             int count = query.getAsInt();
             return count > 0 ? count : null;
-        } catch (UnsupportedOperationException | SecurityException | LinkageError e) {
+        } catch (UnsupportedOperationException | SecurityException | LinkageError _) {
             return null;
         }
     }

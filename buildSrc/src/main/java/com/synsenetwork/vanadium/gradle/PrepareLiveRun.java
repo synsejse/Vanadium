@@ -25,6 +25,7 @@ public final class PrepareLiveRun implements Action<Task> {
     private final Path eula;
     private final List<File> runtimeMods;
     private final Path fixture;
+
     /** Read only when the run starts (see {@link LiveLaunch}). */
     private final Provider<LiveSettings> settings;
 

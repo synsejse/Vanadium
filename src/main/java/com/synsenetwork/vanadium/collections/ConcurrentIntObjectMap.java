@@ -26,7 +26,6 @@ public final class ConcurrentIntObjectMap<V> extends AbstractInt2ObjectMap<V> {
 
     /** Removals reach the backing map. */
     private record EntryIterator<V>(Iterator<Map.Entry<Long, V>> source)
-
             implements ObjectIterator<Int2ObjectMap.Entry<V>> {
         @Override
         public boolean hasNext() {

@@ -53,7 +53,7 @@ public final class DeveloperProperties {
             if (value >= least && value <= most) {
                 return value;
             }
-        } catch (NumberFormatException e) {
+        } catch (NumberFormatException _) {
             // The warning below says so.
         }
         warn.accept("Ignoring -D" + name + "=" + text + ": expected an integer from " + least + " to " + most
@@ -81,7 +81,7 @@ public final class DeveloperProperties {
             if (Double.isFinite(value) && valid.test(value)) {
                 return value;
             }
-        } catch (NumberFormatException e) {
+        } catch (NumberFormatException _) {
             // The warning below says so.
         }
         warn.accept("Ignoring -D" + name + "=" + text + ": expected " + expected + "; using the default "
@@ -131,7 +131,7 @@ public final class DeveloperProperties {
             if (limit >= 1) {
                 return limit;
             }
-        } catch (NumberFormatException e) {
+        } catch (NumberFormatException _) {
             // Fails below, with what is allowed.
         }
         throw new IllegalArgumentException(name + " must be 'auto' or a participant count of at least 1, the server "

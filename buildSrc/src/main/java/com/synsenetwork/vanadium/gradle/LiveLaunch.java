@@ -32,6 +32,7 @@ public record LiveLaunch(String mode, long timeoutMinutes, boolean jfr, Map<Stri
                          List<String> expectedErrors) implements Serializable {
     /** The only supported collector: generational ZGC, the only ZGC mode on Java 25. */
     static final String ZGC = "-XX:+UseZGC";
+
     /** For the fixtures that don't measure a whole server. */
     static final List<String> SMALL_JVM = List.of("-Xms2g", "-Xmx2g", ZGC);
 

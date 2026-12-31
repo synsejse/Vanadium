@@ -31,6 +31,16 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(Entity.class)
 public abstract class EntityPortalMixin implements TravellerAccess {
     @Shadow
+    private int portalCooldown;
+
+    @Unique
+    private boolean vanadium$travelling;
+
+    /** Where the traveller waits. Unknown when it leaves at once, in the middle of its tick. */
+    @Unique
+    private @Nullable Vec3 vanadium$departure;
+
+    @Shadow
     public abstract Level level();
 
     @Shadow
@@ -52,17 +62,7 @@ public abstract class EntityPortalMixin implements TravellerAccess {
     public abstract void setPortalCooldown();
 
     @Shadow
-    private int portalCooldown;
-
-    @Shadow
     public abstract void teleportToPortalDestination(ServerLevel level, TeleportTransition transition);
-
-    @Unique
-    private boolean vanadium$travelling;
-
-    /** Where the traveller waits. Unknown when it leaves at once, in the middle of its tick. */
-    @Unique
-    private @Nullable Vec3 vanadium$departure;
 
     @Override
     public boolean vanadium$isTravelling() {

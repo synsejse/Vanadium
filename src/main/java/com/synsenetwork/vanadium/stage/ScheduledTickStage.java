@@ -159,6 +159,7 @@ public final class ScheduledTickStage {
                 this.collect(source, Math.clamp(room - this.used, LEAST_TICKS, MAX_TICKS));
             }
             this.scheduler.run(this.grid);
+
             for (Task task : this.commands) {
                 task.run();
             }

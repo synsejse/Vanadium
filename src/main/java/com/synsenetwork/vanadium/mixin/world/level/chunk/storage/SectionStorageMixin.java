@@ -32,6 +32,17 @@ import java.util.concurrent.locks.LockSupport;
 /** Priority above Lithium's default so its constructor hook runs after Lithium's {@code ai.poi} replaces storage. */
 @Mixin(value = SectionStorage.class, priority = 1100)
 public abstract class SectionStorageMixin<R, P> implements SectionStorageAccess {
+    /** A power of two. */
+    @Unique
+    private static final int VANADIUM$UNPACK_LOCKS = 32;
+
+    /** How often a search loads a column that is unloaded meanwhile, and how long it waits in between. */
+    @Unique
+    private static final int VANADIUM$MOST_LOADS = 1000;
+
+    @Unique
+    private static final long VANADIUM$PAUSE_NANOS = 100_000;
+
     @Shadow
     @Final
     @Mutable
@@ -63,7 +74,7 @@ public abstract class SectionStorageMixin<R, P> implements SectionStorageAccess 
 
     @Unique
     private static Object[] vanadium$locks() {
-        Object[] locks = new Object[32];
+        Object[] locks = new Object[VANADIUM$UNPACK_LOCKS];
         for (int i = 0; i < locks.length; i++) {
             locks[i] = new Object();
         }
@@ -86,7 +97,7 @@ public abstract class SectionStorageMixin<R, P> implements SectionStorageAccess 
 
     /**
      * Vanilla marks a column loaded before storing its sections, so a second caller could return early and
-     * read a missing section (`getOrLoad` then throws). Callers for one column wait for the first to finish.
+     * read a missing section ({@code getOrLoad} then throws). Callers for one column wait for the first to finish.
      * The wait covers only that column's disk read and unpacking, never the server thread.
      */
     @WrapMethod(method = "unpackChunk(Lnet/minecraft/world/level/ChunkPos;)V")
@@ -132,14 +143,14 @@ public abstract class SectionStorageMixin<R, P> implements SectionStorageAccess 
 
         // C2ME may be unloading the column on the server thread while /locate asks from another: it can be loaded again
         // after that.
-        for (int tries = 0; tries < 1000; tries++) {
+        for (int loads = 0; loads < VANADIUM$MOST_LOADS; loads++) {
             this.unpackChunk(pos);
             occupied = this.vanadium$columns.occupied(chunk);
             if (occupied != null) {
                 return occupied;
             }
 
-            LockSupport.parkNanos(100_000);
+            LockSupport.parkNanos(VANADIUM$PAUSE_NANOS);
         }
         throw new IllegalStateException("POI column " + pos + " was not loaded");
     }

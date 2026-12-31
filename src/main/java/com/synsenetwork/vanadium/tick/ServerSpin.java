@@ -25,7 +25,7 @@ public final class ServerSpin {
         this.windowNanos = Math.max(0, windowNanos);
     }
 
-    /** How long the server thread would spin before the tick it is now waiting for; for status and tests. */
+    /** How long the server thread would spin before the tick it is now waiting for; for tests. */
     public long armedWindowNanos() {
         return this.windowNanos;
     }

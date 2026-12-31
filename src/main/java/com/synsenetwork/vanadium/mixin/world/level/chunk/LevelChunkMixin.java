@@ -26,14 +26,14 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(value = LevelChunk.class, priority = 1100) // After Lithium: targets its merged listener-map setter.
 public abstract class LevelChunkMixin {
     @Shadow
+    @Final
+    Level level;
+
+    @Shadow
     protected abstract void removeGameEventListenerRegistry(int ySectionCoord);
 
     @Shadow
     public abstract Level getLevel();
-
-    @Shadow
-    @Final
-    Level level;
 
     @WrapMethod(method = "getListenerRegistry")
     private synchronized GameEventListenerRegistry vanadium$getListenerRegistry(int ySectionCoord,

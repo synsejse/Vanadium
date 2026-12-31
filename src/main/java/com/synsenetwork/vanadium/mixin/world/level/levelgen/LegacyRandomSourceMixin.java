@@ -32,7 +32,7 @@ public abstract class LegacyRandomSourceMixin {
      */
     @Overwrite
     public void setSeed(long seed) {
-        this.seed.set((seed ^ 25214903917L) & 281474976710655L);
+        this.seed.set((seed ^ LegacyRandomSource.MULTIPLIER) & LegacyRandomSource.MODULUS_MASK);
         synchronized (this.gaussianSource) {
             this.gaussianSource.reset();
         }
@@ -44,14 +44,15 @@ public abstract class LegacyRandomSourceMixin {
      */
     @Overwrite
     public int next(int bits) {
-        AtomicLong s = this.seed;
+        AtomicLong seed = this.seed;
         long current;
         long next;
         do {
-            current = s.get();
-            next = (current * 25214903917L + 11L) & 281474976710655L;
-        } while (!s.compareAndSet(current, next));
-        return (int) (next >>> (48 - bits));
+            current = seed.get();
+            next = (current * LegacyRandomSource.MULTIPLIER + LegacyRandomSource.INCREMENT)
+                    & LegacyRandomSource.MODULUS_MASK;
+        } while (!seed.compareAndSet(current, next));
+        return (int) (next >>> (LegacyRandomSource.MODULUS_BITS - bits));
     }
 
     /** Guards {@link MarsagliaPolarGaussian}'s cached pair without synchronizing {@link #next(int)}. */

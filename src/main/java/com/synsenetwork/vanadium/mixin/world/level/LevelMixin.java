@@ -14,6 +14,7 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.TickingBlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.levelgen.RandomSupport;
+import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -32,6 +33,18 @@ import java.util.Objects;
  */
 @Mixin(Level.class)
 public abstract class LevelMixin {
+    @Shadow
+    @Final
+    private Thread thread;
+
+    @Shadow
+    @Final
+    protected List<TickingBlockEntity> blockEntityTickers;
+
+    /** Server levels only: the level's BLOCK_ENTITY stage. Client levels keep vanilla's ticking. */
+    @Unique
+    private @Nullable BlockEntityStage vanadium$blockEntityStage;
+
     /** Every thread draws from its own stream; see {@link PerThreadRandomSource}. */
     @Redirect(method = "<init>", at = @At(value = "INVOKE",
             target = "Lnet/minecraft/util/RandomSource;create()Lnet/minecraft/util/RandomSource;"))
@@ -78,18 +91,6 @@ public abstract class LevelMixin {
             }
         }
     }
-
-    @Shadow
-    @Final
-    private Thread thread;
-
-    @Shadow
-    @Final
-    protected List<TickingBlockEntity> blockEntityTickers;
-
-    /** Server levels only: the level's BLOCK_ENTITY stage. Client levels keep vanilla's ticking. */
-    @Unique
-    private BlockEntityStage vanadium$blockEntityStage;
 
     @Inject(method = "<init>", at = @At("RETURN"))
     private void vanadium$install(CallbackInfo ci) {

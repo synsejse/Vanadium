@@ -47,11 +47,6 @@ public abstract class NaturalSpawnerSpawnStateMixin implements SpawnStateAccess 
     @Final
     private LocalMobCapCalculator localMobCapCalculator;
 
-    @Shadow
-    private boolean canSpawnForCategoryLocal(MobCategory category, ChunkPos pos) {
-        throw new AssertionError();
-    }
-
     @Unique
     private AtomicIntegerArray vanadium$categoryCounts;
 
@@ -60,6 +55,11 @@ public abstract class NaturalSpawnerSpawnStateMixin implements SpawnStateAccess 
 
     @Unique
     private NaturalSpawner.AfterSpawnCallback vanadium$afterSpawnCallback;
+
+    @Shadow
+    private boolean canSpawnForCategoryLocal(MobCategory category, ChunkPos pos) {
+        throw new AssertionError();
+    }
 
     @Inject(method = "<init>", at = @At("RETURN"))
     private void vanadium$initCategoryCounts(

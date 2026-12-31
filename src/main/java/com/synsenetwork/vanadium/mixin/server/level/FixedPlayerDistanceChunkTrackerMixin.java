@@ -22,10 +22,6 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  */
 @Mixin(DistanceManager.FixedPlayerDistanceChunkTracker.class)
 public abstract class FixedPlayerDistanceChunkTrackerMixin extends ChunkTracker implements PlayerDistancesAccess {
-    protected FixedPlayerDistanceChunkTrackerMixin(int levels, int expectedLevelSize, int expectedTotalSize) {
-        super(levels, expectedLevelSize, expectedTotalSize);
-    }
-
     @Shadow
     @Final
     @Mutable
@@ -37,6 +33,10 @@ public abstract class FixedPlayerDistanceChunkTrackerMixin extends ChunkTracker 
 
     @Unique
     private PlayerDistances vanadium$distances;
+
+    protected FixedPlayerDistanceChunkTrackerMixin(int levels, int expectedLevelSize, int expectedTotalSize) {
+        super(levels, expectedLevelSize, expectedTotalSize);
+    }
 
     /** Installed explicitly at constructor RETURN, copying vanilla's configured default level. */
     @Inject(method = "<init>", at = @At("RETURN"))

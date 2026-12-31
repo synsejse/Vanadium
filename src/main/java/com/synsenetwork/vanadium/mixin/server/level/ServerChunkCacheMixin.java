@@ -142,7 +142,7 @@ public abstract class ServerChunkCacheMixin implements ChunkTickAccess {
             + "Lnet/minecraft/world/level/chunk/ChunkAccess;", "getChunkNow"}, at = @At(value = "FIELD",
             target = "Lnet/minecraft/server/level/ServerChunkCache;mainThread:Ljava/lang/Thread;",
             opcode = Opcodes.GETFIELD))
-    private Thread vanadium$answerAnyThread(ServerChunkCache mgr) {
+    private Thread vanadium$answerAnyThread(ServerChunkCache cache) {
         return Thread.currentThread();
     }
 

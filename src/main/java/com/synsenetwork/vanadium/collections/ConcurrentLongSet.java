@@ -25,7 +25,6 @@ import java.util.function.LongConsumer;
 public final class ConcurrentLongSet extends LongLinkedOpenHashSet {
     /** Forwards only. */
     private record ForwardIterator(Iterator<Long> source) implements LongListIterator {
-
         @Override
         public boolean hasNext() {
             return this.source.hasNext();

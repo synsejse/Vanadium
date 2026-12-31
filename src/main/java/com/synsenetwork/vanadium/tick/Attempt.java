@@ -22,6 +22,7 @@ public final class Attempt {
     private static final class State {
         private boolean running;
         private boolean inFrame;
+
         /** What the running attempt lacked, or null. */
         private @Nullable NotThere missing;
     }

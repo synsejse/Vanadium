@@ -12,34 +12,41 @@ import java.util.function.Function;
 final class CrowdBenchSettings implements FixtureSettings {
     /** Measured ticks are allowed a quarter of full speed. */
     private static final int SLOWEST_TICKS_PER_MINUTE = 300;
+
     /** That many more join while the stutters are measured. */
     private static final int LATE_PLAYERS = 20;
 
     private final int players;
     private final int mobs;
     private final int items;
+
     /** Half the side of the fenced square everyone stays in. */
     private final int radius;
     private final int warmupTicks;
     private final int windowTicks;
     private final int windows;
     private final int clientThreads;
+
     /**
      * What happens after the windows to make the server stutter, as {@code cause,cause} or {@code all}: saves, joins,
      * explosions, new terrain. The bench refuses a name it does not know, and causes that take more players out of the
      * crowd than it has.
      */
     private final String stutters;
+
     /** False runs the same crowd with {@code enabled = false} (structural mixins stay; not a no-mod control). */
     private final boolean enabled;
     private final int workers;
     private final int viewDistance;
     private final int simulationDistance;
+
     /** Vanilla's {@code network-compression-threshold}; -1 turns compression off (as behind a proxy). */
     private final int compression;
     private final String heap;
+
     /** More {@code vanadium.toml} entries for one arm of a comparison. */
     private final Map<String, String> options;
+
     /**
      * Live options that every other window changes. Both arms then share the server, the crowd and whatever else the
      * machine does, so a difference shows that two runs would drown in their own.

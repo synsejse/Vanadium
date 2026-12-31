@@ -11,6 +11,7 @@ import java.util.function.Function;
 final class IntegrationSettings implements FixtureSettings {
     /** What the scenarios take together at most. */
     private final String ticks;
+
     /** False keeps the ticks at normal speed, for debugging. */
     private final String sprint;
 

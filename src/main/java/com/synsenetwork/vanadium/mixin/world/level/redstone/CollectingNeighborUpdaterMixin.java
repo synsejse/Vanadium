@@ -47,11 +47,6 @@ public abstract class CollectingNeighborUpdaterMixin {
     @Shadow
     private @Nullable Consumer<BlockPos> debugListener;
 
-    @Shadow
-    private void addAndRun(BlockPos pos, CollectingNeighborUpdater.NeighborUpdates entry) {
-        throw new AssertionError();
-    }
-
     @Unique
     private Thread vanadium$ownerThread;
 
@@ -70,6 +65,11 @@ public abstract class CollectingNeighborUpdaterMixin {
 
     @Unique
     private boolean vanadium$more;
+
+    @Shadow
+    private void addAndRun(BlockPos pos, CollectingNeighborUpdater.NeighborUpdates entry) {
+        throw new AssertionError();
+    }
 
     @Inject(method = "<init>", at = @At("RETURN"))
     private void vanadium$initialize(Level level, int maxChainedNeighborUpdates, CallbackInfo ci) {
@@ -134,12 +134,7 @@ public abstract class CollectingNeighborUpdaterMixin {
         if (mixin.debugListener != listener) {
             delegate.setDebugListener(listener);
         }
-        mixin.vanadium$invokeAddAndRun(pos, entry);
-    }
-
-    @Unique
-    private void vanadium$invokeAddAndRun(BlockPos pos, CollectingNeighborUpdater.NeighborUpdates entry) {
-        this.addAndRun(pos, entry);
+        mixin.addAndRun(pos, entry);
     }
 
     @Unique

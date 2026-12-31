@@ -27,6 +27,7 @@ public final class SpareTime {
 
     private final Deque<Work> queue = new ArrayDeque<>();
     private final Deque<Work> urgent = new ArrayDeque<>();
+
     /** Whether a slice ran since the last wait for a tick ended. */
     private boolean used;
     private boolean stopped;

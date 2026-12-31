@@ -342,6 +342,7 @@ public final class TickScheduler {
         if (recording != null) {
             recording.recordFlatWave(stage, units);
         }
+
         long start = System.nanoTime();
         try (MeasuredWave wave = new MeasuredWave(stage, units, 0, participants, 0)) {
             List<? extends Runnable> watched = wave.watched(tasks);
@@ -354,6 +355,7 @@ public final class TickScheduler {
             } else {
                 busyNanos = this.pool.runWave(watched, waitRecorder, participants, homes);
             }
+
             learn(this.flatNanosPerTask, stage.ordinal(), busyNanos, units);
             if (recording != null) {
                 recording.recordBusy(stage, busyNanos);

@@ -19,6 +19,9 @@ import org.jspecify.annotations.Nullable;
  * @param data what the map shows
  */
 public record ExplorerMap(BlockPos target, MapItemSavedData data) {
+    /** In degrees, as {@link MapItemSavedData#addTargetDecoration} turns the mark. */
+    private static final double MARK_ROTATION = 180;
+
     /** What the calling thread draws on, for {@code MapItemMixin}. */
     private static final ThreadLocal<@Nullable MapItemSavedData> DRAWING = new ThreadLocal<>();
 
@@ -47,7 +50,7 @@ public record ExplorerMap(BlockPos target, MapItemSavedData data) {
      */
     public void install(ServerLevel level, ItemStack stack, MapId id, Holder<MapDecorationType> mark) {
         level.setMapData(id, this.data);
-        this.data.addDecoration(mark, level, "+", this.target.getX(), this.target.getZ(), 180.0, null);
+        this.data.addDecoration(mark, level, "+", this.target.getX(), this.target.getZ(), MARK_ROTATION, null);
         if (id.equals(stack.get(DataComponents.MAP_ID))) {
             MapItemSavedData.addTargetDecoration(stack, this.target, "+", mark);
         }

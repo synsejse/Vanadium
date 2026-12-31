@@ -19,6 +19,10 @@ import java.lang.invoke.VarHandle;
 /** Queued light sections that other threads read without waiting for the light thread. */
 @Mixin(LayerLightSectionStorage.class)
 public abstract class LayerLightSectionStorageMixin {
+    /** So many sections must have been queued before a new map is worth it. */
+    @Unique
+    private static final int VANADIUM$LEAST_QUEUED = 4096;
+
     @Shadow
     @Final
     @Mutable
@@ -51,7 +55,7 @@ public abstract class LayerLightSectionStorageMixin {
      */
     @Inject(method = "markNewInconsistencies", at = @At("RETURN"))
     private void vanadium$forgetRemoved(CallbackInfo ci) {
-        if (this.vanadium$queued < 4096) {
+        if (this.vanadium$queued < VANADIUM$LEAST_QUEUED) {
             return;
         }
 

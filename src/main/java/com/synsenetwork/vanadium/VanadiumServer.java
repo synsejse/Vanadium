@@ -156,7 +156,7 @@ public final class VanadiumServer {
         return this.benchmark;
     }
 
-    /** What the pool's idle workers do: the config's mode, from the next tick on. */
+    /** What the pool's idle workers do: the config's mode, from the next tick on; for live checks. */
     public IdleWorkers idleWorkers() {
         return this.pool.idleWorkers();
     }

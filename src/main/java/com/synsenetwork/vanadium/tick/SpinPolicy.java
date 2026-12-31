@@ -100,16 +100,20 @@ final class SpinPolicy {
         return this.mode;
     }
 
+    /** For tests. */
     boolean isInTick() {
         return this.inTick;
     }
 
-    /** Whether the last tick ended with the next one due soon (see the class comment), or the server was sprinting. */
+    /**
+     * Whether the last tick ended with the next one due soon (see the class comment), or the server was sprinting; for
+     * tests.
+     */
     boolean isUnderPressure() {
         return this.underPressure;
     }
 
-    /** Set by {@link #tickEnded}: what the pool does until the next tick. */
+    /** Set by {@link #tickEnded}: what the pool does until the next tick; for tests. */
     Gap betweenTicks() {
         return this.betweenTicks;
     }

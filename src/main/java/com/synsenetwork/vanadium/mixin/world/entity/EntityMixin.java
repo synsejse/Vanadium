@@ -45,6 +45,33 @@ import java.util.Set;
 @Mixin(Entity.class)
 public abstract class EntityMixin implements InteractionAccess, CrowdAccess {
     @Shadow
+    public Optional<BlockPos> mainSupportingBlockPos;
+
+    @Shadow
+    public boolean needsSync;
+
+    @Shadow
+    private @Nullable Entity vehicle;
+
+    @Unique
+    private final OwnerLocks.Lock vanadium$tickLock = new OwnerLocks.Lock();
+
+    @Unique
+    private final ImpulseSlot vanadium$impulse = new ImpulseSlot();
+
+    @Unique
+    private int vanadium$failedTicks;
+
+    @Unique
+    private @Nullable Entity vanadium$creator;
+
+    @Unique
+    private boolean vanadium$ticking;
+
+    @Unique
+    private volatile CrowdGrid.@Nullable Member<?> vanadium$crowd;
+
+    @Shadow
     public abstract Level level();
 
     @Shadow
@@ -58,15 +85,6 @@ public abstract class EntityMixin implements InteractionAccess, CrowdAccess {
 
     @Shadow
     public abstract void push(double x, double y, double z);
-
-    @Shadow
-    public Optional<BlockPos> mainSupportingBlockPos;
-
-    @Shadow
-    public boolean needsSync;
-
-    @Shadow
-    private @Nullable Entity vehicle;
 
     /**
      * Vanilla reads {@code inBlockState} twice, so a concurrent {@code setPosRaw} clearing it on another thread
@@ -98,12 +116,6 @@ public abstract class EntityMixin implements InteractionAccess, CrowdAccess {
         this.mainSupportingBlockPos = Optional.empty();
     }
 
-    @Unique
-    private final OwnerLocks.Lock vanadium$tickLock = new OwnerLocks.Lock();
-
-    @Unique
-    private final ImpulseSlot vanadium$impulse = new ImpulseSlot();
-
     @Override
     public OwnerLocks.Lock vanadium$tickLock() {
         return this.vanadium$tickLock;
@@ -114,9 +126,6 @@ public abstract class EntityMixin implements InteractionAccess, CrowdAccess {
         return this.vanadium$impulse;
     }
 
-    @Unique
-    private int vanadium$failedTicks;
-
     @Override
     public int vanadium$failedTicks() {
         return this.vanadium$failedTicks;
@@ -126,9 +135,6 @@ public abstract class EntityMixin implements InteractionAccess, CrowdAccess {
     public void vanadium$setFailedTicks(int ticks) {
         this.vanadium$failedTicks = ticks;
     }
-
-    @Unique
-    private @Nullable Entity vanadium$creator;
 
     @Override
     public @Nullable Entity vanadium$creator() {
@@ -150,9 +156,6 @@ public abstract class EntityMixin implements InteractionAccess, CrowdAccess {
         this.vanadium$creator = null;
     }
 
-    @Unique
-    private boolean vanadium$ticking;
-
     @Override
     public boolean vanadium$isTicking() {
         return this.vanadium$ticking;
@@ -162,9 +165,6 @@ public abstract class EntityMixin implements InteractionAccess, CrowdAccess {
     public void vanadium$setTicking(boolean ticking) {
         this.vanadium$ticking = ticking;
     }
-
-    @Unique
-    private volatile CrowdGrid.@Nullable Member<?> vanadium$crowd;
 
     @Override
     public CrowdGrid.@Nullable Member<?> vanadium$crowd() {

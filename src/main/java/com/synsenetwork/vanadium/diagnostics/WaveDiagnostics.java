@@ -29,7 +29,6 @@ public final class WaveDiagnostics implements AutoCloseable {
 
     /** A region task carrying a registry label for detailed slow-wave reports. */
     public record NamedTask(String label, Runnable action) implements Runnable {
-
         @Override
         public void run() {
             this.action.run();
