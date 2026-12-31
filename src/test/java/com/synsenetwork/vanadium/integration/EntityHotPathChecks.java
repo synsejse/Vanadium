@@ -7,7 +7,6 @@ import net.minecraft.tags.FluidTags;
 import net.minecraft.tags.TagKey;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityFluidInteraction;
-import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.InsideBlockEffectApplier;
@@ -28,7 +27,6 @@ import java.lang.reflect.Method;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.SplittableRandom;
 
 import static com.synsenetwork.vanadium.live.Checks.check;
@@ -87,18 +85,14 @@ final class EntityHotPathChecks {
         }
     }
 
-    private <T extends Entity> T create(EntityType<T> type) {
-        return Objects.requireNonNull(type.create(this.level, EntitySpawnReason.COMMAND));
-    }
-
     /** @return how many of the cases were in a wall */
     private int checkIsInWall() {
         List<BlockState> palette = List.of(AIR, AIR, Blocks.STONE.defaultBlockState(),
                 Blocks.GLASS.defaultBlockState(), Blocks.SOUL_SAND.defaultBlockState(),
                 Blocks.MUD.defaultBlockState(), BOTTOM_SLAB, TOP_SLAB, Blocks.OAK_STAIRS.defaultBlockState(),
                 Blocks.OAK_LEAVES.defaultBlockState());
-        List<Entity> entities = List.of(this.create(EntityTypes.ZOMBIE), this.create(EntityTypes.IRON_GOLEM),
-                this.create(EntityTypes.CHICKEN));
+        List<Entity> entities = List.of(Fixtures.create(this.level, EntityTypes.ZOMBIE),
+                Fixtures.create(this.level, EntityTypes.IRON_GOLEM), Fixtures.create(this.level, EntityTypes.CHICKEN));
 
         SplittableRandom random = new SplittableRandom(26);
         int inWall = 0;
@@ -205,8 +199,8 @@ final class EntityHotPathChecks {
         Vec3 to = from.add(move);
         Entity.Movement movement =
                 sample % 2 == 0 ? new Entity.Movement(from, to, move) : new Entity.Movement(from, to);
-        Entity actual = this.create(type);
-        Entity expected = this.create(type);
+        Entity actual = Fixtures.create(this.level, type);
+        Entity expected = Fixtures.create(this.level, type);
         actual.setPos(to);
         expected.setPos(to);
         InsideBlockEffectApplier.StepBasedCollector actualEffects = new InsideBlockEffectApplier.StepBasedCollector();
@@ -246,8 +240,8 @@ final class EntityHotPathChecks {
                 Blocks.WATER.defaultBlockState().setValue(LiquidBlock.LEVEL, 8), Blocks.LAVA.defaultBlockState(),
                 Blocks.LAVA.defaultBlockState().setValue(LiquidBlock.LEVEL, 4),
                 Blocks.STONE_SLAB.defaultBlockState().setValue(SlabBlock.WATERLOGGED, true));
-        List<Entity> entities = List.of(this.create(EntityTypes.ZOMBIE), this.create(EntityTypes.CHICKEN),
-                this.create(EntityTypes.IRON_GOLEM));
+        List<Entity> entities = List.of(Fixtures.create(this.level, EntityTypes.ZOMBIE),
+                Fixtures.create(this.level, EntityTypes.CHICKEN), Fixtures.create(this.level, EntityTypes.IRON_GOLEM));
 
         SplittableRandom random = new SplittableRandom(2634);
         int inWater = 0;
@@ -302,8 +296,8 @@ final class EntityHotPathChecks {
         List<ClipContext.Block> blockModes =
                 List.of(ClipContext.Block.COLLIDER, ClipContext.Block.VISUAL, ClipContext.Block.OUTLINE);
 
-        LivingEntity viewer = this.create(EntityTypes.ZOMBIE);
-        LivingEntity target = this.create(EntityTypes.VILLAGER);
+        LivingEntity viewer = Fixtures.create(this.level, EntityTypes.ZOMBIE);
+        LivingEntity target = Fixtures.create(this.level, EntityTypes.VILLAGER);
         SplittableRandom random = new SplittableRandom(2633);
         int clear = 0;
         int blocked = 0;

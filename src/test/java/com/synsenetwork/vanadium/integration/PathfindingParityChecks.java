@@ -6,8 +6,6 @@ import net.caffeinemc.mods.lithium.common.ai.pathing.PathNodeCache;
 import net.fabricmc.fabric.api.registry.LandPathTypeRegistry;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.world.entity.EntitySpawnReason;
-import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.animal.golem.IronGolem;
@@ -33,7 +31,6 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Objects;
 import java.util.Set;
 import java.util.SplittableRandom;
 
@@ -94,15 +91,11 @@ final class PathfindingParityChecks {
 
     PathfindingParityChecks(ServerLevel level) {
         this.level = level;
-        this.adult = this.create(EntityTypes.VILLAGER);
-        this.baby = this.create(EntityTypes.VILLAGER);
+        this.adult = Fixtures.create(this.level, EntityTypes.VILLAGER);
+        this.baby = Fixtures.create(this.level, EntityTypes.VILLAGER);
         this.baby.setBaby(true);
-        this.golem = this.create(EntityTypes.IRON_GOLEM);
+        this.golem = Fixtures.create(this.level, EntityTypes.IRON_GOLEM);
         this.mobs = List.of(this.adult, this.baby, this.golem);
-    }
-
-    private <T extends Mob> T create(EntityType<T> type) {
-        return Objects.requireNonNull(type.create(this.level, EntitySpawnReason.COMMAND));
     }
 
     void run() {

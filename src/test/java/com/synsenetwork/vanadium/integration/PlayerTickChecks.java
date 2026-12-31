@@ -34,7 +34,6 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.BedBlock;
-import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.entity.ChestBlockEntity;
 import net.minecraft.world.phys.AABB;
@@ -162,7 +161,7 @@ final class PlayerTickChecks {
             // The chunk would unload under them once if the last players around have just left.
             this.level.setChunkForced(this.chunk.x(), this.chunk.z(), true);
             check(this.level.noCollision(AABB.ofSize(this.spot, 4, 4, 4)), this.spot + " is not free");
-            this.fillFloor(Blocks.STONE);
+            Fixtures.fillFloor(this.level, this.pos.below(), 3, Blocks.STONE);
             for (int i = 0; i < PLAYERS; i++) {
                 this.clients.add(TestPlayer.joinAnswering(this.level, "Ticker" + i, this.spot, Player::new));
             }
@@ -187,7 +186,7 @@ final class PlayerTickChecks {
             for (TestPlayer client : this.clients) {
                 client.close();
             }
-            this.fillFloor(Blocks.AIR);
+            Fixtures.fillFloor(this.level, this.pos.below(), 3, Blocks.AIR);
             this.level.setChunkForced(this.chunk.x(), this.chunk.z(), false);
             System.out.println("PLAYER_TICK_CHECKS_PASSED players=" + PLAYERS + " items=" + this.dropped
                     + " experience=" + this.experience);
@@ -196,14 +195,6 @@ final class PlayerTickChecks {
 
     private List<Player> players() {
         return this.clients.stream().map(client -> (Player) client.player()).toList();
-    }
-
-    /** Without a floor they are kicked for flying. */
-    private void fillFloor(Block block) {
-        BlockPos below = this.pos.below();
-        for (BlockPos pos : BlockPos.betweenClosed(below.offset(-3, 0, -3), below.offset(3, 0, 3))) {
-            this.level.setBlockAndUpdate(pos, block.defaultBlockState());
-        }
     }
 
     private void scheduleOnce(TickedChecks checks) {

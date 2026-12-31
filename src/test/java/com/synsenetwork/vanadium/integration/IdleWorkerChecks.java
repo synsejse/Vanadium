@@ -10,7 +10,6 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.ServerTickRateManager;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.level.ChunkPos;
@@ -107,7 +106,7 @@ final class IdleWorkerChecks {
 
     private void spawnMobs() {
         for (int i = 0; i < MOBS; i++) {
-            Mob mob = Objects.requireNonNull(EntityTypes.PIG.create(this.level, EntitySpawnReason.COMMAND));
+            Mob mob = Fixtures.create(this.level, EntityTypes.PIG);
             mob.setPos(CENTER.getX() + 0.5 + i % 10 - 4.5, CENTER.getY(), CENTER.getZ() + 0.5 + i / 10 - 4.5);
             mob.setPersistenceRequired();
             check(this.level.addFreshEntity(mob), "could not add " + mob);

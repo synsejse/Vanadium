@@ -13,7 +13,6 @@ import net.minecraft.core.Holder;
 import net.minecraft.core.SectionPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.PathfinderMob;
 import net.minecraft.world.entity.ai.behavior.AcquirePoi;
@@ -359,8 +358,7 @@ final class PoiChecks {
      */
     private void checkAcquirePoiOnlyAfterClaim(BlockPos pos) {
         PoiRecord record = addArmorer(this.level, pos);
-        Villager villager =
-                Objects.requireNonNull(EntityTypes.VILLAGER.create(this.level, EntitySpawnReason.COMMAND));
+        Villager villager = Fixtures.create(this.level, EntityTypes.VILLAGER);
         MemoryModuleType<GlobalPos> memory = MemoryModuleType.POTENTIAL_JOB_SITE;
         try {
             Long2ObjectMap<Object> retries = new Long2ObjectOpenHashMap<>();

@@ -8,7 +8,6 @@ import com.synsenetwork.vanadium.tracking.Tracked;
 import com.synsenetwork.vanadium.tracking.TrackedAccess;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.protocol.common.ServerboundClientInformationPacket;
-import net.minecraft.network.protocol.game.ServerboundClientCommandPacket;
 import net.minecraft.server.level.ChunkMap;
 import net.minecraft.server.level.ChunkTrackingView;
 import net.minecraft.server.level.ClientInformation;
@@ -643,8 +642,7 @@ final class TrackingChecks {
             }
             case 8 -> this.team(TEAM).setColor(Optional.of(TeamColor.BLACK));
             case 10 -> first.player().kill(this.level);
-            case 11 -> first.send(new ServerboundClientCommandPacket(
-                    ServerboundClientCommandPacket.Action.PERFORM_RESPAWN));
+            case 11 -> first.respawn();
             case 12 -> this.scoreboard.removePlayerTeam(this.team(TEAM));
             case 13 -> {
                 Pig vehicle = this.mobs.stream()

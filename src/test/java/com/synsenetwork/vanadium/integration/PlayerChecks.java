@@ -22,7 +22,6 @@ import net.minecraft.server.level.ServerChunkCache;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.MobCategory;
 import net.minecraft.world.entity.animal.pig.Pig;
@@ -35,7 +34,6 @@ import net.minecraft.world.phys.Vec3;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Objects;
 import java.util.Random;
 import java.util.UUID;
 
@@ -87,12 +85,7 @@ final class PlayerChecks {
     private void scheduleJoining(TickedChecks checks) {
         checks.then("two players join through PlayerList", () -> {
             // The live world is empty; give the players and pig a small, stable floor across the boundary.
-            for (int dx = -5; dx <= 5; dx++) {
-                for (int dz = -3; dz <= 4; dz++) {
-                    this.level.setBlockAndUpdate(SPOT.offset(dx, -1, dz), Blocks.STONE.defaultBlockState());
-                }
-            }
-
+            Fixtures.fillFloor(this.level, SPOT.below(), 5, Blocks.STONE);
             this.first = TestPlayer.joinRecording(this.level, "LivePlayerA", Vec3.atBottomCenterOf(SPOT));
             this.second = TestPlayer.joinRecording(this.level, "LivePlayerB", Vec3.atBottomCenterOf(SPOT.west(3)));
             for (TestPlayer test : List.of(this.first, this.second)) {
@@ -103,7 +96,7 @@ final class PlayerChecks {
                 check(this.level.players().contains(player), player + " is not in the level");
             }
 
-            this.pig = Objects.requireNonNull(EntityTypes.PIG.create(this.level, EntitySpawnReason.COMMAND));
+            this.pig = Fixtures.create(this.level, EntityTypes.PIG);
             this.pig.setPos(Vec3.atBottomCenterOf(SPOT.offset(-2, 0, 2)));
             this.pig.setNoAi(true);
             this.pig.setPersistenceRequired();

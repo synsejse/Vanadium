@@ -8,7 +8,6 @@ import com.synsenetwork.vanadium.live.TestPlayer;
 import com.synsenetwork.vanadium.tick.Attempt;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.minecraft.core.BlockPos;
-import net.minecraft.network.protocol.game.ServerboundClientCommandPacket;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ClientInformation;
 import net.minecraft.server.level.ServerLevel;
@@ -155,7 +154,7 @@ final class JourneyChecks {
 
     void schedule(TickedChecks checks) {
         checks.then("journeys: two players and some pigs gather", () -> {
-            this.fillFloor(Blocks.STONE);
+            Fixtures.fillFloor(this.level, this.ground.below(), 3, Blocks.STONE);
             for (ChunkPos chunk : this.chunks) {
                 this.level.setChunkForced(chunk.x(), chunk.z(), true);
             }
@@ -190,19 +189,13 @@ final class JourneyChecks {
                 pig.discard();
             }
             this.rider.close();
-            this.fillFloor(Blocks.AIR);
+            Fixtures.fillFloor(this.level, this.ground.below(), 3, Blocks.AIR);
             for (ChunkPos chunk : this.chunks) {
                 this.level.setChunkForced(chunk.x(), chunk.z(), false);
             }
             this.nether.setChunkForced(0, 0, false);
             System.out.println("JOURNEY_CHECKS_PASSED");
         });
-    }
-
-    private void fillFloor(Block block) {
-        for (BlockPos pos : BlockPos.betweenClosed(this.ground.offset(-3, -1, -3), this.ground.offset(3, -1, 3))) {
-            this.level.setBlockAndUpdate(pos, block.defaultBlockState());
-        }
     }
 
     private Pig floatingPig(BlockPos pos) {
@@ -375,7 +368,7 @@ final class JourneyChecks {
     private void scheduleRespawn(TickedChecks checks) {
         ChunkPos anchor = ChunkPos.containing(ANCHOR);
         checks.awaitAsync("journeys: the respawn anchor's chunk is unloaded", 300, () ->
-                this.nether.getChunkSource().getChunkNow(anchor.x(), anchor.z()) == null);
+                !Fixtures.isLoaded(this.nether, anchor));
 
         checks.then("journeys: a player dies, and there is no place to respawn", () -> {
             this.dead = (Player) this.rider.player();
@@ -384,7 +377,7 @@ final class JourneyChecks {
             this.dead.lost = true;
             this.dead.kill(this.dead.level());
             check(this.dead.isDeadOrDying(), "they live");
-            this.respawn();
+            this.rider.respawn();
         });
 
         checks.awaitAsync("journeys: they stay on the death screen, and leave the level", 60, () ->
@@ -394,7 +387,7 @@ final class JourneyChecks {
             check(this.rider.player() == this.dead && this.dead.isDeadOrDying(), "they are back");
             check(!this.nether.players().contains(this.dead), this.dead + " is still a player of " + this.nether);
             this.dead.lost = false;
-            this.respawn();
+            this.rider.respawn();
         });
 
         checks.awaitAsync("journeys: they respawn", 400, () -> this.rider.player() != this.dead);
@@ -407,10 +400,6 @@ final class JourneyChecks {
             int charge = this.nether.getBlockState(ANCHOR).getValue(RespawnAnchorBlock.CHARGE);
             check(charge == 1, "of two charges, " + charge + " are left");
         });
-    }
-
-    private void respawn() {
-        this.rider.send(new ServerboundClientCommandPacket(ServerboundClientCommandPacket.Action.PERFORM_RESPAWN));
     }
 
     /** An integrated server's client changes blocks of its own level, also while the server thread searches. */

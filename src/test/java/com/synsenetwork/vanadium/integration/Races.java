@@ -8,7 +8,6 @@ import com.synsenetwork.vanadium.tick.WorkerPool;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.goal.Goal;
@@ -210,7 +209,7 @@ final class Races {
     }
 
     <T extends Entity> T create(EntityType<T> type) {
-        T entity = Objects.requireNonNull(type.create(this.level, EntitySpawnReason.COMMAND));
+        T entity = Fixtures.create(this.level, type);
         entity.setPos(ORIGIN.getX() + 0.5, ORIGIN.getY(), ORIGIN.getZ() + 0.5);
         return entity;
     }

@@ -8,7 +8,6 @@ import com.synsenetwork.vanadium.stage.ChunkTickAccess;
 import net.minecraft.server.level.ServerChunkCache;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.Mob;
@@ -22,7 +21,6 @@ import java.lang.reflect.Field;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Objects;
 import java.util.SplittableRandom;
 import java.util.function.Predicate;
 
@@ -47,7 +45,7 @@ final class SpawnSkipChecks {
     private final ServerLevel level;
     private final ServerChunkCache source;
     private final NaturalSpawner.ChunkGetter chunks;
-    private final List<ChunkPos> area = SpawnCountChecks.area(CENTER, RADIUS);
+    private final List<ChunkPos> area = ChunkPos.rangeClosed(CENTER, RADIUS).toList();
     private final List<Entity> entities = new ArrayList<>();
 
     /** What {@code spawn_mobs} was before the checks. */
@@ -117,7 +115,7 @@ final class SpawnSkipChecks {
             ChunkPos chunk = this.area.get(i % this.area.size());
             check(this.level.getChunk(chunk.x(), chunk.z()).getPos().equals(chunk), "fixture chunk " + chunk);
             EntityType<?> type = types.get(i % types.size());
-            Entity entity = Objects.requireNonNull(type.create(this.level, EntitySpawnReason.COMMAND));
+            Entity entity = Fixtures.create(this.level, type);
             entity.setPos(chunk.getMinBlockX() + random.nextDouble(16), 120 + random.nextDouble(60),
                     chunk.getMinBlockZ() + random.nextDouble(16));
             entity.setNoGravity(true);

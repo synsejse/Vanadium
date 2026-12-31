@@ -9,7 +9,6 @@ import net.minecraft.core.SectionPos;
 import net.minecraft.server.level.ServerChunkCache;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.MobCategory;
 import net.minecraft.world.entity.monster.zombie.Zombie;
@@ -27,7 +26,6 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
@@ -100,8 +98,7 @@ final class EntitySectionChecks {
         for (double x : new double[]{-7.5, -0.5, 0.5, 9.5}) {
             for (double z : new double[]{-9.5, -0.5, 0.5, 6.5}) {
                 for (double y : new double[]{110, 114}) {
-                    Zombie zombie = Objects.requireNonNull(
-                            EntityTypes.ZOMBIE.create(this.level, EntitySpawnReason.COMMAND));
+                    Zombie zombie = Fixtures.create(this.level, EntityTypes.ZOMBIE);
                     zombie.setPos(x, y, z);
                     zombie.setNoGravity(true);
                     zombie.setNoAi(true);

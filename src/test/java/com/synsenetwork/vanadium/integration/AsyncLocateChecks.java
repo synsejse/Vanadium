@@ -1,6 +1,5 @@
 package com.synsenetwork.vanadium.integration;
 
-import com.mojang.authlib.GameProfile;
 import com.synsenetwork.vanadium.Vanadium;
 import com.synsenetwork.vanadium.config.VanadiumConfig;
 import com.synsenetwork.vanadium.live.LiveServer;
@@ -12,20 +11,13 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderSet;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.Registries;
-import net.minecraft.network.Connection;
 import net.minecraft.network.chat.Component;
-import net.minecraft.network.protocol.Packet;
-import net.minecraft.network.protocol.PacketFlow;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.level.ClientInformation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.server.network.CommonListenerCookie;
-import net.minecraft.server.network.ServerGamePacketListenerImpl;
 import net.minecraft.server.permissions.LevelBasedPermissionSet;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
-import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.animal.dolphin.Dolphin;
 import net.minecraft.world.entity.projectile.EyeOfEnder;
@@ -60,7 +52,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -324,8 +315,7 @@ final class AsyncLocateChecks {
                     }
                 }
             }
-            this.dolphin = Objects.requireNonNull(
-                    EntityTypes.DOLPHIN.create(this.level, EntitySpawnReason.COMMAND), "failed to create dolphin");
+            this.dolphin = Fixtures.create(this.level, EntityTypes.DOLPHIN);
             this.dolphin.setPos(Vec3.atCenterOf(POOL));
             this.dolphin.setGotFish(true);
             this.dolphin.setAirSupply(this.dolphin.getMaxAirSupply());
@@ -347,14 +337,9 @@ final class AsyncLocateChecks {
     }
 
     private void checkEyes() {
-        GameProfile profile = new GameProfile(UUID.randomUUID(), "AsyncLocateEye");
-        ServerPlayer player = new ServerPlayer(this.server, this.level, profile, ClientInformation.createDefault());
-        player.connection = new ServerGamePacketListenerImpl(this.server, new Connection(PacketFlow.SERVERBOUND),
-                player, CommonListenerCookie.createInitial(profile, false)) {
-            @Override
-            public void send(Packet<?> packet) {
-            }
-        };
+        ServerPlayer player = Fixtures.player(this.level, "AsyncLocateEye");
+        Fixtures.connect(player, _ -> {
+        });
         player.setPos(Vec3.atBottomCenterOf(ORIGIN));
         ItemStack eyes = new ItemStack(Items.ENDER_EYE, 2);
         player.setItemInHand(InteractionHand.MAIN_HAND, eyes);

@@ -51,11 +51,7 @@ final class AsyncPlayerIoChecks {
         checks.then("async player IO: join player and save asynchronously", () -> {
             Vanadium.config().asyncPlayerIo = true;
             check(this.playerIo.isEnabled(), "AsyncPlayerIo should be enabled when asyncPlayerIo = true");
-            for (int dx = -2; dx <= 2; dx++) {
-                for (int dz = -2; dz <= 2; dz++) {
-                    this.level.setBlockAndUpdate(SPOT.offset(dx, -1, dz), Blocks.STONE.defaultBlockState());
-                }
-            }
+            Fixtures.fillFloor(this.level, SPOT.below(), 2, Blocks.STONE);
             TestPlayer joined = TestPlayer.joinRecording(this.level, "AsyncIoTester", Vec3.atBottomCenterOf(SPOT));
             joined.player().awardStat(Stats.JUMP, 7);
             this.player = new NameAndId(joined.player().getGameProfile());

@@ -38,6 +38,7 @@ import net.minecraft.network.protocol.game.GameProtocols;
 import net.minecraft.network.protocol.game.ServerGamePacketListener;
 import net.minecraft.network.protocol.game.ServerboundAcceptTeleportationPacket;
 import net.minecraft.network.protocol.game.ServerboundChunkBatchReceivedPacket;
+import net.minecraft.network.protocol.game.ServerboundClientCommandPacket;
 import net.minecraft.network.protocol.game.ServerboundClientTickEndPacket;
 import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
 import net.minecraft.network.protocol.game.ServerboundPlayerLoadedPacket;
@@ -285,6 +286,11 @@ public final class TestPlayer implements AutoCloseable {
         this.clientPosition = new PositionMoveRotation(
                 new Vec3(move.getX(from.x), move.getY(from.y), move.getZ(from.z)), Vec3.ZERO,
                 move.getYRot(this.clientPosition.yRot()), move.getXRot(this.clientPosition.xRot()));
+    }
+
+    /** Leaves the screen that the client shows after its player's death. */
+    public void respawn() {
+        this.send(new ServerboundClientCommandPacket(ServerboundClientCommandPacket.Action.PERFORM_RESPAWN));
     }
 
     @Override

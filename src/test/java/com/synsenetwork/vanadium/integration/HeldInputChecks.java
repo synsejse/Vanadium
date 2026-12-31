@@ -142,7 +142,6 @@ final class HeldInputChecks {
     }
 
     private boolean isThere(Vec3 position) {
-        ChunkPos chunk = ChunkPos.containing(BlockPos.containing(position));
-        return this.level.getChunkSource().getChunkNow(chunk.x(), chunk.z()) != null;
+        return Fixtures.isLoaded(this.level, ChunkPos.containing(BlockPos.containing(position)));
     }
 }

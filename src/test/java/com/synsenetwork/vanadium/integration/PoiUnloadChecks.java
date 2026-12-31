@@ -148,7 +148,7 @@ final class PoiUnloadChecks {
         });
 
         checks.awaitAsync("POI unload fixture chunks FULL", LOAD_TICKS, () ->
-                this.isFull(FREE) && this.isFull(OCCUPIED));
+                Fixtures.isLoaded(this.level, FREE) && Fixtures.isLoaded(this.level, OCCUPIED));
 
         checks.then("POI unload fixture claims", () -> {
             this.claimAndRelease();
@@ -188,10 +188,6 @@ final class PoiUnloadChecks {
         synchronized (Reflection.<Object>get(LOAD_LOCK, this.poi)) {
             return Reflection.<LongSet>get(LOADED_CHUNKS, this.poi).contains(chunk.pack());
         }
-    }
-
-    private boolean isFull(ChunkPos chunk) {
-        return this.source.getChunkNow(chunk.x(), chunk.z()) != null;
     }
 
     private void claimAndRelease() {
@@ -273,7 +269,7 @@ final class PoiUnloadChecks {
     }
 
     private void checkOccupiedKept(Unload event) {
-        check(!this.isFull(OCCUPIED), "occupied chunk is still FULL after its unload");
+        check(!Fixtures.isLoaded(this.level, OCCUPIED), "occupied chunk is still FULL after its unload");
         Optional<PoiSection> stored = this.poi.get(SectionPos.asLong(OCCUPIED_SITE));
         check(stored != null && stored.orElse(null) == this.occupiedSection && this.isLoaded(OCCUPIED),
                 "C2ME's downgrade unloaded a POI column holding a village centre (event on " + event.thread + ")");
@@ -292,7 +288,7 @@ final class PoiUnloadChecks {
     }
 
     private void checkFreeRemoved(Unload event) {
-        check(!this.isFull(FREE), "free chunk is still FULL after its unload");
+        check(!Fixtures.isLoaded(this.level, FREE), "free chunk is still FULL after its unload");
         for (int y = this.level.getMinSectionY(); y <= this.level.getMaxSectionY(); y++) {
             check(this.poi.get(SectionPos.asLong(FREE.x(), y, FREE.z())) == null,
                     "C2ME's downgrade left section " + y + " of the free, eligible POI column installed (event on "

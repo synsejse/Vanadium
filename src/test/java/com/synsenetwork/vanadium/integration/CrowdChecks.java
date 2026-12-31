@@ -11,7 +11,6 @@ import net.minecraft.core.SectionPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.Continuation;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.Mob;
@@ -31,7 +30,6 @@ import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
-import java.util.Objects;
 import java.util.Set;
 import java.util.SplittableRandom;
 import java.util.stream.Collectors;
@@ -148,7 +146,7 @@ final class CrowdChecks {
         BlockPos center = center(PEN);
         for (int i = 0; i < WANDERING_MOBS; i++) {
             EntityType<? extends Mob> type = i % 2 == 0 ? EntityTypes.SHEEP : EntityTypes.PIG;
-            Mob mob = Objects.requireNonNull(type.create(this.level, EntitySpawnReason.COMMAND));
+            Mob mob = Fixtures.create(this.level, type);
             mob.setPos(center.getX() + 0.5 + random.nextDouble(-5, 5), center.getY(),
                     center.getZ() + 0.5 + random.nextDouble(-5, 5));
             this.add(mob);

@@ -22,8 +22,6 @@ import net.minecraft.core.registries.Registries;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.ClassInstanceMultiMap;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.EntitySpawnReason;
-import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.ai.village.poi.PoiManager;
 import net.minecraft.world.entity.ai.village.poi.PoiType;
@@ -47,7 +45,6 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.CyclicBarrier;
 import java.util.stream.LongStream;
@@ -209,8 +206,8 @@ final class LithiumChecks {
         EntityClassGroup group = CollisionEntityClassGroups.BOAT_SHULKER_LIKE_COLLISION;
         ClassInstanceMultiMap<Entity> entities = new ClassInstanceMultiMap<>(Entity.class);
         ClassGroupFilterableList<?> groups = (ClassGroupFilterableList<?>) entities;
-        Entity shulker = this.create(EntityTypes.SHULKER);
-        entities.add(this.create(EntityTypes.PIG));
+        Entity shulker = Fixtures.create(this.level, EntityTypes.SHULKER);
+        entities.add(Fixtures.create(this.level, EntityTypes.PIG));
         entities.add(shulker);
         Collection<?> view = groups.lithium$getAllOfGroupType(group);
         check(List.copyOf(view).equals(List.of(shulker)), "class group built wrong: " + view);
@@ -234,10 +231,6 @@ final class LithiumChecks {
             }
         });
         check(view.isEmpty() && entities.size() == 1, "class group churn left " + view.size() + " shulkers");
-    }
-
-    private Entity create(EntityType<?> type) {
-        return Objects.requireNonNull(type.create(this.level, EntitySpawnReason.COMMAND));
     }
 
     /** Lithium's dispatch reads per-chunk listener maps without the chunk's monitor; they are concurrent. */

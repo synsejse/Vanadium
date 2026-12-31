@@ -332,7 +332,7 @@ final class MissingChunkChecks {
         try {
             check(this.level.shouldTickBlocksAt(pos.pack()), "chunk " + pos + " will not tick");
             Attempt.inFrame(this.level::runBlockEvents);
-            check(!this.isLoaded(pos), "the server waited for chunk " + pos);
+            check(!Fixtures.isLoaded(this.level, pos), "the server waited for chunk " + pos);
             check(events.contains(event), "the event is gone although its chunk is not loaded");
             this.awaitChunk(pos, ChunkStatus.FULL);
             Attempt.inFrame(this.level::runBlockEvents);
@@ -355,7 +355,7 @@ final class MissingChunkChecks {
         try {
             this.await("chunk " + center + " to tick", () -> this.chunks.isPositionTicking(center.pack()));
             for (ChunkPos pos : ChunkPos.rangeClosed(center, 1).toList()) {
-                check(this.isLoaded(pos),
+                check(Fixtures.isLoaded(this.level, pos),
                         "chunk " + pos + " is not loaded although " + center + " ticks");
             }
             new BlockEntityStage(this.level, new ArrayList<>(), vanadium.frame(), vanadium.scheduler()).tick(ticker);
@@ -372,7 +372,7 @@ final class MissingChunkChecks {
         MinecraftServer server = this.level.getServer();
         check(attempt(() -> server.getCommands().performPrefixedCommand(server.createCommandSourceStack(),
                 "forceload add " + at)), "a command ended the tick that ran it");
-        check(this.isLoaded(pos), "the command did not wait for its chunk");
+        check(Fixtures.isLoaded(this.level, pos), "the command did not wait for its chunk");
         LiveServer.runCommand(server, "forceload remove " + at);
     }
 
@@ -405,13 +405,13 @@ final class MissingChunkChecks {
 
         // The far one would stay in memory for as long as the near one does.
         checks.awaitAsync("missing chunks: all are unloaded", 200, () ->
-                Stream.of(NEAR, FAR, BEHIND).noneMatch(this::isLoaded));
+                Stream.of(NEAR, FAR, BEHIND).noneMatch(chunk -> Fixtures.isLoaded(this.level, chunk)));
         checks.then("missing chunks: the near one is wanted", () ->
                 this.chunks.addTicketWithRadius(TicketType.FORCED, NEAR, 0));
-        checks.awaitAsync("missing chunks: it is there", 200, () -> this.isLoaded(NEAR));
+        checks.awaitAsync("missing chunks: it is there", 200, () -> Fixtures.isLoaded(this.level, NEAR));
         checks.then("missing chunks: the line is switched on, and somebody steps on the wire", this::switchOn);
         checks.awaitAsync("missing chunks: the lamp at the far end lights up, and both hooks have noticed", 200, () ->
-                this.isLoaded(FAR) && this.level.getBlockState(LAMP).getValue(RedstoneLampBlock.LIT)
+                Fixtures.isLoaded(this.level, FAR) && this.level.getBlockState(LAMP).getValue(RedstoneLampBlock.LIT)
                         && this.level.getBlockState(NEAR_HOOK).getValue(TripWireHookBlock.POWERED)
                         && this.level.getBlockState(FAR_HOOK).getValue(TripWireHookBlock.POWERED));
         checks.then("missing chunks: the commands run", this::runCommands);
@@ -427,12 +427,12 @@ final class MissingChunkChecks {
     }
 
     private void switchOn() {
-        check(!this.isLoaded(FAR), "the far chunk is loaded, too");
+        check(!Fixtures.isLoaded(this.level, FAR), "the far chunk is loaded, too");
         this.level.setBlockAndUpdate(LINE.getFirst().west(), Blocks.REDSTONE_BLOCK.defaultBlockState());
         BlockPos wire = TRIPWIRE.getFirst();
         boolean isWhole = attempt(() -> this.level.getBlockState(wire).entityInside(this.level, wire,
                 new ArmorStand(this.level, 0, 0, 0), InsideBlockEffectApplier.NOOP, true));
-        check(!this.isLoaded(FAR), "the server waited for the far end");
+        check(!Fixtures.isLoaded(this.level, FAR), "the server waited for the far end");
 
         List<Integer> powers = LINE.stream().limit(3)
                 .map(pos -> this.level.getBlockState(pos).getValue(RedstoneWireBlock.POWER)).toList();
@@ -442,7 +442,7 @@ final class MissingChunkChecks {
     }
 
     private void runCommands() {
-        check(!this.isLoaded(BEHIND), "the chunk behind is loaded, too");
+        check(!Fixtures.isLoaded(this.level, BEHIND), "the chunk behind is loaded, too");
         LevelTicks<Block> ticks = new LevelTicks<>(_ -> true);
         ticks.addContainer(NEAR, new LevelChunkTicks<>());
         ticks.schedule(new ScheduledTick<>(Blocks.COMMAND_BLOCK, FIRST_COMMAND, 0, 0));
@@ -463,14 +463,11 @@ final class MissingChunkChecks {
         BlockPos spot = this.level.getRespawnData().pos().atY(210);
         Vec3 at = Vec3.atBottomCenterOf(spot);
         ChunkPos chunk = ChunkPos.containing(spot);
-        Iterable<BlockPos> floor = BlockPos.betweenClosed(spot.offset(-1, -1, -1), spot.offset(1, -1, 1));
         List<ChunkPos> far = List.of(new ChunkPos(3400, -3001), new ChunkPos(3410, -3001), new ChunkPos(3420, -3001));
 
         checks.then("missing chunks: a player joins", () -> {
             this.level.setChunkForced(chunk.x(), chunk.z(), true);
-            for (BlockPos block : floor) {
-                this.level.setBlockAndUpdate(block, Blocks.STONE.defaultBlockState());
-            }
+            Fixtures.fillFloor(this.level, spot.below(), 1, Blocks.STONE);
             this.client = TestPlayer.joinAnswering(this.level, "Watcher", at, WatchingPlayer::new);
         });
 
@@ -496,9 +493,7 @@ final class MissingChunkChecks {
             this.watcher.discard();
             this.serial.discard();
             this.client.close();
-            for (BlockPos block : floor) {
-                this.level.setBlockAndUpdate(block, Blocks.AIR.defaultBlockState());
-            }
+            Fixtures.fillFloor(this.level, spot.below(), 1, Blocks.AIR);
             this.level.setChunkForced(chunk.x(), chunk.z(), false);
         });
     }
@@ -526,13 +521,9 @@ final class MissingChunkChecks {
 
     private ChunkPos untracked(int x, int z) {
         ChunkPos pos = new ChunkPos(x, z);
-        check(!this.isLoaded(pos) && this.chunks.getVisibleChunkIfPresent(pos.pack()) == null,
+        check(!Fixtures.isLoaded(this.level, pos) && this.chunks.getVisibleChunkIfPresent(pos.pack()) == null,
                 "chunk " + pos + " is already tracked");
         return pos;
-    }
-
-    private boolean isLoaded(ChunkPos pos) {
-        return this.chunks.getChunkNow(pos.x(), pos.z()) != null;
     }
 
     /** Whether the work came to its end, as a tick that may start over. */

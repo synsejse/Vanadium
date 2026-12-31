@@ -21,7 +21,6 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.level.TicketType;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.Mob;
@@ -43,6 +42,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.SplittableRandom;
 import java.util.function.Predicate;
+import java.util.stream.Stream;
 
 import static com.synsenetwork.vanadium.live.Checks.check;
 
@@ -113,17 +113,18 @@ final class SpawnCountChecks {
     }
 
     void run() {
-        List<ChunkPos> forced = area(this.center, FORCED_RADIUS);
+        List<ChunkPos> forced = ChunkPos.rangeClosed(this.center, FORCED_RADIUS).toList();
         ChunkPos unsimulated = new ChunkPos(this.center.x() + UNSIMULATED_OFFSET, this.center.z());
-        List<ChunkPos> loaded = new ArrayList<>(area(this.center, LOADED_RADIUS));
-        loaded.addAll(area(unsimulated, UNSIMULATED_RADIUS));
+        List<ChunkPos> loaded = Stream.concat(ChunkPos.rangeClosed(this.center, LOADED_RADIUS),
+                ChunkPos.rangeClosed(unsimulated, UNSIMULATED_RADIUS)).toList();
 
         try {
             for (ChunkPos chunk : forced) {
                 this.level.setChunkForced(chunk.x(), chunk.z(), true);
             }
             this.source.addTicketWithRadius(TicketType.PLAYER_LOADING, unsimulated, UNSIMULATED_RADIUS);
-            Fixtures.awaitChunks(this.level, () -> loaded.stream().allMatch(this::isLoaded),
+            Fixtures.awaitChunks(this.level,
+                    () -> loaded.stream().allMatch(chunk -> Fixtures.isLoaded(this.level, chunk)),
                     () -> "fixture chunks around " + this.center + " did not reach full status");
             this.spawn(loaded);
 
@@ -146,21 +147,6 @@ final class SpawnCountChecks {
         }
     }
 
-    /** The chunks of a square, those so many chunks around the center. */
-    static List<ChunkPos> area(ChunkPos center, int radius) {
-        List<ChunkPos> chunks = new ArrayList<>();
-        for (int x = center.x() - radius; x <= center.x() + radius; x++) {
-            for (int z = center.z() - radius; z <= center.z() + radius; z++) {
-                chunks.add(new ChunkPos(x, z));
-            }
-        }
-        return chunks;
-    }
-
-    private boolean isLoaded(ChunkPos chunk) {
-        return this.source.getChunkNow(chunk.x(), chunk.z()) != null;
-    }
-
     private boolean isVisible(Entity entity) {
         return this.level.getEntity(entity.getId()) == entity;
     }
@@ -174,7 +160,7 @@ final class SpawnCountChecks {
             // Several entities share a section; one dense section in the center holds a job's worth.
             ChunkPos chunk = i % 5 == 0 ? this.center : chunks.get(random.nextInt(chunks.size()));
             EntityType<?> type = types.get(i % types.size());
-            Entity entity = Objects.requireNonNull(type.create(this.level, EntitySpawnReason.COMMAND));
+            Entity entity = Fixtures.create(this.level, type);
             entity.setPos(chunk.getMinBlockX() + random.nextDouble(16), this.blockY + random.nextDouble(-20, 20),
                     chunk.getMinBlockZ() + random.nextDouble(16));
             entity.setNoGravity(true);
@@ -259,7 +245,7 @@ final class SpawnCountChecks {
     private LocalMobCapCalculator capsInMaps() {
         LocalMobCapCalculator caps = this.caps();
         Map<Long, List<ServerPlayer>> playersNearChunk = Reflection.get(PLAYERS_NEAR_CHUNK, caps);
-        for (ChunkPos chunk : area(this.center, UNSIMULATED_OFFSET + UNSIMULATED_RADIUS)) {
+        for (ChunkPos chunk : ChunkPos.rangeClosed(this.center, UNSIMULATED_OFFSET + UNSIMULATED_RADIUS).toList()) {
             List<ServerPlayer> near = new ArrayList<>();
             if (chunk.x() <= this.center.x()) {
                 near.add(this.westPlayer);
