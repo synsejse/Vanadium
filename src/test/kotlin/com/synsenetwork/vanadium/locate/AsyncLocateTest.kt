@@ -13,7 +13,9 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class AsyncLocateTest {
-    private fun searches() = AsyncLocate(Runnable::run, 4)
+    private val serverStopped = AtomicBoolean()
+
+    private fun searches() = AsyncLocate(Runnable::run, serverStopped::get, 4)
 
     private fun isSearchThread() = Thread.currentThread() is AsyncLocate.SearchThread
 
@@ -122,5 +124,32 @@ class AsyncLocateTest {
         }
         assertTrue(searches.isStopped)
         assertEquals(0, searches.inFlight())
+    }
+
+    /** A server ends its loop some time before it says that it stops, and from then on runs what it is given at once. */
+    @Test
+    fun nothingArrivesOnceTheServerHasStopped() {
+        val searches = searches()
+        try {
+            val entered = CountDownLatch(1)
+            val release = CountDownLatch(1)
+            val arrived = AtomicBoolean()
+            searches.locate("late", {
+                entered.countDown()
+                assertTrue(release.await(5, TimeUnit.SECONDS))
+            }, { arrived.set(true) })
+            assertTrue(entered.await(5, TimeUnit.SECONDS))
+            serverStopped.set(true)
+            release.countDown()
+
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+            while (searches.inFlight() > 0) {
+                assertTrue(System.nanoTime() < deadline, "the search did not end")
+                Thread.onSpinWait()
+            }
+            assertFalse(arrived.get(), "a stopped server got what a search found")
+        } finally {
+            searches.stop()
+        }
     }
 }

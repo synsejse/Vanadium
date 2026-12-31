@@ -37,6 +37,7 @@ public final class AsyncLocate {
     }
 
     private final Executor serverThread;
+    private final BooleanSupplier hasServerStopped;
     private final ThreadPoolExecutor pool;
     private final AtomicInteger threads = new AtomicInteger();
 
@@ -46,11 +47,13 @@ public final class AsyncLocate {
 
     /**
      * @param serverThread runs what the searches return: the {@code MinecraftServer}
+     * @param hasServerStopped whether it ticks no more; it would run them on the search's thread then
      * @param workers how many workers the ticks have; searches get a quarter as many threads
      */
-    public AsyncLocate(Executor serverThread, int workers) {
+    public AsyncLocate(Executor serverThread, BooleanSupplier hasServerStopped, int workers) {
         int size = Math.clamp(workers / 4, 1, MAX_THREADS);
         this.serverThread = serverThread;
+        this.hasServerStopped = hasServerStopped;
         this.pool = new ThreadPoolExecutor(size, size, KEEP_ALIVE_SECONDS, TimeUnit.SECONDS,
                 new LinkedBlockingQueue<>(),
                 task -> new SearchThread(task, "Vanadium-Async-" + this.threads.incrementAndGet()));
@@ -59,12 +62,12 @@ public final class AsyncLocate {
 
     /** What an {@link Attempt} searches for is always searched here: it would start over at every chunk it lacks. */
     public boolean isEnabled() {
-        return Vanadium.config().enabled && (Vanadium.config().asyncLocate || Attempt.isRunning()) && !this.stopped;
+        return Vanadium.config().enabled && (Vanadium.config().asyncLocate || Attempt.isRunning()) && !this.isStopped();
     }
 
     /** Any thread. Once this is true, searches end without a result. */
     public boolean isStopped() {
-        return this.stopped;
+        return this.stopped || this.hasServerStopped.getAsBoolean();
     }
 
     /** How many searches wait for a thread or run, for live checks. */
@@ -88,7 +91,7 @@ public final class AsyncLocate {
                     Thread.currentThread().getName());
             return found;
         }, found -> this.serverThread.execute(() -> {
-            if (!this.stopped) {
+            if (!this.isStopped()) {
                 arrive.accept(found);
             }
         }), failure -> Vanadium.LOGGER.warn("Async locate ({}) failed", label, failure),

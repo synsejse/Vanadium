@@ -80,7 +80,7 @@ public final class VanadiumServer {
         this.tracking = new TrackingStage(server, this.scheduler);
         this.arrivals = new Arrivals(server, this.spareTime);
         this.playerInput = new PlayerInput(server);
-        this.asyncLocate = new AsyncLocate(server, workers);
+        this.asyncLocate = new AsyncLocate(server, server::isStopped, workers);
         this.asyncPlayerIo = new AsyncPlayerIo(server);
         this.profiler = new TickProfiler(this.scheduler);
         this.benchmark = new TickBenchmark(server, this.scheduler);
