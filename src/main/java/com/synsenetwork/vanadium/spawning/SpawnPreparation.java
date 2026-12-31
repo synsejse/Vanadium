@@ -3,7 +3,7 @@ package com.synsenetwork.vanadium.spawning;
 import com.google.common.collect.Iterables;
 import com.google.common.collect.Lists;
 import com.synsenetwork.vanadium.compat.C2MEFilter;
-import com.synsenetwork.vanadium.entity.ColumnScan;
+import com.synsenetwork.vanadium.entity.EntityScan;
 import com.synsenetwork.vanadium.tick.Stage;
 import com.synsenetwork.vanadium.tick.TickScheduler;
 import it.unimi.dsi.fastutil.objects.Object2IntMap;
@@ -126,7 +126,7 @@ public final class SpawnPreparation {
         Iterable<Entity> source = wrapper == null ? entities : wrapper.entities();
         Predicate<Entity> filter = wrapper == null ? null : wrapper.predicate();
 
-        if (source instanceof ColumnScan<Entity> columns) {
+        if (source instanceof EntityScan<Entity> columns) {
             return sliceColumns(columns, filter, maxSlices);
         }
 
@@ -149,7 +149,7 @@ public final class SpawnPreparation {
      * Lithium's section iteration: splits the index's column slots, weighted by what the previous count saw in each,
      * without reading any column here. The jobs walk their columns themselves.
      */
-    private static List<Iterable<Entity>> sliceColumns(ColumnScan<Entity> columns, @Nullable Predicate<Entity> filter,
+    private static List<Iterable<Entity>> sliceColumns(EntityScan<Entity> columns, @Nullable Predicate<Entity> filter,
                                                        int maxSlices) {
         long cost = columns.weight() + (long) columns.size() * COLUMN_COST;
         int count = cost < MIN_PARALLEL_ENTITIES ? 1 : sliceCount(cost, maxSlices);

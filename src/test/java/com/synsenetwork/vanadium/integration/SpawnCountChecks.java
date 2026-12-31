@@ -5,7 +5,7 @@ import com.synsenetwork.vanadium.Vanadium;
 import com.synsenetwork.vanadium.compat.C2MEFilter;
 import com.synsenetwork.vanadium.config.VanadiumConfig;
 import com.synsenetwork.vanadium.diagnostics.WaveDiagnostics;
-import com.synsenetwork.vanadium.entity.ColumnScan;
+import com.synsenetwork.vanadium.entity.EntityScan;
 import com.synsenetwork.vanadium.entity.PlayerPositions;
 import com.synsenetwork.vanadium.entity.PlayerPositionsAccess;
 import com.synsenetwork.vanadium.live.LiveServer;
@@ -177,9 +177,9 @@ final class SpawnCountChecks {
         // The captured input is Lithium's sliceable section iteration inside C2ME's filter. The reference count went
         // through it, so each column's entity count (the next split's weights) is known.
         C2MEFilter captured = simulated(SpawnPreparation.capture(CHUNK_COUNT, this.level, chunks, this.caps()));
-        check(captured.entities() instanceof ColumnScan<?>, () -> "spawn count input "
+        check(captured.entities() instanceof EntityScan<?>, () -> "spawn count input "
                 + captured.entities().getClass().getName() + " is not the sliceable section iteration");
-        long scanned = ((ColumnScan<?>) captured.entities()).weight();
+        long scanned = ((EntityScan<?>) captured.entities()).weight();
         check(scanned >= this.entities.size() && scanned >= 1024,
                 "only " + scanned + " entities in accessible sections");
         this.checkReference(reference, captured.predicate());

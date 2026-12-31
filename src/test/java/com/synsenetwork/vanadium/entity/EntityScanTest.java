@@ -28,7 +28,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-final class ColumnScanTest {
+final class EntityScanTest {
     /** What a column costs in a split besides its entities. */
     private static final int COLUMN_COST = 2;
 
@@ -95,7 +95,7 @@ final class ColumnScanTest {
     void fullIterationMatchesSections() {
         EntitySectionIndex<EntityAccess> index = this.index(new SplittableRandom(7));
         List<Integer> expected = this.reference(index);
-        ColumnScan<EntityAccess> scan = index.accessibleEntities();
+        EntityScan<EntityAccess> scan = index.accessibleEntities();
         assertEquals(expected, this.idsOf(scan));
         assertEquals(expected, this.idsOf(scan.range(0, scan.size())));
         Iterator<EntityAccess> iterator = index.accessibleEntities().iterator();
@@ -124,7 +124,7 @@ final class ColumnScanTest {
     void consecutiveRangesConcatenateToTheFullOrder() {
         SplittableRandom random = new SplittableRandom(11);
         EntitySectionIndex<EntityAccess> index = this.index(random);
-        ColumnScan<EntityAccess> columns = index.accessibleEntities();
+        EntityScan<EntityAccess> columns = index.accessibleEntities();
         List<Integer> expected = this.reference(index);
         for (int parts : new int[]{1, 2, 3, 7, 16, 25, 97, columns.size() + 3}) {
             int[] bounds = columns.split(parts, COLUMN_COST);
@@ -137,13 +137,13 @@ final class ColumnScanTest {
         }
         assertEquals(List.of(), this.idsOf(columns.range(5, 5)));
         assertEquals(List.of(), this.idsOf(columns.range(columns.size(), columns.size())));
-        ColumnScan<EntityAccess> nothing = new EntitySectionIndex<EntityAccess>().accessibleEntities();
+        EntityScan<EntityAccess> nothing = new EntitySectionIndex<EntityAccess>().accessibleEntities();
         assertEquals(List.of(), this.idsOf(nothing));
         assertEquals(0, nothing.size());
     }
 
     /** What the ranges from each bound to the next visit, one range after the other. */
-    private List<Integer> idsBetween(ColumnScan<EntityAccess> columns, int[] bounds) {
+    private List<Integer> idsBetween(EntityScan<EntityAccess> columns, int[] bounds) {
         List<Integer> visited = new ArrayList<>();
         for (int i = 1; i < bounds.length; i++) {
             visited.addAll(this.idsOf(columns.range(bounds[i - 1], bounds[i])));
@@ -155,7 +155,7 @@ final class ColumnScanTest {
     void scansRecordColumnWeightsForBalancedSplits() {
         EntitySectionIndex<EntityAccess> index = this.index(new SplittableRandom(5));
         List<Integer> expected = this.reference(index);
-        ColumnScan<EntityAccess> first = index.accessibleEntities();
+        EntityScan<EntityAccess> first = index.accessibleEntities();
         assertEquals(0, first.weight(), "no scan has run yet");
         // A split before any scan still covers every column.
         int[] unweighted = first.split(8, COLUMN_COST);
@@ -163,7 +163,7 @@ final class ColumnScanTest {
 
         this.idsOf(first.range(0, first.size() / 2));
         this.idsOf(first.range(first.size() / 2, first.size()));
-        ColumnScan<EntityAccess> columns = index.accessibleEntities();
+        EntityScan<EntityAccess> columns = index.accessibleEntities();
         assertEquals(expected.size(), columns.weight(), "two half scans saw every entity once");
 
         long[] costs = new long[columns.size()];
@@ -216,7 +216,7 @@ final class ColumnScanTest {
                 chunks.add(ChunkPos.pack(SectionPos.x(sectionKey), SectionPos.z(sectionKey)));
                 entities.add(this.ids.get(index.get(sectionKey).getEntities().findFirst().orElseThrow()));
             }
-            ColumnScan<EntityAccess> columns = index.accessibleEntities();
+            EntityScan<EntityAccess> columns = index.accessibleEntities();
             assertEquals(chunks.size(), columns.size(), "one slot per column");
             // Every live section's entity, each once.
             List<Integer> scanned = this.idsOf(columns.range(0, columns.size()));

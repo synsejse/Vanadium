@@ -14,8 +14,8 @@ import com.synsenetwork.vanadium.concurrent.ForeignWrite;
 import com.synsenetwork.vanadium.concurrent.OwnerLocks;
 import com.synsenetwork.vanadium.concurrent.OwnershipScope;
 import com.synsenetwork.vanadium.concurrent.PushInbox;
-import com.synsenetwork.vanadium.entity.CrowdAccess;
 import com.synsenetwork.vanadium.entity.CrowdGrid;
+import com.synsenetwork.vanadium.entity.CrowdMemberAccess;
 import com.synsenetwork.vanadium.tracking.LocatorBar;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.damagesource.DamageSource;
@@ -45,7 +45,7 @@ import java.util.Set;
  * ({@link CrowdGrid}).
  */
 @Mixin(Entity.class)
-public abstract class EntityMixin implements EntityOwnershipAccess, CrowdAccess {
+public abstract class EntityMixin implements EntityOwnershipAccess, CrowdMemberAccess {
     @Shadow
     public Optional<BlockPos> mainSupportingBlockPos;
 
@@ -71,7 +71,7 @@ public abstract class EntityMixin implements EntityOwnershipAccess, CrowdAccess 
     private boolean vanadium$ticking;
 
     @Unique
-    private volatile CrowdGrid.@Nullable Member<?> vanadium$crowd;
+    private volatile CrowdGrid.@Nullable Member<?> vanadium$crowdMember;
 
     @Shadow
     public abstract Level level();
@@ -169,13 +169,13 @@ public abstract class EntityMixin implements EntityOwnershipAccess, CrowdAccess 
     }
 
     @Override
-    public CrowdGrid.@Nullable Member<?> vanadium$crowd() {
-        return this.vanadium$crowd;
+    public CrowdGrid.@Nullable Member<?> vanadium$crowdMember() {
+        return this.vanadium$crowdMember;
     }
 
     @Override
-    public void vanadium$setCrowd(CrowdGrid.@Nullable Member<?> member) {
-        this.vanadium$crowd = member;
+    public void vanadium$setCrowdMember(CrowdGrid.@Nullable Member<?> member) {
+        this.vanadium$crowdMember = member;
     }
 
     /**
@@ -185,7 +185,7 @@ public abstract class EntityMixin implements EntityOwnershipAccess, CrowdAccess 
      */
     @WrapMethod(method = "setBoundingBox")
     private void vanadium$setBoundingBox(AABB bb, Operation<Void> original) {
-        if (this.vanadium$crowd == null) {
+        if (this.vanadium$crowdMember == null) {
             original.call(bb);
             return;
         }
@@ -197,7 +197,7 @@ public abstract class EntityMixin implements EntityOwnershipAccess, CrowdAccess 
 
     @Unique
     private void vanadium$moveInCells(AABB bb, Operation<Void> original) {
-        CrowdGrid.Member<?> member = this.vanadium$crowd;
+        CrowdGrid.Member<?> member = this.vanadium$crowdMember;
         if (member == null || !member.beginMove(bb)) {
             original.call(bb);
             return;

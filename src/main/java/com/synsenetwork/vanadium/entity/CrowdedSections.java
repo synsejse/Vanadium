@@ -21,21 +21,21 @@ import java.util.function.LongSupplier;
  *
  * <p>Storages nobody refreshes (the client's) never queue anything.
  */
-public final class CrowdGrids<T extends EntityAccess> {
+public final class CrowdedSections<T extends EntityAccess> {
     /** Entities in a section before its box queries go through cells. */
     public static final int THRESHOLD =
             (int) DeveloperProperties.integer("vanadium.crowdedSectionEntities", 24, 2, 4096);
 
-    private final Queue<CrowdSlot<T>> queue = new ConcurrentLinkedQueue<>();
+    private final Queue<SectionCrowd<T>> queue = new ConcurrentLinkedQueue<>();
     private volatile boolean armed;
 
     /** The server thread's. */
-    private final List<CrowdSlot<T>> indexed = new ArrayList<>();
+    private final List<SectionCrowd<T>> indexed = new ArrayList<>();
 
-    /** Any thread: {@code slot}'s section has got an entity and has no grid. */
-    void offer(CrowdSlot<T> slot) {
-        if (this.armed && slot.section.size() >= THRESHOLD && slot.queued.compareAndSet(false, true)) {
-            this.queue.add(slot);
+    /** Any thread: the section of {@code crowd} has got an entity and has no grid. */
+    void offer(SectionCrowd<T> crowd) {
+        if (this.armed && crowd.section.size() >= THRESHOLD && crowd.queued.compareAndSet(false, true)) {
+            this.queue.add(crowd);
         }
     }
 
@@ -49,27 +49,27 @@ public final class CrowdGrids<T extends EntityAccess> {
         this.armed = true;
 
         int kept = 0;
-        for (CrowdSlot<T> slot : this.indexed) {
-            CrowdGrid<T> grid = slot.grid();
+        for (SectionCrowd<T> crowd : this.indexed) {
+            CrowdGrid<T> grid = crowd.grid();
             if (grid == null) {
                 continue;
             }
 
-            boolean stored = sections.apply(slot.key) == slot.section;
+            boolean stored = sections.apply(crowd.key) == crowd.section;
             if (!stored || grid.isOutdated()) {
-                slot.drop(grid);
-                if (!stored || !slot.build(unprotectedWrites)) {
+                crowd.drop(grid);
+                if (!stored || !crowd.build(unprotectedWrites)) {
                     continue;
                 }
             }
-            this.indexed.set(kept++, slot);
+            this.indexed.set(kept++, crowd);
         }
         this.indexed.subList(kept, this.indexed.size()).clear();
 
-        for (CrowdSlot<T> slot = this.queue.poll(); slot != null; slot = this.queue.poll()) {
-            slot.queued.set(false);
-            if (slot.grid() == null && sections.apply(slot.key) == slot.section && slot.build(unprotectedWrites)) {
-                this.indexed.add(slot);
+        for (SectionCrowd<T> crowd = this.queue.poll(); crowd != null; crowd = this.queue.poll()) {
+            crowd.queued.set(false);
+            if (crowd.grid() == null && sections.apply(crowd.key) == crowd.section && crowd.build(unprotectedWrites)) {
+                this.indexed.add(crowd);
             }
         }
     }
@@ -78,16 +78,16 @@ public final class CrowdGrids<T extends EntityAccess> {
     public void clear() {
         this.armed = false;
 
-        for (CrowdSlot<T> slot : this.indexed) {
-            CrowdGrid<T> grid = slot.grid();
+        for (SectionCrowd<T> crowd : this.indexed) {
+            CrowdGrid<T> grid = crowd.grid();
             if (grid != null) {
-                slot.drop(grid);
+                crowd.drop(grid);
             }
         }
         this.indexed.clear();
 
-        for (CrowdSlot<T> slot = this.queue.poll(); slot != null; slot = this.queue.poll()) {
-            slot.queued.set(false);
+        for (SectionCrowd<T> crowd = this.queue.poll(); crowd != null; crowd = this.queue.poll()) {
+            crowd.queued.set(false);
         }
     }
 }

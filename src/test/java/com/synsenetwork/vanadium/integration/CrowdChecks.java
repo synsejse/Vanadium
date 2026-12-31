@@ -3,8 +3,8 @@ package com.synsenetwork.vanadium.integration;
 import com.google.common.collect.Lists;
 import com.synsenetwork.vanadium.Vanadium;
 import com.synsenetwork.vanadium.entity.CrowdGrid;
-import com.synsenetwork.vanadium.entity.CrowdGrids;
-import com.synsenetwork.vanadium.entity.CrowdSlot;
+import com.synsenetwork.vanadium.entity.CrowdedSections;
+import com.synsenetwork.vanadium.entity.SectionCrowd;
 import com.synsenetwork.vanadium.live.Reflection;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
@@ -51,7 +51,7 @@ final class CrowdChecks {
     private static final int PUSH_TICKS = 40;
     private static final int EARLY_TICKS = 4;
 
-    private static final Field CROWD_SLOT = Reflection.field(EntitySection.class, "vanadium$crowdSlot");
+    private static final Field SECTION_CROWD = Reflection.field(EntitySection.class, "vanadium$crowd");
 
     /** Between the directions of two pigs that follow each other, in radians: no two have the same. */
     private static final double GOLDEN_ANGLE = 2.399963;
@@ -161,13 +161,13 @@ final class CrowdChecks {
             return null;
         }
 
-        CrowdSlot<Entity> slot = Reflection.get(CROWD_SLOT, section);
-        return slot == null ? null : slot.grid();
+        SectionCrowd<Entity> sectionCrowd = Reflection.get(SECTION_CROWD, section);
+        return sectionCrowd == null ? null : sectionCrowd.grid();
     }
 
     /** Between waves: nothing moves while both paths and brute force answer. */
     private void checkQueries(SplittableRandom random) {
-        check(this.crowd.size() >= CrowdGrids.THRESHOLD, "too few mobs for a grid: " + this.crowd.size());
+        check(this.crowd.size() >= CrowdedSections.THRESHOLD, "too few mobs for a grid: " + this.crowd.size());
         CrowdGrid<Entity> grid = this.grid();
         check(grid != null, "the crowded section lost its grid");
         List<AABB> boxes = this.boxes(random);
@@ -284,7 +284,7 @@ final class CrowdChecks {
     /** Pigs (a few more than an indexed section needs) within 0.3 blocks of the pen's centre, at fixed offsets. */
     private void spawnPacked(ChunkPos pen) {
         BlockPos center = center(pen);
-        int count = CrowdGrids.THRESHOLD + 6;
+        int count = CrowdedSections.THRESHOLD + 6;
         for (int i = 0; i < count; i++) {
             Mob pig = new StillPig(this.level);
             double angle = i * GOLDEN_ANGLE;

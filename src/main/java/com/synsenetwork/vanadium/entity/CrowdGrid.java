@@ -145,9 +145,9 @@ public final class CrowdGrid<T extends EntityAccess> {
 
         /** The entity's box has no cells to keep any more. */
         private void detach() {
-            CrowdAccess access = (CrowdAccess) this.entity;
-            if (access.vanadium$crowd() == this) {
-                access.vanadium$setCrowd(null);
+            CrowdMemberAccess access = (CrowdMemberAccess) this.entity;
+            if (access.vanadium$crowdMember() == this) {
+                access.vanadium$setCrowdMember(null);
             }
         }
     }
@@ -252,7 +252,7 @@ public final class CrowdGrid<T extends EntityAccess> {
         if (this.dead) {
             return;
         }
-        if (!(entity instanceof CrowdAccess access) || this.members.containsKey(entity)) {
+        if (!(entity instanceof CrowdMemberAccess access) || this.members.containsKey(entity)) {
             // Not trackable, or listed twice (vanilla's list allows it): only vanilla's scan is right.
             this.dropLocked();
             return;
@@ -264,7 +264,7 @@ public final class CrowdGrid<T extends EntityAccess> {
             member.range = this.rangeOf(entity.getBoundingBox());
             this.insertAll(member.range, NO_RANGE, member);
             this.members.put(entity, member);
-            access.vanadium$setCrowd(member);
+            access.vanadium$setCrowdMember(member);
         } finally {
             this.close();
         }

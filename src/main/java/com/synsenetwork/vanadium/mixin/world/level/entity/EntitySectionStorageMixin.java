@@ -1,10 +1,10 @@
 package com.synsenetwork.vanadium.mixin.world.level.entity;
 
-import com.synsenetwork.vanadium.entity.CrowdGrids;
-import com.synsenetwork.vanadium.entity.CrowdGridsAccess;
-import com.synsenetwork.vanadium.entity.CrowdSlot;
-import com.synsenetwork.vanadium.entity.CrowdSlotAccess;
+import com.synsenetwork.vanadium.entity.CrowdedSections;
+import com.synsenetwork.vanadium.entity.CrowdedSectionsAccess;
 import com.synsenetwork.vanadium.entity.EntitySectionIndex;
+import com.synsenetwork.vanadium.entity.SectionCrowd;
+import com.synsenetwork.vanadium.entity.SectionCrowdAccess;
 import it.unimi.dsi.fastutil.longs.Long2ObjectFunction;
 import it.unimi.dsi.fastutil.longs.LongSet;
 import net.caffeinemc.mods.lithium.common.world.ChunkAwareEntityIterable;
@@ -40,12 +40,12 @@ import java.util.stream.Stream;
  * {@code minimal_nonvanilla.spawning}, whose own storage mixin is cancelled in {@code compat/Lithium}, is
  * implemented here.
  *
- * <p>Each section is linked to this storage's {@link CrowdGrids}, which indexes crowded sections for box
+ * <p>Each section is linked to this storage's {@link CrowdedSections}, which indexes crowded sections for box
  * queries; the server's entity manager refreshes it after each level tick.
  */
 @Mixin(EntitySectionStorage.class)
 public abstract class EntitySectionStorageMixin<T extends EntityAccess>
-        implements ChunkAwareEntityIterable<T>, CrowdGridsAccess {
+        implements ChunkAwareEntityIterable<T>, CrowdedSectionsAccess {
     @Shadow
     @Final
     private Class<T> entityClass;
@@ -58,7 +58,7 @@ public abstract class EntitySectionStorageMixin<T extends EntityAccess>
     private final EntitySectionIndex<T> vanadium$index = new EntitySectionIndex<>();
 
     @Unique
-    private final CrowdGrids<T> vanadium$crowds = new CrowdGrids<>();
+    private final CrowdedSections<T> vanadium$crowds = new CrowdedSections<>();
 
     @Override
     public void vanadium$refreshCrowds(LongSupplier unprotectedWrites) {
@@ -145,8 +145,8 @@ public abstract class EntitySectionStorageMixin<T extends EntityAccess>
         long chunk = ChunkPos.pack(SectionPos.x(sectionKey), SectionPos.z(sectionKey));
         EntitySection<T> section = new EntitySection<>(this.entityClass, this.intialSectionVisibility.get(chunk));
         @SuppressWarnings("unchecked")
-        CrowdSlotAccess<T> slot = (CrowdSlotAccess<T>) section;
-        slot.vanadium$setCrowdSlot(new CrowdSlot<>(section, sectionKey, this.vanadium$crowds));
+        SectionCrowdAccess<T> access = (SectionCrowdAccess<T>) section;
+        access.vanadium$setCrowd(new SectionCrowd<>(section, sectionKey, this.vanadium$crowds));
         return section;
     }
 

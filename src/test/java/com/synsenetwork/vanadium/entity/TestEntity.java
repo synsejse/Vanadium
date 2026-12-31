@@ -11,7 +11,7 @@ import java.util.UUID;
 import java.util.stream.Stream;
 
 /** An entity that has nothing but its box, which it writes as {@code EntityMixin.vanadium$moveInCells} does. */
-class TestEntity implements EntityAccess, CrowdAccess {
+class TestEntity implements EntityAccess, CrowdMemberAccess {
     /** Written by the entity's owner and read by every query, without a lock. */
     AABB box;
     private volatile CrowdGrid.@Nullable Member<?> crowd;
@@ -35,12 +35,12 @@ class TestEntity implements EntityAccess, CrowdAccess {
     }
 
     @Override
-    public CrowdGrid.@Nullable Member<?> vanadium$crowd() {
+    public CrowdGrid.@Nullable Member<?> vanadium$crowdMember() {
         return this.crowd;
     }
 
     @Override
-    public void vanadium$setCrowd(CrowdGrid.@Nullable Member<?> member) {
+    public void vanadium$setCrowdMember(CrowdGrid.@Nullable Member<?> member) {
         this.crowd = member;
     }
 

@@ -16,7 +16,7 @@ import java.util.NoSuchElementException;
  * records how many entities each of its columns held, so the next scan's {@link #split} is balanced without walking the
  * level first.
  */
-public final class ColumnScan<T extends EntityAccess> implements Iterable<T> {
+public final class EntityScan<T extends EntityAccess> implements Iterable<T> {
     /** Iterates column by column, then section by section; records each finished column's entity count. */
     private static final class Range<T extends EntityAccess> implements Iterator<T> {
         private final EntitySectionIndex.@Nullable Column<T>[] slots;
@@ -35,7 +35,7 @@ public final class ColumnScan<T extends EntityAccess> implements Iterable<T> {
         private int seen;
         private @Nullable T next;
 
-        private Range(ColumnScan<T> scan, int from, int to) {
+        private Range(EntityScan<T> scan, int from, int to) {
             this.slots = scan.slots;
             this.weights = scan.weights;
             this.slot = from;
@@ -104,7 +104,7 @@ public final class ColumnScan<T extends EntityAccess> implements Iterable<T> {
     /** Entities per slot as of the previous scan (0 when unknown). Shared with that scan's ranges. */
     private final int[] weights;
 
-    ColumnScan(EntitySectionIndex<T> index) {
+    EntityScan(EntitySectionIndex<T> index) {
         this.slots = index.columnSlots();
         this.size = Math.min(index.columnSlotCount(), this.slots.length);
         this.weights = index.slotWeights(this.size);

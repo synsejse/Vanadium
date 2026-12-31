@@ -138,21 +138,21 @@ final class CrowdGridTest {
 
     /** A storage of one section, which is indexed as {@code EntitySectionMixin} does it. */
     private static final class Storage {
-        private final CrowdGrids<EntityAccess> crowds = new CrowdGrids<>();
+        private final CrowdedSections<EntityAccess> crowds = new CrowdedSections<>();
 
         private final EntitySection<EntityAccess> section =
                 new EntitySection<>(EntityAccess.class, Visibility.TICKING);
 
-        private final CrowdSlot<EntityAccess> slot = new CrowdSlot<>(this.section, KEY, this.crowds);
+        private final SectionCrowd<EntityAccess> crowd = new SectionCrowd<>(this.section, KEY, this.crowds);
 
         /** Writes without their owner's lock. */
         private long unprotected;
 
         private void add(TestEntity entity) {
-            CrowdGrid<EntityAccess> grid = this.slot.grid();
+            CrowdGrid<EntityAccess> grid = this.crowd.grid();
             if (grid == null) {
                 this.section.add(entity);
-                this.slot.offer();
+                this.crowd.offer();
                 return;
             }
 
@@ -163,7 +163,7 @@ final class CrowdGridTest {
         }
 
         private void remove(TestEntity entity) {
-            CrowdGrid<EntityAccess> grid = this.slot.grid();
+            CrowdGrid<EntityAccess> grid = this.crowd.grid();
             if (grid == null) {
                 this.section.remove(entity);
                 return;
@@ -172,7 +172,7 @@ final class CrowdGridTest {
             synchronized (grid) {
                 this.section.remove(entity);
                 grid.removeLocked(entity);
-                this.slot.removedLocked(grid);
+                this.crowd.removedLocked(grid);
             }
         }
 
@@ -545,7 +545,7 @@ final class CrowdGridTest {
         assertEquals(List.of(entity), section.queryGrid(before));
         assertEquals(List.of(), section.queryGrid(after));
 
-        CrowdGrid.Member<?> member = entity.vanadium$crowd();
+        CrowdGrid.Member<?> member = entity.vanadium$crowdMember();
         AABB target = new AABB(-3.5, 50, 45, -3, 51, 45.5);
         // beginMove only adds the target cells without opening seq: queries see exact live boxes throughout.
         assertTrue(member.beginMove(target));
@@ -601,13 +601,13 @@ final class CrowdGridTest {
         section.add(entity);
         section.add(entity);
         assertTrue(section.grid.isDead());
-        assertNull(entity.vanadium$crowd());
+        assertNull(entity.vanadium$crowdMember());
         assertNull(section.queryGrid(entity.box));
     }
 
     @Test
     void crowdGridsBuildAndDropAtTheThreshold() {
-        int threshold = CrowdGrids.THRESHOLD;
+        int threshold = CrowdedSections.THRESHOLD;
         Storage storage = new Storage();
         List<TestEntity> entities = new ArrayList<>();
         for (int i = 0; i < threshold; i++) {
@@ -621,21 +621,21 @@ final class CrowdGridTest {
             storage.add(entity);
         }
         storage.refresh();
-        assertNull(storage.slot.grid(), "an unarmed storage queued a section");
+        assertNull(storage.crowd.grid(), "an unarmed storage queued a section");
         storage.remove(last);
         storage.add(last); // Armed now: reaching the threshold queues it.
         storage.refresh();
-        CrowdGrid<EntityAccess> grid = storage.slot.grid();
+        CrowdGrid<EntityAccess> grid = storage.crowd.grid();
         assertNotNull(grid);
         for (TestEntity entity : entities) {
-            assertSame(grid, entity.vanadium$crowd().grid);
+            assertSame(grid, entity.vanadium$crowdMember().grid);
         }
 
         // An unprotected write: the grid stops validating and is rebuilt at the next refresh.
         storage.unprotected = 3;
         assertNull(grid.query(first.box, _ -> Continuation.CONTINUE));
         storage.refresh();
-        CrowdGrid<EntityAccess> rebuilt = storage.slot.grid();
+        CrowdGrid<EntityAccess> rebuilt = storage.crowd.grid();
         assertNotNull(rebuilt);
         assertTrue(grid.isDead() && rebuilt != grid && !rebuilt.isOutdated());
         assertNotNull(rebuilt.query(first.box, _ -> Continuation.CONTINUE));
@@ -645,28 +645,28 @@ final class CrowdGridTest {
         for (TestEntity entity : removed) {
             storage.remove(entity);
         }
-        assertNull(storage.slot.grid());
+        assertNull(storage.crowd.grid());
         assertTrue(rebuilt.isDead());
         for (TestEntity entity : entities) {
-            assertNull(entity.vanadium$crowd());
+            assertNull(entity.vanadium$crowdMember());
         }
         for (TestEntity entity : removed) {
             storage.add(entity);
         }
         storage.refresh();
-        assertNotNull(storage.slot.grid());
+        assertNotNull(storage.crowd.grid());
 
         // Disabled: dropped; a section that left the storage is dropped too.
         storage.crowds.clear();
-        assertNull(storage.slot.grid());
+        assertNull(storage.crowd.grid());
         storage.remove(first);
         storage.add(first);
         storage.refresh(); // Not armed while disabled, so nothing was queued.
-        assertNull(storage.slot.grid());
+        assertNull(storage.crowd.grid());
         storage.remove(first);
         storage.add(first);
         storage.crowds.refresh(() -> storage.unprotected, _ -> null);
-        assertNull(storage.slot.grid());
+        assertNull(storage.crowd.grid());
     }
 
     /**
@@ -691,12 +691,12 @@ final class CrowdGridTest {
                 assertEquals(section.scan(box), section.queryGrid(box));
             }
             for (EntityAccess entity : section.list) {
-                assertSame(section.grid, ((TestEntity) entity).vanadium$crowd().grid);
+                assertSame(section.grid, ((TestEntity) entity).vanadium$crowdMember().grid);
             }
         }
         for (Churner churner : traffic.churners) {
             if (churner.isRemoved()) {
-                assertNull(churner.vanadium$crowd());
+                assertNull(churner.vanadium$crowdMember());
             }
         }
         assertFalse(traffic.a.grid.isDead() || traffic.b.grid.isDead());
