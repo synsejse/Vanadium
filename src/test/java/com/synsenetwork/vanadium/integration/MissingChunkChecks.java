@@ -9,7 +9,6 @@ import com.synsenetwork.vanadium.live.TestPlayer;
 import com.synsenetwork.vanadium.live.Threads;
 import com.synsenetwork.vanadium.stage.BlockEntityStage;
 import com.synsenetwork.vanadium.stage.ChunkStage;
-import com.synsenetwork.vanadium.stage.ChunkStageAccess;
 import com.synsenetwork.vanadium.stage.ScheduledTickStage;
 import com.synsenetwork.vanadium.tick.TaskPace;
 import com.synsenetwork.vanadium.tick.TickAttempt;
@@ -25,11 +24,14 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.level.TicketType;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
 import net.minecraft.world.entity.InsideBlockEffectApplier;
+import net.minecraft.world.entity.MobCategory;
 import net.minecraft.world.entity.boss.enderdragon.EndCrystal;
 import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.level.BlockEventData;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.LocalMobCapCalculator;
+import net.minecraft.world.level.NaturalSpawner;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.CommandBlock;
@@ -70,8 +72,8 @@ import static com.synsenetwork.vanadium.live.Checks.check;
 final class MissingChunkChecks {
     private static final Field BLOCK_EVENTS = Reflection.field(ServerLevel.class, "blockEvents");
 
-    private static final Method FIND_STRUCTURE_STARTS =
-            Reflection.method(ChunkStage.class, "findStructureStarts", LevelChunk.class);
+    private static final Method ENQUEUE_SPAWNING = Reflection.method(ChunkStage.class, "enqueueSpawning",
+            LevelChunk.class, List.class, NaturalSpawner.SpawnState.class);
 
     private static final Method LOAD_MISSING_STARTS = Reflection.method(ChunkStage.class, "loadMissingStarts");
 
@@ -259,14 +261,33 @@ final class MissingChunkChecks {
         ChunkPos start = this.untracked(40_000, 40_000);
         LevelChunk chunk = new LevelChunk(this.level, new ChunkPos(-100_000, 7));
         chunk.addReferenceForStructure(this.mineshaft(), start.pack());
-        ChunkStage stage = ((ChunkStageAccess) this.level.getChunkSource()).vanadium$chunkStage();
-        inWave(pool, () -> check(!Reflection.<Boolean>call(FIND_STRUCTURE_STARTS, stage, chunk),
-                "a chunk may spawn with a structure start missing"));
+        VanadiumServer vanadium = LiveServer.vanadium();
+        // A stage of its own: the level's has its own chunks to spawn in.
+        ChunkStage stage = new ChunkStage(this.chunks, this.level, vanadium.frame(), vanadium.scheduler());
+        AtomicInteger attempts = new AtomicInteger();
+        Runnable task = Reflection.call(ENQUEUE_SPAWNING, stage, chunk, List.of(MobCategory.MONSTER),
+                this.countingAttempts(attempts));
+
+        inWave(pool, task);
+        check(attempts.get() == 0, attempts + " attempts to spawn with a structure start missing");
 
         Reflection.call(LOAD_MISSING_STARTS, stage);
         this.awaitChunk(start, ChunkStatus.STRUCTURE_STARTS);
-        inWave(pool, () -> check(Reflection.<Boolean>call(FIND_STRUCTURE_STARTS, stage, chunk),
-                "a chunk may not spawn although the structure start is there"));
+        inWave(pool, task);
+        check(attempts.get() == 2, attempts + " of 2 attempts to spawn once the structure start was there");
+    }
+
+    /** Lets nothing spawn, and counts the attempts: each asks first whether there is room for more mobs. */
+    private NaturalSpawner.SpawnState countingAttempts(AtomicInteger attempts) {
+        LocalMobCapCalculator caps = new LocalMobCapCalculator(this.chunks.chunkMap) {
+            @Override
+            public boolean canSpawn(MobCategory category, ChunkPos pos) {
+                attempts.incrementAndGet();
+                return false;
+            }
+        };
+        return NaturalSpawner.createState(0, this.level, (_, _) -> {
+        }, caps);
     }
 
     private Structure mineshaft() {

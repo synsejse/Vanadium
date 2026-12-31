@@ -211,11 +211,13 @@ final class EntityRaceChecks {
         return pickedUp == 1 && arrow.isRemoved();
     }
 
-    /** Each stack merges with both its neighbours, which do the same the other way round. */
+    /**
+     * Each stack merges with both its neighbours, which do the same the other way round. Two fit into one, three don't.
+     */
     private boolean itemMerges() {
         List<ItemEntity> items = this.races.racers(EntityTypes.ITEM);
         for (ItemEntity item : items) {
-            item.setItem(new ItemStack(Items.STONE, 16));
+            item.setItem(new ItemStack(Items.STONE, 24));
         }
         this.races.together(items, item -> {
             int index = items.indexOf(item);
@@ -224,7 +226,7 @@ final class EntityRaceChecks {
         });
 
         List<ItemEntity> left = items.stream().filter(item -> !item.isRemoved()).toList();
-        return left.size() < RACERS && left.stream().mapToInt(item -> item.getItem().getCount()).sum() == 16 * RACERS;
+        return left.size() == RACERS / 2 && left.stream().allMatch(item -> item.getItem().getCount() == 48);
     }
 
     private boolean oneSword() {

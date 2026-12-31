@@ -203,13 +203,14 @@ final class EntityOwnershipChecks {
         Zombie healthy = this.races.create(EntityTypes.ZOMBIE);
         AtomicBoolean fails = new AtomicBoolean(true);
         AtomicInteger healthyTicks = new AtomicInteger();
+        // Not ticks of the races, where none may fail.
         List<Runnable> ticks = List.of(
-                this.races.tick(flaky, () -> {
+                () -> this.ownership.tick(flaky, _ -> {
                     if (fails.get()) {
                         throw new NoSuchElementException("removed by another tick");
                     }
                 }),
-                this.races.tick(healthy, healthyTicks::incrementAndGet));
+                () -> this.ownership.tick(healthy, _ -> healthyTicks.incrementAndGet()));
         this.races.wave(ticks);
         fails.set(false);
         this.races.wave(ticks); // A clean tick resets the count.

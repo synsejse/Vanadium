@@ -1,6 +1,8 @@
 package com.synsenetwork.vanadium.integration;
 
 import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import com.mojang.serialization.JsonOps;
 import com.synsenetwork.vanadium.diagnostics.TickBenchmark;
 import com.synsenetwork.vanadium.live.LiveServer;
@@ -14,6 +16,7 @@ import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Locale;
 
 import static com.synsenetwork.vanadium.live.Checks.check;
 
@@ -61,7 +64,12 @@ final class ReportChecks {
         this.runCommand("vanadium benchmark report");
         check(!this.benchmark.isActive(), "the benchmark did not finish");
         this.checkSummary("profile", LiveServer.vanadium().profiler().lastReport());
-        this.checkSummary("benchmark", this.benchmark.lastReport());
+        JsonObject result = this.checkSummary("benchmark", this.benchmark.lastReport());
+        String numbers = String.format(Locale.ROOT,
+                "%.1f TPS uncapped average · %d ticks in %.1fs · best ~1s window %d ticks",
+                result.get("avgTps").getAsDouble(), result.get("ticks").getAsInt(),
+                result.get("seconds").getAsDouble(), result.get("peakTps").getAsInt());
+        check(this.benchmark.lastReport().getString().contains(numbers), "the benchmark's summary lacks " + numbers);
         this.sprintReports.mark("end");
     }
 
@@ -69,7 +77,8 @@ final class ReportChecks {
         check(LiveServer.runCommand(this.server, command) == 1, "/" + command + " did not succeed");
     }
 
-    private void checkSummary(String kind, Component summary) {
+    /** Returns the result that the summary names. */
+    private JsonObject checkSummary(String kind, Component summary) {
         JsonElement encoded = ComponentSerialization.CODEC.encodeStart(JsonOps.INSTANCE, summary).getOrThrow();
         String json = encoded.toString();
         check(json.contains("copy_to_clipboard") && json.contains("show_text"),
@@ -82,10 +91,11 @@ final class ReportChecks {
         String[] lines = text.split("\n", -1);
         String path = lines[lines.length - 1].replaceFirst("^Result: ", "");
         check(lines.length <= MAX_SUMMARY_LINES && path.endsWith(".json"), "Unexpected " + kind + " summary: " + text);
-        Path result = this.server.getServerDirectory().resolve(path);
+        Path file = this.server.getServerDirectory().resolve(path);
         try {
-            check(Files.isRegularFile(result) && Files.readString(result).contains("\"kind\": \"" + kind + "\""),
-                    kind + " result missing at " + result);
+            JsonObject result = JsonParser.parseString(Files.readString(file)).getAsJsonObject();
+            check(result.get("kind").getAsString().equals(kind), "no " + kind + " result at " + file);
+            return result;
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }

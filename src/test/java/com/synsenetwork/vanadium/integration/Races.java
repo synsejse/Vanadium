@@ -79,7 +79,7 @@ final class Races {
     /** Null outside {@link #run}. */
     private @Nullable WorkerPool pool;
 
-    /** Whether one of the round's ticks threw something, which the wave logs and leaves behind. */
+    /** Whether a tick threw something, in this round or outside of races. The wave logs it and leaves it behind. */
     private volatile boolean failed;
 
     Races(ServerLevel level) {
@@ -99,6 +99,7 @@ final class Races {
             }
         });
         check(this.broken.isEmpty(), "ticks racing for one thing duplicated or lost something: " + this.broken);
+        check(!this.failed, "a tick threw something, which is in the log");
         check(this.ownership.unprotectedWrites() == unprotected, "a tick wrote unprotected");
     }
 
@@ -121,12 +122,12 @@ final class Races {
         int failures = 0;
         this.clear();
         for (int i = 0; i < rounds; i++) {
-            this.failed = false;
             boolean isWhole = round.test(i);
             this.clear();
             if (this.failed || !isWhole || !this.isClear()) {
                 failures++;
             }
+            this.failed = false;
         }
         System.out.println("RACE name=" + name + " rounds=" + rounds + " broken=" + failures);
         if (failures > 0) {
