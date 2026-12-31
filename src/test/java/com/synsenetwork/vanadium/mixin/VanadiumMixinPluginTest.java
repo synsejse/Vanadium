@@ -5,7 +5,6 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import org.junit.jupiter.api.Test;
 import org.objectweb.asm.ClassReader;
-import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.Type;
 import org.objectweb.asm.tree.AnnotationNode;
 import org.objectweb.asm.tree.ClassNode;
@@ -23,8 +22,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * {@link VanadiumMixinPlugin} matches mixins, hooks and the per-thread {@code randValue} holder by string, so a rename
- * or move that misses one silently drops the synchronize bits, the {@code randValue} rewrite or a hook check.
+ * {@link VanadiumMixinPlugin} matches mixins and hooks by string, so a rename or move that misses one silently drops
+ * the synchronize bits, the {@code randValue} rewrite or a hook check.
  */
 final class VanadiumMixinPluginTest {
     private static final ClassLoader RESOURCES = VanadiumMixinPluginTest.class.getClassLoader();
@@ -77,18 +76,6 @@ final class VanadiumMixinPluginTest {
     private static void assertHasMethod(String owner, String name) throws IOException {
         assertTrue(read(owner).methods.stream().anyMatch(method -> method.name.equals(name)),
                 owner + " has no " + name);
-    }
-
-    @Test
-    void randValueStateHasStaticAccessors() throws IOException {
-        ClassNode state = read(VanadiumMixinPlugin.RAND_VALUE_STATE);
-        assertHasStaticMethod(state, "get", VanadiumMixinPlugin.RAND_VALUE_GET);
-        assertHasStaticMethod(state, "set", VanadiumMixinPlugin.RAND_VALUE_SET);
-    }
-
-    private static void assertHasStaticMethod(ClassNode owner, String name, String descriptor) {
-        assertTrue(owner.methods.stream().anyMatch(method -> method.name.equals(name) && method.desc.equals(descriptor)
-                && (method.access & Opcodes.ACC_STATIC) != 0), owner.name + " has no static " + name + descriptor);
     }
 
     @Test

@@ -104,7 +104,7 @@ Paths below are relative to `com/synsenetwork/vanadium/` under `src/main/java/`.
     `RandValueMixin` at the root; the rest (`Interactions` scopes, locks, concurrent collection
     replacements) sits with its vanilla target.
 - `mixin/VanadiumMixinPlugin.java`: the Mixin config plugin: ASM synchronization of `SyncAllMixin` targets, the
-  per-thread `randValue` rewrite (`RandValueMixin`) and the check of the optional hook into Lithium's `takeAt`; it
+  `randValue` rewrite (`RandValueMixin`) and the check of the optional hook into Lithium's `takeAt`; it
   matches mixins by name.
 - `compat/C2ME.java`: MixinSquared cancellation of two C2ME thread-detection mixins; `compat/C2MEFilter.java`: its
   filter around the entities that count for spawning.

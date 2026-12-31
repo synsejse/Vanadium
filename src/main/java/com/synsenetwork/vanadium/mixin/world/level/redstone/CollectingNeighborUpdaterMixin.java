@@ -7,7 +7,6 @@ import com.synsenetwork.vanadium.Vanadium;
 import com.synsenetwork.vanadium.VanadiumServer;
 import com.synsenetwork.vanadium.tick.Attempt;
 import com.synsenetwork.vanadium.tick.NotThere;
-import com.synsenetwork.vanadium.tick.TickThread;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.Level;
@@ -98,36 +97,15 @@ public abstract class CollectingNeighborUpdaterMixin {
     @WrapMethod(method = "addAndRun")
     private void vanadium$perThreadAddAndRun(BlockPos pos, CollectingNeighborUpdater.NeighborUpdates entry,
                                              Operation<Void> original) {
-        if (this.vanadium$isDelegate) {
+        if (this.vanadium$isDelegate || Thread.currentThread() == this.vanadium$ownerThread) {
             original.call(pos, entry);
             return;
         }
 
-        Thread current = Thread.currentThread();
-        if (current == this.vanadium$ownerThread) {
-            original.call(pos, entry);
-            return;
-        }
-
-        CollectingNeighborUpdater delegate = this.vanadium$delegateFor(current);
+        CollectingNeighborUpdater delegate = this.vanadium$delegates.get();
         CollectingNeighborUpdaterMixin mixin = (CollectingNeighborUpdaterMixin) (Object) delegate;
         mixin.debugListener = this.debugListener;
         mixin.addAndRun(pos, entry);
-    }
-
-    @Unique
-    private CollectingNeighborUpdater vanadium$delegateFor(Thread thread) {
-        if (thread instanceof TickThread tickThread) {
-            if (tickThread.neighborUpdaterOwner == this) {
-                return (CollectingNeighborUpdater) tickThread.neighborUpdater;
-            }
-
-            CollectingNeighborUpdater delegate = this.vanadium$delegates.get();
-            tickThread.neighborUpdaterOwner = this;
-            tickThread.neighborUpdater = delegate;
-            return delegate;
-        }
-        return this.vanadium$delegates.get();
     }
 
     @Unique

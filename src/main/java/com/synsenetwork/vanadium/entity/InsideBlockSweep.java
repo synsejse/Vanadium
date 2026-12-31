@@ -1,6 +1,5 @@
 package com.synsenetwork.vanadium.entity;
 
-import com.synsenetwork.vanadium.tick.TickThread;
 import it.unimi.dsi.fastutil.HashCommon;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongSet;
@@ -100,16 +99,7 @@ final class InsideBlockSweep {
 
     /** This thread's; a new one within another movement, when a block teleports the entity. */
     static InsideBlockSweep borrow() {
-        InsideBlockSweep sweep;
-        if (Thread.currentThread() instanceof TickThread worker) {
-            if (worker.insideBlockScratch == null) {
-                worker.insideBlockScratch = new InsideBlockSweep();
-            }
-            sweep = (InsideBlockSweep) worker.insideBlockScratch;
-        } else {
-            sweep = LOCAL.get();
-        }
-
+        InsideBlockSweep sweep = LOCAL.get();
         if (sweep.inUse) {
             return new InsideBlockSweep();
         }

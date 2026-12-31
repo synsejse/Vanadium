@@ -319,9 +319,9 @@ for (Member<T> member : members) {
 </Side>
 
 <Side tone="vanadium" label="Vanadium">
-<Term>Primitive registers, air skipping, and TickThread scratch</Term>
+<Term>Primitive registers, air skipping, and per-thread scratch</Term>
 
-- **`InsideBlockFastPath`:** Stationary and single-box movements allocate 0 bytes and skip air sections directly; swept block crossings reuse a padded open-addressed table on `TickThread.insideBlockScratch` while keeping vanilla's exact 16-step order.
+- **`InsideBlockFastPath`:** Stationary and single-box movements allocate 0 bytes and skip air sections directly; swept block crossings reuse a padded open-addressed table per thread while keeping vanilla's exact 16-step order.
 - **`LineOfSightFastPath`:** Exact primitive DDA raycast with bit-exact `clipsFullCube` for `Shapes.block()`; allocates `CollisionContext` and `Vec3` lazily only on partial shapes (fences, slabs, stairs).
 
 </Side>
@@ -365,8 +365,8 @@ while (true) {
 
 <Lead>
   In combat waves, roughly 95% of the slowest tick is a single mob executing `PathFinder.findPath`. Vanadium keeps path
-  results bit-for-bit vanilla while moving all per-search scratch state onto `TickThread.walkScratch` and pooling search
-  `Node` instances.
+  results bit-for-bit vanilla while moving all per-search scratch state into a `WalkScratch` per thread and pooling
+  search `Node` instances.
 </Lead>
 
 <Compare>
@@ -383,7 +383,7 @@ while (true) {
 <Side tone="vanadium" label="Vanadium">
 <Term>O(1) generation tables and winner-only cloning</Term>
 
-- **`TickThread.walkScratch`:** Cache-line-padded scratch workspace holding generation-stamped spatial caches, a lazy malus table, and an open-addressed primitive `Node` table (initial 2,048 slots) backed by a reusable pool (capped at 4,096).
+- **`WalkScratch`:** Cache-line-padded scratch workspace holding generation-stamped spatial caches, a lazy malus table, and an open-addressed primitive `Node` table (initial 2,048 slots) backed by a reusable pool (capped at 4,096).
 - **Zero escaping pooled nodes:** Active only during `PathFinder.findPath` (vanilla's own search runs with debug capture or [`fastPaths`](configuration#fast-paths) off); clones only the ~5–25 winning path nodes before `done()` releases the pool.
 - **Fast block classification:** Reads Lithium section block flags directly from `PathNavigationRegion`, and keeps global path-type slots in lock-free atomic longs (`PathTypeSlots`).
 - **Block changes (`BlockChanges`):** a changed block is one write per section instead of a question to every walking mob; each mob looks in its own tick whether its path is affected.
@@ -433,7 +433,7 @@ return reconstructClonedPath(bestTarget);
 </Side>
 
 <Side tone="vanadium" label="Vanadium">
-<Term>Wait-free status reads and TickThread-owned state</Term>
+<Term>Wait-free status reads and thread-owned state</Term>
 
 - **`ParallelChunkCache`:** Published full chunks in `NonBlockingHashMapLong` satisfy every `ChunkStatus` lock-free; border proto-chunks outside loaded chunks cache per spawning wave (`beginStructureWave` / `endStructureWave`).
 - **No waiting for a chunk:** A task that needs one that is not loaded ends (`Attempt`); the chunk loads in the background, and the task starts over once it is there. No chunk work runs during a wave, so no worker waits for the server thread.

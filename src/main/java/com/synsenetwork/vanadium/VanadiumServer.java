@@ -2,7 +2,6 @@ package com.synsenetwork.vanadium;
 
 import com.synsenetwork.vanadium.chunk.Arrivals;
 import com.synsenetwork.vanadium.concurrent.Interactions;
-import com.synsenetwork.vanadium.concurrent.PerThreadRandValue;
 import com.synsenetwork.vanadium.config.VanadiumConfig;
 import com.synsenetwork.vanadium.config.WorkerCount;
 import com.synsenetwork.vanadium.diagnostics.ServerTickEvent;
@@ -74,7 +73,6 @@ public final class VanadiumServer {
         this.asyncPlayerIo = new AsyncPlayerIo(server);
         this.profiler = new TickProfiler(this.scheduler);
         this.benchmark = new TickBenchmark(server, this.scheduler);
-        PerThreadRandValue.setServerThread(Thread.currentThread());
     }
 
     /** The running server's, or null while none runs. Any thread. */
@@ -192,7 +190,6 @@ public final class VanadiumServer {
         // Again, for a server that never said that it is about to stop.
         this.asyncLocate.stop();
         this.asyncPlayerIo.close();
-        PerThreadRandValue.setServerThread(null);
         this.diagnostics.close();
         this.pool.close();
     }

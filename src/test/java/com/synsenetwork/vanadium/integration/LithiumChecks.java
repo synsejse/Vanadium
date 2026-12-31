@@ -3,7 +3,6 @@ package com.synsenetwork.vanadium.integration;
 import com.synsenetwork.vanadium.chunk.ParallelChunkCache;
 import com.synsenetwork.vanadium.collections.ConcurrentIntObjectMap;
 import com.synsenetwork.vanadium.collections.SectionColumns;
-import com.synsenetwork.vanadium.concurrent.PerThreadRandValue;
 import com.synsenetwork.vanadium.live.Reflection;
 import com.synsenetwork.vanadium.live.Threads;
 import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
@@ -30,6 +29,7 @@ import net.minecraft.world.entity.ai.village.poi.PoiManager;
 import net.minecraft.world.entity.ai.village.poi.PoiType;
 import net.minecraft.world.entity.ai.village.poi.PoiTypes;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.storage.SectionStorage;
 import net.minecraft.world.level.gameevent.BlockPositionSource;
@@ -45,8 +45,10 @@ import java.lang.reflect.Modifier;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.CyclicBarrier;
 import java.util.stream.LongStream;
 
@@ -56,8 +58,7 @@ import static com.synsenetwork.vanadium.live.Checks.check;
 final class LithiumChecks {
     private static final Duration LIMIT = Duration.ofSeconds(30);
 
-    /** What vanilla's {@code getBlockRandomPos} adds to the {@code randValue}, after multiplying it by 3. */
-    private static final int RAND_VALUE_ADDEND = 1013904223;
+    private static final Field RAND_VALUE = Reflection.field(Level.class, "randValue");
 
     private static final Field POI_STORAGE = Reflection.field(SectionStorage.class, "storage");
 
@@ -100,7 +101,7 @@ final class LithiumChecks {
         this.checkLoadedPoi();
         this.checkGameEventStorage();
         this.checkChunkTracking();
-        this.checkPerThreadRandValue();
+        this.checkRandomTickPositions();
         this.checkClassGroups();
         this.checkListenerSections();
         checkSynchronized(LithiumInterner.class, "getCanonical");
@@ -189,22 +190,17 @@ final class LithiumChecks {
         return ((LithiumData) this.level).lithium$getData().gameEventDispatchers();
     }
 
-    /** Random-tick positions draw from the calling thread's LCG, in vanilla and in Lithium's shortcut. */
-    private void checkPerThreadRandValue() {
-        int before = PerThreadRandValue.get(this.level);
-        Threads.runTogether(1, Duration.ofSeconds(10), _ -> {
-            for (int i = 0; i < 1_000; i++) {
-                this.level.getBlockRandomPos(0, 0, 0, 15);
-            }
-        });
-        check(PerThreadRandValue.get(this.level) == before, "another thread advanced this thread's randValue");
-        this.level.getBlockRandomPos(0, 0, 0, 15);
-        int afterVanilla = PerThreadRandValue.get(this.level);
-        check(afterVanilla == before * 3 + RAND_VALUE_ADDEND,
-                "vanilla getBlockRandomPos does not use per-thread state");
-        Reflection.call(RANDOM_TICK_INDEX, this.level);
-        check(PerThreadRandValue.get(this.level) == afterVanilla * 3 + RAND_VALUE_ADDEND,
-                "Lithium's random tick does not use per-thread state");
+    /** Random ticks draw their positions without the level's number, in vanilla and in Lithium's shortcut. */
+    private void checkRandomTickPositions() {
+        int shared = Reflection.get(RAND_VALUE, this.level);
+        Set<Object> vanillas = new HashSet<>();
+        Set<Object> lithiums = new HashSet<>();
+        for (int i = 0; i < 100; i++) {
+            vanillas.add(this.level.getBlockRandomPos(0, 0, 0, 15));
+            lithiums.add(Reflection.call(RANDOM_TICK_INDEX, this.level));
+        }
+        check(vanillas.size() > 50 && lithiums.size() > 50, "random ticks keep to a few positions");
+        check(Reflection.<Integer>get(RAND_VALUE, this.level) == shared, "a random tick changed the level's randValue");
     }
 
     /** Lithium's collision, cramming and projectile shortcuts see Vanadium's class groups, safely. */

@@ -3,20 +3,23 @@ package com.synsenetwork.vanadium.mixin;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.objectweb.asm.Opcodes;
+import org.objectweb.asm.Type;
 import org.objectweb.asm.tree.AbstractInsnNode;
 import org.objectweb.asm.tree.ClassNode;
 import org.objectweb.asm.tree.FieldInsnNode;
+import org.objectweb.asm.tree.InsnNode;
 import org.objectweb.asm.tree.MethodInsnNode;
 import org.objectweb.asm.tree.MethodNode;
 import org.spongepowered.asm.mixin.extensibility.IMixinConfigPlugin;
 import org.spongepowered.asm.mixin.extensibility.IMixinInfo;
 
 import java.util.Set;
+import java.util.concurrent.ThreadLocalRandom;
 
 /**
- * Vanadium's Mixin config plugin. After every mixin has been applied to a target (so other mods' merged code is
- * covered too), it stamps ACC_SYNCHRONIZED on every instance method of the {@code SyncAllMixin} targets
- * (non-thread-safe helpers Vanadium touches from worker threads), makes {@code Level.randValue} per-thread in the
+ * Vanadium's Mixin config plugin. After every mixin has been applied to a target (so other mods' merged code is covered
+ * too), it stamps ACC_SYNCHRONIZED on every instance method of the {@code SyncAllMixin} targets (non-thread-safe
+ * helpers Vanadium touches from worker threads), gives each thread its own {@code Level.randValue} in the
  * {@code RandValueMixin} targets, and checks that the optional hook into Lithium's merged {@code takeAt} bound if that
  * method exists.
  *
@@ -32,9 +35,8 @@ public final class VanadiumMixinPlugin implements IMixinConfigPlugin {
     private static final Set<String> RAND_VALUE_OWNERS = Set.of("net/minecraft/world/level/Level",
             "net/minecraft/server/level/ServerLevel");
 
-    static final String RAND_VALUE_STATE = "com/synsenetwork/vanadium/concurrent/PerThreadRandValue";
-    static final String RAND_VALUE_GET = "(Lnet/minecraft/world/level/Level;)I";
-    static final String RAND_VALUE_SET = "(Lnet/minecraft/world/level/Level;I)V";
+    private static final String THREAD_LOCAL_RANDOM = Type.getInternalName(ThreadLocalRandom.class);
+
     static final String POI_TAKE_AT = "com.synsenetwork.vanadium.mixin.world.entity.ai.village.poi.PoiTakeAtMixin";
     private static final String TAKE_AT = "lithium$takeAt";
     static final String TAKE_AT_HOOK = "vanadium$claimOrEmpty";
@@ -52,7 +54,7 @@ public final class VanadiumMixinPlugin implements IMixinConfigPlugin {
     public void postApply(String targetClassName, ClassNode targetClass, String mixinClassName, IMixinInfo mixinInfo) {
         switch (mixinClassName) {
             case SYNC_ALL -> synchronizeAll(targetClassName, targetClass);
-            case RAND_VALUE -> perThreadRandValue(targetClassName, targetClass);
+            case RAND_VALUE -> drawRandValues(targetClassName, targetClass);
             case POI_TAKE_AT -> checkTakeAtHook(targetClassName, targetClass);
             default -> {
             }
@@ -104,8 +106,8 @@ public final class VanadiumMixinPlugin implements IMixinConfigPlugin {
         LOGGER.info("Bound {} in {}#{}.", TAKE_AT_HOOK, targetClassName, TAKE_AT);
     }
 
-    /** Replaces field accesses outside constructors (which only seed the shared field) with per-thread state. */
-    private static void perThreadRandValue(String targetClassName, ClassNode targetClass) {
+    /** Outside constructors, reading the field draws a number of the calling thread's, and writing it does nothing. */
+    private static void drawRandValues(String targetClassName, ClassNode targetClass) {
         int rewritten = 0;
         for (MethodNode method : targetClass.methods) {
             if (method.name.equals("<init>")) {
@@ -115,16 +117,21 @@ public final class VanadiumMixinPlugin implements IMixinConfigPlugin {
             for (AbstractInsnNode insn = method.instructions.getFirst(); insn != null; ) {
                 AbstractInsnNode next = insn.getNext();
                 if (insn instanceof FieldInsnNode field && field.name.equals("randValue") && field.desc.equals("I")
-                        && RAND_VALUE_OWNERS.contains(field.owner)
-                        && (field.getOpcode() == Opcodes.GETFIELD || field.getOpcode() == Opcodes.PUTFIELD)) {
-                    boolean get = field.getOpcode() == Opcodes.GETFIELD;
-                    method.instructions.set(field, new MethodInsnNode(Opcodes.INVOKESTATIC, RAND_VALUE_STATE,
-                            get ? "get" : "set", get ? RAND_VALUE_GET : RAND_VALUE_SET, false));
+                        && RAND_VALUE_OWNERS.contains(field.owner)) {
+                    // The level is on the stack, and for a write the new value on top of it.
+                    boolean read = field.getOpcode() == Opcodes.GETFIELD;
+                    if (read) {
+                        method.instructions.insert(field, new MethodInsnNode(Opcodes.INVOKEVIRTUAL,
+                                THREAD_LOCAL_RANDOM, "nextInt", "()I", false));
+                        method.instructions.insert(field, new MethodInsnNode(Opcodes.INVOKESTATIC,
+                                THREAD_LOCAL_RANDOM, "current", "()L" + THREAD_LOCAL_RANDOM + ";", false));
+                    }
+                    method.instructions.set(field, new InsnNode(read ? Opcodes.POP : Opcodes.POP2));
                     rewritten++;
                 }
                 insn = next;
             }
         }
-        LOGGER.info("Made {} randValue accesses per-thread in {}.", rewritten, targetClassName);
+        LOGGER.info("Rewrote {} randValue accesses in {}.", rewritten, targetClassName);
     }
 }

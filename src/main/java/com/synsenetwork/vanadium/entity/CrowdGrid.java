@@ -1,6 +1,5 @@
 package com.synsenetwork.vanadium.entity;
 
-import com.synsenetwork.vanadium.tick.TickThread;
 import it.unimi.dsi.fastutil.objects.Reference2ObjectOpenHashMap;
 import net.minecraft.core.SectionPos;
 import net.minecraft.util.AbortableIterationConsumer;
@@ -159,8 +158,7 @@ public final class CrowdGrid<T extends EntityAccess> {
     }
 
     /**
-     * A thread's buffer for the candidates of a query over many cells ({@link TickThread#crowdScratch}); a query within
-     * a query gets its own.
+     * A thread's buffer for the candidates of a query over many cells; a query within a query gets its own.
      */
     private static final class Scratch<T extends EntityAccess> {
         private static final int INITIAL_CAPACITY = 64;
@@ -181,16 +179,7 @@ public final class CrowdGrid<T extends EntityAccess> {
         /** This thread's, or a new one for a query within a query. {@link #release} gives it back. */
         @SuppressWarnings("unchecked")
         private static <T extends EntityAccess> Scratch<T> take() {
-            Scratch<?> scratch;
-            if (Thread.currentThread() instanceof TickThread worker) {
-                if (worker.crowdScratch == null) {
-                    worker.crowdScratch = new Scratch<>();
-                }
-                scratch = (Scratch<?>) worker.crowdScratch;
-            } else {
-                scratch = LOCAL.get();
-            }
-
+            Scratch<?> scratch = LOCAL.get();
             if (scratch.busy) {
                 scratch = new Scratch<>();
             }

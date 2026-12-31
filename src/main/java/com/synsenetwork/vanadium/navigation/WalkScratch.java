@@ -1,6 +1,5 @@
 package com.synsenetwork.vanadium.navigation;
 
-import com.synsenetwork.vanadium.tick.TickThread;
 import it.unimi.dsi.fastutil.HashCommon;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.pathfinder.Node;
@@ -61,16 +60,7 @@ public final class WalkScratch {
 
     /** This thread's, or a new one for a search within a search. */
     public static WalkScratch borrow() {
-        WalkScratch scratch;
-        if (Thread.currentThread() instanceof TickThread worker) {
-            if (worker.walkScratch == null) {
-                worker.walkScratch = new WalkScratch();
-            }
-            scratch = (WalkScratch) worker.walkScratch;
-        } else {
-            scratch = LOCAL.get();
-        }
-
+        WalkScratch scratch = LOCAL.get();
         if (scratch.inUse) {
             return new WalkScratch();
         }

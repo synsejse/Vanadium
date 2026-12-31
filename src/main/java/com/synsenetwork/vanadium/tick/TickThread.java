@@ -1,44 +1,22 @@
 package com.synsenetwork.vanadium.tick;
 
 import com.synsenetwork.vanadium.concurrent.Interactions;
-import com.synsenetwork.vanadium.concurrent.PerThreadRandValue;
 import com.synsenetwork.vanadium.concurrent.PerThreadRandomSource;
-import com.synsenetwork.vanadium.entity.CrowdGrid;
-import com.synsenetwork.vanadium.navigation.WalkScratch;
+import net.minecraft.util.RandomSource;
+import net.minecraft.world.level.levelgen.RandomSupport;
+import net.minecraft.world.level.levelgen.SingleThreadedRandomSource;
 import org.jspecify.annotations.Nullable;
 
-import java.util.concurrent.ThreadLocalRandom;
-
 /**
- * A pool worker. Fields here give tick code per-thread state without a thread-local lookup; only the thread itself
- * touches them. They are typed by the packages that use them.
+ * A pool worker. Its fields are what tick code asks for so often that looking it up in a {@code ThreadLocal} would add
+ * up. Only the thread itself touches them.
  */
 public abstract class TickThread extends Thread {
-    /** This thread's side of the entity wave ({@link Interactions}). */
+    /** This thread's side of the entity wave, typed by {@link Interactions}. */
     public @Nullable Object context;
 
-    /** Cached {@link PerThreadRandomSource} instance and this thread's stream for it. */
-    public @Nullable Object randomOwner;
-    public @Nullable Object random;
-
-    /** {@code Level.randValue}'s LCG state ({@link PerThreadRandValue}). */
-    public int randValue = ThreadLocalRandom.current().nextInt();
-
-    /** Cached primary {@code CollectingNeighborUpdater} and this thread's delegate updater for it. */
-    public @Nullable Object neighborUpdaterOwner;
-    public @Nullable Object neighborUpdater;
-
-    /** Multi-cell candidate buffer of {@link CrowdGrid}. */
-    public @Nullable Object crowdScratch;
-
-    /** Visited-block table of {@code InsideBlockSweep}. */
-    public @Nullable Object insideBlockScratch;
-
-    /** The thread's {@link WalkScratch}. */
-    public @Nullable Object walkScratch;
-
-    /** {@code BlockPos.MutableBlockPos} for non-reentrant block queries ({@code EntitySuffocationMixin}). */
-    public @Nullable Object scratchPos;
+    /** What this thread draws from the random numbers of any level ({@link PerThreadRandomSource}). */
+    public final RandomSource random = new SingleThreadedRandomSource(RandomSupport.generateUniqueSeed());
 
     /** Who runs the wave whose tasks this thread runs, or null between waves. */
     CurrentWave.@Nullable Caller waveCaller;
