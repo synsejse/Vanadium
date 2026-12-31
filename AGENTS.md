@@ -76,7 +76,7 @@ Paths below are relative to `com/synsenetwork/vanadium/` under `src/main/java/`.
 - `chunk/`: chunk cache (`ParallelChunkCache`), server-thread load routing, travel and respawning (`Arrivals`),
   players' distances to chunks (`PlayerDistances`), chunk packet preparation.
 - `locate/`: searches for structures, biomes and points of interest in the background (`AsyncLocate`), and what comes
-  of them (`ExplorerMap`, `EyesOfEnder`).
+  of them (`LocateAnswer`, `ExplorerMap`, `EyesOfEnder`).
 - `network/`: what players send, handled as it arrives (`PlayerInput`) or held while their surroundings load
   (`HeldInput`), and what they are sent, batched and encoded once (`Outbox`, `FrameEncoder`).
 - `collections/`: fastutil-compatible adapters over JDK/JCTools collections (`BackingMap`), including the concrete

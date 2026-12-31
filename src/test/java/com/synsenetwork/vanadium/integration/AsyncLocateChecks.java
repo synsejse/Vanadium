@@ -104,11 +104,12 @@ final class AsyncLocateChecks {
         }
     }
 
-    /** What each {@code /locate} has answered so far. */
-    private record Answers(List<String> poi, List<String> biome, List<String> fortress, List<String> notFound) {
+    /** What each {@code /locate} has answered so far; the last is for a structure that doesn't exist. */
+    private record Answers(List<String> poi, List<String> biome, List<String> fortress, List<String> notFound,
+                           List<String> unknown) {
         boolean isComplete() {
             return !this.poi.isEmpty() && !this.biome.isEmpty() && !this.fortress.isEmpty()
-                    && !this.notFound.isEmpty();
+                    && !this.notFound.isEmpty() && !this.unknown.isEmpty();
         }
     }
 
@@ -164,8 +165,6 @@ final class AsyncLocateChecks {
             this.level.setBlockAndUpdate(POI, Blocks.BLAST_FURNACE.defaultBlockState());
             this.biome = this.level.getBiome(ORIGIN).unwrapKey().orElseThrow().identifier().toString();
             this.answers = this.locateAll();
-            check(!locate(this.level, "structure minecraft:does_not_exist").isEmpty(),
-                    "invalid /locate structure should fail synchronously");
         });
 
         checks.awaitAsync("async locate: /locate results", 150, () -> this.answers.isComplete());
@@ -175,8 +174,10 @@ final class AsyncLocateChecks {
             checkSamePlace("POI", this.answers.poi.getFirst(), sync.poi.getFirst());
             checkSamePlace("Biome", this.answers.biome.getFirst(), sync.biome.getFirst());
             checkSamePlace("Fortress", this.answers.fortress.getFirst(), sync.fortress.getFirst());
-            check(this.answers.notFound.getFirst().equals(sync.notFound.getFirst()), "Not-found locate mismatch: "
-                    + "async='" + this.answers.notFound.getFirst() + "' sync='" + sync.notFound.getFirst() + "'");
+            check(this.answers.notFound.equals(sync.notFound), "Not-found locate mismatch: async="
+                    + this.answers.notFound + " sync=" + sync.notFound);
+            check(this.answers.unknown.equals(sync.unknown), "Unknown structure locate mismatch: async="
+                    + this.answers.unknown + " sync=" + sync.unknown);
             this.level.setBlockAndUpdate(POI, this.previousPoi);
         });
     }
@@ -185,7 +186,8 @@ final class AsyncLocateChecks {
         // The Nether has real ungenerated chunks and fortresses, exercising ParallelChunkCache.getChunkForSearch.
         return new Answers(locate(this.level, "poi minecraft:armorer"), locate(this.level, "biome " + this.biome),
                 locate(this.nether, "structure minecraft:fortress"),
-                locate(this.level, "structure #minecraft:mineshaft"));
+                locate(this.level, "structure #minecraft:mineshaft"),
+                locate(this.level, "structure minecraft:does_not_exist"));
     }
 
     /** As vanilla does, on the server thread. */

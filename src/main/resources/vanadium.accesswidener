@@ -28,11 +28,6 @@ accessible method net/minecraft/world/entity/ai/village/poi/PoiManager$DistanceT
 accessible method net/minecraft/world/entity/ai/village/poi/PoiManager$DistanceTracker getLevelFromSource (J)I
 accessible field net/minecraft/world/level/entity/EntitySection storage Lnet/minecraft/util/ClassInstanceMultiMap;
 accessible field net/minecraft/world/level/chunk/ChunkAccess structureReferences Ljava/util/Map;
-accessible field net/minecraft/server/commands/LocateCommand MAX_STRUCTURE_SEARCH_RADIUS I
-accessible field net/minecraft/server/commands/LocateCommand MAX_BIOME_SEARCH_RADIUS I
-accessible field net/minecraft/server/commands/LocateCommand BIOME_SAMPLE_RESOLUTION_HORIZONTAL I
-accessible field net/minecraft/server/commands/LocateCommand BIOME_SAMPLE_RESOLUTION_VERTICAL I
-accessible field net/minecraft/server/commands/LocateCommand POI_SEARCH_RADIUS I
 accessible field net/minecraft/world/level/levelgen/LegacyRandomSource MODULUS_BITS I
 accessible field net/minecraft/world/level/levelgen/LegacyRandomSource MODULUS_MASK J
 accessible field net/minecraft/world/level/levelgen/LegacyRandomSource MULTIPLIER J
