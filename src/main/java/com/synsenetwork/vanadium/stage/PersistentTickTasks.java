@@ -319,7 +319,8 @@ public final class PersistentTickTasks<E> {
     private int waveResumes = -1;
     private int serialResumes = -1;
 
-    private long waited;
+    /** Members that the last dispatch had no time for. */
+    private int waiting;
 
     PersistentTickTasks(TickList<E> list) {
         this(list, System::nanoTime);
@@ -368,6 +369,7 @@ public final class PersistentTickTasks<E> {
         long now = this.clock.getAsLong();
         this.plan(participants, deadline == NO_DEADLINE ? Double.MAX_VALUE : Math.max(LEAST_NANOS, deadline - now));
 
+        this.waiting = 0;
         this.deadline = deadline;
         if (deadline == NO_DEADLINE) {
             this.runSerial(NO_DEADLINE);
@@ -750,7 +752,7 @@ public final class PersistentTickTasks<E> {
             if (this.serialResumes < 0) {
                 this.serialResumes = place;
             }
-            this.waited++;
+            this.waiting++;
         }
     }
 
@@ -781,7 +783,7 @@ public final class PersistentTickTasks<E> {
             if (waiting > 0 && this.waveResumes < 0) {
                 this.waveResumes = group.start;
             }
-            this.waited += waiting;
+            this.waiting += waiting;
         }
     }
 
@@ -869,9 +871,9 @@ public final class PersistentTickTasks<E> {
         this.serialResumes = -1;
     }
 
-    /** Member ticks that did not happen for want of time, ever. */
-    long waited() {
-        return this.waited;
+    /** How many members the last dispatch had no time for. */
+    int waiting() {
+        return this.waiting;
     }
 
     /** For checks. */

@@ -156,6 +156,13 @@ public final class TickScheduler {
         this.profile = profile;
     }
 
+    /** Tells the profile, if there is one, how many of a stage's tasks wait for the next tick. */
+    public void recordCarriedOver(Stage stage, long tasks) {
+        if (this.profile != null) {
+            this.profile.recordCarriedOver(stage, tasks);
+        }
+    }
+
     public WaveDiagnostics diagnostics() {
         return this.diagnostics;
     }

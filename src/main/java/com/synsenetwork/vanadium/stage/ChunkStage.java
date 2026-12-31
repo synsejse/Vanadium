@@ -6,7 +6,6 @@ import com.synsenetwork.vanadium.chunk.ParallelChunkCache;
 import com.synsenetwork.vanadium.collections.ConcurrentLongByteMap;
 import com.synsenetwork.vanadium.collections.ConcurrentLongSet;
 import com.synsenetwork.vanadium.config.VanadiumConfig;
-import com.synsenetwork.vanadium.diagnostics.TickProfile;
 import com.synsenetwork.vanadium.spawning.SpawnCounts;
 import com.synsenetwork.vanadium.tick.Attempt;
 import com.synsenetwork.vanadium.tick.RegionGrid;
@@ -291,7 +290,7 @@ public final class ChunkStage {
         }
         this.scheduler.run(this.chunkTicks);
         this.chunkTurns.end(System.nanoTime() - began);
-        this.recordCarriedOver(Stage.CHUNK, this.chunkTurns);
+        this.scheduler.recordCarriedOver(Stage.CHUNK, this.chunkTurns.waiting());
     }
 
     private void runSpawning() {
@@ -305,14 +304,7 @@ public final class ChunkStage {
         }
         this.spawningTurns.end(System.nanoTime() - began);
         this.loadMissingStarts();
-        this.recordCarriedOver(Stage.SPAWNING, this.spawningTurns);
-    }
-
-    private void recordCarriedOver(Stage stage, Turns turns) {
-        TickProfile profile = this.scheduler.profile();
-        if (profile != null) {
-            profile.recordCarriedOver(stage, turns.waiting());
-        }
+        this.scheduler.recordCarriedOver(Stage.SPAWNING, this.spawningTurns.waiting());
     }
 
     /** Whether every structure start that {@code chunk} refers to is there; asks for those that are not, later. */

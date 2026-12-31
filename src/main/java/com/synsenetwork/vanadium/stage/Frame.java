@@ -277,11 +277,7 @@ public final class Frame {
         });
         this.scheduler.run(this.blockEntities);
         this.blockEntityTurns.end(System.nanoTime() - began);
-
-        TickProfile profile = this.scheduler.profile();
-        if (profile != null) {
-            profile.recordCarriedOver(Stage.BLOCK_ENTITY, this.blockEntityTurns.waiting());
-        }
+        this.scheduler.recordCarriedOver(Stage.BLOCK_ENTITY, this.blockEntityTurns.waiting());
     }
 
     /** Entities that came and went, and what debug clients subscribe to. */

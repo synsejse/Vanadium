@@ -826,6 +826,7 @@ final class PersistentTickTasksTest {
             // Groups are cut for the time there is, so the last one overruns it by little.
             assertTrue(wave.size() >= 10 && wave.size() <= 12, "round " + round + " ran " + wave.size());
             assertEquals(inTurn(items, next, wave.size()), wave, "round " + round);
+            assertEquals(items.size() - wave.size(), fixture.tasks.waiting());
             next = (next + wave.size()) % items.size();
             for (int id : wave) {
                 ticked[id]++;
@@ -833,7 +834,6 @@ final class PersistentTickTasksTest {
         }
         IntSummaryStatistics ticks = IntStream.of(ticked).summaryStatistics();
         assertTrue(ticks.getMax() - ticks.getMin() <= 1, Arrays.toString(ticked));
-        assertEquals(50L * items.size() - ticks.getSum(), fixture.tasks.waited());
 
         // With time again: those that waited first, then the usual order.
         assertEquals(inTurn(items, next, items.size()), fixture.tick(1).wave);

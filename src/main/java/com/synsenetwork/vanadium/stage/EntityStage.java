@@ -116,13 +116,12 @@ public final class EntityStage implements PersistentTickTasks.TickList<Entity> {
 
         int homes = HOMES ? this.scheduler.workerCount() + 1 : 0;
         long deadline = nanos == Long.MAX_VALUE ? PersistentTickTasks.NO_DEADLINE : System.nanoTime() + nanos;
-        long waited = this.tasks.waited();
         this.tasks.dispatch(config.serialEntityRulesKey(), homes, deadline);
 
+        this.scheduler.recordCarriedOver(Stage.ENTITY, this.tasks.waiting());
         TickProfile profile = this.scheduler.profile();
         if (profile != null) {
             this.tasks.recordGroups(profile, Stage.ENTITY);
-            profile.recordCarriedOver(Stage.ENTITY, this.tasks.waited() - waited);
         }
     }
 
