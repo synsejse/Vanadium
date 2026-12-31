@@ -44,6 +44,7 @@ public final class VanadiumServer {
     private final SpareTime spareTime = new SpareTime();
     private final ServerSpin serverSpin = new ServerSpin();
     private final Arrivals arrivals;
+    private final PlayerInput playerInput;
     private final AsyncLocate asyncLocate;
     private final AsyncPlayerIo asyncPlayerIo;
     /** The running tick's, null between ticks. */
@@ -75,6 +76,7 @@ public final class VanadiumServer {
         this.frame = new Frame(server, this.scheduler, this.interactions);
         this.tracking = new TrackingStage(server, this.scheduler);
         this.arrivals = new Arrivals(server, this.spareTime);
+        this.playerInput = new PlayerInput(server);
         this.asyncLocate = new AsyncLocate(server, workers);
         this.asyncPlayerIo = new AsyncPlayerIo(server);
         PerThreadRandValue.setServerThread(Thread.currentThread());
@@ -129,6 +131,10 @@ public final class VanadiumServer {
         return this.arrivals;
     }
 
+    public PlayerInput playerInput() {
+        return this.playerInput;
+    }
+
     public AsyncLocate asyncLocate() {
         return this.asyncLocate;
     }
@@ -179,7 +185,6 @@ public final class VanadiumServer {
         // Again, for a server that never said that it is about to stop.
         this.asyncLocate.stop();
         this.asyncPlayerIo.close();
-        PlayerInput.INSTANCE.getWaiting().clear();
         TickBenchmark.INSTANCE.onServerStopped();
         TickProfiler.INSTANCE.onServerStopped();
         PerThreadRandValue.setServerThread(null);

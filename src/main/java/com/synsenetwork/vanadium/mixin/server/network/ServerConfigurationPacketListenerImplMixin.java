@@ -29,13 +29,11 @@ public abstract class ServerConfigurationPacketListenerImplMixin implements Join
     private static final int VANADIUM$ENTITY_RADIUS = 3;
 
     @Shadow
-    @Nullable
-    private PrepareSpawnTask prepareSpawnTask;
+    private @Nullable PrepareSpawnTask prepareSpawnTask;
 
     /** Handles the client's last packet of this phase, once it has come. */
     @Unique
-    @Nullable
-    private Runnable vanadium$join;
+    private @Nullable Runnable vanadium$join;
 
     @Unique
     private boolean vanadium$joinQueued;

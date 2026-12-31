@@ -84,13 +84,13 @@ public abstract class MinecraftServerMixin {
     @ModifyArg(method = "waitUntilNextTick", at = @At(value = "INVOKE",
             target = "Lnet/minecraft/server/MinecraftServer;managedBlock(Ljava/util/function/BooleanSupplier;)V"))
     private BooleanSupplier vanadium$handleInputMeanwhile(BooleanSupplier due) {
-        if (!vanadium$inputOnArrival()) {
+        VanadiumServer vanadium = VanadiumServer.instance();
+        if (vanadium == null || !vanadium.playerInput().isEnabled()) {
             return due;
         }
 
-        MinecraftServer server = (MinecraftServer) (Object) this;
         return () -> {
-            PlayerInput.handle(server);
+            vanadium.playerInput().handle();
             return due.getAsBoolean();
         };
     }
@@ -99,17 +99,19 @@ public abstract class MinecraftServerMixin {
     @WrapOperation(method = "processPacketsAndTick", at = @At(value = "INVOKE",
             target = "Lnet/minecraft/network/PacketProcessor;processQueuedPackets()V"))
     private void vanadium$handleInput(PacketProcessor processor, Operation<Void> original) {
-        if (vanadium$inputOnArrival()) {
-            PlayerInput.handle((MinecraftServer) (Object) this);
+        VanadiumServer vanadium = VanadiumServer.instance();
+        if (vanadium == null) {
+            original.call(processor);
+            return;
+        }
+
+        PlayerInput input = vanadium.playerInput();
+        if (input.isEnabled()) {
+            input.handle();
         } else {
-            PlayerInput.resumeWaiting();
+            input.resumeWaiting();
             original.call(processor);
         }
-    }
-
-    @Unique
-    private static boolean vanadium$inputOnArrival() {
-        return Vanadium.config().enabled && Vanadium.config().inputOnArrival;
     }
 
     @Shadow
@@ -261,9 +263,7 @@ public abstract class MinecraftServerMixin {
             return nanos;
         }
 
-        long untilSpin = vanadium.serverSpin().parkNanos(this.nextTickTimeNanos, nanos);
-        return vanadium$inputOnArrival()
-                ? PlayerInput.parkNanos((MinecraftServer) (Object) this, untilSpin) : untilSpin;
+        return vanadium.playerInput().parkNanos(vanadium.serverSpin().parkNanos(this.nextTickTimeNanos, nanos));
     }
 
     @Redirect(method = "reloadResources", at = @At(value = "INVOKE",

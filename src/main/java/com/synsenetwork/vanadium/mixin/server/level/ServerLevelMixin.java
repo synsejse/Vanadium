@@ -13,7 +13,6 @@ import com.synsenetwork.vanadium.entity.PlayerPositions;
 import com.synsenetwork.vanadium.entity.PlayerPositionsAccess;
 import com.synsenetwork.vanadium.navigation.BlockChanges;
 import com.synsenetwork.vanadium.navigation.BlockChangesAccess;
-import com.synsenetwork.vanadium.network.HeldInput;
 import com.synsenetwork.vanadium.network.PlayerConnectionAccess;
 import com.synsenetwork.vanadium.tick.Attempt;
 import com.synsenetwork.vanadium.tick.CurrentWave;
@@ -168,7 +167,8 @@ public abstract class ServerLevelMixin implements BlockChangesAccess, PlayerPosi
 
     @Inject(method = "tickNonPassenger", at = @At("HEAD"), cancellable = true)
     private void vanadium$awaitChunks(Entity entity, CallbackInfo ci) {
-        if (entity instanceof ServerPlayer player && HeldInput.lacksChunks(player)) {
+        if (entity instanceof ServerPlayer player && player.connection instanceof PlayerConnectionAccess connection
+                && connection.vanadium$heldInput().lacksChunks()) {
             ci.cancel();
         }
     }

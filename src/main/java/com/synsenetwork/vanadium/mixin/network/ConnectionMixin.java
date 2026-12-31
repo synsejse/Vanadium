@@ -33,15 +33,13 @@ public abstract class ConnectionMixin implements ConnectionAccess {
     private Channel channel;
 
     @Unique
-    private volatile boolean vanadium$closing = false;
+    private volatile boolean vanadium$closing;
 
     @Unique
-    @Nullable
-    private volatile Outbox vanadium$outbox;
+    private volatile @Nullable Outbox vanadium$outbox;
 
     @Override
-    @Nullable
-    public Outbox vanadium$outbox() {
+    public @Nullable Outbox vanadium$outbox() {
         return this.vanadium$outbox;
     }
 

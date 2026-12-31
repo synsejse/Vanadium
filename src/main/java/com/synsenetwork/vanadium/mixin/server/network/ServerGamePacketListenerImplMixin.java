@@ -22,6 +22,10 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+
+import java.util.Objects;
 
 /**
  * A player's tick belongs to its entity's task in the entity wave ({@code ServerLevelMixin} calls it there). The
@@ -52,7 +56,7 @@ public abstract class ServerGamePacketListenerImplMixin extends ServerCommonPack
     private boolean vanadium$respawning;
 
     @Unique
-    private final HeldInput vanadium$heldInput = new HeldInput((ServerGamePacketListenerImpl) (Object) this);
+    private HeldInput vanadium$heldInput;
 
     @Shadow
     public ServerPlayer player;
@@ -88,6 +92,13 @@ public abstract class ServerGamePacketListenerImplMixin extends ServerCommonPack
     @Shadow
     public abstract void resetPosition();
 
+    @Inject(method = "<init>", at = @At("RETURN"))
+    private void vanadium$createHeldInput(MinecraftServer server, Connection connection, ServerPlayer player,
+                                          CommonListenerCookie cookie, CallbackInfo ci) {
+        VanadiumServer vanadium = Objects.requireNonNull(VanadiumServer.instance(), "a player needs a running server");
+        this.vanadium$heldInput = new HeldInput((ServerGamePacketListenerImpl) (Object) this, vanadium.playerInput());
+    }
+
     @Override
     public HeldInput vanadium$heldInput() {
         return this.vanadium$heldInput;
@@ -109,7 +120,7 @@ public abstract class ServerGamePacketListenerImplMixin extends ServerCommonPack
     @Override
     public void vanadium$tickInWave() {
         if (this.vanadium$ticked || this.vanadium$listed != this.server.getTickCount() - 1
-                || !this.connection.isConnected() || HeldInput.lacksChunks(this.player)) {
+                || !this.connection.isConnected() || this.vanadium$heldInput.lacksChunks()) {
             return;
         }
 
@@ -138,7 +149,7 @@ public abstract class ServerGamePacketListenerImplMixin extends ServerCommonPack
         this.vanadium$listed = this.server.getTickCount();
         this.vanadium$heldInput.tick();
         if (!this.vanadium$ticked) {
-            return !HeldInput.lacksChunks(this.player) && original.call(self);
+            return !this.vanadium$heldInput.lacksChunks() && original.call(self);
         }
 
         this.vanadium$ticked = false;
