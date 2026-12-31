@@ -29,6 +29,7 @@ import net.minecraft.world.entity.boss.enderdragon.EndCrystal;
 import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.level.BlockEventData;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.CommandBlock;
@@ -37,7 +38,6 @@ import net.minecraft.world.level.block.RedstoneWireBlock;
 import net.minecraft.world.level.block.TripWireBlock;
 import net.minecraft.world.level.block.TripWireHookBlock;
 import net.minecraft.world.level.block.entity.CommandBlockEntity;
-import net.minecraft.world.level.block.entity.TickingBlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
@@ -95,80 +95,57 @@ final class MissingChunkChecks {
     private static final int WITHOUT_UPDATES =
             Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE | Block.UPDATE_SKIP_ON_PLACE;
 
-    /** A block entity that only counts its ticks. */
-    private static final class CountingTicker implements TickingBlockEntity {
-        private final BlockPos pos;
-        private int ticks;
+    /** Looks at a block far away in the ticks of whoever holds it. */
+    private static final class Look {
+        private final BlockPos far;
+        private int begun;
+        private int finished;
 
-        CountingTicker(BlockPos pos) {
-            this.pos = pos;
+        Look(ChunkPos far) {
+            this.far = far.getWorldPosition();
         }
 
-        @Override
-        public void tick() {
-            this.ticks++;
-        }
-
-        @Override
-        public boolean isRemoved() {
-            return false;
-        }
-
-        @Override
-        public BlockPos getPos() {
-            return this.pos;
-        }
-
-        @Override
-        public String getType() {
-            return "test";
+        void in(Level level) {
+            this.begun++;
+            level.getBlockState(this.far);
+            this.finished++;
         }
     }
 
-    /** Its tick looks at a block far away. */
+    /** Ticks in the entity wave. */
     private static final class Watcher extends ArmorStand {
-        private final BlockPos far;
-        private int begun;
-        private int finished;
+        private final Look look;
 
-        Watcher(ServerLevel level, Vec3 at, BlockPos far) {
+        Watcher(ServerLevel level, Vec3 at, Look look) {
             super(level, at.x, at.y, at.z);
-            this.far = far;
+            this.look = look;
         }
 
         @Override
         public void tick() {
-            this.begun++;
-            this.level().getBlockState(this.far);
-            this.finished++;
+            this.look.in(this.level());
         }
     }
 
-    /** The same for an entity that ticks on the server thread, before the wave. */
+    /** Ticks on the server thread, before the wave. */
     private static final class SerialWatcher extends EndCrystal {
-        private final BlockPos far;
-        private int begun;
-        private int finished;
+        private final Look look;
 
-        SerialWatcher(ServerLevel level, Vec3 at, BlockPos far) {
+        SerialWatcher(ServerLevel level, Vec3 at, Look look) {
             super(level, at.x, at.y, at.z);
-            this.far = far;
+            this.look = look;
         }
 
         @Override
         public void tick() {
-            this.begun++;
-            this.level().getBlockState(this.far);
-            this.finished++;
+            this.look.in(this.level());
         }
     }
 
-    /** The same for a player, after their own tick. */
+    /** Looks after their own tick. */
     private static final class WatchingPlayer extends ServerPlayer {
         /** Null until they shall look. */
-        private @Nullable BlockPos far;
-        private int begun;
-        private int finished;
+        private @Nullable Look look;
 
         WatchingPlayer(MinecraftServer server, ServerLevel level, GameProfile profile, ClientInformation information) {
             super(server, level, profile, information);
@@ -177,19 +154,18 @@ final class MissingChunkChecks {
         @Override
         public void doTick() {
             super.doTick();
-            if (this.far == null) {
-                return;
+            if (this.look != null) {
+                this.look.in(this.level());
             }
-
-            this.begun++;
-            this.level().getBlockState(this.far);
-            this.finished++;
         }
     }
 
     private final ServerLevel level;
     private final ParallelChunkCache chunks;
     private TestPlayer client;
+
+    /** One for each of the three that watch. */
+    private final List<Look> looks = new ArrayList<>();
     private Watcher watcher;
     private SerialWatcher serial;
 
@@ -345,11 +321,12 @@ final class MissingChunkChecks {
     /** They stand still until all the chunks around theirs are there. Then none of their reads next door can miss. */
     private void checkBlockEntities() {
         ChunkPos center = this.untracked(4500, -3001);
-        CountingTicker ticker = new CountingTicker(center.getWorldPosition());
+        TestTicker ticker = new TestTicker(center.getWorldPosition(), () -> {
+        });
         VanadiumServer vanadium = LiveServer.vanadium();
         // Stages of their own: the level's keeps its answer until its next turn.
         new BlockEntityStage(this.level, new ArrayList<>(), vanadium.frame(), vanadium.scheduler()).tick(ticker);
-        check(ticker.ticks == 0, "a block entity ticked in a chunk that is not loaded");
+        check(ticker.ticks() == 0, "a block entity ticked in a chunk that is not loaded");
 
         this.chunks.addTicketWithRadius(TicketType.FORCED, center, 1);
         try {
@@ -359,7 +336,7 @@ final class MissingChunkChecks {
                         "chunk " + pos + " is not loaded although " + center + " ticks");
             }
             new BlockEntityStage(this.level, new ArrayList<>(), vanadium.frame(), vanadium.scheduler()).tick(ticker);
-            check(ticker.ticks == 1, "the block entity still does not tick");
+            check(ticker.ticks() == 1, "the block entity still does not tick");
         } finally {
             this.chunks.removeTicketWithRadius(TicketType.FORCED, center, 1);
         }
@@ -463,7 +440,6 @@ final class MissingChunkChecks {
         BlockPos spot = this.level.getRespawnData().pos().atY(210);
         Vec3 at = Vec3.atBottomCenterOf(spot);
         ChunkPos chunk = ChunkPos.containing(spot);
-        List<ChunkPos> far = List.of(new ChunkPos(3400, -3001), new ChunkPos(3410, -3001), new ChunkPos(3420, -3001));
 
         checks.then("missing chunks: a player joins", () -> {
             this.level.setChunkForced(chunk.x(), chunk.z(), true);
@@ -475,15 +451,14 @@ final class MissingChunkChecks {
                 this.client.player().connection.hasClientLoaded() && this.level.isPositionEntityTicking(spot));
 
         checks.then("missing chunks: three watch blocks far away", () -> {
-            for (ChunkPos pos : far) {
-                check(this.chunks.getVisibleChunkIfPresent(pos.pack()) == null, "chunk " + pos + " is already tracked");
+            for (int x : new int[]{3400, 3410, 3420}) {
+                this.looks.add(new Look(this.untracked(x, -3001)));
             }
-
-            this.watcher = new Watcher(this.level, at, far.get(0).getWorldPosition());
-            this.serial = new SerialWatcher(this.level, at, far.get(1).getWorldPosition());
+            this.watcher = new Watcher(this.level, at, this.looks.get(0));
+            this.serial = new SerialWatcher(this.level, at, this.looks.get(1));
             check(this.level.addFreshEntity(this.watcher) && this.level.addFreshEntity(this.serial),
                     "the watchers were not added");
-            ((WatchingPlayer) this.client.player()).far = far.get(2).getWorldPosition();
+            ((WatchingPlayer) this.client.player()).look = this.looks.get(2);
             this.connectionTicks = this.ticksOfConnection();
         });
 
@@ -505,18 +480,13 @@ final class MissingChunkChecks {
     /** Whether all three have seen their block. Until then they look for it once per tick. */
     private boolean haveSeen() {
         this.waited++;
-        Watcher watcher = this.watcher;
-        SerialWatcher serial = this.serial;
-        WatchingPlayer player = (WatchingPlayer) this.client.player();
-        check(watcher.begun == this.waited && serial.begun == this.waited && player.begun == this.waited,
-                "after " + this.waited + " ticks they have looked " + watcher.begun + ", " + serial.begun + " and "
-                        + player.begun + " times");
-        if (this.waited == 1) {
-            check(watcher.finished + serial.finished + player.finished == 0, "a tick waited for a chunk");
+        for (Look look : this.looks) {
+            check(look.begun == this.waited, "after " + this.waited + " ticks one has looked " + look.begun + " times");
+            check(this.waited > 1 || look.finished == 0, "a tick waited for a chunk");
         }
         check(this.ticksOfConnection() == this.connectionTicks + this.waited,
                 "the player's connection skipped a tick");
-        return watcher.finished > 0 && serial.finished > 0 && player.finished > 0;
+        return this.looks.stream().allMatch(look -> look.finished > 0);
     }
 
     private ChunkPos untracked(int x, int z) {

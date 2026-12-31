@@ -6,6 +6,7 @@ import com.synsenetwork.vanadium.concurrent.InteractionAccess;
 import com.synsenetwork.vanadium.concurrent.OwnerLocks;
 import com.synsenetwork.vanadium.config.VanadiumConfig;
 import com.synsenetwork.vanadium.live.Reflection;
+import com.synsenetwork.vanadium.live.Threads;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.Connection;
 import net.minecraft.network.protocol.Packet;
@@ -41,7 +42,6 @@ final class Fixtures {
             Reflection.field(PersistentEntitySectionManager.class, "sectionStorage");
 
     private static final long LOADING_SECONDS = 60;
-    private static final long WRITER_SECONDS = 10;
 
     private Fixtures() {
     }
@@ -112,11 +112,7 @@ final class Fixtures {
     /** Returns when another thread waits for the entity's tick to end. */
     static void awaitWriter(Entity entity) {
         OwnerLocks.Lock lock = ((InteractionAccess) entity).vanadium$tickLock();
-        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(WRITER_SECONDS);
-        while (!lock.hasQueuedThreads()) {
-            check(System.nanoTime() < deadline, () -> "nobody waited for the tick of " + entity);
-            Thread.onSpinWait();
-        }
+        Threads.await(lock::hasQueuedThreads, () -> "nobody waited for the tick of " + entity);
     }
 
     /** What the calls give with {@code fastPaths} off, so vanilla's own methods: the reference for a fast path. */

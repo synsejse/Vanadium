@@ -1,5 +1,6 @@
 package com.synsenetwork.vanadium.tick;
 
+import com.synsenetwork.vanadium.live.Threads;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -31,10 +32,7 @@ final class SpareTimeTest {
                 return false;
             }
 
-            long end = System.nanoTime() + STEP_NANOS;
-            while (System.nanoTime() < end) {
-                Thread.onSpinWait();
-            }
+            Threads.spin(STEP_NANOS);
             this.done++;
             return true;
         }

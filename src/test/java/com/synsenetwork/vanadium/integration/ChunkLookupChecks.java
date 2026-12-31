@@ -127,11 +127,8 @@ final class ChunkLookupChecks {
         FutureTask<ChunkAccess> answer = new FutureTask<>(
                 () -> this.source.getChunk(UNLOADED.x(), UNLOADED.z(), ChunkStatus.FULL, true));
         Thread reader = Thread.ofPlatform().daemon().name("ChunkLookupChecks-Reader").start(answer);
-        long deadline = System.nanoTime() + READING_LIMIT.toNanos();
-        while (reader.getState() != Thread.State.WAITING) {
-            check(System.nanoTime() < deadline, "another thread did not wait for the server thread to load a chunk");
-            Thread.onSpinWait();
-        }
+        Threads.await(() -> reader.getState() == Thread.State.WAITING,
+                "another thread did not wait for the server thread to load a chunk");
         check(this.source.getVisibleChunkIfPresent(UNLOADED.pack()) == null, "another thread asked for a chunk itself");
 
         Fixtures.awaitChunks(this.level, answer::isDone, () -> "another thread got no chunk");

@@ -6,7 +6,6 @@ import org.junit.jupiter.api.Test;
 
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -115,11 +114,7 @@ final class AsyncLocateTest {
         this.serverStopped.set(true);
         release.countDown();
 
-        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
-        while (this.searches.inFlight() > 0) {
-            assertTrue(System.nanoTime() < deadline, "the search did not end");
-            Thread.onSpinWait();
-        }
+        await(() -> this.searches.inFlight() == 0, "the search did not end");
         assertFalse(arrived.get(), "a stopped server got what a search found");
     }
 }

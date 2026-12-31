@@ -5,6 +5,7 @@ import com.synsenetwork.vanadium.VanadiumServer;
 import com.synsenetwork.vanadium.config.VanadiumConfig;
 import com.synsenetwork.vanadium.live.LiveServer;
 import com.synsenetwork.vanadium.live.TestPlayer;
+import com.synsenetwork.vanadium.live.Threads;
 import com.synsenetwork.vanadium.tick.IdleWorkers;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.MinecraftServer;
@@ -145,11 +146,7 @@ final class IdleWorkerChecks {
 
     /** Whether some worker is still runnable (spinning) after that time, when a parking one would be long parked. */
     private boolean someKeepSpinning() {
-        try {
-            Thread.sleep(SETTLE_TIME);
-        } catch (InterruptedException e) {
-            throw new IllegalStateException(e);
-        }
+        Threads.sleep(SETTLE_TIME.toMillis());
         return this.workers.stream().anyMatch(worker -> worker.getState() == Thread.State.RUNNABLE);
     }
 

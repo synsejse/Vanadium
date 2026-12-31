@@ -17,6 +17,7 @@ import java.util.function.Consumer;
 import java.util.stream.IntStream;
 
 import static com.synsenetwork.vanadium.live.Threads.await;
+import static com.synsenetwork.vanadium.live.Threads.spin;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -165,13 +166,6 @@ final class TickSchedulerTest {
             }
             assertEquals(6 * size * size, chunks.executed.get());
             assertEquals(0, chunks.violations.get(), "chunks within isolation overlapped");
-        }
-    }
-
-    private static void spin(long nanos) {
-        long end = System.nanoTime() + nanos;
-        while (System.nanoTime() < end) {
-            Thread.onSpinWait();
         }
     }
 

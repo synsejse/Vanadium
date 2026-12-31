@@ -1,6 +1,7 @@
 package com.synsenetwork.vanadium.integration;
 
 import com.synsenetwork.vanadium.live.LiveServer;
+import com.synsenetwork.vanadium.live.Threads;
 import net.minecraft.network.ConnectionProtocol;
 import net.minecraft.network.DisconnectionDetails;
 import net.minecraft.network.PacketListener;
@@ -70,7 +71,7 @@ final class BetweenTicksChecks {
 
         @Override
         public void handle(Sender listener) {
-            work();
+            Threads.spin(TASK_NANOS);
             this.handled.add(this.index);
         }
     }
@@ -116,7 +117,7 @@ final class BetweenTicksChecks {
             addTasks(this.overworld, inOverworld);
             addTasks(this.end, inEnd);
             LiveServer.vanadium().spareTime().addUrgent(() -> {
-                work();
+                Threads.spin(TASK_NANOS);
                 this.forPlayers++;
                 return this.isJoining;
             });
@@ -136,16 +137,9 @@ final class BetweenTicksChecks {
     private static void addTasks(ServerLevel level, AtomicInteger done) {
         for (int i = 0; i < TASKS; i++) {
             level.getChunkSource().mainThreadProcessor.execute(() -> {
-                work();
+                Threads.spin(TASK_NANOS);
                 done.incrementAndGet();
             });
-        }
-    }
-
-    private static void work() {
-        long until = System.nanoTime() + TASK_NANOS;
-        while (System.nanoTime() < until) {
-            Thread.onSpinWait();
         }
     }
 
@@ -153,19 +147,11 @@ final class BetweenTicksChecks {
         AtomicInteger done = new AtomicInteger();
         paced(checks, "between ticks: a tick takes too long while chunks load", () -> {
             addTasks(this.overworld, done);
-            beLate();
+            Threads.sleep(LATE_MILLIS);
         });
         paced(checks, "between ticks: the next one did not wait for them", () ->
                 check(done.get() <= LATE_TASKS, "the next tick, already due, waited for " + done + " chunk tasks"));
         checks.awaitAsync("between ticks: the rest of them", 200, () -> done.get() == TASKS);
-    }
-
-    private static void beLate() {
-        try {
-            Thread.sleep(LATE_MILLIS);
-        } catch (InterruptedException e) {
-            throw new IllegalStateException(e);
-        }
     }
 
     private void scheduleFlood(TickedChecks checks) {

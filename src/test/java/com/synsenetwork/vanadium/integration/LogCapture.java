@@ -1,5 +1,6 @@
 package com.synsenetwork.vanadium.integration;
 
+import com.synsenetwork.vanadium.live.Threads;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.apache.logging.log4j.core.LogEvent;
@@ -12,10 +13,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Queue;
 import java.util.concurrent.ConcurrentLinkedQueue;
-import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
-
-import static com.synsenetwork.vanadium.live.Checks.check;
 
 /**
  * Records the messages that are logged while it is open, under the label that the given function has for each; null
@@ -26,7 +24,6 @@ final class LogCapture extends AbstractAppender implements AutoCloseable {
     /** What the label of a mark begins with; its name follows. */
     static final String MARK = "VANADIUM_LOG_MARK ";
     private static final Logger LOGGER = LogManager.getLogger("VanadiumLogCapture");
-    private static final long MARK_SECONDS = 5;
 
     private final LoggerContext context = (LoggerContext) LogManager.getContext(false);
     private final Function<String, @Nullable String> labels;
@@ -52,11 +49,7 @@ final class LogCapture extends AbstractAppender implements AutoCloseable {
 
     /** Waits for the mark and returns the labels before it, earlier marks included. */
     List<String> until(String name) {
-        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(MARK_SECONDS);
-        while (!this.isMarked(name)) {
-            check(System.nanoTime() < deadline, "log mark '" + name + "' never arrived");
-            Thread.onSpinWait();
-        }
+        Threads.await(() -> this.isMarked(name), "log mark '" + name + "' never arrived");
 
         List<String> before = new ArrayList<>();
         for (String label : this.seen) {

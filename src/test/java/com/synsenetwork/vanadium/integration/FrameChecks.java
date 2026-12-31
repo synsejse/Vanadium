@@ -19,7 +19,6 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.entity.FurnaceBlockEntity;
-import net.minecraft.world.level.block.entity.TickingBlockEntity;
 
 import java.util.ArrayList;
 import java.util.Collection;
@@ -52,7 +51,7 @@ final class FrameChecks {
     }
 
     /** One of the levels, and what ticks there. */
-    private record Fixture(ServerLevel level, List<Pig> pigs, Ticker ticker) {
+    private record Fixture(ServerLevel level, List<Pig> pigs, TestTicker ticker) {
     }
 
     /** Tells when it ticks. */
@@ -78,31 +77,6 @@ final class FrameChecks {
         public boolean triggerEvent(int id, int parameter) {
             FrameChecks.this.note(Step.BLOCK_EVENT);
             return true;
-        }
-    }
-
-    /** Tells when it ticks. */
-    private final class Ticker implements TickingBlockEntity {
-        private boolean removed;
-
-        @Override
-        public void tick() {
-            FrameChecks.this.note(Step.BLOCK_ENTITY);
-        }
-
-        @Override
-        public boolean isRemoved() {
-            return this.removed;
-        }
-
-        @Override
-        public BlockPos getPos() {
-            return FURNACE;
-        }
-
-        @Override
-        public String getType() {
-            return "vanadium:frame_check";
         }
     }
 
@@ -136,7 +110,8 @@ final class FrameChecks {
                 ServerLevel level = Objects.requireNonNull(this.server.getLevel(key), () -> "missing level " + key);
                 level.setChunkForced(CHUNK.x(), CHUNK.z(), true);
                 level.getChunk(CHUNK.x(), CHUNK.z());
-                this.fixtures.add(new Fixture(level, new ArrayList<>(), new Ticker()));
+                this.fixtures.add(new Fixture(level, new ArrayList<>(),
+                        new TestTicker(FURNACE, () -> this.note(Step.BLOCK_ENTITY))));
             }
         });
 
@@ -239,7 +214,7 @@ final class FrameChecks {
             for (Pig pig : fixture.pigs) {
                 pig.discard();
             }
-            fixture.ticker.removed = true;
+            fixture.ticker.remove();
             fixture.level.setBlock(FURNACE, Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL);
             fixture.level.setChunkForced(CHUNK.x(), CHUNK.z(), false);
         }

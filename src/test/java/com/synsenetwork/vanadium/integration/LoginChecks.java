@@ -4,6 +4,7 @@ import com.synsenetwork.vanadium.live.BotClient;
 import com.synsenetwork.vanadium.live.BotTraffic;
 import com.synsenetwork.vanadium.live.ClientProtocol;
 import com.synsenetwork.vanadium.live.Reflection;
+import com.synsenetwork.vanadium.live.Threads;
 import com.synsenetwork.vanadium.live.WindowCounters;
 import io.netty.channel.EventLoopGroup;
 import io.netty.channel.MultiThreadIoEventLoopGroup;
@@ -115,7 +116,8 @@ final class LoginChecks {
             dedicated.setPauseWhenEmptySeconds(1);
             // No step runs while it is paused.
             Thread.ofPlatform().daemon().start(() -> {
-                this.awaitPause();
+                Threads.await(() -> Reflection.<Integer>get(EMPTY_TICKS, this.server) >= 2 * TICKS_PER_SECOND,
+                        "the empty server did not pause");
                 pausedTick.set(this.server.getTickCount());
                 visitor.connect(this.group);
             });
@@ -130,16 +132,6 @@ final class LoginChecks {
         });
 
         checks.awaitAsync("login: the server is empty again", 100, () -> this.server.getPlayerCount() == 0);
-    }
-
-    private void awaitPause() {
-        try {
-            while (Reflection.<Integer>get(EMPTY_TICKS, this.server) < 2 * TICKS_PER_SECOND) {
-                Thread.sleep(10);
-            }
-        } catch (InterruptedException e) {
-            throw new IllegalStateException(e);
-        }
     }
 
     private boolean hasLoaded(BotClient bot) {

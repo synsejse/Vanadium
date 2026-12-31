@@ -655,18 +655,12 @@ final class PoiChecks {
     /** Returns when the thread waits for the monitor. */
     private static void awaitBlockedOn(Thread thread, Object monitor, String what) {
         ThreadMXBean threads = ManagementFactory.getThreadMXBean();
-        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(WAIT_SECONDS);
-        while (System.nanoTime() < deadline) {
-            ThreadInfo info = threads.getThreadInfo(thread.threadId());
-            if (info != null && info.getThreadState() == Thread.State.BLOCKED && info.getLockInfo() != null
-                    && info.getLockInfo().getIdentityHashCode() == System.identityHashCode(monitor)) {
-                return;
-            }
-
+        Threads.await(() -> {
             check(thread.isAlive(), () -> thread.getName() + " finished without waiting for " + what);
-            Thread.onSpinWait();
-        }
-        throw new AssertionError(thread.getName() + " never waited for " + what + ":" + stackOf(thread));
+            ThreadInfo info = threads.getThreadInfo(thread.threadId());
+            return info != null && info.getThreadState() == Thread.State.BLOCKED && info.getLockInfo() != null
+                    && info.getLockInfo().getIdentityHashCode() == System.identityHashCode(monitor);
+        }, () -> thread.getName() + " never waited for " + what + ":" + stackOf(thread));
     }
 
     private static String stackOf(Thread thread) {

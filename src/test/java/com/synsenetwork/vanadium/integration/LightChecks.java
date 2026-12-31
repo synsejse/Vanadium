@@ -125,17 +125,12 @@ final class LightChecks {
 
         /** Waits until each reader has made more passes than it had. */
         private void awaitPasses(int[] before, String what) {
-            long deadline = System.nanoTime() + WAIT_LIMIT.toNanos();
-            try {
-                for (int i = 0; i < READERS; i++) {
-                    while (this.passes.get(i) <= before[i]) {
-                        check(this.failure.get() == null, what + ": " + this.failure.get());
-                        check(System.nanoTime() < deadline, what + ": reader " + i + " made no progress");
-                        Thread.sleep(1);
-                    }
-                }
-            } catch (InterruptedException e) {
-                throw new IllegalStateException(e);
+            for (int i = 0; i < READERS; i++) {
+                int reader = i;
+                Threads.await(() -> {
+                    check(this.failure.get() == null, () -> what + ": " + this.failure.get());
+                    return this.passes.get(reader) > before[reader];
+                }, () -> what + ": reader " + reader + " made no progress");
             }
         }
 

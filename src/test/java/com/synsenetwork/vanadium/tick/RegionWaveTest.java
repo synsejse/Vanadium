@@ -1,5 +1,6 @@
 package com.synsenetwork.vanadium.tick;
 
+import com.synsenetwork.vanadium.live.Threads;
 import org.junit.jupiter.api.Test;
 
 import java.time.Duration;
@@ -12,6 +13,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicIntegerArray;
 
 import static com.synsenetwork.vanadium.live.Threads.await;
+import static com.synsenetwork.vanadium.live.Threads.spin;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -123,7 +125,7 @@ final class RegionWaveTest {
                             "conflicting regions " + region + " and " + neighbor + " overlapped");
                 }
                 // Long enough for participants without a region to stop spinning and park.
-                sleepOneMillisecond();
+                Threads.sleep(1);
                 ran.incrementAndGet(region);
                 active.decrementAndGet(region);
             });
@@ -165,14 +167,6 @@ final class RegionWaveTest {
         return conflicts;
     }
 
-    private static void sleepOneMillisecond() {
-        try {
-            Thread.sleep(1);
-        } catch (InterruptedException e) {
-            throw new IllegalStateException(e);
-        }
-    }
-
     /** A region takes long when the system has suspended its thread, which then needs a processor of one that waits. */
     @Test
     void aParticipantThatWaitsLongLeavesItsProcessor() throws Exception {
@@ -185,7 +179,7 @@ final class RegionWaveTest {
                 while (other.getState() != Thread.State.WAITING) {
                     assertTrue(System.nanoTime() < deadline,
                             "the waiting participant is " + other.getState() + " (" + policy + ")");
-                    sleepOneMillisecond();
+                    Threads.sleep(1);
                 }
                 completed.incrementAndGet();
             };
@@ -224,13 +218,6 @@ final class RegionWaveTest {
             }
             assertEquals(4, completed.get());
             assertFalse(Thread.currentThread().isInterrupted());
-        }
-    }
-
-    private static void spin(long nanos) {
-        long end = System.nanoTime() + nanos;
-        while (System.nanoTime() < end) {
-            Thread.onSpinWait();
         }
     }
 

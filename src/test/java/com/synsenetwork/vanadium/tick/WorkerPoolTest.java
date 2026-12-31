@@ -26,6 +26,7 @@ import java.util.function.IntConsumer;
 import java.util.stream.IntStream;
 
 import static com.synsenetwork.vanadium.live.Threads.await;
+import static com.synsenetwork.vanadium.live.Threads.sleep;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -193,14 +194,6 @@ final class WorkerPoolTest {
             sleep(1);
         }
         return condition.getAsBoolean();
-    }
-
-    private static void sleep(long millis) {
-        try {
-            Thread.sleep(millis);
-        } catch (InterruptedException e) {
-            throw new IllegalStateException(e);
-        }
     }
 
     @Test

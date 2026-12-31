@@ -3,6 +3,7 @@ package com.synsenetwork.vanadium.integration;
 import com.mojang.authlib.GameProfile;
 import com.synsenetwork.vanadium.Vanadium;
 import com.synsenetwork.vanadium.live.TestPlayer;
+import com.synsenetwork.vanadium.live.Threads;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ClientInformation;
@@ -10,7 +11,6 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.animal.pig.Pig;
-import net.minecraft.world.level.block.entity.TickingBlockEntity;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.ArrayList;
@@ -62,39 +62,7 @@ final class CarryOverChecks {
         @Override
         public void tick() {
             this.ticks.incrementAndGet();
-            spin(PIG_NANOS);
-        }
-    }
-
-    /** Takes {@link #BLOCK_ENTITY_NANOS} to tick, and does nothing else. */
-    private static final class SlowBlockEntity implements TickingBlockEntity {
-        private final BlockPos pos;
-        private int ticks;
-        private boolean removed;
-
-        SlowBlockEntity(BlockPos pos) {
-            this.pos = pos;
-        }
-
-        @Override
-        public void tick() {
-            this.ticks++;
-            spin(BLOCK_ENTITY_NANOS);
-        }
-
-        @Override
-        public boolean isRemoved() {
-            return this.removed;
-        }
-
-        @Override
-        public BlockPos getPos() {
-            return this.pos;
-        }
-
-        @Override
-        public String getType() {
-            return "vanadium:carry_over_check";
+            Threads.spin(PIG_NANOS);
         }
     }
 
@@ -108,7 +76,7 @@ final class CarryOverChecks {
     /** Not where the player is: a crowd squashes what stands in it. */
     private final Vec3 crowd;
     private final List<SlowPig> pigs = new ArrayList<>();
-    private final List<SlowBlockEntity> blockEntities = new ArrayList<>();
+    private final List<TestTicker> blockEntities = new ArrayList<>();
     private TestPlayer client;
     private Counts before;
 
@@ -152,9 +120,7 @@ final class CarryOverChecks {
             for (SlowPig pig : this.pigs) {
                 pig.discard();
             }
-            for (SlowBlockEntity blockEntity : this.blockEntities) {
-                blockEntity.removed = true;
-            }
+            this.blockEntities.forEach(TestTicker::remove);
             this.client.close();
         });
     }
@@ -181,7 +147,7 @@ final class CarryOverChecks {
                 this.pigs.add(pig);
             }
             for (int i = 0; i < BLOCK_ENTITIES; i++) {
-                SlowBlockEntity blockEntity = new SlowBlockEntity(pos);
+                TestTicker blockEntity = new TestTicker(pos, () -> Threads.spin(BLOCK_ENTITY_NANOS));
                 this.level.addBlockEntityTicker(blockEntity);
                 this.blockEntities.add(blockEntity);
             }
@@ -194,7 +160,7 @@ final class CarryOverChecks {
     private Counts count() {
         return new Counts(this.level.getServer().getTickCount(), ((Player) this.client.player()).ticks,
                 this.pigs.stream().mapToInt(pig -> pig.ticks.get()).toArray(),
-                this.blockEntities.stream().mapToInt(blockEntity -> blockEntity.ticks).toArray());
+                this.blockEntities.stream().mapToInt(TestTicker::ticks).toArray());
     }
 
     /** How often each of them ticked between two counts. */
@@ -213,12 +179,5 @@ final class CarryOverChecks {
                 "some " + what + " ticked " + ticks.getMin() + " times, others " + ticks.getMax() + " times");
         System.out.println("CARRY_OVER_CHECKS_PASSED " + what + " ticked " + ticks.getMin() + " to " + ticks.getMax()
                 + " times in " + frames + " frames");
-    }
-
-    private static void spin(long nanos) {
-        long until = System.nanoTime() + nanos;
-        while (System.nanoTime() < until) {
-            Thread.onSpinWait();
-        }
     }
 }

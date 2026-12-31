@@ -16,7 +16,6 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.function.BooleanSupplier;
 
 import static com.synsenetwork.vanadium.live.Threads.await;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -135,7 +134,7 @@ final class OwnerLocksTest {
             await(writerEntering);
 
             // The writer can only be queued behind the owner: wait until it is, then let the owner finish.
-            spinUntil(target::hasQueuedThreads, "writer never waited for the owner");
+            await(target::hasQueuedThreads, "writer never waited for the owner");
             assertFalse(writer.isDone());
             releaseOwner.countDown();
             owner.get(10, TimeUnit.SECONDS);
@@ -147,14 +146,6 @@ final class OwnerLocksTest {
 
         assertEquals(List.of("owner done", "write"), order);
         assertEquals(0, locks.timeouts() + locks.cycles());
-    }
-
-    private static void spinUntil(BooleanSupplier condition, String failure) {
-        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
-        while (!condition.getAsBoolean()) {
-            assertTrue(System.nanoTime() < deadline, failure);
-            Thread.onSpinWait();
-        }
     }
 
     @Test
@@ -348,7 +339,7 @@ final class OwnerLocksTest {
             }
 
             Thread waiter = firstWaiter.get(10, TimeUnit.SECONDS);
-            spinUntil(shared::hasQueuedThreads, "waiters never queued");
+            await(shared::hasQueuedThreads, "waiters never queued");
             waiter.interrupt();
             releaseOwner.countDown();
             owner.get(10, TimeUnit.SECONDS);

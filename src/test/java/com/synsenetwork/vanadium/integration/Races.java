@@ -262,10 +262,7 @@ final class Races {
 
     /** The rest of a tick for which others wait. */
     void busy() {
-        long end = System.nanoTime() + BUSY_NANOS;
-        while (System.nanoTime() < end) {
-            Thread.onSpinWait();
-        }
+        Threads.spin(BUSY_NANOS);
     }
 
     private void clear() {
