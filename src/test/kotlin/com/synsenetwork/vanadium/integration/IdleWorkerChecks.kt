@@ -36,8 +36,8 @@ internal object IdleWorkerChecks {
         var workers = emptyList<Thread>()
         fun set(mode: IdleWorkers) {
             val source = server.createCommandSourceStack()
-            check(server.commands.dispatcher.execute("vanadium set idleWorkers ${mode.configName}", source) == 1) {
-                "/vanadium set idleWorkers ${mode.configName} failed"
+            check(server.commands.dispatcher.execute("vanadium set idleWorkers ${mode.configName()}", source) == 1) {
+                "/vanadium set idleWorkers ${mode.configName()} failed"
             }
             check(Vanadium.config.idleWorkersMode() == mode)
         }

@@ -38,7 +38,7 @@ object Interactions {
     @Volatile
     var active = false
 
-    private val locks = OwnerLocks(TimeUnit.MILLISECONDS.toNanos(DeveloperProperties.long("vanadium.interactionTimeoutMillis", 100, 1L..60_000L)))
+    private val locks = OwnerLocks(TimeUnit.MILLISECONDS.toNanos(DeveloperProperties.integer("vanadium.interactionTimeoutMillis", 100, 1, 60_000)))
 
     /** The server thread while it runs a wave ([runWave]); it uses [callerContext]. */
     @Volatile
@@ -63,7 +63,7 @@ object Interactions {
     private const val MAX_FAILED_TICKS = 3
 
     /** Diagnostics: log foreign-write counts every this many waves; 0 disables. */
-    private val LOG_EVERY_WAVES = DeveloperProperties.long("vanadium.interactionLogWaves", 0, 0L..1_000_000L)
+    private val LOG_EVERY_WAVES = DeveloperProperties.integer("vanadium.interactionLogWaves", 0, 0, 1_000_000)
     private var waves = 0L
 
     private class Context(val pushed: DeferredQueue.Local<Entity>) : OwnerLocks.Context() {

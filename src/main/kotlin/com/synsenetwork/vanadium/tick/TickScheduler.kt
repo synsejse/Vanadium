@@ -294,7 +294,7 @@ class TickScheduler internal constructor(
          * 1,000,000; 0 always uses every worker). See [participants] and the wake-latency cases of WorkerPoolBench.
          */
         private val PARTICIPANT_COST_NANOS =
-            DeveloperProperties.long("vanadium.participantCostNanos", 2_000, 0L..1_000_000L).toDouble()
+            DeveloperProperties.integer("vanadium.participantCostNanos", 2_000, 0, 1_000_000).toDouble()
 
         private const val COST_SMOOTHING = 0.2
 
@@ -304,7 +304,7 @@ class TickScheduler internal constructor(
          * Valid values are above 0 and at most 1 (beyond 1 the bound would knowingly lengthen the wave past its longest
          * task), or exactly 0, which turns the bound off: the measured "cap disabled" comparison.
          */
-        private val CRITICAL_PATH_SHARE = DeveloperProperties.double(
+        private val CRITICAL_PATH_SHARE = DeveloperProperties.number(
             "vanadium.criticalPathShare", 0.8, "0 (no bound) or a number above 0 and at most 1",
         ) { it >= 0.0 && it <= 1.0 }
 

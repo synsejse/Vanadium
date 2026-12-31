@@ -11,10 +11,10 @@ class LiveOptionsTest {
     @Test
     fun offersBooleanAndIntegerOptionsExceptWorkers() {
         for (name in listOf("enabled", "parallelTracking", "isolation", "slowWaveMillis")) {
-            assertTrue(name in LiveOptions.names, name)
+            assertTrue(name in LiveOptions.names(), name)
         }
         for (name in listOf("workers", "cellSize", "chunkCache", "parallelChunkLoads", "serialEntityTypes", "serialBlockEntityTypes")) {
-            assertFalse(name in LiveOptions.names, name)
+            assertFalse(name in LiveOptions.names(), name)
         }
         assertTrue(LiveOptions.isBoolean("parallelTracking"))
         assertFalse(LiveOptions.isBoolean("isolation"))
@@ -42,7 +42,7 @@ class LiveOptionsTest {
     @Test
     fun idleWorkersTakesOneOfItsModes() {
         val config = VanadiumConfig()
-        assertTrue("idleWorkers" in LiveOptions.names)
+        assertTrue("idleWorkers" in LiveOptions.names())
         assertEquals(listOf("balanced", "hot", "lean"), LiveOptions.choices("idleWorkers"))
         assertNull(LiveOptions.set(config, "idleWorkers", "HOT"))
         assertEquals("hot", config.idleWorkers)
@@ -61,7 +61,7 @@ class LiveOptionsTest {
                 "fastPaths", "asyncLocate", "asyncPortals", "asyncPlayerIo", "carryOver", "idleWorkers", "slowWaveMillis",
                 "detailedTickDiagnostics",
             ),
-            LiveOptions.names.toList(),
+            LiveOptions.names().toList(),
         )
     }
 
@@ -80,7 +80,7 @@ class LiveOptionsTest {
     @Test
     fun onlyListedTextFieldsAreLive() {
         // A new text field without accepted values stays out instead of registering and failing on set.
-        assertEquals(listOf("flag", "count", "mode"), LiveOptions.liveFields(Fields::class.java, setOf("mode")).keys.toList())
-        assertEquals(listOf("flag", "count"), LiveOptions.liveFields(Fields::class.java, emptySet()).keys.toList())
+        assertEquals(listOf("flag", "count", "mode"), LiveOptions.live(Option.of(Fields::class.java), setOf("mode")).keys.toList())
+        assertEquals(listOf("flag", "count"), LiveOptions.live(Option.of(Fields::class.java), emptySet()).keys.toList())
     }
 }

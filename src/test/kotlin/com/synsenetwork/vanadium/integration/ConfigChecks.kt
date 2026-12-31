@@ -8,7 +8,7 @@ import net.minecraft.server.MinecraftServer
 
 internal object ConfigChecks {
     fun run(server: MinecraftServer) {
-        val file = ConfigFile.path
+        val file = ConfigFile.path()
         val saved = Files.readString(file)
         check("# Master switch" in saved) { "the startup config file was not written with its comments" }
         val original = Vanadium.config
@@ -29,7 +29,7 @@ internal object ConfigChecks {
     /** A file that still sets a removed option reloads, ignores it and says so once. */
     private fun checkRetiredOption(server: MinecraftServer) {
         // Vanadium wrote the file at startup; top-level keys come first in TOML, so prepend the retired one.
-        val file = ConfigFile.path
+        val file = ConfigFile.path()
         val saved = Files.readString(file)
         val retired = LogCapture { message -> if ("Config option 'parallelChunkLoads'" in message) "retired" else null }
         try {

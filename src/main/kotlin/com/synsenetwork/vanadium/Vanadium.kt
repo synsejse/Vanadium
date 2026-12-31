@@ -7,6 +7,7 @@ import com.synsenetwork.vanadium.concurrent.PerThreadRandValue
 import com.synsenetwork.vanadium.config.ConfigFile
 import com.synsenetwork.vanadium.config.DeveloperProperties
 import com.synsenetwork.vanadium.config.VanadiumConfig
+import com.synsenetwork.vanadium.config.WorkerCount
 import com.synsenetwork.vanadium.diagnostics.ServerTickEvent
 import com.synsenetwork.vanadium.diagnostics.TickBenchmark
 import com.synsenetwork.vanadium.diagnostics.TickProfiler
@@ -79,9 +80,9 @@ object Vanadium : ModInitializer {
         spareTime = SpareTime()
         // Validated before any thread starts: a mistyped experiment fails the launch instead of measuring `auto`.
         val spawnParticipants = DeveloperProperties.participantLimit(TickScheduler.SPAWN_PARTICIPANTS_PROPERTY)
-        val workers = VanadiumConfig.resolveWorkers()
+        val workers = WorkerCount.resolve(config.workers)
         if (config.workers <= 0) {
-            LOGGER.info("Will use {} threads, isolation {} chunks ({})", workers, config.isolation, VanadiumConfig.describeAutoWorkers())
+            LOGGER.info("Will use {} threads, isolation {} chunks ({})", workers, config.isolation, WorkerCount.describeAuto())
         } else {
             LOGGER.info("Will use {} threads, isolation {} chunks", workers, config.isolation)
         }

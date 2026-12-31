@@ -11,7 +11,7 @@ class DeveloperPropertiesTest {
 
     private fun parse(text: String?): Pair<Long, List<String>> {
         val warnings = ArrayList<String>()
-        return DeveloperProperties.long("vanadium.test", 500L, range, text, warnings::add) to warnings
+        return DeveloperProperties.integer("vanadium.test", 500L, range.first, range.last, text, warnings::add) to warnings
     }
 
     @Test
@@ -34,7 +34,7 @@ class DeveloperPropertiesTest {
 
     private fun share(text: String?): Pair<Double, List<String>> {
         val warnings = ArrayList<String>()
-        return DeveloperProperties.double("vanadium.share", 0.8, "a share", text, warnings::add) { it >= 0.0 && it <= 1.0 } to warnings
+        return DeveloperProperties.number("vanadium.share", 0.8, "a share", { it >= 0.0 && it <= 1.0 }, text, warnings::add) to warnings
     }
 
     @Test
@@ -55,7 +55,7 @@ class DeveloperPropertiesTest {
     @Test
     fun booleansAcceptOnlyTrueOrFalse() {
         val warnings = ArrayList<String>()
-        fun parse(text: String?) = DeveloperProperties.boolean("vanadium.flag", true, text, warnings::add)
+        fun parse(text: String?) = DeveloperProperties.flag("vanadium.flag", true, text, warnings::add)
         assertEquals(true, parse(null))
         assertEquals(false, parse("false"))
         assertEquals(false, parse(" FALSE "))

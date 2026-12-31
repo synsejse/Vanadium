@@ -78,7 +78,7 @@ class CrowdGrids<T : EntityAccess> {
     companion object {
         /** Entities in a section before its box queries go through cells. */
         @JvmField
-        val THRESHOLD: Int = DeveloperProperties.long("vanadium.crowdedSectionEntities", 24, 2L..4096L).toInt()
+        val THRESHOLD: Int = DeveloperProperties.integer("vanadium.crowdedSectionEntities", 24, 2, 4096).toInt()
     }
 }
 

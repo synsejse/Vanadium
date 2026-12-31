@@ -145,6 +145,6 @@ class SpinPolicyTest {
         assertEquals(IdleWorkers.HOT, IdleWorkers.parse(" Hot "))
         assertEquals(IdleWorkers.BALANCED, IdleWorkers.parse("balanced"))
         assertEquals(null, IdleWorkers.parse("warm"))
-        assertEquals(listOf("balanced", "hot", "lean"), IdleWorkers.names)
+        assertEquals(listOf("balanced", "hot", "lean"), IdleWorkers.NAMES)
     }
 }

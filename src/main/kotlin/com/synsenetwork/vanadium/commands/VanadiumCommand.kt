@@ -7,10 +7,10 @@ import com.mojang.brigadier.context.CommandContext
 import com.synsenetwork.vanadium.Vanadium
 import com.synsenetwork.vanadium.config.ConfigFile
 import com.synsenetwork.vanadium.config.LiveOptions
-import com.synsenetwork.vanadium.config.VanadiumConfig
+import com.synsenetwork.vanadium.config.Option
+import com.synsenetwork.vanadium.config.WorkerCount
 import com.synsenetwork.vanadium.diagnostics.TickBenchmark
 import com.synsenetwork.vanadium.diagnostics.TickProfiler
-import java.lang.reflect.Modifier
 import net.fabricmc.loader.api.FabricLoader
 import net.minecraft.ChatFormatting
 import net.minecraft.commands.CommandSourceStack
@@ -45,7 +45,7 @@ object VanadiumCommand {
                     }))
                 .then(literal("set").requires(operator)
                     .then(argument("option", StringArgumentType.word())
-                        .suggests { _, builder -> SharedSuggestionProvider.suggest(LiveOptions.names, builder) }
+                        .suggests { _, builder -> SharedSuggestionProvider.suggest(LiveOptions.names(), builder) }
                         .then(argument("value", StringArgumentType.word())
                             .suggests { ctx, builder ->
                                 val option = StringArgumentType.getString(ctx, "option")
@@ -70,18 +70,18 @@ object VanadiumCommand {
         val version = FabricLoader.getInstance().getModContainer("vanadium")
             .map { it.metadata.version.friendlyString }.orElse("?")
         val message = Component.literal("Vanadium $version — ").append(onOff(config.enabled, "enabled", "disabled"))
-        for (field in VanadiumConfig::class.java.declaredFields) {
-            if (Modifier.isStatic(field.modifiers) || Modifier.isTransient(field.modifiers) || field.name == "enabled") continue
-            message.append("\n  ${field.name}: ")
-            when (field.name) {
+        for (option in Option.ALL) {
+            if (option.name() == "enabled") continue
+            message.append("\n  ${option.name()}: ")
+            when (option.name()) {
                 "workers" -> {
-                    val resolved = VanadiumConfig.resolveWorkers()
+                    val resolved = WorkerCount.resolve(config.workers)
                     val active = Vanadium.scheduler.workerCount
                     message.append("$active active (config ${config.workers} → $resolved)")
                     if (resolved != active) message.append(Component.literal(" restart pending").withStyle(ChatFormatting.YELLOW))
                 }
                 "isolation" -> message.append("${config.isolation} chunks")
-                else -> when (val value = field.get(config)) {
+                else -> when (val value = option.get(config)) {
                     is Boolean -> message.append(onOff(value, "on", "off"))
                     is List<*> -> message.append(if (value.isEmpty()) "none" else value.joinToString(", "))
                     else -> message.append(value.toString())
@@ -94,7 +94,7 @@ object VanadiumCommand {
 
     private fun reload(ctx: CommandContext<CommandSourceStack>): Int {
         val config = try {
-            ConfigFile.load(ConfigFile.path)
+            ConfigFile.load(ConfigFile.path())
         } catch (e: Exception) {
             Vanadium.LOGGER.warn("Config reload failed; the active options were retained", e)
             return fail(ctx, "config reload failed — check the file and server log; active values were retained")

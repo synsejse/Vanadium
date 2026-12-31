@@ -176,6 +176,6 @@ class EntityStage(private val server: MinecraftServer) : PersistentTickTasks.Tic
 
     private companion object {
         /** Whether the entity wave has homes ([WaveHomes]); `-Dvanadium.entityHomes=false` claims it in list order. */
-        private val HOMES = DeveloperProperties.boolean("vanadium.entityHomes", true)
+        private val HOMES = DeveloperProperties.flag("vanadium.entityHomes", true)
     }
 }

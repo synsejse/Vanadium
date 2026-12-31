@@ -58,33 +58,6 @@ object ServerSpin {
 }
 
 /**
- * What idle workers do between ticks that leave slack. Chosen with `idleWorkers` in the config, or live with
- * `/vanadium set idleWorkers`.
- */
-enum class IdleWorkers {
-    /**
-     * Workers park when a tick ends and wake when the next starts; the server thread spins through its wait for
-     * the next tick ([ServerSpin]). About one core while ticks run parallel work.
-     */
-    BALANCED,
-
-    /** Workers and the server thread spin through the gap between ticks: every worker that ran holds a core. */
-    HOT,
-
-    /** Nothing spins between ticks: workers park when a tick ends and wake when the next one starts. */
-    LEAN;
-
-    val configName: String get() = name.lowercase()
-
-    companion object {
-        val names: List<String> = entries.map { it.configName }
-
-        /** Case-insensitive; null for anything else. */
-        fun parse(text: String): IdleWorkers? = entries.firstOrNull { it.name.equals(text.trim(), ignoreCase = true) }
-    }
-}
-
-/**
  * How long idle workers spin before parking, from the server's tick events. Spinning costs a core per
  * worker; parking costs a wake-up (hundreds of microseconds on a VM) when the next wave comes, and a core
  * left idle for the rest of a 50 ms tick comes back slow.
@@ -233,9 +206,9 @@ internal class SpinPolicy(
 
         /** Read once per JVM; an invalid value warns and keeps the default. */
         private val SLACK_SPIN_NANOS =
-            DeveloperProperties.long("vanadium.workerSlackSpinMicros", SHORT_SPIN_MICROS, SPIN_OVERRIDE_MICROS) * 1_000L
+            DeveloperProperties.integer("vanadium.workerSlackSpinMicros", SHORT_SPIN_MICROS, SPIN_OVERRIDE_MICROS.first, SPIN_OVERRIDE_MICROS.last) * 1_000L
         private val CALLER_PRESSURE_SPIN_NANOS =
-            DeveloperProperties.long("vanadium.callerPressureSpinMicros", CALLER_PRESSURE_SPIN_MICROS, SPIN_OVERRIDE_MICROS) * 1_000L
+            DeveloperProperties.integer("vanadium.callerPressureSpinMicros", CALLER_PRESSURE_SPIN_MICROS, SPIN_OVERRIDE_MICROS.first, SPIN_OVERRIDE_MICROS.last) * 1_000L
 
         /**
          * The production policy: `vanadium.workerSlackSpinMicros` sets the short spin and
