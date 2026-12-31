@@ -59,9 +59,6 @@ public abstract class LevelTicksMixin<T> implements ScheduledTickAccess<T> {
     @Unique
     private static final int VANADIUM$INDEX_ABSENT = -1;
 
-    @Unique
-    private static final int VANADIUM$INDEX_MULTIPLE = -2;
-
     @Shadow
     @Final
     @Mutable
@@ -204,24 +201,8 @@ public abstract class LevelTicksMixin<T> implements ScheduledTickAccess<T> {
         if (index == null) {
             index = this.vanadium$buildWaveIndex();
         }
-        ScheduledTick<?> probe = ScheduledTick.probe(type, pos);
-        int slot = index.getInt(probe);
-        if (slot >= 0) {
-            return this.vanadium$waveStates.get(slot) == VANADIUM$STATE_PENDING;
-        }
-        if (slot == VANADIUM$INDEX_ABSENT) {
-            return false;
-        }
-
-        // Multiple due ticks shared (pos, type) in this wave: scan for any still pending.
-        int count = this.vanadium$waveTicks.size();
-        for (int i = 0; i < count; i++) {
-            if (this.vanadium$waveStates.get(i) == VANADIUM$STATE_PENDING
-                    && ScheduledTick.UNIQUE_TICK_HASH.equals(this.vanadium$waveTicks.get(i), probe)) {
-                return true;
-            }
-        }
-        return false;
+        int slot = index.getInt(ScheduledTick.probe(type, pos));
+        return slot != VANADIUM$INDEX_ABSENT && this.vanadium$waveStates.get(slot) == VANADIUM$STATE_PENDING;
     }
 
     @Unique
@@ -236,12 +217,9 @@ public abstract class LevelTicksMixin<T> implements ScheduledTickAccess<T> {
             Object2IntOpenCustomHashMap<ScheduledTick<?>> built =
                     new Object2IntOpenCustomHashMap<>(count, ScheduledTick.UNIQUE_TICK_HASH);
             built.defaultReturnValue(VANADIUM$INDEX_ABSENT);
+            // A saved chunk can hold the same tick twice. Both run in this order in their region: the last one counts.
             for (int i = 0; i < count; i++) {
-                ScheduledTick<T> tick = this.vanadium$waveTicks.get(i);
-                int prev = built.put(tick, i);
-                if (prev != VANADIUM$INDEX_ABSENT) {
-                    built.put(tick, VANADIUM$INDEX_MULTIPLE);
-                }
+                built.put(this.vanadium$waveTicks.get(i), i);
             }
             this.vanadium$waveIndex = built;
             return built;
