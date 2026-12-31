@@ -10,6 +10,7 @@ import com.synsenetwork.vanadium.VanadiumServer;
 import com.synsenetwork.vanadium.chunk.LoadedChunkCache;
 import com.synsenetwork.vanadium.concurrent.EntityOwnership;
 import com.synsenetwork.vanadium.concurrent.EntityOwnershipAccess;
+import com.synsenetwork.vanadium.concurrent.ForeignWrite;
 import com.synsenetwork.vanadium.concurrent.OwnerLocks;
 import com.synsenetwork.vanadium.concurrent.OwnershipScope;
 import com.synsenetwork.vanadium.concurrent.PushInbox;
@@ -189,7 +190,7 @@ public abstract class EntityMixin implements EntityOwnershipAccess, CrowdAccess 
             return;
         }
 
-        try (OwnershipScope _ = OwnershipScope.enter((Entity) (Object) this, EntityOwnership.Write.POSITION)) {
+        try (OwnershipScope _ = OwnershipScope.enter((Entity) (Object) this, ForeignWrite.POSITION)) {
             this.vanadium$moveInCells(bb, original);
         }
     }
@@ -269,21 +270,21 @@ public abstract class EntityMixin implements EntityOwnershipAccess, CrowdAccess 
     /** Velocity, position and removal of another tick's entity wait for that tick. */
     @WrapMethod(method = "setDeltaMovement(Lnet/minecraft/world/phys/Vec3;)V")
     private void vanadium$setDeltaMovement(Vec3 movement, Operation<Void> original) {
-        try (OwnershipScope _ = OwnershipScope.enter((Entity) (Object) this, EntityOwnership.Write.VELOCITY)) {
+        try (OwnershipScope _ = OwnershipScope.enter((Entity) (Object) this, ForeignWrite.VELOCITY)) {
             original.call(movement);
         }
     }
 
     @WrapMethod(method = "setPosRaw(DDD)V")
     private void vanadium$setPosRaw(double x, double y, double z, Operation<Void> original) {
-        try (OwnershipScope _ = OwnershipScope.enter((Entity) (Object) this, EntityOwnership.Write.POSITION)) {
+        try (OwnershipScope _ = OwnershipScope.enter((Entity) (Object) this, ForeignWrite.POSITION)) {
             original.call(x, y, z);
         }
     }
 
     @WrapMethod(method = "setRemoved")
     private void vanadium$setRemoved(Entity.RemovalReason reason, Operation<Void> original) {
-        try (OwnershipScope _ = OwnershipScope.enter((Entity) (Object) this, EntityOwnership.Write.REMOVE)) {
+        try (OwnershipScope _ = OwnershipScope.enter((Entity) (Object) this, ForeignWrite.REMOVE)) {
             original.call(reason);
         }
     }
@@ -294,7 +295,7 @@ public abstract class EntityMixin implements EntityOwnershipAccess, CrowdAccess 
      */
     @WrapMethod(method = "hurt")
     private void vanadium$hurt(DamageSource source, float amount, Operation<Void> original) {
-        try (OwnershipScope scope = OwnershipScope.enter((Entity) (Object) this, EntityOwnership.Write.HURT)) {
+        try (OwnershipScope scope = OwnershipScope.enter((Entity) (Object) this, ForeignWrite.HURT)) {
             if (scope == null || !this.isRemoved()) {
                 original.call(source, amount);
             }
@@ -303,7 +304,7 @@ public abstract class EntityMixin implements EntityOwnershipAccess, CrowdAccess 
 
     @WrapMethod(method = "hurtOrSimulate")
     private boolean vanadium$hurtOrSimulate(DamageSource source, float amount, Operation<Boolean> original) {
-        try (OwnershipScope scope = OwnershipScope.enter((Entity) (Object) this, EntityOwnership.Write.HURT)) {
+        try (OwnershipScope scope = OwnershipScope.enter((Entity) (Object) this, ForeignWrite.HURT)) {
             return (scope == null || !this.isRemoved()) && original.call(source, amount);
         }
     }
@@ -311,7 +312,7 @@ public abstract class EntityMixin implements EntityOwnershipAccess, CrowdAccess 
     /** Ignition from another entity's tick (flame arrows, fireballs, burning mobs) waits for this entity's tick. */
     @WrapMethod(method = "setRemainingFireTicks")
     private void vanadium$setRemainingFireTicks(int ticks, Operation<Void> original) {
-        try (OwnershipScope _ = OwnershipScope.enter((Entity) (Object) this, EntityOwnership.Write.OTHER)) {
+        try (OwnershipScope _ = OwnershipScope.enter((Entity) (Object) this, ForeignWrite.OTHER)) {
             original.call(ticks);
         }
     }
@@ -339,8 +340,8 @@ public abstract class EntityMixin implements EntityOwnershipAccess, CrowdAccess 
     /** Mounting joins two vehicle trees, so it owns both; one of them is usually the caller's. */
     @WrapMethod(method = "startRiding(Lnet/minecraft/world/entity/Entity;ZZ)Z")
     private boolean vanadium$startRiding(Entity vehicle, boolean force, boolean events, Operation<Boolean> original) {
-        try (OwnershipScope _ = OwnershipScope.enterPair((Entity) (Object) this, EntityOwnership.Write.OTHER);
-                OwnershipScope _ = OwnershipScope.enterPair(vehicle, EntityOwnership.Write.OTHER)) {
+        try (OwnershipScope _ = OwnershipScope.enterPair((Entity) (Object) this, ForeignWrite.OTHER);
+                OwnershipScope _ = OwnershipScope.enterPair(vehicle, ForeignWrite.OTHER)) {
             return original.call(vehicle, force, events);
         } finally {
             vanadium$followVehicle();
@@ -350,7 +351,7 @@ public abstract class EntityMixin implements EntityOwnershipAccess, CrowdAccess 
     /** Rewrites the vehicle's list of passengers, which someone else may be getting off as well. */
     @WrapMethod(method = "removeVehicle")
     private void vanadium$removeVehicle(Operation<Void> original) {
-        try (OwnershipScope _ = OwnershipScope.enter((Entity) (Object) this, EntityOwnership.Write.OTHER)) {
+        try (OwnershipScope _ = OwnershipScope.enter((Entity) (Object) this, ForeignWrite.OTHER)) {
             original.call();
         } finally {
             vanadium$followVehicle();

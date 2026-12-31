@@ -2,7 +2,7 @@ package com.synsenetwork.vanadium.mixin.world.entity;
 
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
-import com.synsenetwork.vanadium.concurrent.EntityOwnership;
+import com.synsenetwork.vanadium.concurrent.ForeignWrite;
 import com.synsenetwork.vanadium.concurrent.OwnershipScope;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.damagesource.DamageSource;
@@ -62,7 +62,7 @@ public abstract class HurtServerMixin {
     private boolean vanadium$hurtOneAtATime(ServerLevel level, DamageSource source, float damage,
                                             Operation<Boolean> original) {
         Entity self = (Entity) (Object) this;
-        try (OwnershipScope scope = OwnershipScope.enter(self, EntityOwnership.Write.HURT)) {
+        try (OwnershipScope scope = OwnershipScope.enter(self, ForeignWrite.HURT)) {
             return (scope == null || !self.isRemoved()) && original.call(level, source, damage);
         }
     }

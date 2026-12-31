@@ -2,7 +2,7 @@ package com.synsenetwork.vanadium.mixin.world.entity.projectile;
 
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
-import com.synsenetwork.vanadium.concurrent.EntityOwnership;
+import com.synsenetwork.vanadium.concurrent.ForeignWrite;
 import com.synsenetwork.vanadium.concurrent.OwnershipScope;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityReference;
@@ -29,14 +29,14 @@ public abstract class ProjectileMixin {
             boolean byAttack,
             Vec3 scale,
             Operation<Boolean> original) {
-        try (OwnershipScope _ = OwnershipScope.enter((Entity) (Object) this, EntityOwnership.Write.OTHER)) {
+        try (OwnershipScope _ = OwnershipScope.enter((Entity) (Object) this, ForeignWrite.OTHER)) {
             return original.call(deflection, entity, newOwner, byAttack, scale);
         }
     }
 
     @WrapMethod(method = "onHitBlock")
     private void vanadium$onHitBlock(BlockHitResult hitResult, Operation<Void> original) {
-        try (OwnershipScope _ = OwnershipScope.enterShared(EntityOwnership.Write.BLOCK)) {
+        try (OwnershipScope _ = OwnershipScope.enterShared(ForeignWrite.BLOCK)) {
             original.call(hitResult);
         }
     }

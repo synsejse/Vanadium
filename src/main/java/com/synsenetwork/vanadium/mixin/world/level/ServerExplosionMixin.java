@@ -2,7 +2,7 @@ package com.synsenetwork.vanadium.mixin.world.level;
 
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
-import com.synsenetwork.vanadium.concurrent.EntityOwnership;
+import com.synsenetwork.vanadium.concurrent.ForeignWrite;
 import com.synsenetwork.vanadium.concurrent.OwnershipScope;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.ServerExplosion;
@@ -19,7 +19,7 @@ public abstract class ServerExplosionMixin {
      */
     @WrapMethod(method = {"interactWithBlocks", "createFire"})
     private void vanadium$changeBlocks(List<BlockPos> blocks, Operation<Void> original) {
-        try (OwnershipScope _ = OwnershipScope.enterShared(EntityOwnership.Write.EXPLOSION)) {
+        try (OwnershipScope _ = OwnershipScope.enterShared(ForeignWrite.EXPLOSION)) {
             original.call(blocks);
         }
     }

@@ -44,9 +44,6 @@ public final class EntityOwnership {
     private static final long SKIP_WARNING_INTERVAL_NANOS = TimeUnit.SECONDS.toNanos(10);
     private static final long TIMEOUT_WARNING_INTERVAL_NANOS = TimeUnit.SECONDS.toNanos(60);
 
-    /** What a foreign write changed; indexes {@link #counts}. */
-    public enum Write { PUSH, VELOCITY, POSITION, REMOVE, DATA, HURT, MEMORY, PAIR, BLOCK, EXPLOSION, EVENT, OTHER }
-
     /** One thread's part in the wave. */
     private static final class Context extends OwnerLocks.Context {
         /** Targets whose inbox this thread filled first (one entry per empty-to-full change). */
@@ -76,7 +73,8 @@ public final class EntityOwnership {
     private volatile @Nullable Thread caller;
     private final Context callerContext = new Context(this.pushed.register());
 
-    private final LongAdder[] counts = new LongAdder[Write.values().length];
+    /** By {@link ForeignWrite}. */
+    private final LongAdder[] counts = new LongAdder[ForeignWrite.values().length];
     private final LongAdder skippedTicks = new LongAdder();
     private final AtomicLong lastSkipWarning = new AtomicLong();
 
@@ -318,7 +316,7 @@ public final class EntityOwnership {
     }
 
     /** {@link OwnershipScope#enter}. The caller's own tree is open to others while it is inside a foreign scope. */
-    @Nullable OwnershipScope enter(Entity target, Write write) {
+    @Nullable OwnershipScope enter(Entity target, ForeignWrite write) {
         Context context = this.context();
         if (context == null || context.self == null || target == context.self && context.depth == 0) {
             return null;
@@ -349,7 +347,7 @@ public final class EntityOwnership {
     }
 
     /** {@link OwnershipScope#enterShared}. */
-    @Nullable OwnershipScope enterShared(Write write) {
+    @Nullable OwnershipScope enterShared(ForeignWrite write) {
         Context context = this.context();
         if (context == null || context.self == null) {
             return null;
@@ -367,7 +365,7 @@ public final class EntityOwnership {
     }
 
     /** {@link OwnershipScope#enterPair}. Both sides queue in id order, so the second sees what the first did. */
-    @Nullable OwnershipScope enterPair(Entity other, Write write) {
+    @Nullable OwnershipScope enterPair(Entity other, ForeignWrite write) {
         Context context = this.context();
         if (context == null || context.self == null) {
             return null;
@@ -426,7 +424,7 @@ public final class EntityOwnership {
         if (((EntityOwnershipAccess) target).vanadium$pushInbox().add(x, y, z, sync)) {
             context.pushed.add(target);
         }
-        this.counts[Write.PUSH.ordinal()].increment();
+        this.counts[ForeignWrite.PUSH.ordinal()].increment();
         return true;
     }
 
@@ -455,9 +453,9 @@ public final class EntityOwnership {
     }
 
     /** Foreign writes since the last call, by what they changed; for reports and live checks. */
-    public Map<Write, Long> takeCounts() {
-        Map<Write, Long> taken = new EnumMap<>(Write.class);
-        for (Write write : Write.values()) {
+    public Map<ForeignWrite, Long> takeCounts() {
+        Map<ForeignWrite, Long> taken = new EnumMap<>(ForeignWrite.class);
+        for (ForeignWrite write : ForeignWrite.values()) {
             taken.put(write, this.counts[write.ordinal()].sumThenReset());
         }
         return taken;

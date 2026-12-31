@@ -1,6 +1,7 @@
 package com.synsenetwork.vanadium.featurebench;
 
 import com.synsenetwork.vanadium.concurrent.EntityOwnership;
+import com.synsenetwork.vanadium.concurrent.ForeignWrite;
 import com.synsenetwork.vanadium.live.LiveServer;
 import com.synsenetwork.vanadium.live.Reflection;
 import com.synsenetwork.vanadium.tick.WorkerPool;
@@ -80,9 +81,9 @@ final class LockBench {
     private void checkRoutes(String name, List<Runnable> ticks, Runnable wave) {
         this.ownership.takeCounts();
         this.ownership.runWave(wave);
-        long scoped = this.ownership.takeCounts().get(EntityOwnership.Write.PAIR);
+        long scoped = this.ownership.takeCounts().get(ForeignWrite.PAIR);
         runSerially(ticks);
-        long serial = this.ownership.takeCounts().get(EntityOwnership.Write.PAIR);
+        long serial = this.ownership.takeCounts().get(ForeignWrite.PAIR);
         int merges = ticks.size() * MERGES;
         check(scoped == merges && serial == 0, name + ": " + merges + " merges took " + scoped
                 + " pair scopes in the wave and " + serial + " serially");

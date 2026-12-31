@@ -2,7 +2,7 @@ package com.synsenetwork.vanadium.mixin.world.entity.vehicle.minecart;
 
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
-import com.synsenetwork.vanadium.concurrent.EntityOwnership;
+import com.synsenetwork.vanadium.concurrent.ForeignWrite;
 import com.synsenetwork.vanadium.concurrent.OwnershipScope;
 import net.minecraft.world.entity.vehicle.minecart.AbstractMinecart;
 import org.spongepowered.asm.mixin.Mixin;
@@ -14,8 +14,8 @@ public abstract class AbstractMinecartMixin {
     @WrapMethod(method = "pushOtherMinecart")
     private void vanadium$shareSpeed(AbstractMinecart other, double x, double z, Operation<Void> original) {
         AbstractMinecart self = (AbstractMinecart) (Object) this;
-        try (OwnershipScope _ = OwnershipScope.enterPair(self, EntityOwnership.Write.VELOCITY);
-                OwnershipScope _ = OwnershipScope.enterPair(other, EntityOwnership.Write.VELOCITY)) {
+        try (OwnershipScope _ = OwnershipScope.enterPair(self, ForeignWrite.VELOCITY);
+                OwnershipScope _ = OwnershipScope.enterPair(other, ForeignWrite.VELOCITY)) {
             original.call(other, x, z);
         }
     }

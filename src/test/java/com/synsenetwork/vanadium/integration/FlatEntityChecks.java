@@ -3,6 +3,7 @@ package com.synsenetwork.vanadium.integration;
 import com.google.common.base.Throwables;
 import com.synsenetwork.vanadium.concurrent.EntityOwnership;
 import com.synsenetwork.vanadium.concurrent.EntityOwnershipAccess;
+import com.synsenetwork.vanadium.concurrent.ForeignWrite;
 import com.synsenetwork.vanadium.live.LiveServer;
 import com.synsenetwork.vanadium.stage.EntityStage;
 import net.minecraft.core.BlockPos;
@@ -93,8 +94,8 @@ final class FlatEntityChecks {
             check(pusher.getDeltaMovement().equals(new Vec3(0, 2, 100)), "pusher got " + pusher.getDeltaMovement());
             check(isInboxEmpty(pusher), "an inbox was left full");
         }
-        Map<EntityOwnership.Write, Long> counts = this.ownership.takeCounts();
-        check(counts.get(EntityOwnership.Write.PUSH) == 2400 && counts.get(EntityOwnership.Write.VELOCITY) == 0,
+        Map<ForeignWrite, Long> counts = this.ownership.takeCounts();
+        check(counts.get(ForeignWrite.PUSH) == 2400 && counts.get(ForeignWrite.VELOCITY) == 0,
                 "push counts: " + counts);
     }
 
@@ -126,9 +127,9 @@ final class FlatEntityChecks {
             long parallel = this.ownership.parallelPushDrains() - drainsBefore;
             check(parallel == (bystanders >= PARALLEL_DRAIN_FROM ? 1 : 0),
                     bystanders + " leftovers drained in " + parallel + " parallel rounds");
-            Map<EntityOwnership.Write, Long> counts = this.ownership.takeCounts();
-            check(counts.get(EntityOwnership.Write.PUSH) == RACERS * (bystanders + 1)
-                    && counts.get(EntityOwnership.Write.VELOCITY) == 0, "leftover push counts: " + counts);
+            Map<ForeignWrite, Long> counts = this.ownership.takeCounts();
+            check(counts.get(ForeignWrite.PUSH) == RACERS * (bystanders + 1)
+                    && counts.get(ForeignWrite.VELOCITY) == 0, "leftover push counts: " + counts);
         }
     }
 
@@ -156,7 +157,7 @@ final class FlatEntityChecks {
                 })));
         check(endedUnharmed.get(), "damage landed in the middle of the victim's tick");
         check(victim.getHealth() == full - 3, "damage was lost: " + victim.getHealth());
-        check(this.ownership.takeCounts().get(EntityOwnership.Write.HURT) == 1,
+        check(this.ownership.takeCounts().get(ForeignWrite.HURT) == 1,
                 "damage was not a single foreign write");
     }
 
@@ -204,9 +205,9 @@ final class FlatEntityChecks {
         this.level.setBlock(pos, Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL);
         check(other.getDeltaMovement().equals(new Vec3(4, 5, 6)) && other.getX() == 2 && other.getHealth() == 6,
                 "foreign writes were lost");
-        Map<EntityOwnership.Write, Long> counts = this.ownership.takeCounts();
-        check(counts.get(EntityOwnership.Write.BLOCK) == 1 && counts.get(EntityOwnership.Write.VELOCITY) == 1
-                && counts.get(EntityOwnership.Write.POSITION) >= 1 && counts.get(EntityOwnership.Write.DATA) >= 1,
+        Map<ForeignWrite, Long> counts = this.ownership.takeCounts();
+        check(counts.get(ForeignWrite.BLOCK) == 1 && counts.get(ForeignWrite.VELOCITY) == 1
+                && counts.get(ForeignWrite.POSITION) >= 1 && counts.get(ForeignWrite.DATA) >= 1,
                 "foreign write counts: " + counts);
     }
 

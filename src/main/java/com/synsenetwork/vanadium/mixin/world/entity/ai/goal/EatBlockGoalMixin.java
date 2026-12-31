@@ -2,7 +2,7 @@ package com.synsenetwork.vanadium.mixin.world.entity.ai.goal;
 
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
-import com.synsenetwork.vanadium.concurrent.EntityOwnership;
+import com.synsenetwork.vanadium.concurrent.ForeignWrite;
 import com.synsenetwork.vanadium.concurrent.OwnershipScope;
 import net.minecraft.world.entity.ai.goal.EatBlockGoal;
 import net.minecraft.world.entity.ai.goal.Goal;
@@ -21,7 +21,7 @@ public abstract class EatBlockGoalMixin extends Goal {
     @WrapMethod(method = "tick")
     private void vanadium$biteOneAtATime(Operation<Void> original) {
         boolean bites = this.eatAnimationTick - 1 == this.adjustedTickDelay(4);
-        try (OwnershipScope _ = bites ? OwnershipScope.enterShared(EntityOwnership.Write.BLOCK) : null) {
+        try (OwnershipScope _ = bites ? OwnershipScope.enterShared(ForeignWrite.BLOCK) : null) {
             original.call();
         }
     }

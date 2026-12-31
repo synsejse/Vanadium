@@ -4,7 +4,7 @@ import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Cancellable;
 import com.llamalad7.mixinextras.sugar.Local;
-import com.synsenetwork.vanadium.concurrent.EntityOwnership;
+import com.synsenetwork.vanadium.concurrent.ForeignWrite;
 import com.synsenetwork.vanadium.concurrent.OwnershipScope;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.Level;
@@ -22,7 +22,7 @@ public abstract class RaidGardenGoalMixin {
     private boolean vanadium$eatWhatIsThere(Level level, BlockPos pos, BlockState eaten, int flags,
                                             Operation<Boolean> original, @Local BlockState found,
                                             @Cancellable CallbackInfo ci) {
-        try (OwnershipScope scope = OwnershipScope.enterShared(EntityOwnership.Write.BLOCK)) {
+        try (OwnershipScope scope = OwnershipScope.enterShared(ForeignWrite.BLOCK)) {
             if (scope != null && level.getBlockState(pos) != found) {
                 ci.cancel();
                 return false;

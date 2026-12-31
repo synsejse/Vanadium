@@ -2,7 +2,7 @@ package com.synsenetwork.vanadium.mixin.world.entity.item;
 
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
-import com.synsenetwork.vanadium.concurrent.EntityOwnership;
+import com.synsenetwork.vanadium.concurrent.ForeignWrite;
 import com.synsenetwork.vanadium.concurrent.OwnershipScope;
 import net.minecraft.world.entity.item.ItemEntity;
 import org.spongepowered.asm.mixin.Mixin;
@@ -15,7 +15,7 @@ import org.spongepowered.asm.mixin.Mixin;
 public abstract class ItemEntityMixin {
     @WrapMethod(method = "tryToMerge")
     private void vanadium$mergeOnce(ItemEntity other, Operation<Void> original) {
-        try (OwnershipScope scope = OwnershipScope.enterPair(other, EntityOwnership.Write.PAIR)) {
+        try (OwnershipScope scope = OwnershipScope.enterPair(other, ForeignWrite.PAIR)) {
             if (scope == null || ((ItemEntity) (Object) this).isMergable() && other.isMergable()) {
                 original.call(other);
             }

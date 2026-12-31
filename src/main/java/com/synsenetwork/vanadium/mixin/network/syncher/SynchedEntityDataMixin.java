@@ -2,7 +2,7 @@ package com.synsenetwork.vanadium.mixin.network.syncher;
 
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
-import com.synsenetwork.vanadium.concurrent.EntityOwnership;
+import com.synsenetwork.vanadium.concurrent.ForeignWrite;
 import com.synsenetwork.vanadium.concurrent.OwnershipScope;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.SyncedDataHolder;
@@ -25,7 +25,7 @@ public abstract class SynchedEntityDataMixin {
     @WrapMethod(method = "set(Lnet/minecraft/network/syncher/EntityDataAccessor;Ljava/lang/Object;Z)V")
     private <T> void vanadium$set(EntityDataAccessor<T> accessor, T value, boolean force, Operation<Void> original) {
         try (OwnershipScope _ = this.entity instanceof Entity owner
-                ? OwnershipScope.enter(owner, EntityOwnership.Write.DATA) : null) {
+                ? OwnershipScope.enter(owner, ForeignWrite.DATA) : null) {
             original.call(accessor, value, force);
         }
     }

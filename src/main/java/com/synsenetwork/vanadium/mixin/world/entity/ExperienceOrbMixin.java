@@ -3,7 +3,7 @@ package com.synsenetwork.vanadium.mixin.world.entity;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.synsenetwork.vanadium.VanadiumServer;
-import com.synsenetwork.vanadium.concurrent.EntityOwnership;
+import com.synsenetwork.vanadium.concurrent.ForeignWrite;
 import com.synsenetwork.vanadium.concurrent.OwnershipScope;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.ExperienceOrb;
@@ -29,7 +29,7 @@ public abstract class ExperienceOrbMixin {
 
     @WrapMethod(method = "merge")
     private void vanadium$merge(ExperienceOrb other, Operation<Void> original) {
-        try (OwnershipScope scope = OwnershipScope.enterPair(other, EntityOwnership.Write.PAIR)) {
+        try (OwnershipScope scope = OwnershipScope.enterPair(other, ForeignWrite.PAIR)) {
             if (scope == null || !other.isRemoved() && !((ExperienceOrb) (Object) this).isRemoved()) {
                 original.call(other);
             }
@@ -49,7 +49,7 @@ public abstract class ExperienceOrbMixin {
         int id = level.getRandom().nextInt(ExperienceOrb.ORB_GROUPS_PER_AREA);
         for (ExperienceOrb orb : level.getEntities(EntityTypeTest.forClass(ExperienceOrb.class),
                 AABB.ofSize(pos, 1, 1, 1), found -> canMerge(found, id, value))) {
-            try (OwnershipScope _ = OwnershipScope.enter(orb, EntityOwnership.Write.OTHER)) {
+            try (OwnershipScope _ = OwnershipScope.enter(orb, ForeignWrite.OTHER)) {
                 if (!canMerge(orb, id, value)) {
                     continue;
                 }

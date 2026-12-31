@@ -2,7 +2,7 @@ package com.synsenetwork.vanadium.mixin.world.entity;
 
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
-import com.synsenetwork.vanadium.concurrent.EntityOwnership;
+import com.synsenetwork.vanadium.concurrent.ForeignWrite;
 import com.synsenetwork.vanadium.concurrent.OwnershipScope;
 import com.synsenetwork.vanadium.navigation.NavigationAccess;
 import net.minecraft.world.entity.ConversionParams;
@@ -41,8 +41,8 @@ public abstract class MobMixin {
                                                 ConversionParams.AfterConversion<?> after, Operation<Mob> original) {
         Mob self = (Mob) (Object) this;
         boolean alive = self.isAlive();
-        try (OwnershipScope _ = OwnershipScope.enterShared(EntityOwnership.Write.OTHER);
-                OwnershipScope _ = OwnershipScope.enter(self, EntityOwnership.Write.OTHER)) {
+        try (OwnershipScope _ = OwnershipScope.enterShared(ForeignWrite.OTHER);
+                OwnershipScope _ = OwnershipScope.enter(self, ForeignWrite.OTHER)) {
             return alive && !self.isAlive() ? null : original.call(type, params, reason, after);
         }
     }

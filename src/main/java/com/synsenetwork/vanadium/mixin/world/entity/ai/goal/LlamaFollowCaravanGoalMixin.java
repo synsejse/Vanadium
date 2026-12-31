@@ -5,7 +5,7 @@ import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Cancellable;
 import com.synsenetwork.vanadium.VanadiumServer;
-import com.synsenetwork.vanadium.concurrent.EntityOwnership;
+import com.synsenetwork.vanadium.concurrent.ForeignWrite;
 import com.synsenetwork.vanadium.concurrent.OwnershipScope;
 import net.minecraft.world.entity.ai.goal.LlamaFollowCaravanGoal;
 import net.minecraft.world.entity.animal.equine.Llama;
@@ -25,7 +25,7 @@ public abstract class LlamaFollowCaravanGoalMixin {
                     + "Lnet/minecraft/world/entity/animal/equine/Llama;)V"))
     private void vanadium$joinFreeEnd(Llama llama, Llama end, Operation<Void> original,
                                       @Cancellable CallbackInfoReturnable<Boolean> cir) {
-        try (OwnershipScope scope = OwnershipScope.enterPair(end, EntityOwnership.Write.PAIR)) {
+        try (OwnershipScope scope = OwnershipScope.enterPair(end, ForeignWrite.PAIR)) {
             if (scope != null && end.hasCaravanTail()) {
                 cir.setReturnValue(false);
             } else {

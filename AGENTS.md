@@ -146,7 +146,7 @@ Paths below are relative to `com/synsenetwork/vanadium/` under `src/main/java/`.
 - Entities, players included, tick in one flat wave with no regions: any two entity ticks may overlap, however close and
   in whichever level. A tick owns its vehicle tree; pushes go to the target's inbox; every other write to another tree,
   to blocks or to listeners must run inside an `OwnershipScope`, opened in a `try` with resources (`enter`/`enterShared`
-  with the `EntityOwnership.Write` it makes). When adding or auditing entity code, look for writes to an entity that is
+  with the `ForeignWrite` it makes). When adding or auditing entity code, look for writes to an entity that is
   not `this` and for pairwise check-then-act (both sides run the same logic in one tick): give the whole operation a
   pair scope (`enterPair`) and recheck its condition inside. The same goes for a block: an entity that gets or spends
   something for changing a block rechecks the block inside `enterShared` around that change. Each such operation has a
@@ -337,7 +337,7 @@ comes before all others, and on tick paths the last one does.
 - **One job per class, in the package of its topic**: `Outbox` orders and batches what a player is sent, and
   `FrameEncoder` encodes it. A feature gets a package of its own (`tracking/`, `spawning/`) instead of growing a
   neighbour's. Packages nest at most one level.
-- **Extend what exists instead of adding a twin**: A new kind of foreign write is a value of `EntityOwnership.Write`,
+- **Extend what exists instead of adding a twin**: A new kind of foreign write is a value of `ForeignWrite`,
   and new work between ticks goes through `SpareTimeQueue`. No copy of a class or method with a suffix.
 - **A named method, factory or enum instead of a boolean parameter**: `enter`, `enterShared` and `enterPair`, not one
   method with two flags. Likewise two methods for two steps, not one with a mode.

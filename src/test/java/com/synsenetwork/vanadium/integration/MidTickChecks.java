@@ -2,6 +2,7 @@ package com.synsenetwork.vanadium.integration;
 
 import com.synsenetwork.vanadium.concurrent.EntityOwnership;
 import com.synsenetwork.vanadium.concurrent.EntityOwnershipAccess;
+import com.synsenetwork.vanadium.concurrent.ForeignWrite;
 import com.synsenetwork.vanadium.concurrent.OwnerLocks;
 import com.synsenetwork.vanadium.concurrent.OwnershipScope;
 import com.synsenetwork.vanadium.live.LiveServer;
@@ -85,7 +86,7 @@ final class MidTickChecks {
         this.add(boat);
         this.races.wave(List.of(
                 this.races.tick(pig, () -> {
-                    try (OwnershipScope scope = OwnershipScope.enter(victim, EntityOwnership.Write.HURT)) {
+                    try (OwnershipScope scope = OwnershipScope.enter(victim, ForeignWrite.HURT)) {
                         check(scope != null, "the victim needs no scope");
                         hitting.countDown();
                         await(aboard);
@@ -121,7 +122,7 @@ final class MidTickChecks {
         Pig pig = new Pig(EntityTypes.PIG, this.level) {
             @Override
             public void rideTick() {
-                try (OwnershipScope scope = OwnershipScope.enter(victim, EntityOwnership.Write.HURT)) {
+                try (OwnershipScope scope = OwnershipScope.enter(victim, ForeignWrite.HURT)) {
                     check(scope != null, "the victim needs no scope");
                     hitting.countDown();
                     await(refused);

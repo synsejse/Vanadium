@@ -6,6 +6,7 @@ import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.synsenetwork.vanadium.Vanadium;
 import com.synsenetwork.vanadium.VanadiumServer;
 import com.synsenetwork.vanadium.concurrent.EntityOwnership;
+import com.synsenetwork.vanadium.concurrent.ForeignWrite;
 import com.synsenetwork.vanadium.concurrent.OwnershipScope;
 import com.synsenetwork.vanadium.entity.LineOfSightFastPath;
 import com.synsenetwork.vanadium.tick.CurrentWave;
@@ -39,7 +40,7 @@ public abstract class LivingEntityMixin extends Entity {
     /** Whoever breaks a creaking's heart kills it past {@code hurtServer}, where every other death happens. */
     @WrapMethod(method = "die")
     private void vanadium$die(DamageSource source, Operation<Void> original) {
-        try (OwnershipScope _ = OwnershipScope.enter(this, EntityOwnership.Write.HURT)) {
+        try (OwnershipScope _ = OwnershipScope.enter(this, ForeignWrite.HURT)) {
             original.call(source);
         }
     }
@@ -65,7 +66,7 @@ public abstract class LivingEntityMixin extends Entity {
     @WrapMethod(method = "knockback(DDDLnet/minecraft/world/damagesource/DamageSource;FZ)V")
     private void vanadium$knockback(double power, double x, double z, DamageSource source, float damage,
                                     boolean comesFromEffect, Operation<Void> original) {
-        try (OwnershipScope _ = OwnershipScope.enter(this, EntityOwnership.Write.VELOCITY)) {
+        try (OwnershipScope _ = OwnershipScope.enter(this, ForeignWrite.VELOCITY)) {
             original.call(power, x, z, source, damage, comesFromEffect);
         }
     }
@@ -99,7 +100,7 @@ public abstract class LivingEntityMixin extends Entity {
                 return change.get();
             }
         }
-        try (OwnershipScope _ = OwnershipScope.enter(this, EntityOwnership.Write.OTHER)) {
+        try (OwnershipScope _ = OwnershipScope.enter(this, ForeignWrite.OTHER)) {
             return change.get();
         }
     }
@@ -108,7 +109,7 @@ public abstract class LivingEntityMixin extends Entity {
     @WrapMethod(method = "createWitherRose")
     private void vanadium$createWitherRose(LivingEntity killer, Operation<Void> original) {
         boolean plants = killer instanceof WitherBoss;
-        try (OwnershipScope _ = plants ? OwnershipScope.enterShared(EntityOwnership.Write.BLOCK) : null) {
+        try (OwnershipScope _ = plants ? OwnershipScope.enterShared(ForeignWrite.BLOCK) : null) {
             original.call(killer);
         }
     }
@@ -116,7 +117,7 @@ public abstract class LivingEntityMixin extends Entity {
     /** Projectiles attribute hits back to their shooter while both may tick in the same flat wave. */
     @WrapMethod(method = "setLastHurtMob")
     private void vanadium$setLastHurtMob(Entity target, Operation<Void> original) {
-        try (OwnershipScope _ = OwnershipScope.enter(this, EntityOwnership.Write.OTHER)) {
+        try (OwnershipScope _ = OwnershipScope.enter(this, ForeignWrite.OTHER)) {
             original.call(target);
         }
     }

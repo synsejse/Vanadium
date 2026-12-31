@@ -2,7 +2,7 @@ package com.synsenetwork.vanadium.mixin.world.entity;
 
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
-import com.synsenetwork.vanadium.concurrent.EntityOwnership;
+import com.synsenetwork.vanadium.concurrent.ForeignWrite;
 import com.synsenetwork.vanadium.concurrent.OwnershipScope;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Mob;
@@ -21,7 +21,7 @@ public abstract class PickUpItemMixin {
     @WrapOperation(method = {"aiStep", "tick"}, at = @At(value = "INVOKE", target = "pickUpItem("
             + "Lnet/minecraft/server/level/ServerLevel;Lnet/minecraft/world/entity/item/ItemEntity;)V"))
     private void vanadium$takeItemOnce(@Coerce Mob mob, ServerLevel level, ItemEntity item, Operation<Void> original) {
-        try (OwnershipScope scope = OwnershipScope.enterPair(item, EntityOwnership.Write.PAIR)) {
+        try (OwnershipScope scope = OwnershipScope.enterPair(item, ForeignWrite.PAIR)) {
             if (scope == null || mob.isAlive() && !item.isRemoved() && !item.getItem().isEmpty()) {
                 original.call(mob, level, item);
             }
