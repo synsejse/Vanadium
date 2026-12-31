@@ -47,7 +47,6 @@ final class WatchdogReportTest {
         };
         try (WaveDiagnostics diagnostics = new WaveDiagnostics(nobody, System::nanoTime)) {
             diagnostics.setThreshold(60_000);
-            diagnostics.setDetailed(true);
             TickScheduler scheduler = new TickScheduler(this.pool, new Interactions(this.pool), 2);
             scheduler.setDiagnostics(diagnostics);
             RegionGrid grid = new RegionGrid(Stage.BLOCK_ENTITY);
@@ -55,7 +54,7 @@ final class WatchdogReportTest {
             scheduler.begin(grid);
             // Far enough apart to be separate, non-conflicting regions: the caller and one worker run them.
             for (int chunkX : new int[]{0, 64}) {
-                grid.enqueue(chunkX, 0, new WaveDiagnostics.NamedTask("example:machine", this::block));
+                grid.enqueue(chunkX, 0, this::block);
             }
             Future<?> wave = this.caller.submit(() -> scheduler.run(grid));
             await(this.entered);
@@ -66,7 +65,7 @@ final class WatchdogReportTest {
             assertTrue(summary.contains("stage=BLOCK_ENTITY isolation=2"), summary);
             assertTrue(details.get("Latest parallel wave").contains("2 participants"), details.toString());
             String busy = details.get("Busy workers");
-            for (String expected : List.of("Vanadium-Worker-1 [", "region=test:hung chunks (", "task=example:machine",
+            for (String expected : List.of("Vanadium-Worker-1 [", "region=test:hung chunks (",
                     WatchdogReportTest.class.getName())) {
                 assertTrue(busy.contains(expected), busy);
             }

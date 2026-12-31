@@ -169,7 +169,6 @@ public final class VanadiumServer {
         this.pool.tickStarted();
         this.profiler.beginTick();
         this.diagnostics.setThreshold(config.slowWaveMillis);
-        this.diagnostics.setDetailed(config.detailedTickDiagnostics);
     }
 
     void endTick() {

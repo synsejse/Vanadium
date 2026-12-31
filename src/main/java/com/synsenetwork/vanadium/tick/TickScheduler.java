@@ -172,10 +172,6 @@ public final class TickScheduler {
         this.diagnostics = diagnostics;
     }
 
-    public boolean hasDetailedDiagnostics() {
-        return this.diagnostics != null && this.diagnostics.isDetailed();
-    }
-
     /** For the watchdog crash report. */
     public @Nullable Stage currentStage() {
         return this.currentStage;

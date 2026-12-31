@@ -77,7 +77,7 @@ final class LiveOptionsTest {
                 "parallelBlockEntities", "parallelChunkTicks", "parallelScheduledTicks", "parallelSpawning",
                 "parallelTracking", "parallelChunkPackets", "batchPackets", "leanEntityUpdates", "inputOnArrival",
                 "crowdedSectionIndex", "fastPaths", "asyncLocate", "asyncPortals", "asyncPlayerIo", "carryOver",
-                "idleWorkers", "slowWaveMillis", "detailedTickDiagnostics"), List.copyOf(LiveOptions.names()));
+                "idleWorkers", "slowWaveMillis"), List.copyOf(LiveOptions.names()));
     }
 
     @Test

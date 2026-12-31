@@ -32,7 +32,8 @@ public final class ConfigFile {
     static final Map<String, String> RETIRED = Map.of(
             "parallelChunkLoads", "chunks always load on the server thread",
             "consolidateFlushes", "batchPackets batches whole packets, not only their flushes",
-            "parallelDimensions", "the dimensions always tick together");
+            "parallelDimensions", "the dimensions always tick together",
+            "detailedTickDiagnostics", "reports of slow waves show what each thread runs by its stack");
 
     /** Comment lines are wrapped to this width, {@code # } included. */
     private static final int COMMENT_COLUMNS = 100;

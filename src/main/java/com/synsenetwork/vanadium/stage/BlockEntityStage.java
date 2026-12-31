@@ -2,7 +2,6 @@ package com.synsenetwork.vanadium.stage;
 
 import com.synsenetwork.vanadium.Vanadium;
 import com.synsenetwork.vanadium.config.VanadiumConfig;
-import com.synsenetwork.vanadium.diagnostics.WaveDiagnostics;
 import com.synsenetwork.vanadium.tick.Attempt;
 import com.synsenetwork.vanadium.tick.TickScheduler;
 import com.synsenetwork.vanadium.tick.Turns;
@@ -115,12 +114,7 @@ public final class BlockEntityStage {
             return;
         }
 
-        if (this.scheduler.hasDetailedDiagnostics()) {
-            String label = String.valueOf(BuiltInRegistries.BLOCK_ENTITY_TYPE.getKey(blockEntity.getType()));
-            this.frame.blockEntities().enqueue(chunkX, chunkZ, new WaveDiagnostics.NamedTask(label, task));
-        } else {
-            this.frame.blockEntities().enqueue(chunkX, chunkZ, task);
-        }
+        this.frame.blockEntities().enqueue(chunkX, chunkZ, task);
     }
 
     /** What {@code ticker} ticks directly, or null. */

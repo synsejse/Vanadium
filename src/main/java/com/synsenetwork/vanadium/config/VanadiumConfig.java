@@ -114,10 +114,6 @@ public final class VanadiumConfig {
     @Comment("Warn about waves exceeding this many milliseconds. 0 disables diagnostics; live next tick.")
     public int slowWaveMillis = 0;
 
-    @Comment("Include current task/type labels in slow-wave reports. Adds per-task overhead while diagnostics are "
-            + "enabled.")
-    public boolean detailedTickDiagnostics = false;
-
     private final transient TypeRules entityRules = new TypeRules();
     private final transient TypeRules blockEntityRules = new TypeRules();
 

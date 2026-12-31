@@ -21,7 +21,6 @@ import java.util.concurrent.atomic.AtomicLong;
 
 import static com.synsenetwork.vanadium.live.Threads.await;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -35,8 +34,6 @@ final class WaveDiagnosticsTest {
     void disabledDiagnosticsDoNotCreateWatches() {
         try (WaveDiagnostics diagnostics = new WaveDiagnostics(this.reports::add, this.clock::get)) {
             diagnostics.setThreshold(0);
-            diagnostics.setDetailed(true);
-            assertFalse(diagnostics.isDetailed());
             assertNull(diagnostics.watch(Stage.BLOCK_ENTITY, 3));
             diagnostics.poll();
             assertTrue(this.reports.isEmpty());
@@ -44,7 +41,7 @@ final class WaveDiagnosticsTest {
     }
 
     @Test
-    void reportsBlockedCallerAndWorkerWithLabelsAndRateLimit() throws Exception {
+    void reportsBlockedCallerAndWorkerWithRateLimit() throws Exception {
         CountDownLatch entered = new CountDownLatch(2);
         CountDownLatch release = new CountDownLatch(1);
         AtomicInteger completed = new AtomicInteger();
@@ -57,9 +54,8 @@ final class WaveDiagnosticsTest {
         ExecutorService caller = Executors.newSingleThreadExecutor(task -> new Thread(task, "diagnostic-caller"));
         try (WaveDiagnostics diagnostics = new WaveDiagnostics(this.reports::add, this.clock::get)) {
             diagnostics.setThreshold(100);
-            diagnostics.setDetailed(true);
-            Region left = TestRegions.region(-2, 0, new WaveDiagnostics.NamedTask("example:machine", blocked));
-            Region right = TestRegions.region(0, 0, new WaveDiagnostics.NamedTask("minecraft:pig", blocked));
+            Region left = TestRegions.region(-2, 0, blocked);
+            Region right = TestRegions.region(0, 0, blocked);
             WaveDiagnostics.Watch watch = diagnostics.watch(Stage.BLOCK_ENTITY, 3);
             Future<?> wave = caller.submit(() -> {
                 try (watch) {
@@ -76,8 +72,7 @@ final class WaveDiagnosticsTest {
             assertEquals(1, this.reports.size());
             String report = this.reports.getFirst();
             for (String expected : List.of("BLOCK_ENTITY", "region=chunks (-2,0)..(-2,0)",
-                    "region=chunks (0,0)..(0,0)", "example:machine", "minecraft:pig", "diagnostic-caller",
-                    "Vanadium-Worker-", "\n  at ")) {
+                    "region=chunks (0,0)..(0,0)", "diagnostic-caller", "Vanadium-Worker-", "\n  at ")) {
                 assertTrue(report.contains(expected), report);
             }
             assertEquals(0, completed.get());

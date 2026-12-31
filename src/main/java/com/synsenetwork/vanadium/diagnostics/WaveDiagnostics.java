@@ -27,35 +27,15 @@ public final class WaveDiagnostics implements AutoCloseable {
     private static final int MAX_STACKS = 8;
     private static final int MAX_FRAMES = 12;
 
-    /** A region task carrying a registry label for detailed slow-wave reports. */
-    public record NamedTask(String label, Runnable action) implements Runnable {
-        @Override
-        public void run() {
-            this.action.run();
-        }
-    }
-
-    /** What one thread runs of a watched wave. */
-    private static final class Progress {
-        private final @Nullable Region region;
-
-        /** The running task's label; null without detailed labels. Written by the thread, read by the watchdog. */
-        private volatile @Nullable String task;
-
-        private Progress(@Nullable Region region) {
-            this.region = region;
-        }
-    }
-
     /** One watched wave, until {@link #close}. */
     public final class Watch implements AutoCloseable {
         private final Stage stage;
         private final int isolation;
         private final long thresholdNanos = WaveDiagnostics.this.thresholdNanos;
-        private final boolean detailed = WaveDiagnostics.this.detailed;
         private final long started = WaveDiagnostics.this.clock.getAsLong();
-        private final Map<Thread, Progress> running = new ConcurrentHashMap<>();
-        private volatile boolean closed;
+
+        /** The task of the wave that each thread runs. */
+        private final Map<Thread, Runnable> running = new ConcurrentHashMap<>();
 
         private Watch(Stage stage, int isolation) {
             this.stage = stage;
@@ -73,15 +53,9 @@ public final class WaveDiagnostics implements AutoCloseable {
 
         private void runTask(Runnable task) {
             Thread thread = Thread.currentThread();
-            Progress progress = new Progress(task instanceof Region region ? region : null);
-            this.running.put(thread, progress);
+            this.running.put(thread, task);
             try {
-                if (this.detailed && task instanceof Region region) {
-                    region.run(next -> progress.task =
-                            next instanceof NamedTask named ? named.label() : next.getClass().getName());
-                } else {
-                    task.run();
-                }
+                task.run();
             } finally {
                 this.running.remove(thread);
             }
@@ -117,26 +91,14 @@ public final class WaveDiagnostics implements AutoCloseable {
                     this.stage, this.isolation, (now - this.started) / 1e6, this.running.size());
         }
 
-        /**
-         * What {@code thread} runs of this wave: its region and, with detailed labels, its task; empty if it runs none.
-         */
+        /** The region of this wave that {@code thread} runs; empty if it runs none. */
         String activity(Thread thread) {
-            Progress progress = this.running.get(thread);
-            if (progress == null) {
-                return "";
-            }
-
-            String region = progress.region != null ? "region=" + progress.region : "";
-            String task = progress.task;
-            return task != null ? region + " task=" + task : region;
+            return this.running.get(thread) instanceof Region region ? "region=" + region : "";
         }
 
         @Override
         public void close() {
-            this.closed = true;
-            if (WaveDiagnostics.this.current == this) {
-                WaveDiagnostics.this.current = null;
-            }
+            WaveDiagnostics.this.current = null;
         }
     }
 
@@ -151,7 +113,6 @@ public final class WaveDiagnostics implements AutoCloseable {
 
     /** 0 while the watchdog is off. */
     private long thresholdNanos;
-    private boolean detailed;
 
     /** Written by the server thread, read by any. */
     private volatile @Nullable Watch current;
@@ -173,26 +134,13 @@ public final class WaveDiagnostics implements AutoCloseable {
         this.automatic = false;
     }
 
-    /**
-     * How long a wave may take before it is reported; 0 turns the watchdog off. Server thread, between waves, as
-     * {@link #setDetailed}.
-     */
+    /** How long a wave may take before it is reported; 0 turns the watchdog off. Server thread, between waves. */
     public void setThreshold(int millis) {
         this.thresholdNanos = TimeUnit.MILLISECONDS.toNanos(Math.max(0, millis));
         if (this.thresholdNanos == 0 && this.polling != null) {
             this.polling.cancel(false);
             this.polling = null;
         }
-    }
-
-    /** Whether reports also name the task that a region runs. */
-    public void setDetailed(boolean detailed) {
-        this.detailed = detailed;
-    }
-
-    /** Whether the next waves' tasks are worth naming ({@link NamedTask}). */
-    public boolean isDetailed() {
-        return this.thresholdNanos > 0 && this.detailed;
     }
 
     /** Watches the wave that is about to start; null while the watchdog is off. */
@@ -216,13 +164,12 @@ public final class WaveDiagnostics implements AutoCloseable {
 
     /** The wave being watched, or null when none runs or monitoring is off. Any thread. */
     @Nullable Watch watched() {
-        Watch watch = this.current;
-        return watch == null || watch.closed ? null : watch;
+        return this.current;
     }
 
     /** Called only by the watchdog (or by deterministic tests using an injected clock). */
     void poll() {
-        Watch watch = this.watched();
+        Watch watch = this.current;
         if (watch == null) {
             return;
         }
@@ -234,7 +181,7 @@ public final class WaveDiagnostics implements AutoCloseable {
         }
 
         String report = watch.describe(now);
-        if (watch.closed) {
+        if (this.current != watch) {
             return;
         }
 
@@ -246,10 +193,7 @@ public final class WaveDiagnostics implements AutoCloseable {
     /** With the server. */
     @Override
     public void close() {
-        Watch watch = this.current;
-        if (watch != null) {
-            watch.close();
-        }
+        this.current = null;
         if (this.executor != null) {
             this.executor.close();
         }
