@@ -7,7 +7,7 @@ import it.unimi.dsi.fastutil.longs.Long2ByteMap;
 import it.unimi.dsi.fastutil.longs.Long2ByteMaps;
 import it.unimi.dsi.fastutil.longs.Long2ByteOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2LongMap;
-import it.unimi.dsi.fastutil.longs.LongLinkedOpenHashSet;
+import it.unimi.dsi.fastutil.longs.LongIterator;
 import it.unimi.dsi.fastutil.objects.ObjectIterator;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
@@ -25,10 +25,10 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.LongConsumer;
 
-import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
@@ -268,8 +268,9 @@ final class ConcurrentMapsTest {
         }
     }
 
+    /** What vanilla's {@code SectionStorage} does with its dirty chunks. */
     @Test
-    void linkedSetBasicsAndSnapshotClone() {
+    void linkedSetHoldsItsKeysInOrder() {
         ConcurrentLongSet set = new ConcurrentLongSet();
         assertTrue(set.add(100L));
         assertFalse(set.add(100L), "duplicate → false");
@@ -277,33 +278,23 @@ final class ConcurrentMapsTest {
         assertEquals(1, set.size());
         assertTrue(set.remove(100L));
         assertFalse(set.contains(100L));
-        for (long value : new long[]{3, 1, 2}) {
-            set.add(value);
-        }
-        assertArrayEquals(new long[]{1, 2, 3}, set.toLongArray(), "ascending order");
-        LongLinkedOpenHashSet copy = set.clone();
-        set.add(4L);
-        assertEquals(3, copy.size(), "clone is a snapshot, not a live view");
-        assertEquals(1L, set.removeFirstLong());
-        assertEquals(4L, set.removeLastLong());
-    }
+        assertTrue(set.isEmpty());
 
-    /**
-     * Vanilla's {@code SectionStorage.flushAll} saves dirty POI chunks with {@code forEach}, then clears the set.
-     * Methods the superclass implements over its own (unused) storage must see the concurrent contents.
-     */
-    @Test
-    void linkedSetForEachAndSpliteratorSeeBackingContents() {
-        ConcurrentLongSet set = new ConcurrentLongSet();
         for (long value : new long[]{5, -2, 9}) {
             set.add(value);
         }
         List<Long> visited = new ArrayList<>();
         set.forEach((LongConsumer) visited::add);
         assertEquals(List.of(-2L, 5L, 9L), visited);
-        List<Long> streamed = new ArrayList<>();
-        set.spliterator().forEachRemaining((LongConsumer) streamed::add);
-        assertEquals(List.of(-2L, 5L, 9L), streamed);
-        assertEquals(12L, set.longStream().sum());
+
+        LongIterator keys = set.iterator();
+        assertEquals(-2L, keys.nextLong());
+        keys.remove();
+        assertEquals(5L, keys.nextLong());
+        assertFalse(set.contains(-2L));
+        assertThrows(NullPointerException.class, () -> set.addAndMoveToFirst(3L));
+
+        set.clear();
+        assertEquals(0, set.size());
     }
 }

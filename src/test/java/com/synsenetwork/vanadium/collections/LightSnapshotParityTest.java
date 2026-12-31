@@ -1,7 +1,6 @@
 package com.synsenetwork.vanadium.collections;
 
 import com.synsenetwork.vanadium.live.Reflection;
-import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
 import net.minecraft.world.level.BlockGetter;
@@ -108,11 +107,7 @@ final class LightSnapshotParityTest {
         Object vanilla = Reflection.create(Reflection.constructor(type, LightChunkGetter.class), CHUNKS);
         Object shared = Reflection.create(Reflection.constructor(type, LightChunkGetter.class), CHUNKS);
         for (Field sectionData : List.of(UPDATING, VISIBLE)) {
-            Object sections = Reflection.get(sectionData, shared);
-            Long2ObjectOpenHashMap<DataLayer> map = Reflection.get(MAP, sections);
-            CopyOnWriteLongObjectOpenHashMap<DataLayer> replacement = new CopyOnWriteLongObjectOpenHashMap<>();
-            replacement.putAll(map);
-            Reflection.set(MAP, sections, replacement);
+            Reflection.set(MAP, Reflection.get(sectionData, shared), new CopyOnWriteLongObjectOpenHashMap<>());
         }
 
         SplittableRandom random = new SplittableRandom(seed);

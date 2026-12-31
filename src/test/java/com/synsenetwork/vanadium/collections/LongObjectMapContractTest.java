@@ -46,17 +46,6 @@ final class LongObjectMapContractTest {
     @Test
     void adaptersAnswerLikeFastutil() {
         assertAnswersLikeFastutil("ConcurrentLongObjectMap", new ConcurrentLongObjectMap<>());
-        assertAnswersLikeFastutil("CopyOnWriteLongObjectOpenHashMap", new CopyOnWriteLongObjectOpenHashMap<>());
-
-        // A clone shares every shard with its source, so each first write per shard copies it.
-        CopyOnWriteLongObjectOpenHashMap<String> source = new CopyOnWriteLongObjectOpenHashMap<>();
-        for (long key : KEYS) {
-            source.put(key, "source");
-        }
-        for (long key : KEYS) {
-            source.remove(key);
-        }
-        assertAnswersLikeFastutil("CopyOnWriteLongObjectOpenHashMap clone", source.clone());
     }
 
     private static void assertAnswersLikeFastutil(String name, Long2ObjectMap<String> map) {

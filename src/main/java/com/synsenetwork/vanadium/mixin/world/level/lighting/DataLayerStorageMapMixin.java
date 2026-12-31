@@ -28,13 +28,8 @@ public abstract class DataLayerStorageMapMixin {
 
     @Inject(method = "<init>", at = @At("RETURN"))
     private void vanadium$installSharedSnapshots(CallbackInfo ci) {
-        if (this.map instanceof CopyOnWriteLongObjectOpenHashMap) {
-            return;
+        if (!(this.map instanceof CopyOnWriteLongObjectOpenHashMap)) {
+            this.map = new CopyOnWriteLongObjectOpenHashMap<>();
         }
-
-        CopyOnWriteLongObjectOpenHashMap<DataLayer> shared = new CopyOnWriteLongObjectOpenHashMap<>();
-        shared.defaultReturnValue(this.map.defaultReturnValue());
-        shared.putAll(this.map);
-        this.map = shared;
     }
 }

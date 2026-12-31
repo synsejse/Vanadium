@@ -4,7 +4,6 @@ import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.synsenetwork.vanadium.Vanadium;
 import com.synsenetwork.vanadium.chunk.ParallelChunkCache;
 import com.synsenetwork.vanadium.collections.ConcurrentLongByteMap;
-import com.synsenetwork.vanadium.collections.ConcurrentLongSet;
 import com.synsenetwork.vanadium.config.VanadiumConfig;
 import com.synsenetwork.vanadium.spawning.SpawnCounts;
 import com.synsenetwork.vanadium.tick.Attempt;
@@ -31,6 +30,7 @@ import org.jspecify.annotations.Nullable;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.concurrent.ConcurrentSkipListSet;
 import java.util.function.Consumer;
 
 /**
@@ -161,7 +161,7 @@ public final class ChunkStage {
     private List<MobCategory> spawnCategories = List.of();
 
     /** Chunks with structures that reach into a spawning chunk and could not be looked up; the wave fills it. */
-    private final ConcurrentLongSet missingStarts = new ConcurrentLongSet();
+    private final ConcurrentSkipListSet<Long> missingStarts = new ConcurrentSkipListSet<>();
 
     private final RegionGrid chunkTicks = new RegionGrid(Stage.CHUNK);
     private final Turns chunkTurns = new Turns(LEAST_TICKING_CHUNKS);
@@ -333,7 +333,7 @@ public final class ChunkStage {
      */
     public void loadMissingStarts() {
         while (!this.missingStarts.isEmpty()) {
-            this.cache.loadForAWhile(this.missingStarts.removeFirstLong(), ChunkStatus.STRUCTURE_STARTS);
+            this.cache.loadForAWhile(this.missingStarts.pollFirst(), ChunkStatus.STRUCTURE_STARTS);
         }
     }
 

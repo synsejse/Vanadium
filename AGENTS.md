@@ -53,9 +53,10 @@ Paths below are relative to `com/synsenetwork/vanadium/` under `src/main/java/`.
   `Abstract*` base. A field typed by a concrete fastutil class needs a subclass of that class
   (`ConcurrentLongSet` for vanilla's `LongLinkedOpenHashSet` fields, `SynchronizedLongReferenceOpenHashMap` for
   Lithium's per-world callback map, `CopyOnWriteLongObjectOpenHashMap` for the light storages' section
-  maps): override every method that would read the unused superclass
-  storage, or, where the superclass storage is kept, guard every access to it. Where a mixin can replace every
-  method that touches a field, give the class a structure that fits instead of an adapter (`SectionColumns`).
+  maps): override what is called on the field and take the unused superclass storage away, so that any other method
+  fails instead of finding it empty, or, where the superclass storage is kept, guard every access to it. Where a mixin
+  can replace every method that touches a field, give the class a structure that fits instead of an adapter
+  (`SectionColumns`).
 - At the root: `VanadiumMod` (entry point: loads the settings, registers the command and the lifecycle events),
   `VanadiumServer` (owns everything that lives as long as one server; `instance()` is the mixins' way in), `Vanadium`
   (the JVM's settings and log) and `ZgcCheck`.
