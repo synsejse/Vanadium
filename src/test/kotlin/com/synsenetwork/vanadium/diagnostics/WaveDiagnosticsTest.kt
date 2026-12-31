@@ -1,8 +1,8 @@
 package com.synsenetwork.vanadium.diagnostics
 
-import com.synsenetwork.vanadium.tick.Region
 import com.synsenetwork.vanadium.tick.RegionGrid
 import com.synsenetwork.vanadium.tick.Stage
+import com.synsenetwork.vanadium.tick.TestRegions.region
 import com.synsenetwork.vanadium.tick.TickScheduler
 import com.synsenetwork.vanadium.tick.WorkerPool
 import java.util.concurrent.CountDownLatch
@@ -94,8 +94,8 @@ class WaveDiagnosticsTest {
         try {
             WaveDiagnostics(reports::add, clock::get, false).use { diagnostics ->
                 diagnostics.configure(1, false)
-                val scheduler = TickScheduler(pool, 2)
-                scheduler.diagnostics = diagnostics
+                val scheduler = TickScheduler(pool, 2, null)
+                scheduler.setDiagnostics(diagnostics)
                 val grid = RegionGrid(Stage.BLOCK_ENTITY)
                 scheduler.begin(grid)
                 val caller = Thread.currentThread()
@@ -115,13 +115,5 @@ class WaveDiagnosticsTest {
         } finally {
             pool.close()
         }
-    }
-
-    private fun region(x: Int, z: Int, task: Runnable) = Region().apply {
-        minX = x
-        minZ = z
-        maxX = x
-        maxZ = z
-        tasks.add(task)
     }
 }

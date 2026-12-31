@@ -30,7 +30,7 @@ object TickProfiler {
     fun onTickStart() {
         val capture = active ?: return
         tickStart = System.nanoTime()
-        VanadiumServer.instance()!!.scheduler().profile = capture.profile
+        VanadiumServer.instance()!!.scheduler().setProfile(capture.profile)
     }
 
     fun onTickEnd() {
@@ -44,7 +44,7 @@ object TickProfiler {
 
     fun stop(): Boolean {
         val capture = active ?: return false
-        VanadiumServer.instance()!!.scheduler().profile = null
+        VanadiumServer.instance()!!.scheduler().setProfile(null)
         active = null
         tickStart = 0
         val result = JsonObject()

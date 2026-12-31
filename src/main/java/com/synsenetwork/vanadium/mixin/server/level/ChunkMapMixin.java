@@ -8,7 +8,7 @@ import com.synsenetwork.vanadium.chunk.ParallelChunkCache;
 import com.synsenetwork.vanadium.collections.ConcurrentIntObjectMap;
 import com.synsenetwork.vanadium.collections.ConcurrentLongSet;
 import com.synsenetwork.vanadium.spawning.SpawningPlayerSnapshot;
-import com.synsenetwork.vanadium.tick.WorkerPool;
+import com.synsenetwork.vanadium.tick.CurrentWave;
 import com.synsenetwork.vanadium.tracking.EntityTracker;
 import com.synsenetwork.vanadium.tracking.EntityTrackerAccess;
 import com.synsenetwork.vanadium.tracking.TrackedAccess;
@@ -146,7 +146,7 @@ public abstract class ChunkMapMixin implements EntityTrackerAccess {
      */
     @Inject(method = {"addEntity", "removeEntity"}, at = @At("HEAD"))
     private void vanadium$refusePlayerInWave(Entity entity, CallbackInfo ci) {
-        if (entity instanceof ServerPlayer && WorkerPool.isInWave()) {
+        if (entity instanceof ServerPlayer && CurrentWave.isInWave()) {
             throw new IllegalStateException(entity + " joins or leaves its level during a wave");
         }
     }
@@ -269,7 +269,7 @@ public abstract class ChunkMapMixin implements EntityTrackerAccess {
     @WrapMethod(method = "saveAllChunks")
     private void vanadium$saveInSpareTime(boolean flush, Operation<Void> original) {
         VanadiumServer vanadium = VanadiumServer.instance();
-        if (flush || vanadium == null || !vanadium.spareTime().getAutosaving()) {
+        if (flush || vanadium == null || !vanadium.spareTime().isAutosaving()) {
             original.call(flush);
             return;
         }

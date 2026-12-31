@@ -41,9 +41,9 @@ internal object TickSafetyChecks {
         val parallel = Vanadium.config().parallelScheduledTicks
         WorkerPool(2).use { pool ->
             // Every wave uses both threads, whatever its measured cost: the check waits for two callbacks at once.
-            val stage = ScheduledTickStage(TickScheduler(pool, 1, participantCostNanos = 0.0))
+            val stage = ScheduledTickStage(TickScheduler.usingEveryWorker(pool, 1))
             fun run(ticks: LevelTicks<String>, time: Long, callback: (BlockPos, String) -> Unit) =
-                stage.runDue(listOf(ScheduledTickStage.Source(level, ticks, time, callback)), Pace(least = 1), Long.MAX_VALUE)
+                stage.runDue(listOf(ScheduledTickStage.Source(level, ticks, time, callback)), Pace(1), Long.MAX_VALUE)
             try {
                 Vanadium.config().parallelScheduledTicks = true
                 val ticks = LevelTicks<String> { true }

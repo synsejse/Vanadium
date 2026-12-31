@@ -23,7 +23,7 @@ class TickEventsTest {
                 recording.start()
                 val tick = ServerTickEvent()
                 tick.begin()
-                val scheduler = TickScheduler(pool, 2)
+                val scheduler = TickScheduler(pool, 2, null)
                 val grid = RegionGrid(Stage.BLOCK_ENTITY)
                 scheduler.begin(grid)
                 for (x in intArrayOf(0, 0, 4, 8)) grid.enqueue(x, 0) {}

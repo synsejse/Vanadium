@@ -2,7 +2,7 @@ package com.synsenetwork.vanadium.mixin.util.profiling;
 
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
-import com.synsenetwork.vanadium.tick.WorkerPool;
+import com.synsenetwork.vanadium.tick.CurrentWave;
 import net.minecraft.util.profiling.Profiler;
 import net.minecraft.util.profiling.ProfilerFiller;
 import org.spongepowered.asm.mixin.Mixin;
@@ -27,7 +27,7 @@ public abstract class ProfilerMixin {
      */
     @WrapMethod(method = "get")
     private static ProfilerFiller vanadium$get(Operation<ProfilerFiller> original) {
-        if (WorkerPool.isWorkerThread()) {
+        if (CurrentWave.isWorkerThread()) {
             return getDefaultFiller();
         }
         return original.call();

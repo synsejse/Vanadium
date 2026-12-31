@@ -69,10 +69,10 @@ class TickProfileTest {
     fun captureCountsRegionsTasksAndWaitWithoutChangingDispatch() {
         val pool = WorkerPool(2)
         try {
-            val scheduler = TickScheduler(pool, 2)
+            val scheduler = TickScheduler(pool, 2, null)
             val profile = TickProfile()
             val calls = AtomicInteger()
-            scheduler.profile = profile
+            scheduler.setProfile(profile)
             val grid = RegionGrid(Stage.BLOCK_ENTITY)
             scheduler.begin(grid)
             for (chunkX in intArrayOf(0, 0, 4)) grid.enqueue(chunkX, 0) { calls.incrementAndGet() }
@@ -104,7 +104,7 @@ class TickProfileTest {
             val split = json.getAsJsonObject("split")
             val shares = listOf("stageWaves", "preparation", "serial").sumOf { split.get(it).asDouble }
             assertEquals(1.0, shares, 1e-9)
-            scheduler.profile = null
+            scheduler.setProfile(null)
             scheduler.begin(grid)
             grid.enqueue(0, 0) { calls.incrementAndGet() }
             scheduler.run(grid)
@@ -142,7 +142,7 @@ class TickProfileTest {
                 ), LongConsumer { nanos ->
                     assertEquals(2, finished.get())
                     waited.set(nanos)
-                })
+                }, 2, null)
             }
             assertTrue(waited.get() >= 0)
         } finally {

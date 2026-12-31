@@ -40,7 +40,7 @@ class AttemptTest {
             @Suppress("UNREACHABLE_CODE")
             wentOn = true
         }
-        assertSame(request, missing?.request)
+        assertSame(request, missing?.request())
         assertFalse(wentOn)
         assertFalse(Attempt.isRunning())
         assertEquals(0, asked.get())
@@ -49,11 +49,11 @@ class AttemptTest {
     /** A mod that catches everything must not hide it, nor turn what follows from it into a crash. */
     @Test
     fun endsAlsoWhenSomebodyCatchesTheEnd() {
-        assertSame(request, attempt { runCatching { throw Attempt.end(request) } }?.request)
+        assertSame(request, attempt { runCatching { throw Attempt.end(request) } }?.request())
         assertSame(request, attempt {
             runCatching { throw Attempt.end(request) }
             error("nothing there")
-        }?.request)
+        }?.request())
     }
 
     @Test
@@ -71,7 +71,7 @@ class AttemptTest {
             inner = attempt { throw Attempt.end(request) }
             goesOn = Attempt.isRunning()
         })
-        assertSame(request, inner?.request)
+        assertSame(request, inner?.request())
         assertTrue(goesOn)
     }
 
@@ -97,7 +97,7 @@ class AttemptTest {
             runCatching { throw Attempt.end(request) }
             Attempt.commit()
             committed = true
-        }?.request)
+        }?.request())
         assertFalse(committed)
     }
 
@@ -130,7 +130,7 @@ class AttemptTest {
         val ended = AtomicInteger()
         val load = Supplier {
             askedOn.set(Thread.currentThread())
-            if (WorkerPool.isInWave()) askedInWave.incrementAndGet()
+            if (CurrentWave.isInWave()) askedInWave.incrementAndGet()
             asked.incrementAndGet()
             CompletableFuture.completedFuture(Unit)
         }

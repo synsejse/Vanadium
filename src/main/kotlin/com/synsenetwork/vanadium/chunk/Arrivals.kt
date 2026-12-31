@@ -119,7 +119,7 @@ object Arrivals {
     /** Asks for what is [missing] and calls [then] on the server thread once it has come, or with the reason why it never will. */
     @JvmStatic
     fun load(server: MinecraftServer, missing: NotThere, then: Consumer<Throwable?>) {
-        missing.request.get().whenComplete { _, failure -> server.schedule(server.wrapRunnable { then.accept(failure) }) }
+        missing.request().get().whenComplete { _, failure -> server.schedule(server.wrapRunnable { then.accept(failure) }) }
     }
 
     /** The running search's place for a player without a bed near [around]; null when vanilla has to find one now. */
@@ -164,7 +164,7 @@ object Arrivals {
                 return
             }
             // All of them again: the first chunk must not be gone before the last has come.
-            for (earlier in requests) earlier.request.get()
+            for (earlier in requests) earlier.request().get()
             requests.add(missing)
             load(server, missing) { failure ->
                 if (failure == null) enqueue() else inSpareTime { throw CompletionException(failure) }

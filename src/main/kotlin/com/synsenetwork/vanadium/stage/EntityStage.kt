@@ -71,11 +71,11 @@ class EntityStage(private val server: MinecraftServer, private val scheduler: Ti
             for (level in server.allLevels) level.entityTickList.forEach(body)
             return
         }
-        val homes = if (HOMES) scheduler.workerCount + 1 else 0
+        val homes = if (HOMES) scheduler.workerCount() + 1 else 0
         val deadline = if (nanos == Long.MAX_VALUE) PersistentTickTasks.NO_DEADLINE else System.nanoTime() + nanos
         val waited = tasks.waited
         tasks.dispatch(config.serialEntityRulesKey(), homes, body, deadline)
-        val profile = scheduler.profile ?: return
+        val profile = scheduler.profile() ?: return
         tasks.recordLastWave(profile, Stage.ENTITY)
         profile.recordCarriedOver(Stage.ENTITY, tasks.waited - waited)
     }

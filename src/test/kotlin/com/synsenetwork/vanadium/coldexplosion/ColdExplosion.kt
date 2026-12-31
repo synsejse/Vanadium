@@ -331,7 +331,7 @@ class ColdExplosion : ModInitializer {
                 addProperty("serverExplosionLoadUptimeNs", explosionLoad)
                 addProperty("serverExplosionLoadTick", explosionLoad?.let(series::tickAt))
                 addProperty("explosionsObserved", records.size)
-                addProperty("entityWorkers", VanadiumServer.instance()!!.scheduler().workerCount)
+                addProperty("entityWorkers", VanadiumServer.instance()!!.scheduler().workerCount())
                 addProperty("uptimeCalibrationUncertaintyNanos", clock.uncertainty)
                 addProperty("jvmArgs", ManagementFactory.getRuntimeMXBean().inputArguments.joinToString(" "))
                 add("summary", json(summary))

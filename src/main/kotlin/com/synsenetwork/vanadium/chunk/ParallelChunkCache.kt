@@ -5,7 +5,7 @@ import com.synsenetwork.vanadium.diagnostics.ChunkMissEvent
 import com.synsenetwork.vanadium.diagnostics.ChunkWaitEvent
 import com.synsenetwork.vanadium.tick.Attempt
 import com.synsenetwork.vanadium.tick.NotThere
-import com.synsenetwork.vanadium.tick.WorkerPool
+import com.synsenetwork.vanadium.tick.CurrentWave
 import java.util.concurrent.CancellationException
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ExecutionException
@@ -85,7 +85,7 @@ class ParallelChunkCache(
         if (AsyncTasks.isAsyncTaskThread()) {
             return getChunkAsync(chunkX, chunkZ, pos, requiredStatus, load)
         }
-        val inWave = WorkerPool.isInWave()
+        val inWave = CurrentWave.isInWave()
         val cacheStructure = inWave && structureWaveActive && isStructureStatus(requiredStatus)
         if (cacheStructure) {
             val cached = waveStructureChunks[pos]
@@ -245,7 +245,7 @@ class ParallelChunkCache(
     /** Chunks that are still loading count, as in vanilla, but not while the levels tick: who asks reads a block there next. */
     override fun hasChunk(chunkX: Int, chunkZ: Int): Boolean {
         if (loadedChunks[ChunkPos.pack(chunkX, chunkZ)] != null) return true
-        return !WorkerPool.isInWave() && !Attempt.isInFrame() && super.hasChunk(chunkX, chunkZ)
+        return !CurrentWave.isInWave() && !Attempt.isInFrame() && super.hasChunk(chunkX, chunkZ)
     }
 
     /** Whether every chunk within a block of [box] is loaded. */

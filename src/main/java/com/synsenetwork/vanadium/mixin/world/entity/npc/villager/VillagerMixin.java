@@ -3,7 +3,7 @@ package com.synsenetwork.vanadium.mixin.world.entity.npc.villager;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.synsenetwork.vanadium.concurrent.Interactions;
-import com.synsenetwork.vanadium.tick.WorkerPool;
+import com.synsenetwork.vanadium.tick.CurrentWave;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.npc.villager.Villager;
 import org.spongepowered.asm.mixin.Mixin;
@@ -35,7 +35,7 @@ public abstract class VillagerMixin {
     @WrapMethod(method = "spawnGolemIfNeeded")
     private void vanadium$askInTurn(ServerLevel level, long time, int villagersNeeded, Operation<Void> original) {
         Villager self = (Villager) (Object) this;
-        WorkerPool.runAfterParallelWave(() -> {
+        CurrentWave.runAfterParallelWave(() -> {
             if (self.isAlive()) {
                 original.call(level, time, villagersNeeded);
             }

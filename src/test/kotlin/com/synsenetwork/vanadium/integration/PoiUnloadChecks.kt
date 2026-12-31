@@ -2,6 +2,7 @@ package com.synsenetwork.vanadium.integration
 
 import com.synsenetwork.vanadium.concurrent.PoiDistanceAccess
 import com.synsenetwork.vanadium.concurrent.PoiSectionAccess
+import com.synsenetwork.vanadium.tick.CurrentWave
 import com.synsenetwork.vanadium.tick.WorkerPool
 import it.unimi.dsi.fastutil.longs.LongSet
 import java.io.ByteArrayInputStream
@@ -81,7 +82,7 @@ internal object PoiUnloadChecks {
         var listening = true
         ServerChunkEvents.CHUNK_UNLOAD.register { world, chunk ->
             if (listening && world === level && (chunk.pos == FREE || chunk.pos == OCCUPIED)) {
-                unloads[chunk.pos] = Unload(WorkerPool.isParallelWaveCaller() || WorkerPool.isWorkerThread(), Thread.currentThread().name)
+                unloads[chunk.pos] = Unload(CurrentWave.isParallelWaveCaller() || CurrentWave.isWorkerThread(), Thread.currentThread().name)
             }
         }
         fun loaded(chunk: ChunkPos) = synchronized(field(SectionStorage::class.java, "loadLock", poi)) {
@@ -127,7 +128,7 @@ internal object PoiUnloadChecks {
             WorkerPool(1).use { pool ->
                 pool.runWave(List(2) {
                     Runnable {
-                        if (WorkerPool.isWorkerThread()) {
+                        if (CurrentWave.isWorkerThread()) {
                             workerStarted.countDown()
                             check(flushed.await(5, TimeUnit.SECONDS)) { "early flush gate timed out" }
                             claimed.set(poi.take(isArmorer, { _, p -> p == occupiedPos }, occupiedPos, 1) == Optional.of(occupiedPos))

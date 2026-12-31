@@ -3,7 +3,7 @@ package com.synsenetwork.vanadium.mixin.server.network;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.synsenetwork.vanadium.Vanadium;
-import com.synsenetwork.vanadium.tick.WorkerPool;
+import com.synsenetwork.vanadium.tick.CurrentWave;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.network.ServerCommonPacketListenerImpl;
 import org.spongepowered.asm.mixin.Mixin;
@@ -20,7 +20,7 @@ public abstract class ServerCommonPacketListenerImplMixin {
     @Redirect(method = "send(Lnet/minecraft/network/protocol/Packet;Lio/netty/channel/ChannelFutureListener;)V",
             at = @At(value = "INVOKE", target = "Lnet/minecraft/server/MinecraftServer;isSameThread()Z"))
     private boolean vanadium$workersAreInFlushWindow(MinecraftServer server) {
-        if (Vanadium.config().enabled && WorkerPool.isWorkerThread()) {
+        if (Vanadium.config().enabled && CurrentWave.isWorkerThread()) {
             return true;
         }
         return server.isSameThread();
@@ -35,8 +35,8 @@ public abstract class ServerCommonPacketListenerImplMixin {
             at = @At(value = "INVOKE",
                     target = "Lnet/minecraft/server/MinecraftServer;executeBlocking(Ljava/lang/Runnable;)V"))
     private void vanadium$leaveWithoutWaiting(MinecraftServer server, Runnable leave, Operation<Void> original) {
-        if (server.isSameThread() || WorkerPool.isWorkerThread()) {
-            WorkerPool.runAfterParallelWave(() -> original.call(server, leave));
+        if (server.isSameThread() || CurrentWave.isWorkerThread()) {
+            CurrentWave.runAfterParallelWave(() -> original.call(server, leave));
         } else {
             server.execute(leave);
         }

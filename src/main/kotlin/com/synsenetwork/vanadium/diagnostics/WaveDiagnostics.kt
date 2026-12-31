@@ -106,7 +106,7 @@ class WaveDiagnostics internal constructor(
             private set
 
         /** Wraps only monitored waves, leaving the worker pool's normal task loop untouched. */
-        internal fun wrap(tasks: List<Runnable>): List<Runnable> = tasks.map { task -> Runnable { runTask(task) } }
+        fun wrap(tasks: List<Runnable>): List<Runnable> = tasks.map { task -> Runnable { runTask(task) } }
 
         private fun runTask(task: Runnable) {
             val thread = Thread.currentThread()

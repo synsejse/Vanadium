@@ -3,7 +3,7 @@ package com.synsenetwork.vanadium.mixin.world.entity.raid;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.synsenetwork.vanadium.concurrent.Interactions;
-import com.synsenetwork.vanadium.tick.WorkerPool;
+import com.synsenetwork.vanadium.tick.CurrentWave;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
 import net.minecraft.server.level.ServerPlayer;
@@ -31,7 +31,7 @@ public abstract class RaidsMixin {
         }
 
         MobEffectInstance omen = player.getEffect(MobEffects.RAID_OMEN);
-        WorkerPool.runAfterParallelWave(() -> {
+        CurrentWave.runAfterParallelWave(() -> {
             Map<Holder<MobEffect>, MobEffectInstance> effects = player.getActiveEffectsMap();
             MobEffectInstance next = effects.get(MobEffects.RAID_OMEN);
             if (omen != null) {

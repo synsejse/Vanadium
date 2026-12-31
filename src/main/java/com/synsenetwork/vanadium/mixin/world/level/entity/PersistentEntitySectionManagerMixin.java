@@ -92,7 +92,7 @@ public abstract class PersistentEntitySectionManagerMixin<T extends EntityAccess
             target = "Lit/unimi/dsi/fastutil/longs/LongSet;forEach(Lit/unimi/dsi/fastutil/longs/LongConsumer;)V"))
     private void vanadium$saveInSpareTime(LongSet chunks, LongConsumer save, Operation<Void> original) {
         VanadiumServer vanadium = VanadiumServer.instance();
-        if (vanadium == null || !vanadium.spareTime().getAutosaving()) {
+        if (vanadium == null || !vanadium.spareTime().isAutosaving()) {
             original.call(chunks, save);
             return;
         }

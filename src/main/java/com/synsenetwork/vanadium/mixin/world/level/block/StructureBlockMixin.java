@@ -2,7 +2,7 @@ package com.synsenetwork.vanadium.mixin.world.level.block;
 
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
-import com.synsenetwork.vanadium.tick.WorkerPool;
+import com.synsenetwork.vanadium.tick.CurrentWave;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.block.StructureBlock;
 import net.minecraft.world.level.block.entity.StructureBlockEntity;
@@ -14,6 +14,6 @@ public abstract class StructureBlockMixin {
     @WrapMethod(method = "trigger")
     private void vanadium$triggerAfterWave(ServerLevel level, StructureBlockEntity structureBlock,
                                            Operation<Void> original) {
-        WorkerPool.runAfterParallelWave(() -> original.call(level, structureBlock));
+        CurrentWave.runAfterParallelWave(() -> original.call(level, structureBlock));
     }
 }

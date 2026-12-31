@@ -4,7 +4,7 @@ import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.synsenetwork.vanadium.chunk.ParallelChunkCache;
 import com.synsenetwork.vanadium.tick.Attempt;
-import com.synsenetwork.vanadium.tick.WorkerPool;
+import com.synsenetwork.vanadium.tick.CurrentWave;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.LevelAccessor;
 import net.minecraft.world.level.StructureManager;
@@ -36,7 +36,7 @@ public abstract class StructureManagerMixin {
 
         ChunkAccess chunk = chunks.getChunk(x, z, status, false);
         if (chunk == null) {
-            WorkerPool.runAfterParallelWave(() -> chunks.loadForAWhile(ChunkPos.pack(x, z), status));
+            CurrentWave.runAfterParallelWave(() -> chunks.loadForAWhile(ChunkPos.pack(x, z), status));
         }
         return chunk;
     }

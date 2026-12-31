@@ -138,7 +138,7 @@ internal class MissingChunkChecks private constructor(private val level: ServerL
             begun++
             level.getBlockState(missing.worldPosition)
             finished++
-        }), Pace(least = 1), Long.MAX_VALUE)
+        }), Pace(1), Long.MAX_VALUE)
         run(0)
         check(begun == 1 && finished == 0 && ticks.hasScheduledTick(pos, "test")) { "$begun ticks began, $finished finished, ${ticks.count()} are left" }
         awaitChunk(missing, ChunkStatus.FULL)
@@ -272,7 +272,7 @@ internal class MissingChunkChecks private constructor(private val level: ServerL
             val ticks = LevelTicks<Block> { true }
             ticks.addContainer(near, LevelChunkTicks())
             ticks.schedule(ScheduledTick(Blocks.COMMAND_BLOCK, first, 0, 0))
-            ScheduledTickStage(VanadiumServer.instance()!!.scheduler()).runDue(listOf(ScheduledTickStage.Source(level, ticks, 0, level::tickBlock)), Pace(least = 1), Long.MAX_VALUE)
+            ScheduledTickStage(VanadiumServer.instance()!!.scheduler()).runDue(listOf(ScheduledTickStage.Source(level, ticks, 0, level::tickBlock)), Pace(1), Long.MAX_VALUE)
             val ran = chain.keys.map { (level.getBlockEntity(it) as CommandBlockEntity).commandBlock.successCount }
             check(ran == listOf(1, 1) && ticks.count() == 0) { "the commands ran $ran times, and ${ticks.count()} ticks are left" }
             chunks.removeTicketWithRadius(TicketType.FORCED, near, 0)

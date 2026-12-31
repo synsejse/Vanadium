@@ -108,10 +108,10 @@ class PersistentTickTasksTest {
                 if (nanos == null) assertEquals(homes > 1 && participants >= homes, layout != null)
                 inWave = true
                 if (layout != null) {
-                    assertEquals(homes, layout.homes)
-                    assertEquals(list.size, layout.starts[layout.phases * layout.homes])
-                    for (cell in 0 until layout.phases * layout.homes) {
-                        assertTrue(layout.starts[cell] <= layout.starts[cell + 1], "cells out of order")
+                    assertEquals(homes, layout.homes())
+                    assertEquals(list.size, layout.start(layout.phases() * layout.homes()))
+                    for (cell in 0 until layout.phases() * layout.homes()) {
+                        assertTrue(layout.start(cell) <= layout.start(cell + 1), "cells out of order")
                     }
                 }
                 for (group in list) {
@@ -120,9 +120,9 @@ class PersistentTickTasksTest {
                     groups.add(wave.subList(before, wave.size).toList())
                 }
                 if (nanos == null) assertEquals(wave.size, units)
-                if (layout != null) for (phase in 0 until layout.phases) for (home in 0 until layout.homes) {
-                    val cell = phase * layout.homes + home
-                    cells[phase to home] = (layout.starts[cell] until layout.starts[cell + 1]).flatMap { groups[it] }
+                if (layout != null) for (phase in 0 until layout.phases()) for (home in 0 until layout.homes()) {
+                    val cell = phase * layout.homes() + home
+                    cells[phase to home] = (layout.start(cell) until layout.start(cell + 1)).flatMap { groups[it] }
                 }
             }
             return serial to wave
@@ -585,7 +585,7 @@ class PersistentTickTasksTest {
                 seen.add(longest)
                 3
             }, { f.clock.addAndGet(it.cost) }, homes = 3) { list, _, _, homes ->
-                assertEquals(3, homes!!.homes)
+                assertEquals(3, homes!!.homes())
                 list.forEach(Runnable::run)
             }
         }

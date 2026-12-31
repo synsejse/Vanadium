@@ -6,7 +6,7 @@ import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.synsenetwork.vanadium.Vanadium;
 import com.synsenetwork.vanadium.concurrent.Interactions;
 import com.synsenetwork.vanadium.entity.LineOfSightFastPath;
-import com.synsenetwork.vanadium.tick.WorkerPool;
+import com.synsenetwork.vanadium.tick.CurrentWave;
 import net.minecraft.core.Holder;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -51,7 +51,7 @@ public abstract class LivingEntityMixin extends Entity {
             return;
         }
 
-        WorkerPool.runAfterParallelWave(() -> {
+        CurrentWave.runAfterParallelWave(() -> {
             if (!dead.isRemoved()) {
                 original.call(dead, reason);
             }

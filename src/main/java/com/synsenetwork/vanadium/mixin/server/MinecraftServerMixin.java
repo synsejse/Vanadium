@@ -6,8 +6,7 @@ import com.synsenetwork.vanadium.Vanadium;
 import com.synsenetwork.vanadium.VanadiumServer;
 import com.synsenetwork.vanadium.io.AsyncPlayerIo;
 import com.synsenetwork.vanadium.network.PlayerInput;
-import com.synsenetwork.vanadium.tick.ServerSpin;
-import com.synsenetwork.vanadium.tick.WorkerPool;
+import com.synsenetwork.vanadium.tick.CurrentWave;
 import net.minecraft.network.PacketProcessor;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.ServerTickRateManager;
@@ -179,7 +178,8 @@ public abstract class MinecraftServerMixin {
         }
 
         long now = Util.getNanos();
-        if (vanadium.spareTime().use(this.nextTickTimeNanos - now) || ServerSpin.spin(this.nextTickTimeNanos, now)) {
+        if (vanadium.spareTime().use(this.nextTickTimeNanos - now)
+                || vanadium.serverSpin().spin(this.nextTickTimeNanos, now)) {
             ci.cancel();
         }
     }
@@ -256,11 +256,12 @@ public abstract class MinecraftServerMixin {
     @ModifyArg(method = "waitForTasks", at = @At(value = "INVOKE",
             target = "Ljava/util/concurrent/locks/LockSupport;parkNanos(Ljava/lang/Object;J)V"), index = 1)
     private long vanadium$parkUntilSpin(long nanos) {
-        if (!this.waitingForNextTick) {
+        VanadiumServer vanadium = VanadiumServer.instance();
+        if (!this.waitingForNextTick || vanadium == null) {
             return nanos;
         }
 
-        long untilSpin = ServerSpin.parkNanos(this.nextTickTimeNanos, nanos);
+        long untilSpin = vanadium.serverSpin().parkNanos(this.nextTickTimeNanos, nanos);
         return vanadium$inputOnArrival()
                 ? PlayerInput.parkNanos((MinecraftServer) (Object) this, untilSpin) : untilSpin;
     }
@@ -268,6 +269,6 @@ public abstract class MinecraftServerMixin {
     @Redirect(method = "reloadResources", at = @At(value = "INVOKE",
             target = "Lnet/minecraft/server/MinecraftServer;isSameThread()Z"))
     private boolean vanadium$reloadWithoutWaiting(MinecraftServer minecraftServer) {
-        return WorkerPool.isWorkerThread();
+        return CurrentWave.isWorkerThread();
     }
 }

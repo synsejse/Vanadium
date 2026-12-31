@@ -88,7 +88,7 @@ class MixedBench : ModInitializer {
         private val spawnArm: String get() = when {
             !Vanadium.config().enabled -> "off"
             !Vanadium.config().parallelSpawning -> "serial-spawning"
-            else -> "participants-${VanadiumServer.instance()!!.scheduler().spawnParticipantsLabel}"
+            else -> "participants-${VanadiumServer.instance()!!.scheduler().spawnParticipantsLabel()}"
         }
         private val level = server.overworld()
         private val output: Path = Files.createDirectories(Path.of("mixed-bench"))
@@ -342,7 +342,7 @@ class MixedBench : ModInitializer {
                 addProperty("mode", mode)
                 addProperty("spawnArm", spawnArm)
                 addProperty("parallelSpawning", Vanadium.config().parallelSpawning)
-                addProperty("spawnParticipants", VanadiumServer.instance()!!.scheduler().spawnParticipantsLabel)
+                addProperty("spawnParticipants", VanadiumServer.instance()!!.scheduler().spawnParticipantsLabel())
                 addProperty("players", players)
                 addProperty("bases", baseCount)
                 addProperty("warmupTicks", warmupTicks)

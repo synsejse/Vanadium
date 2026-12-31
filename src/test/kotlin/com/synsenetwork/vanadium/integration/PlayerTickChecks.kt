@@ -3,7 +3,7 @@ package com.synsenetwork.vanadium.integration
 import com.mojang.authlib.GameProfile
 import com.synsenetwork.vanadium.concurrent.Interactions
 import com.synsenetwork.vanadium.live.TestPlayer
-import com.synsenetwork.vanadium.tick.WorkerPool
+import com.synsenetwork.vanadium.tick.CurrentWave
 import java.util.SplittableRandom
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
@@ -53,7 +53,7 @@ internal class PlayerTickChecks private constructor(private val level: ServerLev
         var movedInWave = false
 
         override fun setLastSectionPos(position: SectionPos) {
-            if (WorkerPool.isWorkerThread() || WorkerPool.isParallelWaveCaller()) movedInWave = true
+            if (CurrentWave.isWorkerThread() || CurrentWave.isParallelWaveCaller()) movedInWave = true
             super.setLastSectionPos(position)
         }
 

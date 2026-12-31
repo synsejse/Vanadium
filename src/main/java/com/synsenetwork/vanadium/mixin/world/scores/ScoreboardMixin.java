@@ -2,7 +2,7 @@ package com.synsenetwork.vanadium.mixin.world.scores;
 
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
-import com.synsenetwork.vanadium.tick.WorkerPool;
+import com.synsenetwork.vanadium.tick.CurrentWave;
 import it.unimi.dsi.fastutil.objects.Reference2ObjectMap;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.scores.Objective;
@@ -50,6 +50,6 @@ public abstract class ScoreboardMixin {
     /** Leaves its team, which other ticks look up without a lock. */
     @WrapMethod(method = "entityRemoved")
     private void vanadium$forgetAfterWave(Entity entity, Operation<Void> original) {
-        WorkerPool.runAfterParallelWave(() -> original.call(entity));
+        CurrentWave.runAfterParallelWave(() -> original.call(entity));
     }
 }

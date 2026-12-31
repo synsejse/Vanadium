@@ -80,8 +80,8 @@ class TickProfile {
         stats.waves++
         stats.regions += regions.size
         for (region in regions) {
-            stats.tasks += region.taskCount
-            stats.maxTasksPerRegion = maxOf(stats.maxTasksPerRegion, region.taskCount)
+            stats.tasks += region.taskCount()
+            stats.maxTasksPerRegion = maxOf(stats.maxTasksPerRegion, region.taskCount())
         }
     }
 

@@ -28,7 +28,7 @@ public abstract class PlayerListMixin {
             target = "Lnet/minecraft/server/players/PlayerList;save(Lnet/minecraft/server/level/ServerPlayer;)V"))
     private void vanadium$saveInSpareTime(PlayerList players, ServerPlayer player, Operation<Void> original) {
         VanadiumServer vanadium = VanadiumServer.instance();
-        if (vanadium == null || !vanadium.spareTime().getAutosaving()) {
+        if (vanadium == null || !vanadium.spareTime().isAutosaving()) {
             original.call(players, player);
             return;
         }

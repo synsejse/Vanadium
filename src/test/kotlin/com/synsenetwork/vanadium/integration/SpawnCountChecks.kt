@@ -135,7 +135,7 @@ internal object SpawnCountChecks {
 
         for (workers in intArrayOf(1, 3, 8)) {
             WorkerPool(workers).use { pool ->
-                val parallel = SpawnPreparation.count(TickScheduler(pool, 1), 289, level,
+                val parallel = SpawnPreparation.count(TickScheduler(pool, 1, null), 289, level,
                     SpawnPreparation.capture(289, level, chunks, caps()), chunks, caps(), ::caps)
                 same(reference, parallel, "workers=$workers")
             }

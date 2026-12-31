@@ -6,9 +6,9 @@ import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.synsenetwork.vanadium.Vanadium;
 import com.synsenetwork.vanadium.chunk.Arrivals;
 import com.synsenetwork.vanadium.tick.Attempt;
+import com.synsenetwork.vanadium.tick.CurrentWave;
 import com.synsenetwork.vanadium.tick.NotThere;
 import com.synsenetwork.vanadium.tick.TickThread;
-import com.synsenetwork.vanadium.tick.WorkerPool;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.Level;
@@ -99,7 +99,7 @@ public abstract class CollectingNeighborUpdaterMixin {
     private static void vanadium$postpone(ServerLevel level, CollectingNeighborUpdater.NeighborUpdates updates,
                                           NotThere missing) {
         CollectingNeighborUpdaterMixin updater = (CollectingNeighborUpdaterMixin) (Object) level.neighborUpdater;
-        WorkerPool.runAfterParallelWave(() -> Arrivals.load(level.getServer(), missing, failure -> {
+        CurrentWave.runAfterParallelWave(() -> Arrivals.load(level.getServer(), missing, failure -> {
             if (failure == null) {
                 updater.addAndRun(BlockPos.ZERO, updates);
             }

@@ -119,9 +119,9 @@ object PerformanceResults {
         addProperty("java", Runtime.version().toString())
         addProperty("availableProcessors", Runtime.getRuntime().availableProcessors())
         addProperty("maxHeapMiB", Runtime.getRuntime().maxMemory() / (1024 * 1024))
-        addProperty("activeWorkers", VanadiumServer.instance()!!.scheduler().workerCount)
-        addProperty("isolation", VanadiumServer.instance()!!.scheduler().isolation)
-        addProperty("spawnParticipants", VanadiumServer.instance()!!.scheduler().spawnParticipantsLabel)
+        addProperty("activeWorkers", VanadiumServer.instance()!!.scheduler().workerCount())
+        addProperty("isolation", VanadiumServer.instance()!!.scheduler().isolation())
+        addProperty("spawnParticipants", VanadiumServer.instance()!!.scheduler().spawnParticipantsLabel())
         add("config", COMPACT.toJsonTree(Vanadium.config()))
     }
 }

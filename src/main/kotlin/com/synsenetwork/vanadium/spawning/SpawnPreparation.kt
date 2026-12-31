@@ -109,7 +109,7 @@ object SpawnPreparation {
             val columns = source as ColumnScan<Entity>
             val cost = columns.weight() + columns.size.toLong() * COLUMN_COST
             if (cost < MIN_PARALLEL_ENTITIES) return createState(chunkCount, level, columns.range(0, columns.size, filter), chunks, localCaps)
-            val parts = minOf(scheduler.workerCount.toLong() + 1, (cost + TARGET_ENTITIES_PER_JOB - 1) / TARGET_ENTITIES_PER_JOB)
+            val parts = minOf(scheduler.workerCount().toLong() + 1, (cost + TARGET_ENTITIES_PER_JOB - 1) / TARGET_ENTITIES_PER_JOB)
             val bounds = columns.split(parts.toInt(), COLUMN_COST)
             return countJobs(scheduler, chunkCount, level, bounds.size - 1, chunks, localCaps, jobCaps) { job ->
                 columns.range(bounds[job], bounds[job + 1], filter)
@@ -137,7 +137,7 @@ object SpawnPreparation {
         crossinline slice: (from: Int, to: Int) -> Iterable<Entity>,
     ): NaturalSpawner.SpawnState {
         if (size < MIN_PARALLEL_ENTITIES) return createState(chunkCount, level, slice(0, size), chunks, localCaps)
-        val jobs = minOf(scheduler.workerCount + 1, (size + TARGET_ENTITIES_PER_JOB - 1) / TARGET_ENTITIES_PER_JOB)
+        val jobs = minOf(scheduler.workerCount() + 1, (size + TARGET_ENTITIES_PER_JOB - 1) / TARGET_ENTITIES_PER_JOB)
         val batchSize = (size + jobs - 1) / jobs
         return countJobs(scheduler, chunkCount, level, jobs, chunks, localCaps, jobCaps) { job ->
             slice(job * batchSize, minOf(size, (job + 1) * batchSize))

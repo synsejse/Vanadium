@@ -54,7 +54,7 @@ class ScheduledTickStage(private val scheduler: TickScheduler) {
         var used = 0
         try {
             for (source in sources) {
-                grid.world(source.level.dimension().identifier().toString())
+                grid.selectWorld(source.level.dimension().identifier().toString())
                 val ticks = access(source)
                 val limit = (room - used).coerceIn(LEAST_TICKS, MAX_TICKS)
                 val due = ticks.`vanadium$collect`(source.time, limit)
@@ -69,7 +69,7 @@ class ScheduledTickStage(private val scheduler: TickScheduler) {
                         grid.enqueue(tick.pos().x shr 4, tick.pos().z shr 4, task)
                     }
                 }
-                if (due.size == limit) scheduler.profile?.recordCarriedOver(Stage.SCHEDULED_TICK, ticks.`vanadium$countDue`(source.time))
+                if (due.size == limit) scheduler.profile()?.recordCarriedOver(Stage.SCHEDULED_TICK, ticks.`vanadium$countDue`(source.time))
             }
             scheduler.run(grid)
             for (task in commands) task.runWaiting()

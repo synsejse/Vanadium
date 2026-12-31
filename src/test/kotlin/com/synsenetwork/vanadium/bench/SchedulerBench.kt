@@ -24,7 +24,7 @@ object SchedulerBench {
     fun main(args: Array<String>) {
         val threads = Runtime.getRuntime().availableProcessors()
         val pool = WorkerPool(threads)
-        val scheduler = TickScheduler(pool, ISOLATION)
+        val scheduler = TickScheduler(pool, ISOLATION, null)
         val noop = Runnable {} // measures scheduler overhead, not task cost
         val loaded = Runnable(::burn)
         repeat(WARMUP) {

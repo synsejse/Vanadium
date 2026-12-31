@@ -32,7 +32,7 @@ class WorkerPoolTest {
         val closed = CountDownLatch(1)
         val failure = AtomicReference<Throwable?>()
         val task = Runnable {
-            if (WorkerPool.isWorkerThread()) {
+            if (CurrentWave.isWorkerThread()) {
                 workerStarted.countDown()
                 await(releaseWorker)
             } else {
@@ -91,7 +91,7 @@ class WorkerPoolTest {
         val failure = AtomicReference<Throwable?>()
         val taskFailure = IllegalStateException("task failed")
         val task = Runnable {
-            if (WorkerPool.isWorkerThread()) {
+            if (CurrentWave.isWorkerThread()) {
                 workerStarted.countDown()
                 await(releaseWorker)
                 workerFinished.set(true)
@@ -227,12 +227,12 @@ class WorkerPoolTest {
         val anyOnWorker = AtomicBoolean(false)
         val gate = CyclicBarrier(2)
         val task = Runnable {
-            if (WorkerPool.isWorkerThread()) anyOnWorker.set(true)
+            if (CurrentWave.isWorkerThread()) anyOnWorker.set(true)
             gate.await(2, TimeUnit.SECONDS)
         }
         pool.runWave(listOf(task, task))
         assertTrue(anyOnWorker.get(), "at least one task should run on a pool worker")
-        assertFalse(WorkerPool.isWorkerThread(), "main thread must not report as a worker")
+        assertFalse(CurrentWave.isWorkerThread(), "main thread must not report as a worker")
         pool.close()
     }
 
@@ -241,9 +241,9 @@ class WorkerPoolTest {
     fun singlyClaimedTasksNeverWaitBehindAnother() {
         val others = CountDownLatch(199)
         WorkerPool(1).use { pool ->
-            pool.runWave(List(200) { i ->
+            pool.runWaveSingly(List(200) { i ->
                 Runnable { if (i == 0) check(others.await(10, TimeUnit.SECONDS)) { "${others.count} tasks waited" } else others.countDown() }
-            }, singly = true)
+            }, null, 2, null)
         }
     }
 
@@ -254,7 +254,7 @@ class WorkerPoolTest {
         val wasWorker = AtomicBoolean(true)
         pool.runWave(listOf(Runnable {
             ranOn.set(Thread.currentThread())
-            wasWorker.set(WorkerPool.isWorkerThread())
+            wasWorker.set(CurrentWave.isWorkerThread())
         }))
         assertSame(Thread.currentThread(), ranOn.get(), "single-task wave must run on the caller")
         assertFalse(wasWorker.get(), "caller must not report as a worker")
@@ -304,9 +304,9 @@ class WorkerPoolTest {
     /** It runs inline with no helpers: nothing overlaps it. */
     @Test
     fun aWaveOfOneTaskIsNotParallel() {
-        assertFalse(WorkerPool.isInWave())
+        assertFalse(CurrentWave.isInWave())
         val inWave = AtomicBoolean(true)
-        WorkerPool(2).use { pool -> pool.runWave(listOf(Runnable { inWave.set(WorkerPool.isInWave()) })) }
+        WorkerPool(2).use { pool -> pool.runWave(listOf(Runnable { inWave.set(CurrentWave.isInWave()) })) }
         assertFalse(inWave.get())
     }
 
@@ -318,21 +318,21 @@ class WorkerPoolTest {
         val workerDone = CountDownLatch(1)
         // Each participant takes one task: the caller waits for the helper's, which waits for the caller's checks.
         val task = Runnable {
-            if (WorkerPool.isWorkerThread()) {
+            if (CurrentWave.isWorkerThread()) {
                 await(callerDone)
                 outcomes["workerQueued"] = true
-                WorkerPool.runAfterParallelWave { order.add("worker on " + if (WorkerPool.isWorkerThread()) "a worker" else "the caller") }
+                CurrentWave.runAfterParallelWave { order.add("worker on " + if (CurrentWave.isWorkerThread()) "a worker" else "the caller") }
                 workerDone.countDown()
                 return@Runnable
             }
             try {
-                outcomes["caller"] = WorkerPool.isParallelWaveCaller()
-                WorkerPool.runAfterParallelWave {
+                outcomes["caller"] = CurrentWave.isParallelWaveCaller()
+                CurrentWave.runAfterParallelWave {
                     order.add("first")
-                    outcomes["afterIsCaller"] = WorkerPool.isParallelWaveCaller()
-                    WorkerPool.runAfterParallelWave { order.add("nested") }
+                    outcomes["afterIsCaller"] = CurrentWave.isParallelWaveCaller()
+                    CurrentWave.runAfterParallelWave { order.add("nested") }
                 }
-                WorkerPool.runAfterParallelWave { order.add("second") }
+                CurrentWave.runAfterParallelWave { order.add("second") }
                 order.add("wave")
             } finally {
                 callerDone.countDown()
@@ -346,15 +346,15 @@ class WorkerPoolTest {
         assertEquals(true, outcomes["workerQueued"])
         assertEquals(false, outcomes["afterIsCaller"], "queued work ran before the wave finished")
         assertEquals(listOf("wave", "first", "nested", "second", "worker on the caller"), order)
-        assertFalse(WorkerPool.isParallelWaveCaller())
+        assertFalse(CurrentWave.isParallelWaveCaller())
     }
 
     @Test
     fun queuedWorkFailureDoesNotHideAWaveFailure() {
         val once = java.util.concurrent.atomic.AtomicBoolean()
         val task = Runnable {
-            if (!WorkerPool.isWorkerThread() && once.compareAndSet(false, true)) {
-                WorkerPool.runAfterParallelWave { error("queued failure") }
+            if (!CurrentWave.isWorkerThread() && once.compareAndSet(false, true)) {
+                CurrentWave.runAfterParallelWave { error("queued failure") }
                 error("wave failure")
             }
         }
@@ -364,17 +364,17 @@ class WorkerPoolTest {
             assertEquals("queued failure", failure.suppressed.single().message)
             // State resets: the next wave and queue behave normally.
             var ran = false
-            WorkerPool.runAfterParallelWave { ran = true }
+            CurrentWave.runAfterParallelWave { ran = true }
             assertTrue(ran)
         }
     }
 
     /** Spins for a minute in every state but after a tick with slack, so parking happens only when a test asks. */
-    private fun steadyPool(threads: Int) = WorkerPool(threads, SpinPolicy(MINUTE, MINUTE))
+    private fun steadyPool(threads: Int) = WorkerPool(threads, SpinPolicy(MINUTE, MINUTE), WorkerPool.CALLER_WAKES)
 
     /** Ends a tick with an hour of slack, more than any spin: idle workers park at once. */
     private fun parkAll(pool: WorkerPool, threads: Int) {
-        pool.tickEnded(SLACK, sprinting = false)
+        pool.tickEnded(SLACK, false)
         awaitCondition("workers did not park after a tick with slack") { (0 until threads).all(pool::isParked) }
     }
 
@@ -401,7 +401,7 @@ class WorkerPoolTest {
      * count depends on timing (seen with fewer processors than threads).
      */
     private fun assertCallerStartedFanOut(pool: WorkerPool, limit: Int) {
-        val unparks = pool.lastCallerUnparks
+        val unparks = pool.lastCallerUnparks()
         assertTrue(unparks in 1..limit, "the caller unparked $unparks workers itself, expected 1..$limit")
     }
 
@@ -425,7 +425,7 @@ class WorkerPoolTest {
             // Three spinning, five parked: every one of them must join.
             val full = gatedWave(pool, threads + 1)
             assertEquals(workerNames(0 until threads) + Thread.currentThread().name, full)
-            assertTrue(pool.lastCallerUnparks <= WorkerPool.CALLER_WAKES, "the caller woke ${pool.lastCallerUnparks} workers itself")
+            assertTrue(pool.lastCallerUnparks() <= WorkerPool.CALLER_WAKES, "the caller woke ${pool.lastCallerUnparks()} workers itself")
         }
     }
 
@@ -447,12 +447,12 @@ class WorkerPoolTest {
             parkAll(pool, 8)
             pool.tickStarted() // Back to spinning between waves; nothing ran last tick, so nobody is woken.
             gatedWave(pool, 4)
-            assertTrue(pool.lastFanOut)
+            assertTrue(pool.lastFanOut())
             // Workers 0..2 spin, 3..7 stay parked: a wave on 0..2 alone needs no wake-up at all.
             assertEquals(workerNames(0..2) + Thread.currentThread().name, gatedWave(pool, 4))
-            assertFalse(pool.lastFanOut, "parked workers outside the wave started a fan-out")
+            assertFalse(pool.lastFanOut(), "parked workers outside the wave started a fan-out")
             gatedWave(pool, 5)
-            assertTrue(pool.lastFanOut, "a parked helper did not start a fan-out")
+            assertTrue(pool.lastFanOut(), "a parked helper did not start a fan-out")
         }
     }
 
@@ -461,7 +461,7 @@ class WorkerPoolTest {
         steadyPool(4).use { pool ->
             gatedWave(pool, 5)
             assertEquals(workerNames(0..3) + Thread.currentThread().name, gatedWave(pool, 5))
-            assertEquals(0, pool.lastCallerUnparks)
+            assertEquals(0, pool.lastCallerUnparks())
         }
     }
 
@@ -496,7 +496,7 @@ class WorkerPoolTest {
         val pool = steadyPool(threads)
         val caller = AtomicReference<Thread>()
         try {
-            pool.parkHook = WorkerPool.ParkHook { worker, at ->
+            pool.setParkHook { worker, at ->
                 if (worker == target && at == point && armed.compareAndSet(true, false)) {
                     reached.countDown()
                     // Spin, never park: a park here would consume the wake-up's permit, which production never does.
@@ -504,7 +504,7 @@ class WorkerPoolTest {
                     while (!release.get() && System.nanoTime() < deadline) Thread.onSpinWait()
                 }
             }
-            pool.tickEnded(SLACK, sprinting = false)
+            pool.tickEnded(SLACK, false)
             await(reached)
             awaitCondition("other workers did not park") { (0 until target).all(pool::isParked) }
             val count = threads + 1
@@ -534,7 +534,7 @@ class WorkerPoolTest {
             assertNull(failure.get())
             assertEquals(workerNames(0 until threads) + caller.get().name, joined)
             // Workers count themselves before rechecking, so only a worker paused before that is skipped.
-            if (point == WorkerPool.ParkPoint.BEFORE_ANNOUNCE && threads == 1) assertEquals(0, pool.lastCallerUnparks)
+            if (point == WorkerPool.ParkPoint.BEFORE_ANNOUNCE && threads == 1) assertEquals(0, pool.lastCallerUnparks())
             else assertCallerStartedFanOut(pool, minOf(threads, WorkerPool.CALLER_WAKES))
         } finally {
             release.set(true)
@@ -548,8 +548,8 @@ class WorkerPoolTest {
         steadyPool(4).use { pool ->
             gatedWave(pool, 5)
             assertTrue((0..3).none(pool::isParked))
-            pool.tickEnded(-1, sprinting = false) // Behind: the next tick is due now, keep spinning.
-            pool.tickEnded(10_000_000L, sprinting = true) // Sprinting: likewise.
+            pool.tickEnded(-1, false) // Behind: the next tick is due now, keep spinning.
+            pool.tickEnded(10_000_000L, true) // Sprinting: likewise.
             assertFalse(awaitConditionFor(200) { (0..3).any(pool::isParked) }, "a worker parked under pressure")
             parkAll(pool, 4)
         }
@@ -574,13 +574,13 @@ class WorkerPoolTest {
 
     /** Like [steadyPool], in [mode]; hot workers spin a minute between waves of a tick. */
     private fun modePool(threads: Int, mode: IdleWorkers) =
-        WorkerPool(threads, SpinPolicy(MINUTE, MINUTE, hotNanos = MINUTE)).also { it.configureIdle(mode) }
+        WorkerPool(threads, SpinPolicy(MINUTE, MINUTE, MINUTE, 10_000_000L), WorkerPool.CALLER_WAKES).also { it.configureIdle(mode) }
 
     /** One tick whose widest wave had [helpers] helpers, ended with [gap] until the next one. */
     private fun tick(pool: WorkerPool, helpers: Int, gap: Long) {
         pool.tickStarted()
         if (helpers > 0) gatedWave(pool, helpers + 1)
-        pool.tickEnded(gap, sprinting = false)
+        pool.tickEnded(gap, false)
     }
 
     @Test
@@ -589,9 +589,9 @@ class WorkerPoolTest {
         for (mode in IdleWorkers.entries) {
             // A 20 ms gap is slack against a 2 ms spin. Hot workers spin through it, then park: the next tick never
             // comes (pause-when-empty fires no tick events), and only its start would wake anyone.
-            WorkerPool(threads, SpinPolicy(2_000_000L, MINUTE, hotNanos = MINUTE)).also { it.configureIdle(mode) }.use { pool ->
+            WorkerPool(threads, SpinPolicy(2_000_000L, MINUTE, MINUTE, 10_000_000L), WorkerPool.CALLER_WAKES).also { it.configureIdle(mode) }.use { pool ->
                 val parks = AtomicIntegerArray(threads)
-                pool.parkHook = WorkerPool.ParkHook { worker, at -> if (at == WorkerPool.ParkPoint.BEFORE_ANNOUNCE) parks.incrementAndGet(worker) }
+                pool.setParkHook { worker, at -> if (at == WorkerPool.ParkPoint.BEFORE_ANNOUNCE) parks.incrementAndGet(worker) }
                 tick(pool, helpers = threads, gap = 20_000_000L)
                 awaitCondition("$mode workers kept spinning with no tick") { (0 until threads).all(pool::isParked) }
                 val after = IntArray(threads) { parks.get(it) }
@@ -610,9 +610,9 @@ class WorkerPoolTest {
             assertFalse(awaitConditionFor(200) { (0 until threads).any(pool::isParked) }, "a hot worker parked between ticks")
             pool.tickStarted()
             assertEquals(workerNames(0 until threads) + Thread.currentThread().name, gatedWave(pool, threads + 1))
-            assertFalse(pool.lastFanOut)
+            assertFalse(pool.lastFanOut())
             // A tick without parallel work (a frozen server) keeps nobody spinning.
-            pool.tickEnded(HOUR, sprinting = false)
+            pool.tickEnded(HOUR, false)
             tick(pool, helpers = 0, gap = HOUR)
             awaitCondition("hot workers spun through a gap after a tick with no parallel work") { (0 until threads).all(pool::isParked) }
         }
@@ -628,18 +628,18 @@ class WorkerPoolTest {
     @Test
     fun configurationSwitchesModesFromTheNextTickEvent() {
         val threads = 3
-        WorkerPool(threads, SpinPolicy(MINUTE, MINUTE, hotNanos = MINUTE)).use { pool ->
-            assertEquals(IdleWorkers.BALANCED, pool.idleWorkers)
+        WorkerPool(threads, SpinPolicy(MINUTE, MINUTE, MINUTE, 10_000_000L), WorkerPool.CALLER_WAKES).use { pool ->
+            assertEquals(IdleWorkers.BALANCED, pool.idleWorkers())
             for (mode in listOf(IdleWorkers.LEAN, IdleWorkers.HOT, IdleWorkers.BALANCED, IdleWorkers.HOT, IdleWorkers.LEAN)) {
                 pool.configureIdle(mode)
-                assertEquals(mode, pool.idleWorkers)
+                assertEquals(mode, pool.idleWorkers())
                 tick(pool, helpers = threads, gap = HOUR)
                 if (mode == IdleWorkers.HOT) {
                     assertFalse(awaitConditionFor(200) { (0 until threads).any(pool::isParked) }, "a hot worker parked between ticks")
-                    assertEquals(Long.MAX_VALUE, pool.serverSpinNanos)
+                    assertEquals(Long.MAX_VALUE, pool.serverSpinNanos())
                 } else {
                     awaitCondition("$mode workers did not park when the tick ended") { (0 until threads).all(pool::isParked) }
-                    assertEquals(if (mode == IdleWorkers.BALANCED) Long.MAX_VALUE else 0L, pool.serverSpinNanos)
+                    assertEquals(if (mode == IdleWorkers.BALANCED) Long.MAX_VALUE else 0L, pool.serverSpinNanos())
                 }
             }
         }
@@ -649,9 +649,9 @@ class WorkerPoolTest {
     fun cappedWaveRunsInlineOrOnTheLowestWorkers() {
         steadyPool(4).use { pool ->
             val ran = ConcurrentHashMap.newKeySet<Thread>()
-            pool.runWave(List(50) { Runnable { ran.add(Thread.currentThread()) } }, null, 1)
+            pool.runWave(List(50) { Runnable { ran.add(Thread.currentThread()) } }, null, 1, null)
             assertEquals(setOf(Thread.currentThread()), ran, "a one-participant wave left the caller")
-            assertFalse(WorkerPool.isParallelWaveCaller())
+            assertFalse(CurrentWave.isParallelWaveCaller())
             val started = CountDownLatch(2)
             val names = ConcurrentHashMap.newKeySet<String>()
             pool.runWave(List(8) {
@@ -660,7 +660,7 @@ class WorkerPoolTest {
                     started.countDown()
                     check(started.await(5, TimeUnit.SECONDS))
                 }
-            }, null, 2)
+            }, null, 2, null)
             assertEquals(setOf(Thread.currentThread().name, "Vanadium-Worker-1"), names)
         }
     }
@@ -705,7 +705,7 @@ class WorkerPoolTest {
             val tasks = List(9) { i -> Runnable { ran.add(i) } }
             // Two phases over two homes: cells [0,2) [2,5) | [5,6) [6,9).
             val homes = WaveHomes(2).apply {
-                reset(2)
+                reset(2, 2)
                 set(0, 0, 0); set(0, 1, 2); set(1, 0, 5); set(1, 1, 6); set(2, 0, 9)
             }
             pool.runWave(tasks, null, 1, homes)
@@ -731,7 +731,7 @@ class WorkerPoolTest {
                     }
                 }
                 val homes = WaveHomes(3).apply {
-                    reset(1)
+                    reset(1, 3)
                     set(0, 0, 0); set(0, 1, 2); set(0, 2, 4); set(1, 0, 6)
                 }
                 val caller = Thread.currentThread().name
@@ -760,7 +760,7 @@ class WorkerPoolTest {
                 }
                 // Random cell boundaries, some cells empty.
                 val cuts = (List(phases * 6 - 1) { random.nextInt(count + 1) } + 0).sorted()
-                homes.reset(phases)
+                homes.reset(phases, 6)
                 for (cell in cuts.indices) homes.set(cell / 6, cell % 6, cuts[cell])
                 homes.set(phases, 0, count)
                 pool.runWave(tasks, null, 1 + wave % 7, homes)
@@ -781,7 +781,7 @@ class WorkerPoolTest {
                 }
             }
             val homes = WaveHomes(4).apply {
-                reset(2)
+                reset(2, 4)
                 for (cell in 0 until 8) set(cell / 4, cell % 4, cell * 5)
                 set(2, 0, 40)
             }

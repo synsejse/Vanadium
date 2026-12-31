@@ -2,7 +2,7 @@ package com.synsenetwork.vanadium.spawning
 
 import com.synsenetwork.vanadium.Vanadium
 import com.synsenetwork.vanadium.tick.TickScheduler
-import com.synsenetwork.vanadium.tick.WorkerPool
+import com.synsenetwork.vanadium.tick.CurrentWave
 import net.minecraft.server.level.ChunkMap
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.world.level.LocalMobCapCalculator
@@ -65,7 +65,7 @@ class SpawnCounts(private val level: ServerLevel, private val chunkMap: ChunkMap
         if (placeholder == null || stored !== placeholder) return stored
         observed = true
         val chunks = deferredChunks ?: return null
-        if (!level.server.isSameThread || WorkerPool.isParallelWaveCaller()) return null
+        if (!level.server.isSameThread || CurrentWave.isParallelWaveCaller()) return null
         val state = NaturalSpawner.createState(deferredChunkCount, level, chunks, LocalMobCapCalculator(chunkMap))
         deferred = null
         deferredChunks = null

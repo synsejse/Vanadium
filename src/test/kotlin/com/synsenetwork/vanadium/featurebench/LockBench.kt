@@ -4,6 +4,7 @@ import com.synsenetwork.vanadium.concurrent.Interactions
 import com.synsenetwork.vanadium.tick.WorkerPool
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.function.Consumer
+import java.util.function.LongSupplier
 import net.minecraft.core.BlockPos
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.world.entity.item.ItemEntity
@@ -30,7 +31,7 @@ internal object LockBench {
                     Runnable { Interactions.tick(self, Consumer { repeat(128) { merge.invoke(self, other) } }) }
                 }
             }
-            val wave = Runnable { pool.runWave(ticks) }
+            val wave = LongSupplier { pool.runWave(ticks) }
             val name = "item-merge-$pairs-pairs"
             // Each arm's route: the wave takes a pair scope for every merge attempt, the serial ticks none.
             Interactions.takeCounts()

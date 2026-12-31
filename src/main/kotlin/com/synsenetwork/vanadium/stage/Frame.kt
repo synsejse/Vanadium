@@ -38,7 +38,7 @@ class Frame(private val server: MinecraftServer, private val scheduler: TickSche
 
     /** What every level's [BlockEntityStage] queues. */
     val blockEntities = RegionGrid(Stage.BLOCK_ENTITY)
-    val blockEntityTurns = Turns(least = 500)
+    val blockEntityTurns = Turns(500)
 
     /** The running frame's time, in [System.nanoTime]; without a limit it ends at [Long.MAX_VALUE]. */
     private var begins = 0L
@@ -48,7 +48,7 @@ class Frame(private val server: MinecraftServer, private val scheduler: TickSche
     private var turn = 0
 
     fun run(haveTime: BooleanSupplier) {
-        scheduler.isolation = Vanadium.config().isolation
+        scheduler.setIsolation(Vanadium.config().isolation)
         val levels = server.allLevels.toList()
         val rate = server.tickRateManager()
         val runs = rate.runsNormally()
@@ -168,13 +168,13 @@ class Frame(private val server: MinecraftServer, private val scheduler: TickSche
         scheduler.begin(blockEntities)
         forEach(levels) { level ->
             if (ticksEntities(level)) {
-                blockEntities.world(level.dimension().identifier().toString())
+                blockEntities.selectWorld(level.dimension().identifier().toString())
                 level.tickBlockEntities()
             }
         }
         scheduler.run(blockEntities)
         blockEntityTurns.end(System.nanoTime() - began)
-        scheduler.profile?.recordCarriedOver(Stage.BLOCK_ENTITY, blockEntityTurns.waiting.toLong())
+        scheduler.profile()?.recordCarriedOver(Stage.BLOCK_ENTITY, blockEntityTurns.waiting().toLong())
     }
 
     /** Entities that came and went, and what debug clients subscribe to. */
@@ -193,7 +193,7 @@ class Frame(private val server: MinecraftServer, private val scheduler: TickSche
     }
 
     private inline fun step(name: String, action: () -> Unit) {
-        val profile = scheduler.profile
+        val profile = scheduler.profile()
         val began = if (profile != null) System.nanoTime() else 0L
         action()
         profile?.recordPhase(name, System.nanoTime() - began)

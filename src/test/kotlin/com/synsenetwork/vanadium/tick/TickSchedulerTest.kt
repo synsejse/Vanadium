@@ -14,10 +14,14 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class TickSchedulerTest {
+    private fun scheduler(pool: WorkerPool, isolation: Int, participantCostNanos: Double, criticalPathShare: Double = 0.8,
+                          spawnParticipants: Int? = null) =
+        TickScheduler(pool, isolation, participantCostNanos, criticalPathShare, spawnParticipants)
+
     @Test
     fun runsEveryEnqueuedTaskExactlyOnce() {
         val pool = WorkerPool(4)
-        val scheduler = TickScheduler(pool, 8)
+        val scheduler = TickScheduler(pool, 8, null)
         val grid = RegionGrid(Stage.CHUNK)
         val counts = ConcurrentHashMap<String, Int>()
         scheduler.begin(grid)
@@ -33,7 +37,7 @@ class TickSchedulerTest {
     @Test
     fun runClearsStageSoNextTickStartsFresh() {
         val pool = WorkerPool(2)
-        val scheduler = TickScheduler(pool, 8)
+        val scheduler = TickScheduler(pool, 8, null)
         val grid = RegionGrid(Stage.CHUNK)
         var runs = 0
         scheduler.begin(grid)
@@ -47,7 +51,7 @@ class TickSchedulerTest {
     @Test
     fun wavesNeverRunChunksWithinIsolationTogether() {
         val pool = WorkerPool(8)
-        val scheduler = TickScheduler(pool, 1)
+        val scheduler = TickScheduler(pool, 1, null)
         val grid = RegionGrid(Stage.BLOCK_ENTITY)
         val size = 12
         val running = Array(size) { Array(size) { AtomicInteger() } }
@@ -82,7 +86,7 @@ class TickSchedulerTest {
     @Test
     fun heavyRegionsSwitchToClaimingAndKeepIsolation() {
         val pool = WorkerPool(6)
-        val scheduler = TickScheduler(pool, 1)
+        val scheduler = TickScheduler(pool, 1, null)
         val grid = RegionGrid(Stage.BLOCK_ENTITY)
         val size = 6
         val running = Array(size) { Array(size) { AtomicInteger() } }
@@ -117,7 +121,7 @@ class TickSchedulerTest {
     @Test
     fun wavesKeepEnqueueOrderWithinChunks() {
         val pool = WorkerPool(4)
-        val scheduler = TickScheduler(pool, 2)
+        val scheduler = TickScheduler(pool, 2, null)
         val grid = RegionGrid(Stage.CHUNK)
         val seen = List(9) { Collections.synchronizedList(ArrayList<Int>()) }
         scheduler.begin(grid)
@@ -132,14 +136,14 @@ class TickSchedulerTest {
     @Test
     fun participantsFollowEstimatedWork() {
         WorkerPool(15).use { pool ->
-            val scheduler = TickScheduler(pool, 1, participantCostNanos = 2_000.0)
+            val scheduler = scheduler(pool, 1, 2_000.0)
             assertEquals(16, scheduler.participants(1000, 0.0), "unknown cost must use every worker")
             assertEquals(3, scheduler.participants(3, 0.0))
             assertEquals(1, scheduler.participants(1000, 1_000.0), "a wave cheaper than one thread's cost runs inline")
             assertEquals(10, scheduler.participants(1000, 200_000.0))
             assertEquals(4, scheduler.participants(4, 200_000.0), "never more participants than tasks")
             assertEquals(16, scheduler.participants(1000, 1e9), "never more participants than threads")
-            assertEquals(16, TickScheduler(pool, 1, participantCostNanos = 0.0).participants(1000, 1_000.0))
+            assertEquals(16, scheduler(pool, 1, 0.0).participants(1000, 1_000.0))
             // Every slice grows with the wave: twice the participants for four times the work.
             assertEquals(2 * scheduler.participants(1000, 50_000.0), scheduler.participants(1000, 200_000.0))
         }
@@ -148,7 +152,7 @@ class TickSchedulerTest {
     @Test
     fun flatWavesGetNoMoreThreadsThanFinishWhileTheLongestTaskRuns() {
         WorkerPool(35).use { pool ->
-            val scheduler = TickScheduler(pool, 1, participantCostNanos = 1.0, criticalPathShare = 0.8)
+            val scheduler = scheduler(pool, 1, 1.0, criticalPathShare = 0.8)
             assertEquals(36, scheduler.flatParticipants(600, 60e6, 0.0), "unknown longest task: every worker")
             // 60 ms with a 2.5 ms task: the other 57.5 ms over 2 ms slices is 29 threads, plus the one running it.
             assertEquals(30, scheduler.flatParticipants(600, 60e6, 2.5e6))
@@ -158,8 +162,8 @@ class TickSchedulerTest {
             assertEquals(2, scheduler.flatParticipants(600, 60e6, 50e6))
             assertEquals(1, scheduler.flatParticipants(600, 60e6, 60e6))
             // The work estimate still bounds first.
-            assertEquals(1, TickScheduler(pool, 1, participantCostNanos = 1e9).flatParticipants(600, 60e6, 2.5e6))
-            assertEquals(36, TickScheduler(pool, 1, participantCostNanos = 1.0, criticalPathShare = 0.0)
+            assertEquals(1, scheduler(pool, 1, 1e9).flatParticipants(600, 60e6, 2.5e6))
+            assertEquals(36, scheduler(pool, 1, 1.0, criticalPathShare = 0.0)
                 .flatParticipants(600, 60e6, 2.5e6), "a share of 0 never bounds")
         }
     }
@@ -168,7 +172,7 @@ class TickSchedulerTest {
     fun cheapMeasuredWavesRunOnTheCaller() {
         WorkerPool(4).use { pool ->
             // Involving a thread "costs" a second, so any measured wave runs inline; the first is unmeasured.
-            val scheduler = TickScheduler(pool, 1, participantCostNanos = 1e9)
+            val scheduler = scheduler(pool, 1, 1e9)
             val grid = RegionGrid(Stage.BLOCK_ENTITY)
             fun regionWave(gate: CountDownLatch?): Set<Thread> {
                 val threads = ConcurrentHashMap.newKeySet<Thread>()
@@ -223,7 +227,7 @@ class TickSchedulerTest {
     @Test
     fun expensiveMeasuredWavesKeepEveryWorker() {
         WorkerPool(3).use { pool ->
-            val scheduler = TickScheduler(pool, 1, participantCostNanos = 1.0)
+            val scheduler = scheduler(pool, 1, 1.0)
             val grid = RegionGrid(Stage.BLOCK_ENTITY)
             repeat(3) {
                 val gate = CountDownLatch(4)
@@ -268,7 +272,7 @@ class TickSchedulerTest {
     fun spawnParticipantCeilingBoundsOnlySpawningWaves() {
         WorkerPool(5).use { pool ->
             // A zero participant cost always estimates every worker, so only the ceiling can lower it.
-            val scheduler = TickScheduler(pool, 1, participantCostNanos = 0.0, spawnParticipants = 2)
+            val scheduler = scheduler(pool, 1, 0.0, spawnParticipants = 2)
             // Cheap regions (dataflow), then heavy ones (claiming once measured): two overlap, never a third.
             val spawning = RegionGrid(Stage.SPAWNING)
             repeat(3) {
@@ -285,10 +289,10 @@ class TickSchedulerTest {
     @Test
     fun spawnParticipantCeilingOfOneRunsInlineWithoutDeferral() {
         WorkerPool(4).use { pool ->
-            val scheduler = TickScheduler(pool, 1, participantCostNanos = 0.0, spawnParticipants = 1)
+            val scheduler = scheduler(pool, 1, 0.0, spawnParticipants = 1)
             val inParallelWave = AtomicInteger()
             val (threads, most) = regionWave(scheduler, RegionGrid(Stage.SPAWNING), 6, null) {
-                if (WorkerPool.isParallelWaveCaller() || WorkerPool.isWorkerThread()) inParallelWave.incrementAndGet()
+                if (CurrentWave.isParallelWaveCaller() || CurrentWave.isWorkerThread()) inParallelWave.incrementAndGet()
             }
             assertEquals(setOf(Thread.currentThread()), threads)
             assertEquals(1, most)
@@ -300,19 +304,19 @@ class TickSchedulerTest {
     @Test
     fun defaultSchedulerHasNoSpawnCeiling() {
         WorkerPool(3).use { pool ->
-            val scheduler = TickScheduler(pool, 1)
-            assertNull(scheduler.spawnParticipants)
-            assertEquals("auto", scheduler.spawnParticipantsLabel)
-            assertEquals("2", TickScheduler(pool, 1, spawnParticipants = 2).spawnParticipantsLabel)
-            assertFailsWith<IllegalArgumentException> { TickScheduler(pool, 1, spawnParticipants = 0) }
-            assertEquals(4, regionWave(TickScheduler(pool, 1, participantCostNanos = 0.0), RegionGrid(Stage.SPAWNING), 4, CountDownLatch(4)).first.size)
+            val scheduler = TickScheduler(pool, 1, null)
+            assertNull(scheduler.spawnParticipants())
+            assertEquals("auto", scheduler.spawnParticipantsLabel())
+            assertEquals("2", TickScheduler(pool, 1, 2).spawnParticipantsLabel())
+            assertFailsWith<IllegalArgumentException> { TickScheduler(pool, 1, 0) }
+            assertEquals(4, regionWave(scheduler(pool, 1, 0.0), RegionGrid(Stage.SPAWNING), 4, CountDownLatch(4)).first.size)
         }
     }
 
     @Test
     fun wavesFinishOtherRegionsAndPropagateFailure() {
         val pool = WorkerPool(4)
-        val scheduler = TickScheduler(pool, 1)
+        val scheduler = TickScheduler(pool, 1, null)
         val grid = RegionGrid(Stage.CHUNK)
         val completed = AtomicInteger()
         val boom = IllegalStateException("boom")
@@ -339,7 +343,7 @@ class TickSchedulerTest {
     @Test
     fun conflictBoundRegionWavesCapParticipantsToClusterConcurrency() {
         WorkerPool(7).use { pool ->
-            val scheduler = TickScheduler(pool, 2, participantCostNanos = 0.0)
+            val scheduler = scheduler(pool, 2, 0.0)
             // Single 3x3 cluster at isolation = 2: all regions conflict, so the wave stays on the caller thread.
             val singleThreads = ConcurrentHashMap.newKeySet<Thread>()
             val one = RegionGrid(Stage.BLOCK_ENTITY)
@@ -371,7 +375,7 @@ class TickSchedulerTest {
     @Test
     fun levelsShareAWaveWithoutConflicting() {
         WorkerPool(4).use { pool ->
-            val scheduler = TickScheduler(pool, 2, participantCostNanos = 0.0)
+            val scheduler = scheduler(pool, 2, 0.0)
             val grid = RegionGrid(Stage.BLOCK_ENTITY)
             val both = CyclicBarrier(2)
             val running = Array(2) { AtomicInteger() }
@@ -380,7 +384,7 @@ class TickSchedulerTest {
             repeat(3) {
                 scheduler.begin(grid)
                 for (level in 0..1) {
-                    grid.world("level$level")
+                    grid.selectWorld("level$level")
                     for (chunkX in 0..1) grid.enqueue(chunkX, 0) {
                         if (running[level].getAndIncrement() > 0) overlaps.incrementAndGet()
                         try {

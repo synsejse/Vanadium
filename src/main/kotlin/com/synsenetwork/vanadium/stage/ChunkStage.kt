@@ -64,9 +64,9 @@ class ChunkStage(
     val spawnCounts = SpawnCounts(level, cache.chunkMap, scheduler)
 
     private val spawning = RegionGrid(Stage.SPAWNING)
-    private val spawningTurns = Turns(least = 200)
+    private val spawningTurns = Turns(200)
     private val chunkTicks = RegionGrid(Stage.CHUNK)
-    private val chunkTurns = Turns(least = 500)
+    private val chunkTurns = Turns(500)
     private val structures = cache as? ParallelChunkCache
 
     /** Chunks with structures that reach into a spawning chunk and could not be looked up; the wave fills it. */
@@ -91,8 +91,8 @@ class ChunkStage(
 
     init {
         val name = level.dimension().identifier().toString()
-        spawning.world(name)
-        chunkTicks.world(name)
+        spawning.selectWorld(name)
+        chunkTicks.selectWorld(name)
     }
 
     /** `tickChunks` HEAD: starts the spawning stage. */
@@ -157,7 +157,7 @@ class ChunkStage(
         }
         spawningTurns.end(System.nanoTime() - spawningBegan)
         loadMissingStarts()
-        scheduler.profile?.recordCarriedOver(Stage.SPAWNING, spawningTurns.waiting.toLong())
+        scheduler.profile()?.recordCarriedOver(Stage.SPAWNING, spawningTurns.waiting().toLong())
         scheduler.begin(chunkTicks)
         val config = Vanadium.config()
         if (config.enabled && config.parallelChunkTicks) {
@@ -172,7 +172,7 @@ class ChunkStage(
             }
             scheduler.run(chunkTicks)
             chunkTurns.end(System.nanoTime() - began)
-            scheduler.profile?.recordCarriedOver(Stage.CHUNK, chunkTurns.waiting.toLong())
+            scheduler.profile()?.recordCarriedOver(Stage.CHUNK, chunkTurns.waiting().toLong())
         } else {
             original.call(map, consumer)
         }

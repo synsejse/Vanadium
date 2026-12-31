@@ -7,7 +7,7 @@ import com.synsenetwork.vanadium.Vanadium;
 import com.synsenetwork.vanadium.chunk.Arrivals;
 import com.synsenetwork.vanadium.concurrent.Interactions;
 import com.synsenetwork.vanadium.io.MapFiles;
-import com.synsenetwork.vanadium.tick.WorkerPool;
+import com.synsenetwork.vanadium.tick.CurrentWave;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerChunkCache;
 import net.minecraft.server.level.ServerLevel;
@@ -41,7 +41,7 @@ public abstract class ServerPlayerMixin {
         original.call(damageSource);
         // The client shows its respawn button after a second. By then the place is loaded.
         ServerPlayer self = (ServerPlayer) (Object) this;
-        WorkerPool.runAfterParallelWave(() -> Arrivals.prepare(self.level().getServer(),
+        CurrentWave.runAfterParallelWave(() -> Arrivals.prepare(self.level().getServer(),
                 () -> self.findRespawnPositionAndUseSpawnBlock(false, TeleportTransition.DO_NOTHING)));
     }
 
@@ -57,7 +57,7 @@ public abstract class ServerPlayerMixin {
             return false;
         }
 
-        WorkerPool.runAfterParallelWave(() -> {
+        CurrentWave.runAfterParallelWave(() -> {
             if (player.containerMenu == menu && !menu.stillValid(player)) {
                 ((ServerPlayer) player).closeContainer();
             }
@@ -69,19 +69,19 @@ public abstract class ServerPlayerMixin {
     @WrapOperation(method = {"tick", "setCamera"}, at = @At(value = "INVOKE",
             target = "Lnet/minecraft/server/level/ServerChunkCache;move(Lnet/minecraft/server/level/ServerPlayer;)V"))
     private void vanadium$moveAfterWave(ServerChunkCache chunks, ServerPlayer player, Operation<Void> original) {
-        WorkerPool.runAfterParallelWave(() -> original.call(chunks, player));
+        CurrentWave.runAfterParallelWave(() -> original.call(chunks, player));
     }
 
     /** Frees the bed and counts the level's sleeping players. */
     @WrapMethod(method = "stopSleepInBed")
     private void vanadium$wakeAfterWave(boolean forcefulWakeUp, boolean updateLevelList, Operation<Void> original) {
-        WorkerPool.runAfterParallelWave(() -> original.call(forcefulWakeUp, updateLevelList));
+        CurrentWave.runAfterParallelWave(() -> original.call(forcefulWakeUp, updateLevelList));
     }
 
     /** Takes the player out of the level. */
     @WrapMethod(method = "showEndCredits")
     private void vanadium$showCreditsAfterWave(Operation<Void> original) {
-        WorkerPool.runAfterParallelWave(() -> {
+        CurrentWave.runAfterParallelWave(() -> {
             if (!((ServerPlayer) (Object) this).isRemoved()) {
                 original.call();
             }

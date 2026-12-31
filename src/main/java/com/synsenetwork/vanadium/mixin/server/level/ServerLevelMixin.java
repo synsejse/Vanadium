@@ -15,7 +15,7 @@ import com.synsenetwork.vanadium.navigation.BlockChangesAccess;
 import com.synsenetwork.vanadium.network.HeldInput;
 import com.synsenetwork.vanadium.network.PlayerConnectionAccess;
 import com.synsenetwork.vanadium.tick.Attempt;
-import com.synsenetwork.vanadium.tick.WorkerPool;
+import com.synsenetwork.vanadium.tick.CurrentWave;
 import com.synsenetwork.vanadium.tracking.EntityTrackerAccess;
 import it.unimi.dsi.fastutil.objects.ObjectLinkedOpenHashSet;
 import net.minecraft.core.BlockPos;
@@ -235,7 +235,7 @@ public abstract class ServerLevelMixin implements BlockChangesAccess, PlayerPosi
     @WrapMethod(method = "onReputationEvent")
     private void vanadium$rememberAfterWave(ReputationEventType type, Entity source, ReputationEventHandler target,
                                             Operation<Void> original) {
-        WorkerPool.runAfterParallelWave(() -> original.call(type, source, target));
+        CurrentWave.runAfterParallelWave(() -> original.call(type, source, target));
     }
 
     /** Phantoms, patrols, cats, sieges and traders look for a place up to 96 blocks from a player. */

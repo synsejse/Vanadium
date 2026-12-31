@@ -6,7 +6,7 @@ import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.synsenetwork.vanadium.Vanadium;
 import com.synsenetwork.vanadium.chunk.Arrivals;
 import com.synsenetwork.vanadium.chunk.TravellerAccess;
-import com.synsenetwork.vanadium.tick.WorkerPool;
+import com.synsenetwork.vanadium.tick.CurrentWave;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.TicketType;
@@ -96,7 +96,7 @@ public abstract class EntityPortalMixin implements TravellerAccess {
         boolean enters = allowed && process.isInsidePortalThisTick() && process.getPortalTime() == 0;
         boolean leaves = original.call(process, level, self, allowed);
         if (enters && !leaves) {
-            WorkerPool.runAfterParallelWave(() -> Arrivals.prepare(level.getServer(),
+            CurrentWave.runAfterParallelWave(() -> Arrivals.prepare(level.getServer(),
                     () -> process.getPortalDestination(level, self)));
         }
         return leaves;
@@ -116,7 +116,7 @@ public abstract class EntityPortalMixin implements TravellerAccess {
         this.vanadium$travelling = true;
         this.vanadium$departure = null;
         this.portalCooldown = 0;
-        WorkerPool.runAfterParallelWave(() -> Arrivals.search(level.getServer(), () -> {
+        CurrentWave.runAfterParallelWave(() -> Arrivals.search(level.getServer(), () -> {
             if (!this.vanadium$canLeave(level, process)) {
                 return null;
             }

@@ -1,8 +1,6 @@
-package com.synsenetwork.vanadium.bench
+package com.synsenetwork.vanadium.tick
 
 import com.sun.management.ThreadMXBean
-import com.synsenetwork.vanadium.tick.SpinPolicy
-import com.synsenetwork.vanadium.tick.WorkerPool
 import java.lang.management.ManagementFactory
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicInteger
@@ -52,7 +50,7 @@ object WorkerPoolBench {
                     var unparks = 0L
                     repeat(WAKE_WARMUP + rounds) { round ->
                         if (start != "spinning") {
-                            pool.tickEnded(SLACK, sprinting = false)
+                            pool.tickEnded(SLACK, false)
                             while ((0 until workers).any { !pool.isParked(it) }) Thread.sleep(0, 200_000)
                             Thread.sleep(1) // Let the last ones settle into park.
                             if (start == "prewoken") {
@@ -65,7 +63,7 @@ object WorkerPoolBench {
                         if (round >= WAKE_WARMUP) {
                             joined[round - WAKE_WARMUP] = all
                             caller[round - WAKE_WARMUP] = own
-                            unparks += pool.lastCallerUnparks
+                            unparks += pool.lastCallerUnparks()
                         }
                     }
                     joined.sort()
@@ -110,17 +108,17 @@ object WorkerPoolBench {
         val participants = intArrayOf(1, 2, 4, 8, 16, 24, 32, 48, 64, 73).filter { it <= workers + 1 }
         println("participant cost: workers=$workers, 512 balanced tasks per wave, spinning pool")
         println("work us," + participants.joinToString(",") { "p=$it us" })
-        val pool = WorkerPool(workers, SpinPolicy(60_000_000_000L, 60_000_000_000L))
+        val pool = WorkerPool(workers, SpinPolicy(60_000_000_000L, 60_000_000_000L), WorkerPool.CALLER_WAKES)
         try {
             val perIteration = measureBurn()
             for (workMicros in intArrayOf(10, 50, 200, 1000, 4000)) {
                 val spin = maxOf(1, (workMicros * 1000.0 / 512 / perIteration).toInt())
                 val tasks = List(512) { BurnTask(spin) }
                 val row = participants.map { p ->
-                    repeat(300) { pool.runWave(tasks, null, p) }
+                    repeat(300) { pool.runWave(tasks, null, p, null) }
                     val rounds = 1000
                     val start = System.nanoTime()
-                    repeat(rounds) { pool.runWave(tasks, null, p) }
+                    repeat(rounds) { pool.runWave(tasks, null, p, null) }
                     (System.nanoTime() - start) / 1000.0 / rounds
                 }
                 for (task in tasks) sink += task.value

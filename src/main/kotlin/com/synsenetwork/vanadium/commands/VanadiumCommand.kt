@@ -77,7 +77,7 @@ object VanadiumCommand {
             when (option.name()) {
                 "workers" -> {
                     val resolved = WorkerCount.resolve(config.workers)
-                    val active = VanadiumServer.instance()!!.scheduler().workerCount
+                    val active = VanadiumServer.instance()!!.scheduler().workerCount()
                     message.append("$active active (config ${config.workers} → $resolved)")
                     if (resolved != active) message.append(Component.literal(" restart pending").withStyle(ChatFormatting.YELLOW))
                 }

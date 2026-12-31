@@ -159,11 +159,11 @@ fun registerBench(name: String, summary: String, mainClass: String) = tasks.regi
     description = summary
     dependsOn("testClasses")
     classpath = sourceSets.getByName("test").runtimeClasspath
-    this.mainClass = "com.synsenetwork.vanadium.bench.$mainClass"
+    this.mainClass = "com.synsenetwork.vanadium.$mainClass"
     jvmArgs("-XX:+UseZGC")
 }
 
-registerBench("benchScheduler", "Runs the scheduler micro-benchmark", "SchedulerBench")
-registerBench("benchWorkerPool", "Compares small, large, balanced and uneven worker waves", "WorkerPoolBench")
-registerBench("benchSectionIndex", "Compares entity section box queries on the column index and the previous two-map layout", "SectionIndexBench")
-registerBench("benchCrowdQueries", "Compares push-sized queries in crowded entity sections: full scan against cells, with moving entities", "CrowdQueryBench")
+registerBench("benchScheduler", "Runs the scheduler micro-benchmark", "bench.SchedulerBench")
+registerBench("benchWorkerPool", "Compares small, large, balanced and uneven worker waves", "tick.WorkerPoolBench")
+registerBench("benchSectionIndex", "Compares entity section box queries on the column index and the previous two-map layout", "bench.SectionIndexBench")
+registerBench("benchCrowdQueries", "Compares push-sized queries in crowded entity sections: full scan against cells, with moving entities", "bench.CrowdQueryBench")

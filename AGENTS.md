@@ -62,8 +62,9 @@ Paths below are relative to `com/synsenetwork/vanadium/` under `src/main/kotlin/
   `VanadiumServer` (owns everything that lives as long as one server; `instance()` is the mixins' way in), `Vanadium`
   (the JVM's settings and log) and `ZgcCheck`.
 - `tick/`: wave machinery only: adaptive region planning (`RegionGrid`), claim and dataflow waves, stage
-  scheduler, caller-participating spin-then-park worker pool; the time budget's arithmetic (`Pace`, `Turns`),
-  the queue of work between ticks (`SpareTime`), and work that ends at a missing chunk instead of waiting (`Attempt`).
+  scheduler, caller-participating spin-then-park worker pool (`WorkerPool`, `WorkBatch`), whether the calling thread is
+  in a wave (`CurrentWave`); the time budget's arithmetic (`Pace`, `Turns`), the queue of work between ticks
+  (`SpareTime`), and work that ends at a missing chunk instead of waiting (`Attempt`).
 - `stage/`: `Frame` replaces vanilla's loop over the levels: each step once, for all of them, within the frame's
   time. What each stage queues: `EntityStage`/`PersistentTickTasks` (entity wave) and `ScheduledTickStage`, one per
   frame; `ChunkStage` (spawning and chunk ticks) and `BlockEntityStage`, one per level, created at their vanilla
@@ -163,7 +164,7 @@ Paths below are relative to `com/synsenetwork/vanadium/` under `src/main/kotlin/
   loaded runs as an `Attempt`: it ends there and starts over later, so it must bear being run twice up to any
   read of a block. In a wave, asking for a missing chunk outside an attempt is an error. What only the server thread may
   do (commands, teams, what changes a level's players, mods' callbacks) is queued with
-  `WorkerPool.runAfterParallelWave`, from any thread of the wave; it runs once all tasks are done.
+  `CurrentWave.runAfterParallelWave`, from any thread of the wave; it runs once all tasks are done.
 - Do not wait at a worker barrier while holding a monitor needed by those workers.
   Scheduled ticks are collected under vanilla scheduling and dispatched after its monitor releases.
 - Keep lock ordering deterministic.
@@ -388,7 +389,7 @@ comes before all others, and on tick paths the last one does.
   what it always did. Register it in `vanadium.mixins.json`.
 - **Hot-path override**: On tick paths the concurrency and hot-path rules above win: no capturing lambdas, boxing,
   streams or per-item allocation, which includes function types that box (use the JDK's primitive ones). Keep primitive
-  and indexed loops, and JIT-motivated splits that a comment explains (`WorkerPool`'s single `runTask` call site, the
-  `phase`/`drain` methods). State may stay static where an object costs measurable time, with a comment that says what
-  was measured. A readability change that alters tick-path bytecode needs a `javap -c` check and an A/B benchmark
-  ([profiling.mdx](docs/src/content/docs/profiling.mdx)); comments, renames and moving unchanged code do not.
+  and indexed loops, and JIT-motivated splits that a comment explains (`WorkBatch`'s single `runTask` call site, its
+  `runPhase` and `drain…` methods). State may stay static where an object costs measurable time, with a comment that
+  says what was measured. A readability change that alters tick-path bytecode needs a `javap -c` check and an A/B
+  benchmark ([profiling.mdx](docs/src/content/docs/profiling.mdx)); comments, renames and moving unchanged code do not.

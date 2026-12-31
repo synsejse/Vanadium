@@ -32,8 +32,8 @@ object WatchdogReport {
      * stalled wave without a server.
      */
     internal fun details(scheduler: TickScheduler, stacks: Map<Thread, Array<StackTraceElement>>): List<Pair<String, String>> {
-        val watch = scheduler.diagnostics?.watched
-        val stage = scheduler.currentStage
+        val watch = scheduler.diagnostics()?.watched
+        val stage = scheduler.currentStage()
         val wave = when {
             watch != null -> watch.summary()
             stage != null -> "stage=$stage (the stage last begun; slowWaveMillis above 0 adds its wave's progress)"
@@ -53,7 +53,7 @@ object WatchdogReport {
             for (frame in frames.take(MAX_FRAMES)) busy.append("\n\t\tat ").append(frame)
         }
         return listOf(
-            "Scheduler" to "${scheduler.workerCount} workers + server thread, isolation ${scheduler.isolation} chunks",
+            "Scheduler" to "${scheduler.workerCount()} workers + server thread, isolation ${scheduler.isolation()} chunks",
             "Wave" to wave,
             // The pool sees a flat wave's tasks, but only the participants' loops of a region wave.
             "Latest parallel wave" to scheduler.latestWaveProgress() + " (a region wave's tasks are its participants)",

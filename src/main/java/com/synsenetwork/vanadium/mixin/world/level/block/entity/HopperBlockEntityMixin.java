@@ -2,7 +2,7 @@ package com.synsenetwork.vanadium.mixin.world.level.block.entity;
 
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
-import com.synsenetwork.vanadium.tick.WorkerPool;
+import com.synsenetwork.vanadium.tick.CurrentWave;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.item.ItemEntity;
@@ -31,7 +31,7 @@ public abstract class HopperBlockEntityMixin {
             return;
         }
 
-        WorkerPool.runAfterParallelWave(() -> {
+        CurrentWave.runAfterParallelWave(() -> {
             if (!entity.isRemoved() && !hopper.isRemoved()) {
                 original.call(level, hopper.getBlockPos(), hopper.getBlockState(), entity, hopper);
             }

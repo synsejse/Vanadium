@@ -5,7 +5,6 @@ import com.synsenetwork.vanadium.VanadiumServer
 import com.synsenetwork.vanadium.live.TestPlayer
 import com.synsenetwork.vanadium.live.runCommand
 import com.synsenetwork.vanadium.tick.IdleWorkers
-import com.synsenetwork.vanadium.tick.ServerSpin
 import net.minecraft.core.BlockPos
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.world.entity.EntitySpawnReason
@@ -57,7 +56,7 @@ internal object IdleWorkerChecks {
                 }
             }
             workers = Thread.getAllStackTraces().keys.filter { it.name.startsWith("Vanadium-Worker-") }
-            check(workers.size == VanadiumServer.instance()!!.scheduler().workerCount) { "found ${workers.size} of ${VanadiumServer.instance()!!.scheduler().workerCount} workers" }
+            check(workers.size == VanadiumServer.instance()!!.scheduler().workerCount()) { "found ${workers.size} of ${VanadiumServer.instance()!!.scheduler().workerCount()} workers" }
         }
         val center = BlockPos(CHUNK_X * 16 + 8, FLOOR_Y + 1, CHUNK_Z * 16 + 8)
         checks.awaitAsync("idle workers: the pen to tick entities", 100) { level.isPositionEntityTicking(center) }
@@ -75,9 +74,9 @@ internal object IdleWorkerChecks {
             checks.awaitAsync("idle workers: $mode between paced ticks", 100) {
                 // Applied at the next tick start; a tick that ran nothing in parallel arms nothing, so wait for one.
                 VanadiumServer.instance()!!.idleWorkers() == mode && when (mode) {
-                    IdleWorkers.LEAN -> ServerSpin.armedWindowNanos == 0L && allParkWithin(workers)
-                    IdleWorkers.BALANCED -> ServerSpin.armedWindowNanos > 0L && allParkWithin(workers)
-                    IdleWorkers.HOT -> ServerSpin.armedWindowNanos == Long.MAX_VALUE && someKeepSpinning(workers)
+                    IdleWorkers.LEAN -> VanadiumServer.instance()!!.serverSpin().armedWindowNanos() == 0L && allParkWithin(workers)
+                    IdleWorkers.BALANCED -> VanadiumServer.instance()!!.serverSpin().armedWindowNanos() > 0L && allParkWithin(workers)
+                    IdleWorkers.HOT -> VanadiumServer.instance()!!.serverSpin().armedWindowNanos() == Long.MAX_VALUE && someKeepSpinning(workers)
                 }
             }
         }
@@ -113,7 +112,7 @@ internal object IdleWorkerChecks {
             }
             check(Vanadium.config().parallelEntities) { "the entity wave must stay enabled for this check" }
             // Three ticks in a row with nothing armed and every worker parked.
-            if (ServerSpin.armedWindowNanos == 0L && allParkWithin(workers)) ++parkedTicks >= 3 else { parkedTicks = 0; false }
+            if (VanadiumServer.instance()!!.serverSpin().armedWindowNanos() == 0L && allParkWithin(workers)) ++parkedTicks >= 3 else { parkedTicks = 0; false }
         }
         var steppedParallel = false
         // Paced like the frozen steps: an unpaced step sprints, which unfreezes the game until the sprint ends.
@@ -124,7 +123,7 @@ internal object IdleWorkerChecks {
         }
         checks.awaitAsync("idle workers: stepped ticks run the entity wave on hot workers", 20) {
             // A stepped tick runs normally: every pig ticks, and the wave makes it a parallel one.
-            if (ServerSpin.armedWindowNanos == Long.MAX_VALUE) steppedParallel = true
+            if (VanadiumServer.instance()!!.serverSpin().armedWindowNanos() == Long.MAX_VALUE) steppedParallel = true
             if (server.tickRateManager().isSteppingForward || mobs.any { pigTicks(it) < 2 }) return@awaitAsync false
             check(mobs.all { pigTicks(it) == 2 }) { "pigs ticked ${mobs.map(::pigTicks).toSet()} times over two stepped ticks" }
             check(steppedParallel) { "no stepped tick ran in parallel" }

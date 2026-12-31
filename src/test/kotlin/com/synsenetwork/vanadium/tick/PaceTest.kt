@@ -7,7 +7,7 @@ import kotlin.test.assertTrue
 class PaceTest {
     @Test
     fun whatFitsFollowsTheLatestSpeed() {
-        val pace = Pace(least = 100)
+        val pace = Pace(100)
         repeat(20) { pace.ran(1_000, 5_000_000) }
         assertEquals(2_000, pace.fit(10_000_000))
         assertEquals(100, pace.fit(0), "some always run")
@@ -28,14 +28,14 @@ class PaceTest {
             ran[i]++
             count++
         }
-        assertEquals(ran.size - count, waiting)
+        assertEquals(ran.size - count, waiting())
         end(count * 1_000L)
         return count
     }
 
     @Test
     fun tasksTakeTurns() {
-        val turns = Turns(least = 100)
+        val turns = Turns(100)
         val ran = IntArray(1_000)
         assertEquals(1_000, turns.tick(ran, Long.MAX_VALUE))
         repeat(20) { assertEquals(1_000, turns.tick(ran, 5_000_000), "all fit in") }
@@ -53,7 +53,7 @@ class PaceTest {
 
     @Test
     fun turnsGoOnWhenTasksComeAndGo() {
-        val turns = Turns(least = 100)
+        val turns = Turns(100)
         val many = IntArray(2_000)
         val few = IntArray(300)
         turns.tick(many, Long.MAX_VALUE)
@@ -68,7 +68,7 @@ class PaceTest {
 
     @Test
     fun whoRunsOutOfTurnCountsAsRun() {
-        val turns = Turns(least = 100)
+        val turns = Turns(100)
         turns.tick(IntArray(1_000), Long.MAX_VALUE)
         repeat(20) { turns.tick(IntArray(1_000), 5_000_000) }
         // Room for 300, and 100 more run although it is not their turn.
@@ -76,7 +76,7 @@ class PaceTest {
         var waiting = 0
         repeat(1_000) { if (!turns.next()) waiting++ }
         repeat(100) { turns.added() }
-        assertEquals(waiting - 100, turns.waiting)
+        assertEquals(waiting - 100, turns.waiting())
         // Twice the time for all who ran: judged by its turn alone, a task would seem to have become even slower.
         turns.end((1_000 - waiting + 100) * 2_000L)
         assertTrue(turns.tick(IntArray(1_000), 300_000) in 180..220)

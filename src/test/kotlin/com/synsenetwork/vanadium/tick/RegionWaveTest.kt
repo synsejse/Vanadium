@@ -12,6 +12,15 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class RegionWaveTest {
+    private fun claimWave(work: List<Runnable>, neighborStart: IntArray, neighbors: IntArray, durations: LongArray = LongArray(work.size)) =
+        ClaimWave(work, neighborStart, neighbors, durations)
+
+    private fun dataflowWave(work: List<Runnable>, neighborStart: IntArray, neighbors: IntArray, colours: IntArray,
+                             durations: LongArray = LongArray(work.size)) = DataflowWave().apply {
+        plan(work.size, neighborStart, neighbors, colours)
+        reset(work, durations)
+    }
+
     @Test
     fun independentRegionRunsWhileAConflictingRegionIsHeld() {
         for (claiming in listOf(false, true)) {
@@ -42,13 +51,13 @@ class RegionWaveTest {
                 val start = intArrayOf(0, 1, 2, 2)
                 val neighbors = intArrayOf(1, 0)
                 if (claiming) {
-                    val wave = ClaimWave(work, start, neighbors)
+                    val wave = claimWave(work, start, neighbors)
                     pool.runWave(wave.participants(3))
-                    assertNull(wave.failure)
+                    assertNull(wave.failure())
                 } else {
-                    val wave = DataflowWave(work, start, neighbors, intArrayOf(0, 1, 0))
+                    val wave = dataflowWave(work, start, neighbors, intArrayOf(0, 1, 0))
                     pool.runWave(wave.participants(3))
-                    assertNull(wave.failure)
+                    assertNull(wave.failure())
                 }
             }
             assertEquals(3, completed.get())
@@ -65,13 +74,13 @@ class RegionWaveTest {
             val neighbors = intArrayOf(1, 0, 2, 1)
             WorkerPool(2).use { pool ->
                 if (claiming) {
-                    val wave = ClaimWave(work, start, neighbors)
+                    val wave = claimWave(work, start, neighbors)
                     pool.runWave(wave.participants(3))
-                    assertSame(boom, wave.failure)
+                    assertSame(boom, wave.failure())
                 } else {
-                    val wave = DataflowWave(work, start, neighbors, intArrayOf(0, 1, 0))
+                    val wave = dataflowWave(work, start, neighbors, intArrayOf(0, 1, 0))
                     pool.runWave(wave.participants(3))
-                    assertSame(boom, wave.failure)
+                    assertSame(boom, wave.failure())
                 }
             }
             assertEquals(2, completed.get(), "failure left another region unfinished")
@@ -119,10 +128,10 @@ class RegionWaveTest {
             WorkerPool(11).use { pool ->
                 repeat(5) {
                     for (i in 0 until n) ran.set(i, 0)
-                    val wave: RegionWave = if (claiming) ClaimWave(work, start, neighbors)
-                    else DataflowWave(work, start, neighbors, colours)
+                    val wave: RegionWave = if (claiming) claimWave(work, start, neighbors)
+                    else dataflowWave(work, start, neighbors, colours)
                     pool.runWave(wave.participants(12))
-                    assertNull(wave.failure)
+                    assertNull(wave.failure())
                     for (i in 0 until n) assertEquals(1, ran.get(i), "region $i ran ${ran.get(i)} times")
                 }
             }
@@ -147,15 +156,15 @@ class RegionWaveTest {
             val work = listOf(slow, Runnable { completed.incrementAndGet() })
             val start = intArrayOf(0, 1, 2)
             val neighbors = intArrayOf(1, 0)
-            val wave: RegionWave = if (claiming) ClaimWave(work, start, neighbors)
-            else DataflowWave(work, start, neighbors, intArrayOf(0, 1))
+            val wave: RegionWave = if (claiming) claimWave(work, start, neighbors)
+            else dataflowWave(work, start, neighbors, intArrayOf(0, 1))
             threads = wave.participants(2).map(::Thread)
             threads.forEach(Thread::start)
             for (thread in threads) {
                 thread.join(10_000)
                 assertFalse(thread.isAlive, "a participant was never woken (claiming=$claiming)")
             }
-            assertNull(wave.failure)
+            assertNull(wave.failure())
             assertEquals(2, completed.get())
         }
     }
@@ -177,10 +186,10 @@ class RegionWaveTest {
             WorkerPool(3).use { pool ->
                 Thread.currentThread().interrupt()
                 try {
-                    val wave: RegionWave = if (claiming) ClaimWave(work, start, neighbors)
-                    else DataflowWave(work, start, neighbors, colours)
+                    val wave: RegionWave = if (claiming) claimWave(work, start, neighbors)
+                    else dataflowWave(work, start, neighbors, colours)
                     pool.runWave(wave.participants(4))
-                    assertNull(wave.failure)
+                    assertNull(wave.failure())
                     assertTrue(Thread.currentThread().isInterrupted, "caller interrupt flag was lost")
                 } finally {
                     Thread.interrupted()
@@ -205,10 +214,10 @@ class RegionWaveTest {
             val neighbors = intArrayOf(1, 0, 2, 1, 3, 2)
             val colours = intArrayOf(0, 1, 0, 1)
             WorkerPool(3).use { pool ->
-                val wave: RegionWave = if (claiming) ClaimWave(work, start, neighbors, durations)
-                else DataflowWave(work, start, neighbors, colours, durations)
+                val wave: RegionWave = if (claiming) claimWave(work, start, neighbors, durations)
+                else dataflowWave(work, start, neighbors, colours, durations)
                 pool.runWave(wave.participants(4))
-                assertNull(wave.failure)
+                assertNull(wave.failure())
             }
             for (i in durations.indices) {
                 assertTrue(durations[i] > 0L, "region $i duration was not recorded (claiming=$claiming)")

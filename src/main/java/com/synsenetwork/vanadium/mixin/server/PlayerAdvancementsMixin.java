@@ -8,7 +8,7 @@ import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.JsonOps;
 import com.synsenetwork.vanadium.io.AsyncPlayerIo;
-import com.synsenetwork.vanadium.tick.WorkerPool;
+import com.synsenetwork.vanadium.tick.CurrentWave;
 import net.minecraft.advancements.AdvancementRewards;
 import net.minecraft.server.PlayerAdvancements;
 import net.minecraft.server.level.ServerPlayer;
@@ -52,7 +52,7 @@ public abstract class PlayerAdvancementsMixin {
             target = "Lnet/minecraft/advancements/AdvancementRewards;grant("
                     + "Lnet/minecraft/server/level/ServerPlayer;)V"))
     private void vanadium$rewardAfterWave(AdvancementRewards rewards, ServerPlayer player, Operation<Void> original) {
-        WorkerPool.runAfterParallelWave(() -> original.call(rewards, player));
+        CurrentWave.runAfterParallelWave(() -> original.call(rewards, player));
     }
 
     @WrapMethod(method = "save")

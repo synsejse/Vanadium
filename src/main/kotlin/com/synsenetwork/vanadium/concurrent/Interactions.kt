@@ -9,6 +9,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.LongAdder
 import java.util.function.Consumer
+import java.util.function.LongSupplier
 
 /**
  * Ownership of entities while they tick with no spatial separation (the flat entity wave).
@@ -75,15 +76,16 @@ object Interactions {
     /**
      * Server thread: runs [wave], whose tasks call [tick], then applies pushes nobody consumed before returning,
      * so nothing after the wave reads a velocity without them. Many leftovers apply as a wave on [pool]; null
-     * applies them all on the server thread.
+     * applies them all on the server thread. Returns what [wave] returns.
      */
-    fun runWave(wave: Runnable, pool: WorkerPool?) {
+    fun runWave(wave: LongSupplier, pool: WorkerPool?): Long {
         caller = Thread.currentThread()
         active = true
         var completed = false
         try {
-            wave.run()
+            val result = wave.asLong
             completed = true
+            return result
         } finally {
             active = false
             try {

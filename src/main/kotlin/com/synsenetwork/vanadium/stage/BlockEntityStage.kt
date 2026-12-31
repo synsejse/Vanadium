@@ -82,7 +82,7 @@ class BlockEntityStage(
             Attempt.tick(TICK, ticker)
             return
         }
-        if (scheduler.detailedDiagnostics) {
+        if (scheduler.hasDetailedDiagnostics()) {
             val label = BuiltInRegistries.BLOCK_ENTITY_TYPE.getKey(direct.blockEntity.type).toString()
             frame.blockEntities.enqueue(chunkX, chunkZ, WaveDiagnostics.NamedTask(label, task))
         } else {

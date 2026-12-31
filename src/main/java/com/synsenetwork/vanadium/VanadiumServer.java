@@ -39,6 +39,7 @@ public final class VanadiumServer {
     private final Frame frame;
     private final TrackingStage tracking;
     private final SpareTime spareTime = new SpareTime();
+    private final ServerSpin serverSpin = new ServerSpin();
     /** The running tick's, null between ticks. */
     private @Nullable ServerTickEvent tickEvent;
 
@@ -108,9 +109,13 @@ public final class VanadiumServer {
         return this.spareTime;
     }
 
+    public ServerSpin serverSpin() {
+        return this.serverSpin;
+    }
+
     /** What the pool's idle workers do: the config's mode, from the next tick on. */
     public IdleWorkers idleWorkers() {
-        return this.pool.getIdleWorkers();
+        return this.pool.idleWorkers();
     }
 
     void beginTick() {
@@ -130,7 +135,7 @@ public final class VanadiumServer {
         // woken again.
         long nextTick = this.server.getNextTickTime();
         this.pool.tickEnded(nextTick - Util.getNanos(), this.server.tickRateManager().isSprinting());
-        ServerSpin.arm(nextTick, this.pool.getServerSpinNanos());
+        this.serverSpin.arm(nextTick, this.pool.serverSpinNanos());
 
         if (this.tickEvent != null) {
             this.tickEvent.commit();
@@ -153,7 +158,6 @@ public final class VanadiumServer {
         PlayerInput.INSTANCE.getWaiting().clear();
         TickBenchmark.INSTANCE.onServerStopped();
         TickProfiler.INSTANCE.onServerStopped();
-        ServerSpin.disarm();
         PerThreadRandValue.INSTANCE.setServerThread(null);
         this.diagnostics.close();
         this.pool.close();

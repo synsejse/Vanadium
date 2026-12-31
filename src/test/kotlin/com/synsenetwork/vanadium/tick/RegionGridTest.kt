@@ -60,7 +60,7 @@ class RegionGridTest {
             val overlap = a.minX <= b.maxX && b.minX <= a.maxX && a.minZ <= b.maxZ && b.minZ <= a.maxZ
             assertTrue(!overlap, "region boxes overlap: $a $b")
         }
-        assertTrue(regions.zipWithNext().all { (a, b) -> a.taskCount >= b.taskCount }, "largest first")
+        assertTrue(regions.zipWithNext().all { (a, b) -> a.taskCount() >= b.taskCount() }, "largest first")
         grid.endTick()
     }
 
@@ -74,14 +74,14 @@ class RegionGridTest {
             val chunks = (0 until 200).map { random.nextInt(-spread, spread) to random.nextInt(-spread, spread) }.distinct()
             fill(grid, chunks) { x, z -> 1 + ((x xor z) and 3) * (if (random.nextInt(10) == 0) 20 else 1) }
             val regions = grid.plan(1 + random.nextInt(48), isolation)
-            val start = grid.neighborStart
-            val list = grid.neighbors
+            val start = grid.neighborStart()
+            val list = grid.neighbors()
             val conflicts = regions.indices.map { i -> (start[i] until start[i + 1]).map { list[it] }.toSet() }
             for (i in regions.indices) {
                 assertTrue(i !in conflicts[i], "self conflict")
                 for (j in conflicts[i]) {
                     assertTrue(i in conflicts[j], "conflicts are symmetric")
-                    assertTrue(grid.colours[i] != grid.colours[j], "conflicting regions share a colour")
+                    assertTrue(grid.colours()[i] != grid.colours()[j], "conflicting regions share a colour")
                 }
             }
             val members = regions.map { r -> r.tasks.map { (it as Task).x to it.z }.toSet() }
@@ -101,7 +101,7 @@ class RegionGridTest {
         val grid = RegionGrid(Stage.CHUNK)
         fill(grid, square(0, 16)) { _, _ -> 1 }
         assertEquals(256, grid.plan(100, 2).size)
-        grid.recordWave(256L) // About a nanosecond per task: far below the smallest worthwhile region.
+        grid.recordWave(256L, LongArray(256) { 1 }) // About a nanosecond per task: far below the smallest worthwhile region.
         grid.endTick()
         fill(grid, square(0, 16)) { _, _ -> 1 }
         assertEquals(1, grid.plan(100, 2).size)
@@ -116,13 +116,13 @@ class RegionGridTest {
         grid.enqueue(-1, -1) {}
         grid.plan(4, 2)
         grid.endTick()
-        assertEquals(2, grid.bucketCount)
+        assertEquals(2, grid.bucketCount())
         repeat(RegionGrid.IDLE_EVICT_TICKS + 2) {
             grid.beginTick()
             grid.enqueue(0, 0) {}
             grid.endTick()
         }
-        assertEquals(1, grid.bucketCount)
+        assertEquals(1, grid.bucketCount())
     }
 
     @Test
@@ -134,12 +134,12 @@ class RegionGridTest {
         fill(grid, square(0, 8)) { _, _ -> 2 }
         val second = grid.plan(5, 2)
         assertTrue(first.size == second.size && first.indices.all { first[it] === second[it] }, "unchanged work reuses the plan")
-        assertEquals(128, second.sumOf { it.taskCount })
+        assertEquals(128, second.sumOf { it.taskCount() })
         grid.endTick()
         fill(grid, square(0, 8) + (40 to 40)) { _, _ -> 2 }
         val moved = grid.plan(5, 2)
         assertTrue(moved.any { it.minX == 40 && it.minZ == 40 }, "a chunk outside the plan forces a replan")
-        assertEquals(130, moved.sumOf { it.taskCount })
+        assertEquals(130, moved.sumOf { it.taskCount() })
         grid.endTick()
         repeat(RegionGrid.MAX_REUSES + 1) {
             fill(grid, square(0, 8) + (40 to 40)) { _, _ -> 2 }
@@ -147,7 +147,7 @@ class RegionGridTest {
             grid.endTick()
         }
         fill(grid, square(0, 8) + (40 to 40)) { _, _ -> 2 }
-        assertEquals(130, grid.plan(5, 2).sumOf { it.taskCount }, "a rebuilt plan still covers every task")
+        assertEquals(130, grid.plan(5, 2).sumOf { it.taskCount() }, "a rebuilt plan still covers every task")
         grid.endTick()
     }
 
@@ -160,7 +160,7 @@ class RegionGridTest {
         fill(grid, chunks) { _, _ -> 4 }
         val regions = grid.plan(24, 2)
         assertTrue(regions.size >= 16, "expected clusters to split into multiple regions, got ${regions.size}")
-        assertEquals(4, grid.maxConcurrency, "four isolated 3x3 cliques at isolation 2 can run at most 4 regions at once")
+        assertEquals(4, grid.maxConcurrency(), "four isolated 3x3 cliques at isolation 2 can run at most 4 regions at once")
         grid.endTick()
 
         // A single 3x3 cluster at isolation = 2 has concurrency 1.
@@ -168,14 +168,14 @@ class RegionGridTest {
         fill(single, square(0, 3)) { _, _ -> 4 }
         val singleRegions = single.plan(24, 2)
         assertTrue(singleRegions.size > 1)
-        assertEquals(1, single.maxConcurrency)
+        assertEquals(1, single.maxConcurrency())
         single.endTick()
 
         // Independent chunks far apart retain full concurrency.
         val independent = RegionGrid(Stage.CHUNK)
         fill(independent, (0 until 12).map { it * 6 to 0 }) { _, _ -> 4 }
         assertEquals(12, independent.plan(24, 2).size)
-        assertEquals(12, independent.maxConcurrency)
+        assertEquals(12, independent.maxConcurrency())
         independent.endTick()
     }
 

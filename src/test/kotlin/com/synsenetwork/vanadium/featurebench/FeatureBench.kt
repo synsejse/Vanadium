@@ -21,7 +21,7 @@ class FeatureBench : ModInitializer {
             try {
                 WorkerPool(workers).use { pool ->
                     Measurements().use { measurements ->
-                        val scheduler = TickScheduler(pool, 2)
+                        val scheduler = TickScheduler(pool, 2, null)
                         Vanadium.config().enabled = true
                         Files.writeString(Path.of("feature-bench/environment.txt"),
                             "java=${System.getProperty("java.runtime.version")}\nworkers=$workers\nisolation=2\n" +
@@ -63,12 +63,12 @@ class FeatureBench : ModInitializer {
         }
         val profile = TickProfile()
         val grid = RegionGrid(Stage.BLOCK_ENTITY)
-        measurements.compare("profiler-128-cells-work-$work", { on -> scheduler.profile = if (on) profile else null }) {
+        measurements.compare("profiler-128-cells-work-$work", { on -> scheduler.setProfile(if (on) profile else null) }) {
             scheduler.begin(grid)
             tasks.forEachIndexed { i, task -> grid.enqueue(i % 16 * 2, i / 16 * 2, task) }
             scheduler.run(grid)
         }
-        scheduler.profile = null
+        scheduler.setProfile(null)
         sink = output
     }
 
