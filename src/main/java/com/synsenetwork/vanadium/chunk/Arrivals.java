@@ -3,6 +3,7 @@ package com.synsenetwork.vanadium.chunk;
 import com.synsenetwork.vanadium.Vanadium;
 import com.synsenetwork.vanadium.diagnostics.ArrivalEvent;
 import com.synsenetwork.vanadium.tick.Attempt;
+import com.synsenetwork.vanadium.tick.CurrentWave;
 import com.synsenetwork.vanadium.tick.NotThere;
 import com.synsenetwork.vanadium.tick.SpareTime;
 import net.minecraft.core.BlockPos;
@@ -234,11 +235,20 @@ public final class Arrivals {
                 .map(area -> chunks.load(center, area, TicketType.PORTAL)).toArray(CompletableFuture[]::new)));
     }
 
+    /** From any thread: runs {@code then} on the server thread once what is {@code missing} has come, if it does. */
+    public void whenLoaded(NotThere missing, Runnable then) {
+        CurrentWave.runAfterParallelWave(() -> this.load(missing, failure -> {
+            if (failure == null) {
+                then.run();
+            }
+        }));
+    }
+
     /**
      * Asks for what is {@code missing} and calls {@code then} on the server thread once it has come, or with the reason
      * why it never will.
      */
-    public void load(NotThere missing, Consumer<@Nullable Throwable> then) {
+    private void load(NotThere missing, Consumer<@Nullable Throwable> then) {
         missing.request().get().whenComplete((_, failure) ->
                 this.server.schedule(this.server.wrapRunnable(() -> then.accept(failure))));
     }

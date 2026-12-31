@@ -5,9 +5,7 @@ import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.synsenetwork.vanadium.Vanadium;
 import com.synsenetwork.vanadium.VanadiumServer;
-import com.synsenetwork.vanadium.chunk.Arrivals;
 import com.synsenetwork.vanadium.tick.Attempt;
-import com.synsenetwork.vanadium.tick.CurrentWave;
 import com.synsenetwork.vanadium.tick.NotThere;
 import com.synsenetwork.vanadium.tick.TickThread;
 import net.minecraft.core.BlockPos;
@@ -91,20 +89,10 @@ public abstract class CollectingNeighborUpdaterMixin {
             return this.vanadium$more;
         }
 
-        vanadium$postpone(vanadium.arrivals(), server, updates, missing);
+        // On the server thread, so through the level's own updater: this one may be a worker's.
+        CollectingNeighborUpdaterMixin updater = (CollectingNeighborUpdaterMixin) (Object) server.neighborUpdater;
+        vanadium.arrivals().whenLoaded(missing, () -> updater.addAndRun(BlockPos.ZERO, updates));
         return false;
-    }
-
-    /** On the server thread, so through the level's own updater: this one may be a worker's. */
-    @Unique
-    private static void vanadium$postpone(Arrivals arrivals, ServerLevel level,
-                                          CollectingNeighborUpdater.NeighborUpdates updates, NotThere missing) {
-        CollectingNeighborUpdaterMixin updater = (CollectingNeighborUpdaterMixin) (Object) level.neighborUpdater;
-        CurrentWave.runAfterParallelWave(() -> arrivals.load(missing, failure -> {
-            if (failure == null) {
-                updater.addAndRun(BlockPos.ZERO, updates);
-            }
-        }));
     }
 
     @WrapMethod(method = "addAndRun")

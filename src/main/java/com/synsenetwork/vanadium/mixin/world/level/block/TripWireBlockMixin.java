@@ -6,7 +6,6 @@ import com.synsenetwork.vanadium.Vanadium;
 import com.synsenetwork.vanadium.VanadiumServer;
 import com.synsenetwork.vanadium.chunk.Arrivals;
 import com.synsenetwork.vanadium.tick.Attempt;
-import com.synsenetwork.vanadium.tick.CurrentWave;
 import com.synsenetwork.vanadium.tick.NotThere;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
@@ -36,14 +35,8 @@ public abstract class TripWireBlockMixin {
     @Unique
     private static void vanadium$tellHook(Arrivals arrivals, Runnable tell) {
         NotThere missing = Attempt.run(Runnable::run, tell);
-        if (missing == null) {
-            return;
+        if (missing != null) {
+            arrivals.whenLoaded(missing, () -> vanadium$tellHook(arrivals, tell));
         }
-
-        CurrentWave.runAfterParallelWave(() -> arrivals.load(missing, failure -> {
-            if (failure == null) {
-                vanadium$tellHook(arrivals, tell);
-            }
-        }));
     }
 }
