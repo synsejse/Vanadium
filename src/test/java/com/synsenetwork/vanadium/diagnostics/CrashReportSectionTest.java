@@ -21,7 +21,7 @@ import static com.synsenetwork.vanadium.live.Threads.await;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-final class WatchdogReportTest {
+final class CrashReportSectionTest {
     private final CountDownLatch entered = new CountDownLatch(2);
     private final CountDownLatch release = new CountDownLatch(1);
 
@@ -44,9 +44,9 @@ final class WatchdogReportTest {
         this.pool = new WorkerPool(2);
         Consumer<String> nobody = _ -> {
         };
-        try (WaveDiagnostics diagnostics = new WaveDiagnostics(nobody, System::nanoTime)) {
-            diagnostics.setThreshold(60_000);
-            TickScheduler scheduler = new TickScheduler(this.pool, diagnostics, 2);
+        try (WaveWatchdog watchdog = new WaveWatchdog(nobody, System::nanoTime)) {
+            watchdog.setThreshold(60_000);
+            TickScheduler scheduler = new TickScheduler(this.pool, watchdog, 2);
             RegionGrid grid = new RegionGrid(Stage.BLOCK_ENTITY);
             grid.selectWorld("test:hung");
             scheduler.begin(grid);
@@ -57,14 +57,14 @@ final class WatchdogReportTest {
             Future<?> wave = this.caller.submit(() -> scheduler.run(grid));
             await(this.entered);
 
-            Map<String, String> details = WatchdogReport.details(scheduler, Thread.getAllStackTraces());
+            Map<String, String> details = CrashReportSection.details(scheduler, Thread.getAllStackTraces());
             assertEquals("2 workers + server thread, isolation 2 chunks", details.get("Scheduler"));
             String summary = details.get("Wave");
             assertTrue(summary.contains("stage=BLOCK_ENTITY isolation=2"), summary);
             assertTrue(details.get("Latest parallel wave").contains("2 participants"), details.toString());
             String busy = details.get("Busy workers");
             for (String expected : List.of("Vanadium-Worker-1 [", "region=test:hung chunks (",
-                    WatchdogReportTest.class.getName())) {
+                    CrashReportSectionTest.class.getName())) {
                 assertTrue(busy.contains(expected), busy);
             }
             assertTrue(details.get("Idle workers").contains("Vanadium-Worker-2"), details.toString());
@@ -83,8 +83,8 @@ final class WatchdogReportTest {
     @Test
     void unwatchedWaveReportsStageProgressAndStacks() throws Exception {
         this.pool = new WorkerPool(1);
-        TickScheduler scheduler = new TickScheduler(this.pool, new WaveDiagnostics(System.out::println), 2);
-        Map<String, String> before = WatchdogReport.details(scheduler, Thread.getAllStackTraces());
+        TickScheduler scheduler = new TickScheduler(this.pool, new WaveWatchdog(System.out::println), 2);
+        Map<String, String> before = CrashReportSection.details(scheduler, Thread.getAllStackTraces());
         assertEquals("no stage begun yet", before.get("Wave"));
         scheduler.begin(new RegionGrid(Stage.CHUNK));
         // The caller and the worker each claim one task and block in it; the third stays unclaimed.
@@ -92,16 +92,16 @@ final class WatchdogReportTest {
         Future<?> wave = this.caller.submit(() -> this.pool.runWave(tasks));
         await(this.entered);
 
-        Map<String, String> details = WatchdogReport.details(scheduler, Thread.getAllStackTraces());
+        Map<String, String> details = CrashReportSection.details(scheduler, Thread.getAllStackTraces());
         assertTrue(details.get("Wave").startsWith("stage=CHUNK (the stage last begun"), details.toString());
         assertTrue(details.get("Latest parallel wave")
                 .startsWith("0 of 3 tasks finished, 1 unclaimed, 2 participants"), details.toString());
         String busy = details.get("Busy workers");
-        assertTrue(busy.contains("Vanadium-Worker-1 [") && busy.contains(WatchdogReportTest.class.getName()), busy);
+        assertTrue(busy.contains("Vanadium-Worker-1 [") && busy.contains(CrashReportSectionTest.class.getName()), busy);
 
         this.release.countDown();
         wave.get(5, TimeUnit.SECONDS);
-        Map<String, String> finished = WatchdogReport.details(scheduler, Thread.getAllStackTraces());
+        Map<String, String> finished = CrashReportSection.details(scheduler, Thread.getAllStackTraces());
         assertTrue(finished.get("Latest parallel wave").startsWith("3 of 3 tasks finished, 0 unclaimed"),
                 finished.toString());
     }

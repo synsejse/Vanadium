@@ -53,7 +53,7 @@ final class TickEventsTest {
             recording.start();
             ServerTickEvent tick = new ServerTickEvent();
             tick.begin();
-            TickScheduler scheduler = new TickScheduler(pool, new WaveDiagnostics(System.out::println), 2);
+            TickScheduler scheduler = new TickScheduler(pool, new WaveWatchdog(System.out::println), 2);
             RegionGrid grid = new RegionGrid(Stage.BLOCK_ENTITY);
             scheduler.begin(grid);
             Runnable nothing = () -> {

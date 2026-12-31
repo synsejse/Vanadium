@@ -81,7 +81,7 @@ final class TickProfileTest {
     @Test
     void captureCountsRegionsTasksAndWaitWithoutChangingDispatch() {
         try (WorkerPool pool = new WorkerPool(2)) {
-            TickScheduler scheduler = new TickScheduler(pool, new WaveDiagnostics(System.out::println), 2);
+            TickScheduler scheduler = new TickScheduler(pool, new WaveWatchdog(System.out::println), 2);
             TickProfile profile = new TickProfile();
             AtomicInteger calls = new AtomicInteger();
             scheduler.setProfile(profile);

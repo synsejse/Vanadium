@@ -7,7 +7,7 @@ import com.synsenetwork.vanadium.config.WorkerCount;
 import com.synsenetwork.vanadium.diagnostics.ServerTickEvent;
 import com.synsenetwork.vanadium.diagnostics.TickBenchmark;
 import com.synsenetwork.vanadium.diagnostics.TickProfiler;
-import com.synsenetwork.vanadium.diagnostics.WaveDiagnostics;
+import com.synsenetwork.vanadium.diagnostics.WaveWatchdog;
 import com.synsenetwork.vanadium.io.AsyncPlayerIo;
 import com.synsenetwork.vanadium.locate.AsyncLocate;
 import com.synsenetwork.vanadium.network.PlayerInput;
@@ -34,7 +34,7 @@ public final class VanadiumServer {
     private final MinecraftServer server;
     private final WorkerPool pool;
     private final EntityOwnership ownership;
-    private final WaveDiagnostics diagnostics = new WaveDiagnostics(Vanadium.LOGGER::warn);
+    private final WaveWatchdog waveWatchdog = new WaveWatchdog(Vanadium.LOGGER::warn);
     private final TickScheduler scheduler;
     private final TickFrame frame;
     private final TrackingStage tracking;
@@ -64,7 +64,7 @@ public final class VanadiumServer {
         this.server = server;
         this.pool = new WorkerPool(workers);
         this.ownership = new EntityOwnership(this.pool);
-        this.scheduler = new TickScheduler(this.pool, this.diagnostics, config.isolation);
+        this.scheduler = new TickScheduler(this.pool, this.waveWatchdog, config.isolation);
         this.frame = new TickFrame(server, this.scheduler, this.ownership);
         this.tracking = new TrackingStage(server, this.scheduler);
         this.arrivals = new ArrivalSearches(server, this.spareTime);
@@ -158,7 +158,7 @@ public final class VanadiumServer {
         this.pool.configureIdle(config.idleWorkers);
         this.pool.tickStarted();
         this.profiler.beginTick();
-        this.diagnostics.setThreshold(config.slowWaveMillis);
+        this.waveWatchdog.setThreshold(config.slowWaveMillis);
     }
 
     void endTick() {
@@ -190,7 +190,7 @@ public final class VanadiumServer {
         // Again, for a server that never said that it is about to stop.
         this.asyncLocate.stop();
         this.asyncPlayerIo.close();
-        this.diagnostics.close();
+        this.waveWatchdog.close();
         this.pool.close();
     }
 }

@@ -2,8 +2,8 @@ package com.synsenetwork.vanadium.tick;
 
 import com.synsenetwork.vanadium.config.DeveloperProperties;
 import com.synsenetwork.vanadium.diagnostics.TickProfile;
-import com.synsenetwork.vanadium.diagnostics.WaveDiagnostics;
 import com.synsenetwork.vanadium.diagnostics.WaveEvent;
+import com.synsenetwork.vanadium.diagnostics.WaveWatchdog;
 import org.jspecify.annotations.Nullable;
 
 import java.util.List;
@@ -59,7 +59,7 @@ public final class TickScheduler {
         private final long start;
 
         /** Null while the watchdog is off. */
-        private final WaveDiagnostics.@Nullable Watch watch;
+        private final WaveWatchdog.@Nullable Watch watch;
 
         /** A flat wave has no {@code regions} and no {@code isolation} (0). */
         private MeasuredWave(Stage stage, int tasks, int regions, int participants, int isolation) {
@@ -72,7 +72,7 @@ public final class TickScheduler {
             this.event.isolation = isolation;
             this.event.begin();
             this.start = System.nanoTime();
-            this.watch = TickScheduler.this.diagnostics.watch(stage, isolation);
+            this.watch = TickScheduler.this.waveWatchdog.watch(stage, isolation);
         }
 
         /** What to run instead of {@code tasks}, so that the watchdog sees them. */
@@ -99,7 +99,7 @@ public final class TickScheduler {
     }
 
     private final WorkerPool pool;
-    private final WaveDiagnostics diagnostics;
+    private final WaveWatchdog waveWatchdog;
 
     /** What involving one more thread costs a wave; 0 always uses every worker. */
     private final double participantCostNanos;
@@ -122,14 +122,14 @@ public final class TickScheduler {
      */
     private @Nullable Stage currentStage;
 
-    public TickScheduler(WorkerPool pool, WaveDiagnostics diagnostics, int isolation) {
-        this(pool, diagnostics, isolation, PARTICIPANT_COST_NANOS, CRITICAL_PATH_SHARE);
+    public TickScheduler(WorkerPool pool, WaveWatchdog waveWatchdog, int isolation) {
+        this(pool, waveWatchdog, isolation, PARTICIPANT_COST_NANOS, CRITICAL_PATH_SHARE);
     }
 
-    TickScheduler(WorkerPool pool, WaveDiagnostics diagnostics, int isolation, double participantCostNanos,
+    TickScheduler(WorkerPool pool, WaveWatchdog waveWatchdog, int isolation, double participantCostNanos,
                   double criticalPathShare) {
         this.pool = pool;
-        this.diagnostics = diagnostics;
+        this.waveWatchdog = waveWatchdog;
         this.participantCostNanos = participantCostNanos;
         this.criticalPathShare = criticalPathShare;
         this.setIsolation(isolation);
@@ -165,8 +165,8 @@ public final class TickScheduler {
         }
     }
 
-    public WaveDiagnostics diagnostics() {
-        return this.diagnostics;
+    public WaveWatchdog waveWatchdog() {
+        return this.waveWatchdog;
     }
 
     /** For the watchdog crash report. */

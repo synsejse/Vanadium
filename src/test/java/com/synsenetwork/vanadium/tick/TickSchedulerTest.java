@@ -1,6 +1,6 @@
 package com.synsenetwork.vanadium.tick;
 
-import com.synsenetwork.vanadium.diagnostics.WaveDiagnostics;
+import com.synsenetwork.vanadium.diagnostics.WaveWatchdog;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -103,7 +103,7 @@ final class TickSchedulerTest {
     }
 
     private static TickScheduler scheduler(WorkerPool pool, int isolation) {
-        return new TickScheduler(pool, new WaveDiagnostics(System.out::println), isolation);
+        return new TickScheduler(pool, new WaveWatchdog(System.out::println), isolation);
     }
 
     @Test
@@ -212,7 +212,7 @@ final class TickSchedulerTest {
     }
 
     private static TickScheduler scheduler(WorkerPool pool, int isolation, double participantCostNanos) {
-        return new TickScheduler(pool, new WaveDiagnostics(System.out::println), isolation, participantCostNanos, 0.8);
+        return new TickScheduler(pool, new WaveWatchdog(System.out::println), isolation, participantCostNanos, 0.8);
     }
 
     @Test
@@ -230,7 +230,7 @@ final class TickSchedulerTest {
             // The work estimate still bounds first.
             assertEquals(1, scheduler(pool, 1, 1e9).flatParticipants(600, 60e6, 2.5e6));
 
-            TickScheduler unbounded = new TickScheduler(pool, new WaveDiagnostics(System.out::println), 1, 1, 0);
+            TickScheduler unbounded = new TickScheduler(pool, new WaveWatchdog(System.out::println), 1, 1, 0);
             assertEquals(36, unbounded.flatParticipants(600, 60e6, 2.5e6), "a share of 0 never bounds");
         }
     }

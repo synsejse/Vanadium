@@ -25,16 +25,16 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-final class WaveDiagnosticsTest {
+final class WaveWatchdogTest {
     private final List<String> reports = new ArrayList<>();
     private final AtomicLong clock = new AtomicLong();
 
     @Test
     void disabledDiagnosticsDoNotCreateWatches() {
-        try (WaveDiagnostics diagnostics = new WaveDiagnostics(this.reports::add, this.clock::get)) {
-            diagnostics.setThreshold(0);
-            assertNull(diagnostics.watch(Stage.BLOCK_ENTITY, 3));
-            diagnostics.poll();
+        try (WaveWatchdog watchdog = new WaveWatchdog(this.reports::add, this.clock::get)) {
+            watchdog.setThreshold(0);
+            assertNull(watchdog.watch(Stage.BLOCK_ENTITY, 3));
+            watchdog.poll();
             assertTrue(this.reports.isEmpty());
         }
     }
@@ -51,11 +51,11 @@ final class WaveDiagnosticsTest {
         };
         WorkerPool pool = new WorkerPool(1);
         ExecutorService caller = Executors.newSingleThreadExecutor(task -> new Thread(task, "diagnostic-caller"));
-        try (WaveDiagnostics diagnostics = new WaveDiagnostics(this.reports::add, this.clock::get)) {
-            diagnostics.setThreshold(100);
+        try (WaveWatchdog watchdog = new WaveWatchdog(this.reports::add, this.clock::get)) {
+            watchdog.setThreshold(100);
             Region left = TestRegions.region(-2, 0, blocked);
             Region right = TestRegions.region(0, 0, blocked);
-            WaveDiagnostics.Watch watch = diagnostics.watch(Stage.BLOCK_ENTITY, 3);
+            WaveWatchdog.Watch watch = watchdog.watch(Stage.BLOCK_ENTITY, 3);
             Future<?> wave = caller.submit(() -> {
                 try (watch) {
                     pool.runWave(watch.wrap(List.of(left, right)));
@@ -64,10 +64,10 @@ final class WaveDiagnosticsTest {
             await(entered);
 
             this.clock.set(TimeUnit.MILLISECONDS.toNanos(99));
-            diagnostics.poll();
+            watchdog.poll();
             assertTrue(this.reports.isEmpty());
             this.clock.set(TimeUnit.MILLISECONDS.toNanos(100));
-            diagnostics.poll();
+            watchdog.poll();
             assertEquals(1, this.reports.size());
             String report = this.reports.getFirst();
             for (String expected : List.of("BLOCK_ENTITY", "region=chunks (-2,0)..(-2,0)",
@@ -77,17 +77,17 @@ final class WaveDiagnosticsTest {
             assertEquals(0, completed.get());
 
             this.clock.addAndGet(TimeUnit.SECONDS.toNanos(1));
-            diagnostics.poll();
+            watchdog.poll();
             assertEquals(1, this.reports.size());
             this.clock.addAndGet(TimeUnit.SECONDS.toNanos(30));
-            diagnostics.poll();
+            watchdog.poll();
             assertEquals(2, this.reports.size());
 
             release.countDown();
             wave.get(5, TimeUnit.SECONDS);
             assertEquals(2, completed.get());
             this.clock.addAndGet(TimeUnit.SECONDS.toNanos(30));
-            diagnostics.poll();
+            watchdog.poll();
             assertEquals(2, this.reports.size(), "completed wave was retained");
         } finally {
             release.countDown();
@@ -100,23 +100,23 @@ final class WaveDiagnosticsTest {
     @Test
     void singleRegionStillRunsInlineAndFailureClearsWatch() {
         try (WorkerPool pool = new WorkerPool(1);
-             WaveDiagnostics diagnostics = new WaveDiagnostics(this.reports::add, this.clock::get)) {
-            diagnostics.setThreshold(1);
-            TickScheduler scheduler = new TickScheduler(pool, diagnostics, 2);
+             WaveWatchdog watchdog = new WaveWatchdog(this.reports::add, this.clock::get)) {
+            watchdog.setThreshold(1);
+            TickScheduler scheduler = new TickScheduler(pool, watchdog, 2);
             RegionGrid grid = new RegionGrid(Stage.BLOCK_ENTITY);
             scheduler.begin(grid);
             Thread caller = Thread.currentThread();
             grid.enqueue(-1, -1, () -> {
                 assertSame(caller, Thread.currentThread());
                 this.clock.set(TimeUnit.MILLISECONDS.toNanos(2));
-                diagnostics.poll();
+                watchdog.poll();
                 throw new IllegalStateException("fixture");
             });
             assertThrows(IllegalStateException.class, () -> scheduler.run(grid));
             assertEquals(1, this.reports.size());
             assertTrue(this.reports.getFirst().contains("region=chunks (-1,-1)..(-1,-1)"));
             this.clock.addAndGet(TimeUnit.SECONDS.toNanos(31));
-            diagnostics.poll();
+            watchdog.poll();
             assertEquals(1, this.reports.size());
         }
     }

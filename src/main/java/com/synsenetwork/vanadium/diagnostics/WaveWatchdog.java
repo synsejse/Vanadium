@@ -21,7 +21,7 @@ import java.util.function.LongSupplier;
  * progress and stacks without acquiring monitors used by tick tasks. One per server; its thread starts with the first
  * watched wave and ends with {@link #close}.
  */
-public final class WaveDiagnostics implements AutoCloseable {
+public final class WaveWatchdog implements AutoCloseable {
     private static final long POLL_MILLIS = 100;
     private static final long REPORT_INTERVAL_NANOS = TimeUnit.SECONDS.toNanos(30);
     private static final int MAX_STACKS = 8;
@@ -31,8 +31,8 @@ public final class WaveDiagnostics implements AutoCloseable {
     public final class Watch implements AutoCloseable {
         private final Stage stage;
         private final int isolation;
-        private final long thresholdNanos = WaveDiagnostics.this.thresholdNanos;
-        private final long started = WaveDiagnostics.this.clock.getAsLong();
+        private final long thresholdNanos = WaveWatchdog.this.thresholdNanos;
+        private final long started = WaveWatchdog.this.clock.getAsLong();
 
         /** The task of the wave that each thread runs. */
         private final Map<Thread, Runnable> running = new ConcurrentHashMap<>();
@@ -82,7 +82,7 @@ public final class WaveDiagnostics implements AutoCloseable {
 
         /** Stage, isolation, time since the wave started and participants running its tasks. */
         String summary() {
-            return this.summary(WaveDiagnostics.this.clock.getAsLong());
+            return this.summary(WaveWatchdog.this.clock.getAsLong());
         }
 
         private String summary(long now) {
@@ -98,7 +98,7 @@ public final class WaveDiagnostics implements AutoCloseable {
 
         @Override
         public void close() {
-            WaveDiagnostics.this.current = null;
+            WaveWatchdog.this.current = null;
         }
     }
 
@@ -121,14 +121,14 @@ public final class WaveDiagnostics implements AutoCloseable {
     private boolean reported;
     private long lastReport;
 
-    public WaveDiagnostics(Consumer<String> reporter) {
+    public WaveWatchdog(Consumer<String> reporter) {
         this.reporter = reporter;
         this.clock = System::nanoTime;
         this.automatic = true;
     }
 
     /** For tests, which call {@link #poll} themselves. */
-    WaveDiagnostics(Consumer<String> reporter, LongSupplier clock) {
+    WaveWatchdog(Consumer<String> reporter, LongSupplier clock) {
         this.reporter = reporter;
         this.clock = clock;
         this.automatic = false;

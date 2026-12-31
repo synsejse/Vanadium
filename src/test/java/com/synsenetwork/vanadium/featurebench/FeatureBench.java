@@ -3,7 +3,7 @@ package com.synsenetwork.vanadium.featurebench;
 import com.google.gson.JsonObject;
 import com.synsenetwork.vanadium.Vanadium;
 import com.synsenetwork.vanadium.diagnostics.TickProfile;
-import com.synsenetwork.vanadium.diagnostics.WaveDiagnostics;
+import com.synsenetwork.vanadium.diagnostics.WaveWatchdog;
 import com.synsenetwork.vanadium.live.FixtureProperties;
 import com.synsenetwork.vanadium.live.LiveServer;
 import com.synsenetwork.vanadium.tick.RegionGrid;
@@ -36,7 +36,7 @@ public final class FeatureBench implements ModInitializer {
         int workers = FixtureProperties.integer("vanadium.bench.workers");
         try (WorkerPool pool = new WorkerPool(workers);
              Measurements measurements = new Measurements(OUTPUT, Measurements.Settings.ofRun())) {
-            TickScheduler scheduler = new TickScheduler(pool, new WaveDiagnostics(System.out::println), ISOLATION);
+            TickScheduler scheduler = new TickScheduler(pool, new WaveWatchdog(System.out::println), ISOLATION);
             Vanadium.config().enabled = true;
 
             SpawnPacketBench chunkWork = new SpawnPacketBench(server.overworld(), scheduler, measurements);

@@ -3,7 +3,7 @@ package com.synsenetwork.vanadium.integration;
 import com.google.common.base.Throwables;
 import com.synsenetwork.vanadium.Vanadium;
 import com.synsenetwork.vanadium.config.VanadiumConfig;
-import com.synsenetwork.vanadium.diagnostics.WaveDiagnostics;
+import com.synsenetwork.vanadium.diagnostics.WaveWatchdog;
 import com.synsenetwork.vanadium.live.Reflection;
 import com.synsenetwork.vanadium.live.Threads;
 import com.synsenetwork.vanadium.stage.ScheduledTickStage;
@@ -67,7 +67,7 @@ final class TickSafetyChecks {
         boolean parallel = this.config.parallelScheduledTicks;
         try (WorkerPool pool = new WorkerPool(2)) {
             this.config.parallelScheduledTicks = true;
-            TickScheduler scheduler = new TickScheduler(pool, new WaveDiagnostics(System.out::println), 1);
+            TickScheduler scheduler = new TickScheduler(pool, new WaveWatchdog(System.out::println), 1);
             ScheduledTickStage stage = new ScheduledTickStage(scheduler);
             LevelTicks<String> ticks = new LevelTicks<>(_ -> true);
             ticks.addContainer(new ChunkPos(0, 0), new LevelChunkTicks<>());

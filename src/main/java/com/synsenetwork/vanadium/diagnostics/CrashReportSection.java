@@ -20,13 +20,13 @@ import java.util.Objects;
  * wave in progress and what each worker runs. It is built only when the watchdog fires, on its thread, from state the
  * tick keeps anyway, and takes no lock or monitor a hung tick may hold.
  */
-public final class WatchdogReport {
+public final class CrashReportSection {
     /** Frames per busy worker; vanilla's thread dump stops at 8, too few to reach the task a worker runs. */
     private static final int MAX_FRAMES = 32;
 
     private static final String TICK_PACKAGE = WorkerThread.class.getPackageName() + ".";
 
-    private WatchdogReport() {
+    private CrashReportSection() {
     }
 
     public static void addTo(CrashReport report) {
@@ -45,7 +45,7 @@ public final class WatchdogReport {
      * from a stalled wave without a server.
      */
     static Map<String, String> details(TickScheduler scheduler, Map<Thread, StackTraceElement[]> stacks) {
-        WaveDiagnostics.Watch watch = scheduler.diagnostics().watched();
+        WaveWatchdog.Watch watch = scheduler.waveWatchdog().watched();
 
         List<Thread> threads = new ArrayList<>(stacks.keySet());
         threads.sort(Comparator.comparingLong(Thread::threadId));
@@ -94,7 +94,7 @@ public final class WatchdogReport {
         return true;
     }
 
-    private static String describeWave(WaveDiagnostics.@Nullable Watch watch, @Nullable Stage stage) {
+    private static String describeWave(WaveWatchdog.@Nullable Watch watch, @Nullable Stage stage) {
         if (watch != null) {
             return watch.summary();
         }

@@ -1,7 +1,7 @@
 package com.synsenetwork.vanadium.bench;
 
 import com.sun.management.ThreadMXBean;
-import com.synsenetwork.vanadium.diagnostics.WaveDiagnostics;
+import com.synsenetwork.vanadium.diagnostics.WaveWatchdog;
 import com.synsenetwork.vanadium.tick.RegionGrid;
 import com.synsenetwork.vanadium.tick.Stage;
 import com.synsenetwork.vanadium.tick.TickScheduler;
@@ -35,7 +35,7 @@ public final class SchedulerBench {
     public static void main(String[] args) {
         int threads = Runtime.getRuntime().availableProcessors();
         try (WorkerPool pool = new WorkerPool(threads)) {
-            TickScheduler scheduler = new TickScheduler(pool, new WaveDiagnostics(System.out::println), ISOLATION);
+            TickScheduler scheduler = new TickScheduler(pool, new WaveWatchdog(System.out::println), ISOLATION);
             RegionGrid grid = new RegionGrid(Stage.CHUNK);
             // Measures the scheduler's overhead, not a task's cost.
             Runnable noop = () -> {
