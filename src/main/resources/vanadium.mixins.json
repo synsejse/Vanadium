@@ -142,8 +142,6 @@
     "world.level.levelgen.structure.StructureCheckMixin",
     "world.level.lighting.DataLayerStorageMapMixin",
     "world.level.lighting.LayerLightSectionStorageMixin",
-    "world.level.pathfinder.NodeEvaluatorMixin",
-    "world.level.pathfinder.NodeMixin",
     "world.level.pathfinder.PathFinderMixin",
     "world.level.pathfinder.PathTypeCacheMixin",
     "world.level.pathfinder.PathfindingContextMixin",

@@ -88,7 +88,8 @@ Paths below are relative to `com/synsenetwork/vanadium/` under `src/main/java/`.
   slice of entities, then one with a task per player; a task writes nothing but its slice or its player's view, and
   what vanilla's and mods' code keeps of it, such as watcher sets and tracking events, follows on the server
   thread), and the locator bar (`LocatorBar`).
-- `navigation/`: block changes for walking mobs (`BlockChanges`), exact walk/finder fast paths.
+- `navigation/`: block changes for walking mobs (`BlockChanges`), and what the blocks on its way are to a mob
+  (`PathfindingFastPath`, `PathTypeTable`).
 - `io/`: player files, the user cache and maps, read and written in the background.
 - `spawning/`: spawn counting (`SpawnPreparation`), lazy count state (`SpawnCounts`) and the mob caps per player
   (`PlayerMobCaps`).

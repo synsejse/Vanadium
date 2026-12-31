@@ -1,7 +1,7 @@
 package com.synsenetwork.vanadium.integration;
 
 import com.synsenetwork.vanadium.live.Reflection;
-import com.synsenetwork.vanadium.navigation.WalkScratch;
+import com.synsenetwork.vanadium.navigation.PathTypeTable;
 import net.caffeinemc.mods.lithium.common.ai.pathing.PathNodeCache;
 import net.fabricmc.fabric.api.registry.LandPathTypeRegistry;
 import net.minecraft.core.BlockPos;
@@ -51,8 +51,7 @@ import static com.synsenetwork.vanadium.live.Checks.check;
  * registers with Fabric.
  */
 final class PathfindingParityChecks {
-    private static final Field SCRATCH = Reflection.field(WalkScratch.class, "LOCAL");
-    private static final Field GENERATION = Reflection.field(WalkScratch.class, "generation");
+    private static final Field LAST_SEARCH = Reflection.field(PathTypeTable.class, "lastSearch");
 
     /** The middle of the arena, on its floor. Chunks meet to the west and to the north of it, and sections below. */
     private static final BlockPos ORIGIN = new BlockPos(4096, 80, 0);
@@ -64,6 +63,12 @@ final class PathfindingParityChecks {
     /** One search for a path. */
     private record Query(String name, Mob mob, BlockPos start, Set<BlockPos> targets, float maxPathLength,
                          int reachRange, int budget) {
+    }
+
+    /** What a search asks its evaluator about a block. */
+    @FunctionalInterface
+    private interface TypeLookup {
+        PathType typeOf(WalkNodeEvaluator evaluator, PathfindingContext context, BlockPos pos);
     }
 
     /** Counts the path types that the fast path leaves to Fabric and vanilla. */
@@ -115,7 +120,7 @@ final class PathfindingParityChecks {
 
         PathNavigationRegion region =
                 new PathNavigationRegion(this.level, ORIGIN.offset(-32, -16, -32), ORIGIN.offset(32, 16, 32));
-        int typeChecks = this.checkPathTypes(region);
+        int typeChecks = this.checkPathTypes(region, blocks(-2, 3));
         int mobTypeChecks = this.checkPathTypesOfMobs(region);
         List<Query> queries = this.fixedQueries();
         this.checkFixedQueries(queries);
@@ -209,46 +214,42 @@ final class PathfindingParityChecks {
         mob.setPos(ORIGIN.getX() + x, ORIGIN.getY(), ORIGIN.getZ() + z);
     }
 
-    /**
-     * Ensures chunk-seam and section-seam path types match vanilla at every single block in the arena. Returns how many
-     * it has compared.
-     */
-    private int checkPathTypes(PathNavigationRegion region) {
-        PathfindingContext context = new PathfindingContext(region, this.adult);
-        WalkNodeEvaluator evaluator = evaluator(true);
-        evaluator.prepare(region, this.adult);
-        List<BlockPos> blocks = blocks(-2, 3);
-        for (BlockPos pos : blocks) {
-            PathType actual = evaluator.getPathType(context, pos.getX(), pos.getY(), pos.getZ());
-            PathType vanilla = Fixtures.withVanillaPaths(() ->
-                    evaluator.getPathType(context, pos.getX(), pos.getY(), pos.getZ()));
-            check(actual == vanilla, () -> "PathType mismatch at (" + pos.toShortString() + "): vanilla=" + vanilla
-                    + " actual=" + actual);
-        }
-        evaluator.done();
+    /** The type of each block by itself. Returns how many it has compared. */
+    private int checkPathTypes(PathNavigationRegion region, List<BlockPos> blocks) {
+        this.compareTypes(region, this.adult, blocks, (evaluator, context, pos) ->
+                evaluator.getPathType(context, pos.getX(), pos.getY(), pos.getZ()));
         return blocks.size();
     }
 
-    /**
-     * The type of each mob's whole footprint, with the search's malus table loaded and without it. Returns how many it
-     * has compared.
-     */
+    /** The type of each mob's whole footprint. Returns how many it has compared. */
     private int checkPathTypesOfMobs(PathNavigationRegion region) {
         List<BlockPos> blocks = blocks(-1, 2);
         for (Mob mob : this.mobs) {
-            WalkNodeEvaluator evaluator = evaluator(mob != this.golem);
-            evaluator.prepare(region, mob);
-            PathfindingContext context = new PathfindingContext(region, mob);
-            for (BlockPos pos : blocks) {
-                PathType actual = evaluator.getPathTypeOfMob(context, pos.getX(), pos.getY(), pos.getZ(), mob);
-                PathType vanilla = Fixtures.withVanillaPaths(() ->
-                        evaluator.getPathTypeOfMob(context, pos.getX(), pos.getY(), pos.getZ(), mob));
-                check(actual == vanilla, () -> mob.getType() + " footprint type at (" + pos.toShortString()
-                        + "): vanilla=" + vanilla + " actual=" + actual);
-            }
-            evaluator.done();
+            this.compareTypes(region, mob, blocks, (evaluator, context, pos) ->
+                    evaluator.getPathTypeOfMob(context, pos.getX(), pos.getY(), pos.getZ(), mob));
         }
         return this.mobs.size() * blocks.size();
+    }
+
+    private void compareTypes(PathNavigationRegion region, Mob mob, List<BlockPos> blocks, TypeLookup lookup) {
+        List<PathType> actual = this.pathTypes(region, mob, blocks, lookup);
+        List<PathType> vanilla = Fixtures.withVanillaPaths(() -> this.pathTypes(region, mob, blocks, lookup));
+        for (int i = 0; i < blocks.size(); i++) {
+            check(actual.get(i) == vanilla.get(i), "path type for " + mob.getType() + " at ("
+                    + blocks.get(i).toShortString() + "): vanilla=" + vanilla.get(i) + " actual=" + actual.get(i));
+        }
+    }
+
+    private List<PathType> pathTypes(PathNavigationRegion region, Mob mob, List<BlockPos> blocks, TypeLookup lookup) {
+        WalkNodeEvaluator evaluator = evaluator(mob != this.golem);
+        evaluator.prepare(region, mob);
+        PathfindingContext context = new PathfindingContext(region, mob);
+        List<PathType> types = new ArrayList<>();
+        for (BlockPos pos : blocks) {
+            types.add(lookup.typeOf(evaluator, context, pos));
+        }
+        evaluator.done();
+        return types;
     }
 
     /** The arena's blocks between two heights over its floor, one column after the other. */
@@ -297,8 +298,6 @@ final class PathfindingParityChecks {
     }
 
     private void checkFixedQueries(List<Query> queries) {
-        List<@Nullable Path> found = new ArrayList<>();
-        List<@Nullable Path> expected = new ArrayList<>();
         for (Query query : queries) {
             query.mob.setPos(Vec3.atBottomCenterOf(query.start));
             query.mob.setOnGround(true);
@@ -307,13 +306,6 @@ final class PathfindingParityChecks {
             Path actual = findPath(region, query, opensDoorsAndFloats);
             Path vanilla = Fixtures.withVanillaPaths(() -> findPath(region, query, opensDoorsAndFloats));
             assertPathsEqual(query.name, vanilla, actual);
-            found.add(actual);
-            expected.add(vanilla);
-        }
-
-        // Recheck every earlier returned Path AFTER later searches reused the same thread's node pool.
-        for (int i = 0; i < queries.size(); i++) {
-            assertPathsEqual(queries.get(i).name + "-post-reuse", expected.get(i), found.get(i));
         }
     }
 
@@ -412,21 +404,19 @@ final class PathfindingParityChecks {
         return "(" + node.x + "," + node.y + "," + node.z + "," + node.type + "," + node.costMalus + ")";
     }
 
-    /** The option decides which search runs: only the fast one borrows this thread's scratch tables. */
+    /** The option decides which search runs: only the fast one uses this thread's table. */
     private void checkOption(PathNavigationRegion region, Query probe) {
         probe.mob.setPos(Vec3.atBottomCenterOf(probe.start));
-        int generation = scratchGeneration();
+        long before = fastSearches();
         Fixtures.withVanillaPaths(() -> findPath(region, probe, true));
-        check(scratchGeneration() == generation, "a search with fastPaths off used the fast path's scratch tables");
+        check(fastSearches() == before, "a search with fastPaths off used the fast path's table");
         findPath(region, probe, true);
-        check(scratchGeneration() == generation + 1,
-                "a search with fastPaths on did not use the fast path's scratch tables");
+        check(fastSearches() == before + 1, "a search with fastPaths on did not use the fast path's table");
     }
 
-    /** The generation of the server thread's {@link WalkScratch}, which each fast search bumps once. */
-    private static int scratchGeneration() {
-        ThreadLocal<WalkScratch> scratch = Reflection.get(SCRATCH, null);
-        return Reflection.get(GENERATION, scratch.get());
+    /** How many of the server thread's searches were fast. */
+    private static long fastSearches() {
+        return Reflection.<Long>get(LAST_SEARCH, PathTypeTable.ofThread());
     }
 
     /** Debug capture works cleanly as well. */
@@ -456,20 +446,19 @@ final class PathfindingParityChecks {
                         == PathType.DAMAGING, "a mod's path types were ignored");
 
         context.asked = 0;
+        List<BlockPos> around = new ArrayList<>();
         for (BlockPos pos : BlockPos.betweenClosed(at(-13, -1, 9), at(-8, 2, 13))) {
-            PathType actual = evaluator.getPathType(context, pos.getX(), pos.getY(), pos.getZ());
-            PathType vanilla = Fixtures.withVanillaPaths(() -> evaluator.getPathType(
-                    new PathfindingContext(region, this.adult), pos.getX(), pos.getY(), pos.getZ()));
-            check(actual == vanilla, () -> "PathType beside a mod's block mismatch at (" + pos.toShortString()
-                    + "): vanilla=" + vanilla + " actual=" + actual);
+            around.add(pos.immutable());
+            evaluator.getPathType(context, pos.getX(), pos.getY(), pos.getZ());
         }
         evaluator.done();
         // Each of the two blocks, and the one over it.
         check(context.asked == 4, "a mod's two blocks sent " + context.asked + " path types to Fabric and vanilla");
+        this.checkPathTypes(region, around);
 
-        Query around = new Query("adult-around-mod", this.adult, at(-13, 0, 11), targets(at(-8, 0, 11)), 48, 0, 768);
-        this.adult.setPos(Vec3.atBottomCenterOf(around.start));
-        assertPathsEqual(around.name, Fixtures.withVanillaPaths(() -> findPath(region, around, true)),
-                findPath(region, around, true));
+        Query query = new Query("adult-around-mod", this.adult, at(-13, 0, 11), targets(at(-8, 0, 11)), 48, 0, 768);
+        this.adult.setPos(Vec3.atBottomCenterOf(query.start));
+        assertPathsEqual(query.name, Fixtures.withVanillaPaths(() -> findPath(region, query, true)),
+                findPath(region, query, true));
     }
 }

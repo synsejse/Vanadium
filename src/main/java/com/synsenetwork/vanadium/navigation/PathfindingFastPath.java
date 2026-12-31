@@ -16,7 +16,6 @@ import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.level.pathfinder.PathType;
 import net.minecraft.world.level.pathfinder.PathfindingContext;
 import net.minecraft.world.level.pathfinder.WalkNodeEvaluator;
-import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
 import org.jspecify.annotations.Nullable;
 
@@ -75,14 +74,16 @@ public final class PathfindingFastPath {
     }
 
     /**
-     * {@code WalkNodeEvaluator.getFloorLevel} during a search, whose level is a {@link PathNavigationRegionAccess}.
+     * {@code WalkNodeEvaluator.getFloorLevel} during a search.
      *
+     * @param level the search's region
      * @param floats whether water carries the mob
-     * @param pos is overwritten
      */
-    public static double floorLevel(CollisionGetter level, int x, int y, int z, boolean floats,
-                                    BlockPos.MutableBlockPos pos) {
+    public static double floorLevel(CollisionGetter level, BlockPos pos, boolean floats) {
         PathNavigationRegionAccess region = (PathNavigationRegionAccess) level;
+        int x = pos.getX();
+        int y = pos.getY();
+        int z = pos.getZ();
         ChunkAccess chunk = region.vanadium$getChunkOrNull(x >> 4, z >> 4);
         if (chunk == null) {
             return y - 1;
@@ -97,15 +98,7 @@ public final class PathfindingFastPath {
         }
 
         LevelChunkSection sectionBelow = (y & 15) > 0 ? section : sectionAt(region, chunk, y - 1);
-        BlockState below = stateIn(sectionBelow, x, y - 1, z);
-        if (below.isAir()) {
-            return y - 1;
-        }
-
-        VoxelShape shape = below.getCollisionShape(level, pos.set(x, y - 1, z));
-        if (shape == Shapes.block()) {
-            return y;
-        }
+        VoxelShape shape = stateIn(sectionBelow, x, y - 1, z).getCollisionShape(level, pos.below());
         return y - 1 + (shape.isEmpty() ? 0.0 : shape.max(Direction.Axis.Y));
     }
 

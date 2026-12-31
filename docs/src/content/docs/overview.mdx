@@ -361,54 +361,62 @@ while (true) {
 
 <span id="pathfinding"></span>
 
-## Exact ground pathfinding and pooled search nodes
+## Exact ground pathfinding with less work per block
 
 <Lead>
-  In combat waves, roughly 95% of the slowest tick is a single mob executing `PathFinder.findPath`. Vanadium keeps path
-  results bit-for-bit vanilla while moving all per-search scratch state into a `WalkScratch` per thread and pooling
-  search `Node` instances.
+  In combat waves, roughly 95% of the slowest tick is a single mob executing `PathFinder.findPath`, and most of a search
+  goes into one question: what is this block to a mob of this size? Vanadium answers it with less work and leaves the
+  search to vanilla, so that every path is the one vanilla finds.
 </Lead>
 
 <Compare>
 
 <Side tone="vanilla" label="Vanilla">
-<Term>Per-search Node churn and shared cache reads</Term>
+<Term>Up to 26 blocks looked up for each one</Term>
 
-- Allocates a new `Node` per explored block inside `NodeEvaluator.nodes`.
-- Reads a shared world `PathTypeCache` on every cell.
-- Reconstructs paths with streams, target iterators, and quadratic list operations.
+- The type of a block depends on the block itself, the one below it and the 24 around it, and each of them is looked up through its chunk and section.
+- A mob needs that for every block it would take up, and collects the types in an `EnumSet`.
+- All mobs of a level share the two arrays of one `PathTypeCache`.
 
 </Side>
 
 <Side tone="vanadium" label="Vanadium">
-<Term>O(1) generation tables and winner-only cloning</Term>
+<Term>Block states know their type, searches remember it</Term>
 
-- **`WalkScratch`:** Cache-line-padded scratch workspace holding generation-stamped spatial caches, a lazy malus table, and an open-addressed primitive `Node` table (initial 2,048 slots) backed by a reusable pool (capped at 4,096).
-- **Zero escaping pooled nodes:** Active only during `PathFinder.findPath` (vanilla's own search runs with debug capture or [`fastPaths`](configuration#fast-paths) off); clones only the ~5–25 winning path nodes before `done()` releases the pool.
-- **Fast block classification:** Reads each block's path type and each section's block flags, which Lithium keeps, directly from `PathNavigationRegion`, without the cache that all mobs of a level share.
+- **Path types (`PathfindingFastPath`):** Lithium keeps a path type with each block state and block flags with each section. They are read directly from `PathNavigationRegion`, and the 24 blocks around are skipped where no section holds a danger.
+- **The blocks of a mob:** their types are bits of one `long`.
+- **What a search has found out (`PathTypeTable`):** one table per thread, whose entries carry the number of their search, so that nothing is cleared or allocated between two searches.
 - **Block changes (`BlockChanges`):** a changed block is one write per section instead of a question to every walking mob; each mob looks in its own tick whether its path is affected.
 
 </Side>
 
 </Compare>
 
-<PathfindingLab />
-
-<CodeCompare title="Pooled node lookup with safe winner path cloning" files={[{"name": "PathfindingFastPath.java", "href": "https://github.com/synsejse/Vanadium/blob/dev/src/main/java/com/synsenetwork/vanadium/navigation/PathfindingFastPath.java"}, {"name": "PathFinderMixin.java", "href": "https://github.com/synsejse/Vanadium/blob/dev/src/main/java/com/synsenetwork/vanadium/mixin/world/level/pathfinder/PathFinderMixin.java"}, {"name": "NodeMixin.java", "href": "https://github.com/synsejse/Vanadium/blob/dev/src/main/java/com/synsenetwork/vanadium/mixin/world/level/pathfinder/NodeMixin.java"}]}>
+<CodeCompare title="What a block is to a mob" files={[{"name": "WalkNodeEvaluatorMixin.java", "href": "https://github.com/synsejse/Vanadium/blob/dev/src/main/java/com/synsenetwork/vanadium/mixin/world/level/pathfinder/WalkNodeEvaluatorMixin.java"}, {"name": "PathfindingFastPath.java", "href": "https://github.com/synsejse/Vanadium/blob/dev/src/main/java/com/synsenetwork/vanadium/navigation/PathfindingFastPath.java"}, {"name": "PathTypeTable.java", "href": "https://github.com/synsejse/Vanadium/blob/dev/src/main/java/com/synsenetwork/vanadium/navigation/PathTypeTable.java"}]}>
 
 ```java title="Vanilla"
-// Allocates a new Node for every visited coordinate
-return nodes.computeIfAbsent(
-    Node.createHash(x, y, z),
-    hash -> new Node(x, y, z)
-);
+// A map per evaluator and a set per block
+return typesByPosition.computeIfAbsent(BlockPos.asLong(x, y, z), _ -> {
+    Set<PathType> types = EnumSet.noneOf(PathType.class);
+    for (BlockPos pos : blocksOfMobAt(x, y, z)) {
+        types.add(getPathType(context, pos));
+    }
+    return worstFor(mob, types);
+});
 ```
 
 ```java title="Vanadium"
-// Generation bump resets table in O(1) without zeroing arrays
-Node node = scratch.node(x, y, z);
-// Before done() releases the pool, copy only the final path:
-return reconstructClonedPath(bestTarget);
+// The thread's table: what another search has noted doesn't count
+PathType type = table.get(search, x, y, z);
+if (type == null) {
+    long types = 0; // one bit per path type
+    for (BlockPos pos : blocksOfMobAt(x, y, z)) {
+        types |= 1L << typeOf(stateAt(pos)).ordinal();
+    }
+    type = worstFor(mob, types);
+    table.put(search, x, y, z, type);
+}
+return type;
 ```
 
 </CodeCompare>
