@@ -2,9 +2,8 @@ package com.synsenetwork.vanadium.spawning;
 
 import org.jspecify.annotations.Nullable;
 
-/** Duck interface on {@code LocalMobCapCalculator} for sharing and syncing its per-tick player snapshot. */
+/** Duck interface on {@code LocalMobCapCalculator}. */
 public interface LocalMobCapAccess {
-    @Nullable SpawningPlayerSnapshot vanadium$playerSnapshot();
-
-    void vanadium$syncSnapshotCounts();
+    /** Null if vanilla's maps hold the counts. */
+    @Nullable PlayerMobCaps vanadium$caps();
 }

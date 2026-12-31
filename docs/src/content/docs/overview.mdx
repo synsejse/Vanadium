@@ -440,7 +440,7 @@ return reconstructClonedPath(bestTarget);
 
 - **`ParallelChunkCache`:** Published full chunks in `NonBlockingHashMapLong` satisfy every `ChunkStatus` lock-free; border proto-chunks outside loaded chunks cache per spawning wave (`beginStructureWave` / `endStructureWave`).
 - **No waiting for a chunk:** A task that needs one that is not loaded ends (`Attempt`); the chunk loads in the background, and the task starts over once it is there. No chunk work runs during a wave, so no worker waits for the server thread.
-- **Lock-free spawning &amp; world state:** `ConcurrentMobCategoryCounts`, lazy mob counting when `spawn_mobs` is false, per-thread `PerThreadRandomSource` / `randValue` / `CollectingNeighborUpdater`, scratch-sorted `StableDistance` sensors, and players' positions noted once per frame for every mob that asks who is nearest (`PlayerPositions`).
+- **Lock-free spawning &amp; world state:** mob caps from where the players are (`PlayerMobCaps`), lazy mob counting when `spawn_mobs` is false, per-thread `PerThreadRandomSource` / `randValue` / `CollectingNeighborUpdater`, scratch-sorted `StableDistance` sensors, and players' positions noted once per frame for every mob that asks who is nearest (`PlayerPositions`).
 
 </Side>
 
@@ -448,7 +448,7 @@ return reconstructClonedPath(bestTarget);
 
 <ContentionLab />
 
-<CodeCompare title="Lock-free status satisfaction and wave-scoped border proto cache" files={[{"name": "ParallelChunkCache.java", "href": "https://github.com/synsejse/Vanadium/blob/dev/src/main/java/com/synsenetwork/vanadium/chunk/ParallelChunkCache.java"}, {"name": "ConcurrentMobCategoryCounts.java", "href": "https://github.com/synsejse/Vanadium/blob/dev/src/main/java/com/synsenetwork/vanadium/spawning/ConcurrentMobCategoryCounts.java"}, {"name": "PerThreadRandomSource.java", "href": "https://github.com/synsejse/Vanadium/blob/dev/src/main/java/com/synsenetwork/vanadium/concurrent/PerThreadRandomSource.java"}]}>
+<CodeCompare title="Lock-free status satisfaction and wave-scoped border proto cache" files={[{"name": "ParallelChunkCache.java", "href": "https://github.com/synsejse/Vanadium/blob/dev/src/main/java/com/synsenetwork/vanadium/chunk/ParallelChunkCache.java"}, {"name": "PlayerMobCaps.java", "href": "https://github.com/synsejse/Vanadium/blob/dev/src/main/java/com/synsenetwork/vanadium/spawning/PlayerMobCaps.java"}, {"name": "PerThreadRandomSource.java", "href": "https://github.com/synsejse/Vanadium/blob/dev/src/main/java/com/synsenetwork/vanadium/concurrent/PerThreadRandomSource.java"}]}>
 
 ```java title="Before"
 // Non-FULL status requests bypassed the concurrent map

@@ -1,5 +1,6 @@
 package com.synsenetwork.vanadium.entity;
 
+import net.minecraft.core.SectionPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
@@ -24,6 +25,9 @@ public final class PlayerPositions {
     /** {@code TargetingConditions} never tests a shorter one. */
     private static final double LEAST_RANGE = 2;
 
+    /** Vanilla's 128 blocks around a player in which mobs spawn, squared. */
+    private static final double SPAWN_DISTANCE_SQR = 16384;
+
     private final ServerPlayer[] players;
     private final double[] xs;
     private final double[] ys;
@@ -39,6 +43,32 @@ public final class PlayerPositions {
             this.ys[i] = this.players[i].getY();
             this.zs[i] = this.players[i].getZ();
         }
+    }
+
+    /** How many players there are, spectators included; their indices are from 0 on. */
+    public int count() {
+        return this.players.length;
+    }
+
+    /**
+     * {@code ChunkMap.getPlayersCloseForSpawning}, one after the other: the index, {@code from} or higher, of the next
+     * player for whom mobs spawn in the chunk, or -1. Vanilla also wants its natural-spawn counter to place a player
+     * within 8 chunks of it, which it does for everyone that close, so the players are vanilla's (the live player
+     * checks compare what follows from them).
+     */
+    public int nextCloseForSpawning(int from, int chunkX, int chunkZ) {
+        double[] xs = this.xs;
+        double[] zs = this.zs;
+        double x = SectionPos.sectionToBlockCoord(chunkX, 8);
+        double z = SectionPos.sectionToBlockCoord(chunkZ, 8);
+        for (int i = from; i < xs.length; i++) {
+            double dx = xs[i] - x;
+            double dz = zs[i] - z;
+            if (dx * dx + dz * dz < SPAWN_DISTANCE_SQR && !this.players[i].isSpectator()) {
+                return i;
+            }
+        }
+        return -1;
     }
 
     /** {@code EntityGetter.getNearestPlayer}: any distance is in a negative {@code range}. */

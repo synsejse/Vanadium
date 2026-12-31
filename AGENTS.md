@@ -89,7 +89,7 @@ Paths below are relative to `com/synsenetwork/vanadium/` under `src/main/java/`.
 - `navigation/`: block changes for walking mobs (`BlockChanges`), path-type cache, exact walk/finder fast paths.
 - `io/`: player files, the user cache and maps, read and written in the background.
 - `spawning/`: spawn counting (`SpawnPreparation`), lazy count state (`SpawnCounts`) and the mob caps per player
-  (`SnapshotMobCaps`).
+  (`PlayerMobCaps`).
 - `diagnostics/`: tick profiles, JFR events, wave watchdog, crash-report section, benchmark capture, summaries, and result files.
 - `mixin/`: each mixin and accessor sits in its target class's package relative to `net.minecraft`
   (`ServerLevel` → `mixin/server/level/ServerLevelMixin`); a nested class's mixin uses the outer class's
@@ -371,9 +371,9 @@ comes before all others, and on tick paths the last one does.
   last. In a class: constants, nested types, fields, constructors, methods.
 - **Avoid global `static` state**:
   - Reserve `static` for constants (`private static final`), clear factory methods
-    (`SpawningPlayerSnapshot.capture(...)`), pure functions without an object to belong to (`LineOfSightFastPath`), and
-    the one entry point that mixins need: `VanadiumServer.instance()`, and `Vanadium.config()` for the settings, which
-    belong to the JVM.
+    (`LevelCrash.of(...)`), pure functions without an object to belong to (`LineOfSightFastPath`), and the one entry
+    point that mixins need: `VanadiumServer.instance()`, and `Vanadium.config()` for the settings, which belong to the
+    JVM.
   - Mutable state belongs to an object with an owner and a lifecycle: a server, a level, an entity, a thread. An
     integrated server opens several worlds in one JVM, and what is static leaks from one into the next. A `ThreadLocal`
     in a constant belongs to its thread.

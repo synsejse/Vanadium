@@ -1,8 +1,9 @@
 package com.synsenetwork.vanadium.integration;
 
+import com.synsenetwork.vanadium.entity.PlayerPositions;
+import com.synsenetwork.vanadium.entity.PlayerPositionsAccess;
 import com.synsenetwork.vanadium.live.TestPlayer;
 import com.synsenetwork.vanadium.spawning.LocalMobCapAccess;
-import it.unimi.dsi.fastutil.objects.Object2IntMap;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.network.protocol.Packet;
@@ -29,10 +30,11 @@ import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.LocalMobCapCalculator;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.phys.Vec3;
 
+import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 import java.util.Random;
 import java.util.UUID;
@@ -54,11 +56,11 @@ final class PlayerChecks {
     private static final int MOVES = 4;
     private static final double MOVE_BLOCKS = 0.5;
 
-    /** Chunks around the first player for the snapshot check: past the 8-chunk spawn distance on every side. */
-    private static final int SNAPSHOT_RADIUS = 10;
+    /** Chunks around the first player in which mobs are counted: past the spawn distance on every side. */
+    private static final int COUNTED_RADIUS = 10;
 
-    /** About eight per category near a player: some categories reach their cap, others stay below it. */
-    private static final int SNAPSHOT_MOBS = 150;
+    /** So many that about 90 of each category are near a player, more than any cap. */
+    private static final int COUNTED_MOBS = 1600;
 
     private final ServerLevel level;
     private final MinecraftServer server;
@@ -184,8 +186,8 @@ final class PlayerChecks {
             return true;
         });
 
-        checks.then("local mob caps from the player snapshot match vanilla's per-chunk player lists",
-                this::checkSnapshotCaps);
+        checks.then("mobs spawn in the chunks, and up to the caps per player, that vanilla has",
+                this::checkSpawningNearPlayers);
         checks.await("the other player receives movement", 10, () ->
                 this.second.packets().stream().anyMatch(this::isFirstMoving));
     }
@@ -200,54 +202,46 @@ final class PlayerChecks {
     }
 
     /**
-     * {@code LocalMobCapCalculator}'s player snapshot (with {@code fastPaths} on, while nothing writes its per-chunk
-     * map) against vanilla's per-chunk player lists ({@link Fixtures#withVanillaPaths}), with real players in the chunk
-     * map: mobs counted in chunks on both sides of the 128-block spawn distance, some near only one player, then every
-     * category's {@code canSpawn} in each of those chunks.
+     * What follows from {@link PlayerPositions} against what vanilla does without them, with real players in the chunk
+     * map: which chunks spawn mobs, and, with more and more mobs in chunks on both sides of the spawn distance, some
+     * near only one player, in which of them another may spawn.
      */
-    private void checkSnapshotCaps() {
+    private void checkSpawningNearPlayers() {
         ChunkMap map = this.level.getChunkSource().chunkMap;
-        LocalMobCapCalculator fast = new LocalMobCapCalculator(map);
-        LocalMobCapCalculator vanilla = Fixtures.withVanillaPaths(() -> new LocalMobCapCalculator(map));
-        check(((LocalMobCapAccess) fast).vanadium$playerSnapshot() != null, "no spawning player snapshot");
+        List<LevelChunk> expected = new ArrayList<>();
+        map.collectSpawningChunks(expected);
+        LocalMobCapCalculator vanilla = new LocalMobCapCalculator(map);
 
-        List<ChunkPos> chunks = ChunkPos.rangeClosed(this.first.player().chunkPosition(), SNAPSHOT_RADIUS).toList();
+        PlayerPositionsAccess access = (PlayerPositionsAccess) this.level;
+        access.vanadium$setPlayerPositions(new PlayerPositions(this.level.players()));
+        List<LevelChunk> found = new ArrayList<>();
+        map.collectSpawningChunks(found);
+        LocalMobCapCalculator caps = new LocalMobCapCalculator(map);
+        access.vanadium$setPlayerPositions(null);
+        check(!expected.isEmpty() && found.equals(expected),
+                () -> found.size() + " spawning chunks, vanilla has " + expected.size());
+        check(((LocalMobCapAccess) caps).vanadium$caps() != null
+                && ((LocalMobCapAccess) vanilla).vanadium$caps() == null, "both calculators work the same way");
+
+        List<ChunkPos> chunks = ChunkPos.rangeClosed(this.first.player().chunkPosition(), COUNTED_RADIUS).toList();
         List<MobCategory> categories = List.of(MobCategory.values());
         Random random = new Random(2026);
-        for (int i = 0; i < SNAPSHOT_MOBS; i++) {
-            ChunkPos chunk = chunks.get(random.nextInt(chunks.size()));
-            MobCategory category = categories.get(random.nextInt(categories.size()));
-            fast.addMob(chunk, category);
-            Fixtures.withVanillaPaths(() -> {
-                vanilla.addMob(chunk, category);
-                return null;
-            });
-        }
-        check(fast.playersNearChunk.isEmpty(), "the fast calculator filled vanilla's per-chunk cache");
-        check(fast.playerMobCounts.keySet().equals(vanilla.playerMobCounts.keySet()),
-                "players with local counts differ");
-        for (Map.Entry<ServerPlayer, LocalMobCapCalculator.MobCounts> entry : vanilla.playerMobCounts.entrySet()) {
-            Object2IntMap<MobCategory> expected = entry.getValue().counts;
-            Object2IntMap<MobCategory> actual = fast.playerMobCounts.get(entry.getKey()).counts;
-            check(actual.equals(expected), "local counts for " + entry.getKey().getGameProfile().name() + ": "
-                    + actual + " != " + expected);
-        }
-
         int allowed = 0;
-        int cases = 0;
-        for (ChunkPos chunk : chunks) {
-            for (MobCategory category : categories) {
-                boolean isAllowed = Fixtures.withVanillaPaths(() -> vanilla.canSpawn(category, chunk));
-                check(fast.canSpawn(category, chunk) == isAllowed, () -> "canSpawn(" + category + ", " + chunk
-                        + ") was " + !isAllowed + ", vanilla " + isAllowed);
-                cases++;
-                if (isAllowed) {
-                    allowed++;
-                }
+        for (int i = 1; i <= COUNTED_MOBS; i++) {
+            ChunkPos counted = chunks.get(random.nextInt(chunks.size()));
+            MobCategory category = categories.get(random.nextInt(categories.size()));
+            caps.addMob(counted, category);
+            vanilla.addMob(counted, category);
+            for (ChunkPos chunk : chunks) {
+                boolean isAllowed = vanilla.canSpawn(category, chunk);
+                check(caps.canSpawn(category, chunk) == isAllowed, "after " + i + " mobs canSpawn(" + category + ", "
+                        + chunk + ") was " + !isAllowed + ", vanilla " + isAllowed);
+                allowed += isAllowed ? 1 : 0;
             }
         }
-        check(allowed > 0 && allowed < cases,
-                "local cap fixtures need both outcomes: " + allowed + " of " + cases);
+        check(allowed > 0, "no mob may spawn");
+        check(categories.stream().noneMatch(category -> vanilla.canSpawn(category, chunks.get(chunks.size() / 2))),
+                "a cap is not reached with all mobs");
     }
 
     private void scheduleEditing(TickedChecks checks) {

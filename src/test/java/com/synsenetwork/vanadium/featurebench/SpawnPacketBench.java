@@ -58,8 +58,7 @@ final class SpawnPacketBench {
                 LocalMobCapCalculator caps = new LocalMobCapCalculator(map);
                 // Off is the serial count the stage falls back to (SpawnCounts.prepare).
                 this.measurements.keep(Vanadium.config().parallelSpawning
-                        ? SpawnPreparation.count(this.scheduler, SPAWNING_CHUNKS, this.level, counted, chunks, caps,
-                                () -> new LocalMobCapCalculator(map))
+                        ? SpawnPreparation.count(this.scheduler, SPAWNING_CHUNKS, this.level, counted, chunks, caps)
                         : SpawnPreparation.createState(SPAWNING_CHUNKS, this.level, counted, chunks, caps));
             });
         }

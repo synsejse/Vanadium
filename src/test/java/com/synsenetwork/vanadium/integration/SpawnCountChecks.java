@@ -3,12 +3,15 @@ package com.synsenetwork.vanadium.integration;
 import com.mojang.datafixers.util.Pair;
 import com.synsenetwork.vanadium.diagnostics.WaveDiagnostics;
 import com.synsenetwork.vanadium.entity.ColumnScan;
+import com.synsenetwork.vanadium.entity.PlayerPositions;
+import com.synsenetwork.vanadium.entity.PlayerPositionsAccess;
 import com.synsenetwork.vanadium.live.LiveServer;
 import com.synsenetwork.vanadium.live.Reflection;
+import com.synsenetwork.vanadium.spawning.LocalMobCapAccess;
+import com.synsenetwork.vanadium.spawning.PlayerMobCaps;
 import com.synsenetwork.vanadium.spawning.SpawnPreparation;
 import com.synsenetwork.vanadium.tick.TickScheduler;
 import com.synsenetwork.vanadium.tick.WorkerPool;
-import it.unimi.dsi.fastutil.objects.Object2IntMap;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
 import net.minecraft.server.MinecraftServer;
@@ -34,6 +37,7 @@ import org.jspecify.annotations.Nullable;
 
 import java.lang.reflect.Field;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -63,11 +67,20 @@ final class SpawnCountChecks {
     /** Spawnable chunks, for the caps: as many as around one player. */
     private static final int CHUNK_COUNT = 289;
 
+    /** So many blocks from the center, a player is near the chunks of the center's row and of all beyond it. */
+    private static final int HALF_AWAY = 120;
+
     /** C2ME's filter around the entities that count: only those in chunks that it simulates do. */
     private static final String C2ME_FILTER = "com.ishland.c2me.base.common.util.FilteringIterable";
 
     private static final Field CHARGE_POS = Reflection.field(PotentialCalculator.PointCharge.class, "pos");
     private static final Field CHARGE = Reflection.field(PotentialCalculator.PointCharge.class, "charge");
+
+    /** Where vanilla keeps the players near each chunk, and the counts of each player. */
+    private static final Field PLAYERS_NEAR_CHUNK =
+            Reflection.field(LocalMobCapCalculator.class, "playersNearChunk");
+
+    private static final Field PLAYER_MOB_COUNTS = Reflection.field(LocalMobCapCalculator.class, "playerMobCounts");
 
     private final ServerLevel level;
     private final ServerChunkCache source;
@@ -95,6 +108,8 @@ final class SpawnCountChecks {
         this.blockY = valley.getFirst().getY();
         this.westPlayer = Fixtures.player(this.level, "SpawnCount0");
         this.northPlayer = Fixtures.player(this.level, "SpawnCount1");
+        this.westPlayer.setPos(this.center.getMiddleBlockX() - HALF_AWAY, this.blockY, this.center.getMiddleBlockZ());
+        this.northPlayer.setPos(this.center.getMiddleBlockX(), this.blockY, this.center.getMiddleBlockZ() - HALF_AWAY);
     }
 
     void run() {
@@ -118,6 +133,7 @@ final class SpawnCountChecks {
                             + " fixture entities did not become visible");
             this.compare();
         } finally {
+            ((PlayerPositionsAccess) this.level).vanadium$setPlayerPositions(null);
             for (Entity entity : this.entities) {
                 if (!entity.isRemoved()) {
                     entity.discard();
@@ -175,6 +191,9 @@ final class SpawnCountChecks {
 
     private void compare() {
         NaturalSpawner.ChunkGetter chunks = fullChunksNow(this.source);
+        this.compareSharedCaps(chunks);
+        ((PlayerPositionsAccess) this.level).vanadium$setPlayerPositions(
+                new PlayerPositions(List.of(this.westPlayer, this.northPlayer)));
         NaturalSpawner.SpawnState reference =
                 NaturalSpawner.createState(CHUNK_COUNT, this.level, chunks, this.caps());
 
@@ -197,23 +216,49 @@ final class SpawnCountChecks {
             try (WorkerPool pool = new WorkerPool(workers)) {
                 TickScheduler scheduler = new TickScheduler(pool, new WaveDiagnostics(System.out::println), 1);
                 NaturalSpawner.SpawnState parallel = SpawnPreparation.count(scheduler, CHUNK_COUNT, this.level,
-                        SpawnPreparation.capture(CHUNK_COUNT, this.level, chunks, this.caps()), chunks, this.caps(),
-                        this::caps);
+                        SpawnPreparation.capture(CHUNK_COUNT, this.level, chunks, this.caps()), chunks, this.caps());
                 same(reference, parallel, "workers=" + workers);
+                sameNearPlayers(reference, parallel, "workers=" + workers);
             }
         }
-        // The production entry point, on the live scheduler. Its job calculators ask the chunk map, which knows no fake
-        // players: compare only what doesn't depend on players.
-        sameWithoutPlayers(reference, SpawnPreparation.count(LiveServer.vanadium().scheduler(), CHUNK_COUNT,
-                this.level, chunks, this.caps()), "entry point");
+        // The production entry point, on the live scheduler.
+        NaturalSpawner.SpawnState live = SpawnPreparation.count(LiveServer.vanadium().scheduler(), CHUNK_COUNT,
+                this.level, chunks, this.caps());
+        same(reference, live, "entry point");
+        sameNearPlayers(reference, live, "entry point");
         System.out.println("SPAWN_COUNT_CHECKS_PASSED entities=" + scanned + " columns=" + columns.size()
                 + " filtered=" + (filter != null) + " charges=" + reference.spawnPotential.charges.size()
                 + " counts=" + reference.mobCategoryCounts);
     }
 
-    /** Knows the two players near the fixture's halves. Any thread. */
     private LocalMobCapCalculator caps() {
-        LocalMobCapCalculator caps = new LocalMobCapCalculator(this.source.chunkMap);
+        return new LocalMobCapCalculator(this.source.chunkMap);
+    }
+
+    /** Without {@link PlayerPositions}, as with {@code fastPaths} off, all jobs count in the same maps, vanilla's. */
+    private void compareSharedCaps(NaturalSpawner.ChunkGetter chunks) {
+        LocalMobCapCalculator serial = this.capsInMaps();
+        NaturalSpawner.createState(CHUNK_COUNT, this.level, chunks, serial);
+        LocalMobCapCalculator parallel = this.capsInMaps();
+        SpawnPreparation.count(LiveServer.vanadium().scheduler(), CHUNK_COUNT, this.level, chunks, parallel);
+
+        Map<ServerPlayer, Object> expected = countsInMaps(serial);
+        check(expected.size() == 2, "fixture mobs are not near both players");
+        check(countsInMaps(parallel).equals(expected),
+                () -> "counts in vanilla's maps: " + countsInMaps(parallel) + " != " + expected);
+    }
+
+    private static Map<ServerPlayer, Object> countsInMaps(LocalMobCapCalculator caps) {
+        Map<ServerPlayer, Object> counts = new HashMap<>();
+        Reflection.<Map<ServerPlayer, Object>>get(PLAYER_MOB_COUNTS, caps).forEach((player, mobs) ->
+                counts.put(player, Reflection.get(Reflection.field(mobs.getClass(), "counts"), mobs)));
+        return counts;
+    }
+
+    /** Knows the two players near the fixture's halves, whom the chunk map doesn't. */
+    private LocalMobCapCalculator capsInMaps() {
+        LocalMobCapCalculator caps = this.caps();
+        Map<Long, List<ServerPlayer>> playersNearChunk = Reflection.get(PLAYERS_NEAR_CHUNK, caps);
         for (ChunkPos chunk : area(this.center, UNSIMULATED_OFFSET + UNSIMULATED_RADIUS)) {
             List<ServerPlayer> near = new ArrayList<>();
             if (chunk.x() <= this.center.x()) {
@@ -222,7 +267,7 @@ final class SpawnCountChecks {
             if (chunk.z() <= this.center.z()) {
                 near.add(this.northPlayer);
             }
-            caps.playersNearChunk.put(chunk.pack(), near);
+            playersNearChunk.put(chunk.pack(), near);
         }
         return caps;
     }
@@ -240,9 +285,13 @@ final class SpawnCountChecks {
                 "serial reference missed fixture entities: " + reference.mobCategoryCounts);
         check(!reference.spawnPotential.charges.isEmpty(),
                 "no spawn charges at " + this.center + ": fixture is not in a charged biome");
-        Map<ServerPlayer, LocalMobCapCalculator.MobCounts> local = reference.localMobCapCalculator.playerMobCounts;
-        check(local.containsKey(this.westPlayer) && local.containsKey(this.northPlayer),
-                "fixture mobs are not near both players");
+        PlayerMobCaps caps = ((LocalMobCapAccess) reference.localMobCapCalculator).vanadium$caps();
+        check(caps != null, "the calculator does not use the players' positions");
+        for (int player = 0; player < 2; player++) {
+            int near = caps.count(MobCategory.MONSTER, player);
+            check(near > 0 && near < reference.mobCategoryCounts.getInt(MobCategory.MONSTER),
+                    near + " fixture monsters near player " + player);
+        }
     }
 
     /** Vanilla counts neither persistent mobs nor what is no mob. */
@@ -279,23 +328,22 @@ final class SpawnCountChecks {
         return source.getClass().getName().equals(C2ME_FILTER);
     }
 
-    static void same(NaturalSpawner.SpawnState expected, NaturalSpawner.SpawnState actual, String what) {
-        sameWithoutPlayers(expected, actual, what);
-        LocalMobCapCalculator expectedCaps = expected.localMobCapCalculator;
-        LocalMobCapCalculator actualCaps = actual.localMobCapCalculator;
-        check(expectedCaps.playerMobCounts.keySet().equals(actualCaps.playerMobCounts.keySet()),
-                what + ": players with local counts");
-        for (ServerPlayer player : expectedCaps.playerMobCounts.keySet()) {
-            Object2IntMap<MobCategory> expectedCounts = expectedCaps.playerMobCounts.get(player).counts;
-            Object2IntMap<MobCategory> actualCounts = actualCaps.playerMobCounts.get(player).counts;
-            check(expectedCounts.equals(actualCounts), what + ": local counts for " + player.getGameProfile().name()
-                    + ": " + actualCounts + " != " + expectedCounts);
+    private static void sameNearPlayers(NaturalSpawner.SpawnState expected, NaturalSpawner.SpawnState actual,
+                                        String what) {
+        PlayerMobCaps expectedCaps = ((LocalMobCapAccess) expected.localMobCapCalculator).vanadium$caps();
+        PlayerMobCaps actualCaps = ((LocalMobCapAccess) actual.localMobCapCalculator).vanadium$caps();
+        check(expectedCaps != null && actualCaps != null, what + ": players' positions not used");
+        for (int player = 0; player < 2; player++) {
+            for (MobCategory category : MobCategory.values()) {
+                check(actualCaps.count(category, player) == expectedCaps.count(category, player), what + ": "
+                        + actualCaps.count(category, player) + " of " + category + " near player " + player
+                        + ", not " + expectedCaps.count(category, player));
+            }
         }
-        check(expectedCaps.playersNearChunk.equals(actualCaps.playersNearChunk), what + ": players near chunks");
     }
 
-    private static void sameWithoutPlayers(NaturalSpawner.SpawnState expected, NaturalSpawner.SpawnState actual,
-                                           String what) {
+    /** Compares what doesn't depend on players. */
+    static void same(NaturalSpawner.SpawnState expected, NaturalSpawner.SpawnState actual, String what) {
         check(expected.getSpawnableChunkCount() == actual.getSpawnableChunkCount(), what + ": spawnable chunk count");
         check(expected.mobCategoryCounts.equals(actual.mobCategoryCounts),
                 what + ": counts " + actual.mobCategoryCounts + " != " + expected.mobCategoryCounts);

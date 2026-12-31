@@ -1,15 +1,15 @@
 package com.synsenetwork.vanadium.integration;
 
-import com.google.common.collect.ImmutableList;
 import com.synsenetwork.vanadium.Vanadium;
 import com.synsenetwork.vanadium.config.VanadiumConfig;
+import com.synsenetwork.vanadium.entity.PlayerPositions;
+import com.synsenetwork.vanadium.entity.PlayerPositionsAccess;
 import com.synsenetwork.vanadium.live.LiveServer;
 import com.synsenetwork.vanadium.spawning.SpawnCounts;
 import com.synsenetwork.vanadium.spawning.SpawnPreparation;
 import com.synsenetwork.vanadium.tick.TickScheduler;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.Mob;
@@ -25,18 +25,13 @@ import net.minecraft.world.level.entity.EntityLookup;
 
 import java.util.ArrayList;
 import java.util.Collection;
-import java.util.Collections;
 import java.util.Iterator;
 import java.util.List;
-import java.util.SplittableRandom;
 
 import static com.synsenetwork.vanadium.integration.Fixtures.player;
 import static com.synsenetwork.vanadium.live.Checks.check;
 
-/**
- * Mobs counted in slices add up to vanilla's count of all of them, for inputs of every size and kind, and the caps per
- * player decide what vanilla's do.
- */
+/** Mobs counted in slices add up to vanilla's count of all of them, for inputs of every size and kind. */
 final class SpawnChecks {
     private static final int MOBS = 2048;
 
@@ -86,9 +81,8 @@ final class SpawnChecks {
         NaturalSpawner.SpawnState parallel = this.checkParallelCount(mobs);
         this.checkFallback(world);
         this.checkMerge();
-        int localCapAllowed = this.checkLocalCapParity();
         System.out.println("SPAWN_PREPARATION_CHECKS_PASSED entities=" + MOBS + " counts="
-                + parallel.mobCategoryCounts + " localCapAllowed=" + localCapAllowed);
+                + parallel.mobCategoryCounts);
     }
 
     private List<Entity> createMobs() {
@@ -122,8 +116,7 @@ final class SpawnChecks {
     }
 
     private NaturalSpawner.SpawnState count(Iterable<Entity> mobs) {
-        return SpawnPreparation.count(this.scheduler, CHUNK_COUNT, this.level, mobs, this.chunks, this.caps(),
-                this::caps);
+        return SpawnPreparation.count(this.scheduler, CHUNK_COUNT, this.level, mobs, this.chunks, this.caps());
     }
 
     private static void checkEntityView(Entity entity) {
@@ -151,12 +144,9 @@ final class SpawnChecks {
     }
 
     private void checkWorldCount(NaturalSpawner.SpawnState reference) {
-        LocalMobCapCalculator sharedCaps = this.caps();
         NaturalSpawner.SpawnState counted =
-                SpawnPreparation.count(this.scheduler, CHUNK_COUNT, this.level, this.chunks, sharedCaps);
+                SpawnPreparation.count(this.scheduler, CHUNK_COUNT, this.level, this.chunks, this.caps());
         check(reference.mobCategoryCounts.equals(counted.mobCategoryCounts), "world/C2ME filter changed counts");
-        check(counted.localMobCapCalculator.playersNearChunk == sharedCaps.playersNearChunk,
-                "parallel spawn count did not share playersNearChunk cache");
     }
 
     private NaturalSpawner.SpawnState checkParallelCount(List<Entity> mobs) {
@@ -187,14 +177,22 @@ final class SpawnChecks {
     }
 
     private void checkMerge() {
+        PlayerPositionsAccess access = (PlayerPositionsAccess) this.level;
+        access.vanadium$setPlayerPositions(new PlayerPositions(List.of(player(this.level, "SpawnCaps"))));
+        try {
+            this.checkMergeNearPlayer();
+        } finally {
+            access.vanadium$setPlayerPositions(null);
+        }
+    }
+
+    private void checkMergeNearPlayer() {
         ChunkPos origin = new ChunkPos(0, 0);
-        ServerPlayer player = player(this.level.getServer().overworld(), "SpawnCaps");
         NaturalSpawner.SpawnState combined =
                 SpawnPreparation.createState(CHUNK_COUNT, this.level, List.of(), this.chunks, this.caps());
         PotentialCalculator density = new PotentialCalculator();
         for (int i = 0; i < 4; i++) {
             LocalMobCapCalculator caps = this.caps();
-            caps.playersNearChunk.put(origin.pack(), List.of(player));
             for (int mob = 0; mob < 20; mob++) {
                 caps.addMob(origin, MobCategory.MONSTER);
             }
@@ -204,6 +202,8 @@ final class SpawnChecks {
             BlockPos pos = new BlockPos(i + 1, 100, 0);
             part.spawnPotential.addCharge(pos, i + 0.25);
             density.addCharge(pos, i + 0.25);
+            check(combined.localMobCapCalculator.canSpawn(MobCategory.MONSTER, origin),
+                    "the cap is reached with " + i * 20 + " mobs");
             SpawnPreparation.merge(combined, part);
         }
 
@@ -212,72 +212,5 @@ final class SpawnChecks {
                 "reduction lost local player caps");
         check(combined.spawnPotential.getPotentialEnergyChange(BlockPos.ZERO, 1)
                 == density.getPotentialEnergyChange(BlockPos.ZERO, 1), "reduction changed charge values/order");
-    }
-
-    /**
-     * {@code LocalMobCapCalculator.canSpawn} against vanilla's method ({@link Fixtures#withVanillaPaths}) for chunks
-     * near no, one or several players, each player below, at or above its cap in every category, or without counts.
-     *
-     * @return how often a mob was allowed to spawn
-     */
-    private int checkLocalCapParity() {
-        List<ServerPlayer> players = new ArrayList<>();
-        for (int i = 0; i < 4; i++) {
-            players.add(Fixtures.player(this.level, "LocalCap" + i));
-        }
-
-        SplittableRandom random = new SplittableRandom(2635);
-        int allowed = 0;
-        int cases = 0;
-        for (int round = 0; round < 20; round++) {
-            LocalMobCapCalculator caps = this.capsAround(players, random);
-            for (int chunkX = 0; chunkX < 16; chunkX++) {
-                ChunkPos pos = new ChunkPos(chunkX, 0);
-                List<ServerPlayer> near = someOf(players, random);
-                caps.playersNearChunk.put(pos.pack(), near.isEmpty() ? List.of() : ImmutableList.copyOf(near));
-                for (MobCategory category : MobCategory.values()) {
-                    boolean expected = Fixtures.withVanillaPaths(() -> caps.canSpawn(category, pos));
-                    check(caps.canSpawn(category, pos) == expected, () -> "canSpawn(" + category + ") near players "
-                            + near.stream().map(players::indexOf).toList() + " was " + !expected + ", vanilla "
-                            + expected);
-                    cases++;
-                    if (expected) {
-                        allowed++;
-                    }
-                }
-            }
-        }
-        check(allowed > 0 && allowed < cases,
-                "local cap fixtures need both outcomes: " + allowed + " of " + cases);
-        return allowed;
-    }
-
-    private LocalMobCapCalculator capsAround(List<ServerPlayer> players, SplittableRandom random) {
-        LocalMobCapCalculator caps = this.caps();
-        // The last player never gets counts: vanilla lets it spawn every category.
-        for (int i = 0; i < players.size() - 1; i++) {
-            ChunkPos own = new ChunkPos(100 + i, 0);
-            caps.playersNearChunk.put(own.pack(), ImmutableList.of(players.get(i)));
-            for (MobCategory category : MobCategory.values()) {
-                int cap = category.getMaxInstancesPerChunk();
-                int from = Math.max(0, cap - 1);
-                int mobs = random.nextInt(from, Math.max(from + 1, cap + 2));
-                for (int mob = 0; mob < mobs; mob++) {
-                    caps.addMob(own, category);
-                }
-            }
-        }
-        return caps;
-    }
-
-    private static List<ServerPlayer> someOf(List<ServerPlayer> players, SplittableRandom random) {
-        List<ServerPlayer> some = new ArrayList<>();
-        for (ServerPlayer player : players) {
-            if (random.nextInt(3) == 0) {
-                some.add(player);
-            }
-        }
-        Collections.shuffle(some, random);
-        return some;
     }
 }

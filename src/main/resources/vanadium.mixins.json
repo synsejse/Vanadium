@@ -112,7 +112,6 @@
     "world.level.EntityGetterMixin",
     "world.level.LevelMixin",
     "world.level.LocalMobCapCalculatorMixin",
-    "world.level.LocalMobCapCalculatorMobCountsMixin",
     "world.level.NaturalSpawnerMixin",
     "world.level.NaturalSpawnerSpawnStateMixin",
     "world.level.PathNavigationRegionMixin",

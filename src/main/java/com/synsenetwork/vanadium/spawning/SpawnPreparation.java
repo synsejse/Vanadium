@@ -17,9 +17,7 @@ import org.jspecify.annotations.Nullable;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
-import java.util.function.IntBinaryOperator;
 import java.util.function.Predicate;
-import java.util.function.Supplier;
 
 /**
  * Counts a level's mobs for natural spawning in slices, one per worker, and adds them up before any mob spawns.
@@ -38,9 +36,6 @@ public final class SpawnPreparation {
 
     /** What this thread's {@code createState} counts. */
     private static final ThreadLocal<@Nullable Iterable<Entity>> SLICE = new ThreadLocal<>();
-
-    /** Whose players the calculator shares that this thread is making. */
-    private static final ThreadLocal<@Nullable LocalMobCapCalculator> SHARED_CAPS = new ThreadLocal<>();
 
     /** What {@code createState} would count. */
     private static final class Source {
@@ -62,23 +57,11 @@ public final class SpawnPreparation {
         return slice == null ? original : slice;
     }
 
-    /** A new calculator on this thread shares the players near each chunk with this one, if it is not null. */
-    public static @Nullable LocalMobCapCalculator sharedCaps() {
-        return SHARED_CAPS.get();
-    }
-
     /** Replaces {@code createState} with parallel spawning on: the level's entities, counted in slices. */
     public static NaturalSpawner.SpawnState count(TickScheduler scheduler, int chunkCount, ServerLevel level,
                                                   NaturalSpawner.ChunkGetter chunks, LocalMobCapCalculator localCaps) {
         Iterable<Entity> entities = capture(chunkCount, level, chunks, localCaps);
-        return count(scheduler, chunkCount, level, entities, chunks, localCaps, () -> {
-            SHARED_CAPS.set(localCaps);
-            try {
-                return new LocalMobCapCalculator(level.getChunkSource().chunkMap);
-            } finally {
-                SHARED_CAPS.remove();
-            }
-        });
+        return count(scheduler, chunkCount, level, entities, chunks, localCaps);
     }
 
     /**
@@ -105,13 +88,10 @@ public final class SpawnPreparation {
     /**
      * Counts {@code entities}, in parallel slices once there are enough. Public for live checks and benchmarks, which
      * count their own.
-     *
-     * @param jobCaps makes the empty calculator that each parallel job begins with
      */
     public static NaturalSpawner.SpawnState count(TickScheduler scheduler, int chunkCount, ServerLevel level,
                                                   Iterable<Entity> entities, NaturalSpawner.ChunkGetter chunks,
-                                                  LocalMobCapCalculator localCaps,
-                                                  Supplier<LocalMobCapCalculator> jobCaps) {
+                                                  LocalMobCapCalculator localCaps) {
         List<Iterable<Entity>> slices = slice(entities, scheduler.workerCount() + 1);
         if (slices.size() == 1) {
             return createState(chunkCount, level, slices.getFirst(), chunks, localCaps);
@@ -121,7 +101,8 @@ public final class SpawnPreparation {
         List<Runnable> jobs = new ArrayList<>(states.length);
         for (int i = 0; i < states.length; i++) {
             int job = i;
-            jobs.add(() -> states[job] = createState(chunkCount, level, slices.get(job), chunks, jobCaps.get()));
+            jobs.add(() -> states[job] =
+                    createState(chunkCount, level, slices.get(job), chunks, capsForJob(level, localCaps)));
         }
         scheduler.runFlat(Stage.SPAWN_COUNTS, jobs);
 
@@ -130,6 +111,12 @@ public final class SpawnPreparation {
             merge(states[0], states[i]);
         }
         return states[0];
+    }
+
+    /** The job's own, for {@link #merge}. Vanilla's maps have a lock instead, so there all jobs share one. */
+    private static LocalMobCapCalculator capsForJob(ServerLevel level, LocalMobCapCalculator localCaps) {
+        return ((LocalMobCapAccess) localCaps).vanadium$caps() == null
+                ? localCaps : new LocalMobCapCalculator(level.getChunkSource().chunkMap);
     }
 
     /** Consecutive slices of {@code entities} that cost about the same, one while there are few. At least one. */
@@ -206,22 +193,10 @@ public final class SpawnPreparation {
         ((SpawnStateAccess) result).vanadium$syncCategoryCounts();
         result.spawnPotential.charges.addAll(state.spawnPotential.charges);
 
-        LocalMobCapCalculator target = result.localMobCapCalculator;
-        LocalMobCapCalculator source = state.localMobCapCalculator;
-        if (target.playersNearChunk != source.playersNearChunk) {
-            target.playersNearChunk.putAll(source.playersNearChunk);
+        PlayerMobCaps caps = ((LocalMobCapAccess) result.localMobCapCalculator).vanadium$caps();
+        PlayerMobCaps others = ((LocalMobCapAccess) state.localMobCapCalculator).vanadium$caps();
+        if (caps != null && others != null) {
+            caps.add(others);
         }
-        source.playerMobCounts.forEach((player, counts) -> {
-            LocalMobCapCalculator.MobCounts existing = target.playerMobCounts.putIfAbsent(player, counts);
-            if (existing == null) {
-                return;
-            }
-
-            IntBinaryOperator sum = Integer::sum;
-            for (Object2IntMap.Entry<MobCategory> entry : counts.counts.object2IntEntrySet()) {
-                existing.counts.mergeInt(entry.getKey(), entry.getIntValue(), sum);
-            }
-        });
-        ((LocalMobCapAccess) target).vanadium$syncSnapshotCounts();
     }
 }

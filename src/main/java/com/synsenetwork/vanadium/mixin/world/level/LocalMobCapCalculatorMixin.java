@@ -2,157 +2,61 @@ package com.synsenetwork.vanadium.mixin.world.level;
 
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
-import com.synsenetwork.vanadium.Vanadium;
-import com.synsenetwork.vanadium.collections.ConcurrentLongObjectMap;
+import com.synsenetwork.vanadium.entity.PlayerPositions;
+import com.synsenetwork.vanadium.entity.PlayerPositionsAccess;
 import com.synsenetwork.vanadium.spawning.LocalMobCapAccess;
-import com.synsenetwork.vanadium.spawning.SnapshotMobCaps;
-import com.synsenetwork.vanadium.spawning.SpawnPreparation;
-import com.synsenetwork.vanadium.spawning.SpawningPlayerSnapshot;
-import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
+import com.synsenetwork.vanadium.spawning.PlayerMobCaps;
 import net.minecraft.server.level.ChunkMap;
-import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.MobCategory;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.LocalMobCapCalculator;
 import org.jspecify.annotations.Nullable;
-import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.Mutable;
-import org.spongepowered.asm.mixin.Overwrite;
-import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-import java.util.List;
-import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
-
 /**
- * Makes {@link LocalMobCapCalculator}'s per-chunk player cache and per-player cap map lock-free for parallel
- * spawning, and replaces the per-chunk cache with a snapshot of the players while {@code fastPaths} is on.
- *
- * <p>Snapshot: with at most {@value SpawningPlayerSnapshot#MAX_PLAYERS} players, {@link SnapshotMobCaps} answers from
- * the positions captured with the calculator. This replaced an {@code ImmutableList} per chunk and the 8,192-slot map
- * per tick: +9.5% TPS in the mixed bench (ea52936, 4/4 blocks). Anything that writes {@code playersNearChunk} directly
- * (the spawn checks do) or {@code fastPaths} off falls back to the cache.
- *
- * <p>Cache: it holds one entry per chunk that a spawn check or a counted mob asks about: the spawning chunks, all
- * within the natural-spawn counter's 8 chunks of a player, and the chunks of counted mobs, which despawn beyond
- * 128 blocks. The level's natural-spawn chunk count (which {@code tickChunks} has just updated) sizes it, so a
- * dimension without players gets JCTools' minimum table. Pre-sizing it and using {@code get} + {@code putIfAbsent}
- * avoids {@code ConcurrentHashMap.computeIfAbsent} bin locks, resize contention and capturing lambdas. The
- * overworld's 8,192 slots in the mixed bench (input about 1,800, at most 1,362 entries) are on purpose: with room
- * under the global caps every spawning chunk is queried, and JCTools grows a table that is half full.
- *
- * <p>{@code canSpawn} walks the cached player list by index instead of through vanilla's iterator (an
- * {@code ImmutableList} iterator per call): the same players in the same order, the same cap test and early exit.
- * Vanilla's method runs instead while {@code fastPaths} is off.
+ * Mobs are counted, and spawn, in several chunks at a time. While their level has {@link PlayerPositions},
+ * {@link PlayerMobCaps} keeps the counts; otherwise vanilla's maps do, for one caller at a time.
  */
 @Mixin(LocalMobCapCalculator.class)
 public abstract class LocalMobCapCalculatorMixin implements LocalMobCapAccess {
-    @Shadow
-    @Final
-    @Mutable
-    private Long2ObjectMap<List<ServerPlayer>> playersNearChunk;
-
-    @Shadow
-    @Final
-    @Mutable
-    private Map<ServerPlayer, LocalMobCapCalculator.MobCounts> playerMobCounts;
-
-    @Shadow
-    @Final
-    private ChunkMap chunkMap;
-
-    /** Null if only the cache is used. */
     @Unique
-    private @Nullable SnapshotMobCaps vanadium$snapshotCaps;
+    private @Nullable PlayerMobCaps vanadium$caps;
 
     @Inject(method = "<init>", at = @At("RETURN"))
-    private void vanadium$installConcurrentMaps(CallbackInfo ci) {
-        SpawningPlayerSnapshot snapshot;
-        LocalMobCapCalculator shared = SpawnPreparation.sharedCaps();
-        if (shared != null) {
-            // A counting job's calculator, made on a worker: reuse the caller's map and player snapshot.
-            this.playersNearChunk = shared.playersNearChunk;
-            snapshot = ((LocalMobCapAccess) shared).vanadium$playerSnapshot();
-        } else {
-            snapshot = Vanadium.config().fastPaths ? SpawningPlayerSnapshot.capture(this.chunkMap) : null;
-            this.playersNearChunk = new ConcurrentLongObjectMap<>(
-                    snapshot == null ? this.chunkMap.getDistanceManager().getNaturalSpawnChunkCount() : 0);
-        }
-
-        this.playerMobCounts = new ConcurrentHashMap<>();
-        if (snapshot != null) {
-            this.vanadium$snapshotCaps = new SnapshotMobCaps(snapshot, this.playerMobCounts);
-        }
+    private void vanadium$locatePlayers(ChunkMap chunkMap, CallbackInfo ci) {
+        PlayerPositions players = ((PlayerPositionsAccess) chunkMap.level).vanadium$playerPositions();
+        this.vanadium$caps = players == null ? null : new PlayerMobCaps(players);
     }
 
     @Override
-    public @Nullable SpawningPlayerSnapshot vanadium$playerSnapshot() {
-        return this.vanadium$snapshotCaps == null ? null : this.vanadium$snapshotCaps.snapshot();
-    }
-
-    @Override
-    public void vanadium$syncSnapshotCounts() {
-        if (this.vanadium$snapshotCaps != null) {
-            this.vanadium$snapshotCaps.sync();
-        }
-    }
-
-    /**
-     * @author Vanadium
-     * @reason Lock-free read-through cache lookup without holding a map bin lock across
-     *         {@link ChunkMap#getPlayersCloseForSpawning(ChunkPos)} or allocating a capturing lambda.
-     */
-    @Overwrite
-    private List<ServerPlayer> getPlayersNear(ChunkPos pos) {
-        long key = pos.pack();
-        List<ServerPlayer> cached = this.playersNearChunk.get(key);
-        if (cached != null) {
-            return cached;
-        }
-
-        List<ServerPlayer> computed = this.chunkMap.getPlayersCloseForSpawning(pos);
-        List<ServerPlayer> existing = this.playersNearChunk.putIfAbsent(key, computed);
-        return existing != null ? existing : computed;
+    public @Nullable PlayerMobCaps vanadium$caps() {
+        return this.vanadium$caps;
     }
 
     @WrapMethod(method = "addMob")
     private void vanadium$addMob(ChunkPos pos, MobCategory category, Operation<Void> original) {
-        SnapshotMobCaps caps = this.vanadium$snapshotCaps;
-        if (caps != null && Vanadium.config().fastPaths && this.playersNearChunk.isEmpty()) {
-            caps.addMob(pos, category);
+        if (this.vanadium$caps != null) {
+            this.vanadium$caps.addMob(pos, category);
             return;
         }
 
-        original.call(pos, category);
+        synchronized (this) {
+            original.call(pos, category);
+        }
     }
 
     @WrapMethod(method = "canSpawn")
     private boolean vanadium$canSpawn(MobCategory category, ChunkPos pos, Operation<Boolean> original) {
-        if (!Vanadium.config().fastPaths) {
+        if (this.vanadium$caps != null) {
+            return this.vanadium$caps.canSpawn(category, pos);
+        }
+
+        synchronized (this) {
             return original.call(category, pos);
         }
-
-        SnapshotMobCaps caps = this.vanadium$snapshotCaps;
-        if (caps != null && this.playersNearChunk.isEmpty()) {
-            return caps.canSpawn(category, pos);
-        }
-        return this.vanadium$anyPlayerBelowCap(category, pos);
-    }
-
-    @Unique
-    private boolean vanadium$anyPlayerBelowCap(MobCategory category, ChunkPos pos) {
-        List<ServerPlayer> players = this.getPlayersNear(pos);
-        for (int i = 0, size = players.size(); i < size; i++) {
-            LocalMobCapCalculator.MobCounts counts = this.playerMobCounts.get(players.get(i));
-            if (counts == null || counts.canSpawn(category)) {
-                return true;
-            }
-        }
-        return false;
     }
 }

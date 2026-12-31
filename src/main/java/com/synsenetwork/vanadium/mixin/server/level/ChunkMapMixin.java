@@ -2,11 +2,11 @@ package com.synsenetwork.vanadium.mixin.server.level;
 
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
-import com.synsenetwork.vanadium.Vanadium;
 import com.synsenetwork.vanadium.VanadiumServer;
 import com.synsenetwork.vanadium.chunk.ParallelChunkCache;
 import com.synsenetwork.vanadium.collections.ConcurrentIntObjectMap;
-import com.synsenetwork.vanadium.spawning.SpawningPlayerSnapshot;
+import com.synsenetwork.vanadium.entity.PlayerPositions;
+import com.synsenetwork.vanadium.entity.PlayerPositionsAccess;
 import com.synsenetwork.vanadium.tick.CurrentWave;
 import com.synsenetwork.vanadium.tracking.EntityTracker;
 import com.synsenetwork.vanadium.tracking.EntityTrackerAccess;
@@ -39,7 +39,6 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-import java.util.Arrays;
 import java.util.Iterator;
 import java.util.List;
 import java.util.concurrent.ConcurrentLinkedQueue;
@@ -80,12 +79,6 @@ public abstract class ChunkMapMixin implements EntityTrackerAccess {
 
     @Unique
     private EntityTracker vanadium$tracker;
-
-    @Unique
-    private double[] vanadium$spawnPlayerX = new double[16];
-
-    @Unique
-    private double[] vanadium$spawnPlayerZ = new double[16];
 
     @Shadow
     private boolean saveChunkIfNeeded(ChunkHolder chunk, long now) {
@@ -159,39 +152,14 @@ public abstract class ChunkMapMixin implements EntityTrackerAccess {
     }
 
     /**
-     * Snapshots non-spectator player coordinates once and reads {@code BLOCK_TICKING} chunks directly from
-     * {@link ParallelChunkCache}, skipping {@code visibleChunkMap.get} and per-chunk player-set iteration.
+     * The ticking chunks from {@link ParallelChunkCache} and the players from {@link PlayerPositions}, without a chunk
+     * holder or a walk through the player map for each chunk.
      */
     @WrapMethod(method = "collectSpawningChunks")
     private void vanadium$collectSpawningChunks(List<LevelChunk> output, Operation<Void> original) {
-        if (Vanadium.config().fastPaths) {
-            this.vanadium$collectSpawningChunksFast(output);
-        } else {
+        PlayerPositions players = ((PlayerPositionsAccess) this.level).vanadium$playerPositions();
+        if (players == null) {
             original.call(output);
-        }
-    }
-
-    @Unique
-    private void vanadium$collectSpawningChunksFast(List<LevelChunk> output) {
-        int playerCount = 0;
-        double[] xs = this.vanadium$spawnPlayerX;
-        double[] zs = this.vanadium$spawnPlayerZ;
-        for (ServerPlayer player : this.playerMap.getAllPlayers()) {
-            if (player.isSpectator()) {
-                continue;
-            }
-            if (playerCount == xs.length) {
-                int grown = xs.length * 2;
-                xs = Arrays.copyOf(xs, grown);
-                zs = Arrays.copyOf(zs, grown);
-                this.vanadium$spawnPlayerX = xs;
-                this.vanadium$spawnPlayerZ = zs;
-            }
-            xs[playerCount] = player.getX();
-            zs[playerCount] = player.getZ();
-            playerCount++;
-        }
-        if (playerCount == 0) {
             return;
         }
 
@@ -200,19 +168,9 @@ public abstract class ChunkMapMixin implements EntityTrackerAccess {
         while (candidates.hasNext()) {
             long packed = candidates.nextLong();
             LevelChunk chunk = cache.getTickingChunkNow(packed);
-            if (chunk == null) {
-                continue;
-            }
-
-            double centreX = (ChunkPos.getX(packed) << 4) + 8;
-            double centreZ = (ChunkPos.getZ(packed) << 4) + 8;
-            for (int i = 0; i < playerCount; i++) {
-                double dx = centreX - xs[i];
-                double dz = centreZ - zs[i];
-                if (dx * dx + dz * dz < SpawningPlayerSnapshot.SPAWN_DISTANCE_SQR) {
-                    output.add(chunk);
-                    break;
-                }
+            if (chunk != null
+                    && players.nextCloseForSpawning(0, ChunkPos.getX(packed), ChunkPos.getZ(packed)) >= 0) {
+                output.add(chunk);
             }
         }
     }

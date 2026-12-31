@@ -4,8 +4,10 @@ import com.mojang.authlib.GameProfile;
 import com.synsenetwork.vanadium.entity.ConspicuousItems;
 import com.synsenetwork.vanadium.entity.PlayerPositions;
 import com.synsenetwork.vanadium.entity.PlayerPositionsAccess;
+import com.synsenetwork.vanadium.live.Reflection;
 import net.minecraft.core.HolderSet;
 import net.minecraft.core.component.DataComponents;
+import net.minecraft.server.level.ChunkMap;
 import net.minecraft.server.level.ClientInformation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -19,9 +21,11 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.component.MobVisibility;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.GameType;
 import org.jspecify.annotations.Nullable;
 
+import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -41,6 +45,13 @@ final class PlayerPositionsChecks {
     /** The round before which some players put on what mobs see from further away. */
     private static final int SIGNS_ROUND = 400;
     private static final double GROUND = 200;
+
+    /** Chunks around the origin in which mobs may spawn or not: past the spawn distance of all players. */
+    private static final int SPAWNING_RADIUS = 12;
+
+    /** Vanilla's own test of one player and one chunk. */
+    private static final Method SPAWNS_NEAR = Reflection.method(ChunkMap.class, "playerIsCloseEnoughForSpawning",
+            ServerPlayer.class, ChunkPos.class);
 
     /** A player without a connection, in a mode of the test's choice. */
     private static final class Unconnected extends ServerPlayer {
@@ -94,6 +105,7 @@ final class PlayerPositionsChecks {
                 }
                 found += this.compareAnswers(round);
             }
+            this.compareSpawning();
         } finally {
             ConspicuousItems.setExist(false);
             this.access.vanadium$setPlayerPositions(null);
@@ -153,6 +165,26 @@ final class PlayerPositionsChecks {
         check(answers.equals(vanilla), () -> "round " + round + ": " + answers + " instead of " + vanilla);
 
         return (int) answers.stream().filter(Player.class::isInstance).count();
+    }
+
+    /** For whom mobs spawn in chunks near all, some and none of the players. */
+    private void compareSpawning() {
+        PlayerPositions positions = new PlayerPositions(this.players);
+        ChunkMap map = this.level.getChunkSource().chunkMap;
+        int near = 0;
+        for (ChunkPos chunk : ChunkPos.rangeClosed(new ChunkPos(0, 0), SPAWNING_RADIUS).toList()) {
+            int next = positions.nextCloseForSpawning(0, chunk.x(), chunk.z());
+            for (int i = 0; i < this.players.size(); i++) {
+                boolean isNear = Reflection.call(SPAWNS_NEAR, map, this.players.get(i), chunk);
+                check((next == i) == isNear, this.players.get(i) + (isNear ? " is" : " isn't") + " near " + chunk);
+                if (isNear) {
+                    near++;
+                    next = positions.nextCloseForSpawning(i + 1, chunk.x(), chunk.z());
+                }
+            }
+            check(next == -1, "more players than there are near " + chunk);
+        }
+        check(near > 0, "no player is near a chunk");
     }
 
     private List<@Nullable Object> answers(double range, TargetingConditions asked) {
