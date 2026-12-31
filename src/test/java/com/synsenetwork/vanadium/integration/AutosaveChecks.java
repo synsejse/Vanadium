@@ -4,7 +4,7 @@ import com.mojang.authlib.GameProfile;
 import com.synsenetwork.vanadium.live.LiveServer;
 import com.synsenetwork.vanadium.live.Reflection;
 import com.synsenetwork.vanadium.live.TestPlayer;
-import com.synsenetwork.vanadium.tick.SpareTime;
+import com.synsenetwork.vanadium.tick.SpareTimeQueue;
 import net.minecraft.nbt.NbtAccounter;
 import net.minecraft.nbt.NbtIo;
 import net.minecraft.network.chat.Component;
@@ -61,7 +61,7 @@ final class AutosaveChecks {
     }
 
     private final ServerLevel level;
-    private final SpareTime spareTime = LiveServer.vanadium().spareTime();
+    private final SpareTimeQueue spareTime = LiveServer.vanadium().spareTime();
     private TestPlayer client;
     private Pig pig;
 

@@ -13,7 +13,7 @@ import com.synsenetwork.vanadium.locate.AsyncLocate;
 import com.synsenetwork.vanadium.network.PlayerInput;
 import com.synsenetwork.vanadium.stage.Frame;
 import com.synsenetwork.vanadium.tick.ServerSpin;
-import com.synsenetwork.vanadium.tick.SpareTime;
+import com.synsenetwork.vanadium.tick.SpareTimeQueue;
 import com.synsenetwork.vanadium.tick.TickScheduler;
 import com.synsenetwork.vanadium.tick.WorkerPool;
 import com.synsenetwork.vanadium.tracking.TrackingStage;
@@ -38,7 +38,7 @@ public final class VanadiumServer {
     private final TickScheduler scheduler;
     private final Frame frame;
     private final TrackingStage tracking;
-    private final SpareTime spareTime = new SpareTime();
+    private final SpareTimeQueue spareTime = new SpareTimeQueue();
     private final ServerSpin serverSpin = new ServerSpin();
     private final Arrivals arrivals;
     private final PlayerInput playerInput;
@@ -118,7 +118,7 @@ public final class VanadiumServer {
         return this.tracking;
     }
 
-    public SpareTime spareTime() {
+    public SpareTimeQueue spareTime() {
         return this.spareTime;
     }
 

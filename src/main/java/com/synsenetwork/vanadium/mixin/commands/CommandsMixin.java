@@ -2,7 +2,7 @@ package com.synsenetwork.vanadium.mixin.commands;
 
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
-import com.synsenetwork.vanadium.tick.Attempt;
+import com.synsenetwork.vanadium.tick.TickAttempt;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.execution.ExecutionContext;
@@ -17,6 +17,6 @@ public abstract class CommandsMixin {
     private static void vanadium$waitForChunks(CommandSourceStack context,
                                                Consumer<ExecutionContext<CommandSourceStack>> config,
                                                Operation<Void> original) {
-        Attempt.waiting(() -> original.call(context, config));
+        TickAttempt.waiting(() -> original.call(context, config));
     }
 }

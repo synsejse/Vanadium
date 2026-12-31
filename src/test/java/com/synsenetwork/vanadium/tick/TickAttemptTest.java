@@ -19,7 +19,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-final class AttemptTest {
+final class TickAttemptTest {
     private final AtomicInteger asked = new AtomicInteger();
 
     private final Supplier<CompletableFuture<?>> request = () -> {
@@ -38,13 +38,13 @@ final class AttemptTest {
 
     @Test
     void runsToItsEndWhenNothingIsMissing() {
-        assertNull(attempt(() -> this.running = Attempt.isRunning()));
+        assertNull(attempt(() -> this.running = TickAttempt.isRunning()));
         assertTrue(this.running);
-        assertFalse(Attempt.isRunning());
+        assertFalse(TickAttempt.isRunning());
     }
 
-    private static @Nullable NotThere attempt(Runnable work) {
-        return Attempt.run(Runnable::run, work);
+    private static @Nullable NotLoadedException attempt(Runnable work) {
+        return TickAttempt.run(Runnable::run, work);
     }
 
     @Test
@@ -54,17 +54,17 @@ final class AttemptTest {
             this.wentOn = true;
         });
         assertFalse(this.wentOn);
-        assertFalse(Attempt.isRunning());
+        assertFalse(TickAttempt.isRunning());
         assertEquals(0, this.asked.get());
     }
 
     /** Ends the attempt that it is part of. */
     private void readMissing() {
-        throw Attempt.end(this.request);
+        throw TickAttempt.end(this.request);
     }
 
     private void assertEndsAtMissing(Runnable work) {
-        NotThere missing = attempt(work);
+        NotLoadedException missing = attempt(work);
         assertNotNull(missing);
         assertSame(this.request, missing.request());
     }
@@ -93,7 +93,7 @@ final class AttemptTest {
             throw new IllegalStateException("broken");
         }));
         assertEquals("broken", failure.getMessage());
-        assertFalse(Attempt.isRunning());
+        assertFalse(TickAttempt.isRunning());
     }
 
     /** A block update within a tick ends without ending the tick. */
@@ -101,7 +101,7 @@ final class AttemptTest {
     void anAttemptWithinAnotherEndsAlone() {
         assertNull(attempt(() -> {
             this.assertEndsAtMissing(this::readMissing);
-            this.outerRunning = Attempt.isRunning();
+            this.outerRunning = TickAttempt.isRunning();
         }));
         assertTrue(this.outerRunning);
     }
@@ -111,10 +111,10 @@ final class AttemptTest {
         this.running = true;
         assertNull(attempt(() -> {
             assertNull(attempt(() -> {
-                Attempt.commit();
-                this.running = Attempt.isRunning();
+                TickAttempt.commit();
+                this.running = TickAttempt.isRunning();
             }));
-            this.outerRunning = Attempt.isRunning();
+            this.outerRunning = TickAttempt.isRunning();
         }));
         assertFalse(this.running);
         assertTrue(this.outerRunning);
@@ -124,7 +124,7 @@ final class AttemptTest {
     void cannotBeCommittedAfterSomethingWasMissing() {
         this.assertEndsAtMissing(() -> {
             catchEverything(this::readMissing);
-            Attempt.commit();
+            TickAttempt.commit();
             this.wentOn = true;
         });
         assertFalse(this.wentOn);
@@ -134,11 +134,11 @@ final class AttemptTest {
     void aCommandWithinItWaits() {
         this.running = true;
         assertNull(attempt(() -> {
-            Attempt.waiting(() -> this.running = Attempt.isRunning());
-            catchEverything(() -> Attempt.waiting(() -> {
+            TickAttempt.waiting(() -> this.running = TickAttempt.isRunning());
+            catchEverything(() -> TickAttempt.waiting(() -> {
                 throw new IllegalStateException("a command fails");
             }));
-            this.outerRunning = Attempt.isRunning();
+            this.outerRunning = TickAttempt.isRunning();
         }));
         assertFalse(this.running);
         assertTrue(this.outerRunning);
@@ -154,7 +154,7 @@ final class AttemptTest {
     }
 
     private static boolean tick(Runnable work) {
-        return Attempt.tick(Runnable::run, work);
+        return TickAttempt.tick(Runnable::run, work);
     }
 
     /** Only the server thread can load a chunk, and only once the wave is over. */
@@ -172,7 +172,7 @@ final class AttemptTest {
             return this.request.get();
         };
         Runnable reading = () -> {
-            throw Attempt.end(load);
+            throw TickAttempt.end(load);
         };
 
         CyclicBarrier both = new CyclicBarrier(2);

@@ -2,7 +2,7 @@ package com.synsenetwork.vanadium.mixin.world.level.redstone;
 
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
-import com.synsenetwork.vanadium.tick.NotThere;
+import com.synsenetwork.vanadium.tick.NotLoadedException;
 import net.minecraft.world.level.Level;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -18,7 +18,7 @@ public abstract class MultiNeighborUpdateMixin {
         int neighbor = this.idx;
         try {
             return original.call(level);
-        } catch (NotThere missing) {
+        } catch (NotLoadedException missing) {
             this.idx = neighbor;
             throw missing;
         }

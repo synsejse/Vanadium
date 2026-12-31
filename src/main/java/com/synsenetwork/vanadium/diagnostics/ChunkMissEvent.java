@@ -8,7 +8,7 @@ import jdk.jfr.Name;
 import jdk.jfr.StackTrace;
 import org.jspecify.annotations.Nullable;
 
-/** An attempt ended at a chunk that was not loaded ({@code Attempt}). */
+/** An attempt ended at a chunk that was not loaded ({@code TickAttempt}). */
 @Name("vanadium.ChunkMiss")
 @Label("Vanadium Chunk Miss")
 @Category("Vanadium")

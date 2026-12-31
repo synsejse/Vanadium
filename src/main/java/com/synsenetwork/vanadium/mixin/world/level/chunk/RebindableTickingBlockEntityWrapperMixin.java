@@ -2,7 +2,7 @@ package com.synsenetwork.vanadium.mixin.world.level.chunk;
 
 import com.synsenetwork.vanadium.stage.BlockEntityStage;
 import com.synsenetwork.vanadium.stage.LevelCrash;
-import com.synsenetwork.vanadium.tick.Attempt;
+import com.synsenetwork.vanadium.tick.TickAttempt;
 import net.minecraft.world.level.block.entity.TickingBlockEntity;
 import net.minecraft.world.level.chunk.LevelChunk;
 import org.spongepowered.asm.mixin.Mixin;
@@ -17,7 +17,7 @@ public abstract class RebindableTickingBlockEntityWrapperMixin implements Runnab
     @Override
     public void run() {
         try {
-            Attempt.tick(BlockEntityStage.TICK, this.ticker);
+            TickAttempt.tick(BlockEntityStage.TICK, this.ticker);
         } catch (Throwable failure) {
             throw LevelCrash.of(((LevelChunk.BoundTickingBlockEntity<?>) this.ticker).blockEntity.getLevel(), failure);
         }

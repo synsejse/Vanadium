@@ -5,8 +5,8 @@ import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.synsenetwork.vanadium.Vanadium;
 import com.synsenetwork.vanadium.VanadiumServer;
-import com.synsenetwork.vanadium.tick.Attempt;
-import com.synsenetwork.vanadium.tick.NotThere;
+import com.synsenetwork.vanadium.tick.NotLoadedException;
+import com.synsenetwork.vanadium.tick.TickAttempt;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.Level;
@@ -83,7 +83,7 @@ public abstract class CollectingNeighborUpdaterMixin {
             return original.call(updates, level);
         }
 
-        NotThere missing = Attempt.run(this.vanadium$runNext, updates);
+        NotLoadedException missing = TickAttempt.run(this.vanadium$runNext, updates);
         if (missing == null) {
             return this.vanadium$more;
         }

@@ -164,10 +164,10 @@ final class WorkBatch {
      * Takes helper indices from the wake cursor and unparks those workers that are parked, until {@code limit} were
      * unparked, every helper has been taken, or no task is left to claim (a worker woken then would find nothing). Each
      * index is taken once, so every helper is checked by exactly one thread, and that thread has seen this batch
-     * published: the Dekker pairing with {@link WorkerPool.WorkerThread} holds whoever wakes. Reads only counters,
+     * published: the Dekker pairing with {@link WorkerPool.Worker} holds whoever wakes. Reads only counters,
      * never the task list. Returns the number unparked.
      */
-    int wake(WorkerPool.WorkerThread[] workers, int limit) {
+    int wake(WorkerPool.Worker[] workers, int limit) {
         int unparked = 0;
         while (unparked < limit && (this.taskCount == 0 || !this.isFullyClaimed())) {
             int index = this.counters.getAndIncrement(WAKE);

@@ -13,8 +13,8 @@ import com.synsenetwork.vanadium.entity.PlayerPositionsAccess;
 import com.synsenetwork.vanadium.navigation.BlockChanges;
 import com.synsenetwork.vanadium.navigation.BlockChangesAccess;
 import com.synsenetwork.vanadium.network.PlayerConnectionAccess;
-import com.synsenetwork.vanadium.tick.Attempt;
 import com.synsenetwork.vanadium.tick.CurrentWave;
+import com.synsenetwork.vanadium.tick.TickAttempt;
 import com.synsenetwork.vanadium.tracking.EntityTrackerAccess;
 import it.unimi.dsi.fastutil.objects.ObjectLinkedOpenHashSet;
 import net.minecraft.core.BlockPos;
@@ -241,7 +241,7 @@ public abstract class ServerLevelMixin implements BlockChangesAccess, PlayerPosi
     private void vanadium$spawnWithoutWaiting(CustomSpawner spawner, ServerLevel level, boolean spawnEnemies,
                                               Operation<Void> original) {
         if (Vanadium.config().enabled) {
-            Attempt.tick(it -> original.call(it, level, spawnEnemies), spawner);
+            TickAttempt.tick(it -> original.call(it, level, spawnEnemies), spawner);
         } else {
             original.call(spawner, level, spawnEnemies);
         }

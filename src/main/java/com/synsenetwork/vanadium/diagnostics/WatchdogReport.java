@@ -3,7 +3,7 @@ package com.synsenetwork.vanadium.diagnostics;
 import com.synsenetwork.vanadium.VanadiumServer;
 import com.synsenetwork.vanadium.tick.Stage;
 import com.synsenetwork.vanadium.tick.TickScheduler;
-import com.synsenetwork.vanadium.tick.TickThread;
+import com.synsenetwork.vanadium.tick.WorkerThread;
 import net.minecraft.CrashReport;
 import net.minecraft.CrashReportCategory;
 import org.jspecify.annotations.Nullable;
@@ -24,7 +24,7 @@ public final class WatchdogReport {
     /** Frames per busy worker; vanilla's thread dump stops at 8, too few to reach the task a worker runs. */
     private static final int MAX_FRAMES = 32;
 
-    private static final String TICK_PACKAGE = TickThread.class.getPackageName() + ".";
+    private static final String TICK_PACKAGE = WorkerThread.class.getPackageName() + ".";
 
     private WatchdogReport() {
     }
@@ -52,7 +52,7 @@ public final class WatchdogReport {
         StringBuilder busy = new StringBuilder();
         List<String> idle = new ArrayList<>();
         for (Thread thread : threads) {
-            if (!(thread instanceof TickThread)) {
+            if (!(thread instanceof WorkerThread)) {
                 continue;
             }
 

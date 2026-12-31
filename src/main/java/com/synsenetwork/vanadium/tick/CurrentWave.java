@@ -58,7 +58,7 @@ public final class CurrentWave {
 
     /** Whether the calling thread belongs to a {@link WorkerPool}. */
     public static boolean isWorkerThread() {
-        return Thread.currentThread() instanceof TickThread;
+        return Thread.currentThread() instanceof WorkerThread;
     }
 
     /**
@@ -77,13 +77,13 @@ public final class CurrentWave {
     /**
      * From any thread of a parallel wave: runs {@code task} once the wave has finished, on the thread that ran it (the
      * server thread), before {@link WorkerPool#runWave} returns. For what is not a wave task's own to do, and rare.
-     * Tasks queued by one thread run in order. Outside a parallel wave {@code task} runs now. It is no part of an
-     * {@link Attempt} that leads to it.
+     * Tasks queued by one thread run in order. Outside a parallel wave {@code task} runs now. It is no part of a
+     * {@link TickAttempt} that leads to it.
      */
     public static void runAfterParallelWave(Runnable task) {
-        Caller caller = Thread.currentThread() instanceof TickThread worker ? worker.waveCaller : CALLER.get();
+        Caller caller = Thread.currentThread() instanceof WorkerThread worker ? worker.waveCaller : CALLER.get();
         if (caller == null || caller.parallelWaves == 0) {
-            Attempt.waiting(task);
+            TickAttempt.waiting(task);
         } else {
             caller.afterWave.add(task);
         }

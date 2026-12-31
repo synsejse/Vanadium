@@ -6,11 +6,11 @@ import com.synsenetwork.vanadium.chunk.ParallelChunkCache;
 import com.synsenetwork.vanadium.collections.ConcurrentLongByteMap;
 import com.synsenetwork.vanadium.config.VanadiumConfig;
 import com.synsenetwork.vanadium.spawning.SpawnCounts;
-import com.synsenetwork.vanadium.tick.Attempt;
 import com.synsenetwork.vanadium.tick.RegionGrid;
 import com.synsenetwork.vanadium.tick.Stage;
+import com.synsenetwork.vanadium.tick.TaskTurns;
+import com.synsenetwork.vanadium.tick.TickAttempt;
 import com.synsenetwork.vanadium.tick.TickScheduler;
-import com.synsenetwork.vanadium.tick.Turns;
 import it.unimi.dsi.fastutil.longs.LongIterator;
 import it.unimi.dsi.fastutil.longs.LongSet;
 import net.minecraft.server.level.ChunkLevel;
@@ -81,7 +81,7 @@ public final class ChunkStage {
 
         @Override
         public void run() {
-            Attempt.tick(PASS, this);
+            TickAttempt.tick(PASS, this);
         }
 
         private void pass() {
@@ -120,7 +120,7 @@ public final class ChunkStage {
         public void run() {
             LevelChunk chunk = ChunkStage.this.cache.getTickingChunkNow(this.pos);
             if (chunk != null) {
-                Attempt.tick(ChunkStage.this.tickChunk, chunk);
+                TickAttempt.tick(ChunkStage.this.tickChunk, chunk);
             }
         }
     }
@@ -134,7 +134,7 @@ public final class ChunkStage {
     private final SpawnCounts spawnCounts;
 
     private final RegionGrid spawning = new RegionGrid(Stage.SPAWNING);
-    private final Turns spawningTurns = new Turns(LEAST_SPAWNING_CHUNKS);
+    private final TaskTurns spawningTurns = new TaskTurns(LEAST_SPAWNING_CHUNKS);
 
     /** Reused; the running tick has the first {@link #usedSpawnTasks}. */
     private final List<SpawnTask> spawnTasks = new ArrayList<>();
@@ -148,7 +148,7 @@ public final class ChunkStage {
     private final ConcurrentSkipListSet<Long> missingStarts = new ConcurrentSkipListSet<>();
 
     private final RegionGrid chunkTicks = new RegionGrid(Stage.CHUNK);
-    private final Turns chunkTurns = new Turns(LEAST_TICKING_CHUNKS);
+    private final TaskTurns chunkTurns = new TaskTurns(LEAST_TICKING_CHUNKS);
 
     /** Kept as an object: a reference made per chunk would allocate. */
     private final Consumer<LevelChunk> tickChunk;

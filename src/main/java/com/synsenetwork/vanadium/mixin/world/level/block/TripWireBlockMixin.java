@@ -5,8 +5,8 @@ import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.synsenetwork.vanadium.Vanadium;
 import com.synsenetwork.vanadium.VanadiumServer;
 import com.synsenetwork.vanadium.chunk.Arrivals;
-import com.synsenetwork.vanadium.tick.Attempt;
-import com.synsenetwork.vanadium.tick.NotThere;
+import com.synsenetwork.vanadium.tick.NotLoadedException;
+import com.synsenetwork.vanadium.tick.TickAttempt;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.Level;
@@ -34,7 +34,7 @@ public abstract class TripWireBlockMixin {
 
     @Unique
     private static void vanadium$tellHook(Arrivals arrivals, Runnable tell) {
-        NotThere missing = Attempt.run(Runnable::run, tell);
+        NotLoadedException missing = TickAttempt.run(Runnable::run, tell);
         if (missing != null) {
             arrivals.whenLoaded(missing, () -> vanadium$tellHook(arrivals, tell));
         }

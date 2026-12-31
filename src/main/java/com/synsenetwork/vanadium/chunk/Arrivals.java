@@ -2,10 +2,10 @@ package com.synsenetwork.vanadium.chunk;
 
 import com.synsenetwork.vanadium.Vanadium;
 import com.synsenetwork.vanadium.diagnostics.ArrivalEvent;
-import com.synsenetwork.vanadium.tick.Attempt;
 import com.synsenetwork.vanadium.tick.CurrentWave;
-import com.synsenetwork.vanadium.tick.NotThere;
-import com.synsenetwork.vanadium.tick.SpareTime;
+import com.synsenetwork.vanadium.tick.NotLoadedException;
+import com.synsenetwork.vanadium.tick.SpareTimeQueue;
+import com.synsenetwork.vanadium.tick.TickAttempt;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.PlayerSpawnFinder;
@@ -26,8 +26,8 @@ import java.util.stream.Stream;
 /**
  * Finds the place where someone arrives ({@code asyncPortals}): behind a portal, or after death. Its chunks may not be
  * loaded, or not even exist. Vanilla reads the blocks there and waits for each missing chunk, and the whole server
- * waits with it. Here the search is an {@link Attempt} that starts over once the missing chunk has come, so only who
- * travels waits.
+ * waits with it. Here the search is a {@link TickAttempt} that starts over once the missing chunk has come, so only
+ * who travels waits.
  *
  * <p>Server thread only, outside waves, except for {@link #isSearching} and {@link #beforeChange}. Searches take turns
  * in the server's spare time, so that many who arrive together do not make one long tick.
@@ -49,7 +49,7 @@ public final class Arrivals {
         private final Consumer<RuntimeException> fail;
 
         /** What the earlier steps lacked. */
-        private final List<NotThere> requests = new ArrayList<>();
+        private final List<NotLoadedException> requests = new ArrayList<>();
         private final ArrivalEvent event = new ArrivalEvent();
 
         /** Chosen at random, so only once: a respawn looks for its place again when it happens. */
@@ -83,7 +83,7 @@ public final class Arrivals {
 
         private void step() {
             this.event.attempts++;
-            NotThere missing = this.attempt();
+            NotLoadedException missing = this.attempt();
             if (missing == null) {
                 this.event.isPreparation = this.arrive == null;
                 this.event.commit();
@@ -91,7 +91,7 @@ public final class Arrivals {
             }
 
             // All of them again: the first chunk must not be gone before the last has come.
-            for (NotThere earlier : this.requests) {
+            for (NotLoadedException earlier : this.requests) {
                 earlier.request().get();
             }
             this.requests.add(missing);
@@ -107,12 +107,12 @@ public final class Arrivals {
         }
 
         /** What was missing, or null when the search is over. */
-        private @Nullable NotThere attempt() {
+        private @Nullable NotLoadedException attempt() {
             Search<?> outer = Arrivals.this.current;
             Arrivals.this.current = this;
             this.searching = true;
             try {
-                return Attempt.run(Search::findAndArrive, this);
+                return TickAttempt.run(Search::findAndArrive, this);
             } catch (Prepared _) {
                 return null;
             } finally {
@@ -132,7 +132,7 @@ public final class Arrivals {
         }
 
         private void commit() {
-            Attempt.commit();
+            TickAttempt.commit();
             this.searching = false;
         }
 
@@ -150,24 +150,24 @@ public final class Arrivals {
                 return BlockPos.containing(place.join());
             }
             if (this.searching) {
-                throw Attempt.end(() -> place);
+                throw TickAttempt.end(() -> place);
             }
             return null;
         }
     }
 
     private final MinecraftServer server;
-    private final SpareTime spareTime;
+    private final SpareTimeQueue spareTime;
 
     /** The search whose step is running. */
     private @Nullable Search<?> current;
 
-    public Arrivals(MinecraftServer server, SpareTime spareTime) {
+    public Arrivals(MinecraftServer server, SpareTimeQueue spareTime) {
         this.server = server;
         this.spareTime = spareTime;
     }
 
-    /** Whether the running {@link Attempt} is a search. Any thread. */
+    /** Whether the running {@link TickAttempt} is a search. Any thread. */
     public boolean isSearching() {
         Search<?> search = this.ownSearch();
         return search != null && search.searching;
@@ -231,12 +231,12 @@ public final class Arrivals {
             return;
         }
 
-        throw Attempt.end(() -> CompletableFuture.allOf(Stream.of(areas)
+        throw TickAttempt.end(() -> CompletableFuture.allOf(Stream.of(areas)
                 .map(area -> chunks.load(center, area, TicketType.PORTAL)).toArray(CompletableFuture[]::new)));
     }
 
     /** From any thread: runs {@code then} on the server thread once what is {@code missing} has come, if it does. */
-    public void whenLoaded(NotThere missing, Runnable then) {
+    public void whenLoaded(NotLoadedException missing, Runnable then) {
         CurrentWave.runAfterParallelWave(() -> this.load(missing, failure -> {
             if (failure == null) {
                 then.run();
@@ -248,7 +248,7 @@ public final class Arrivals {
      * Asks for what is {@code missing} and calls {@code then} on the server thread once it has come, or with the reason
      * why it never will.
      */
-    private void load(NotThere missing, Consumer<@Nullable Throwable> then) {
+    private void load(NotLoadedException missing, Consumer<@Nullable Throwable> then) {
         missing.request().get().whenComplete((_, failure) ->
                 this.server.schedule(this.server.wrapRunnable(() -> then.accept(failure))));
     }

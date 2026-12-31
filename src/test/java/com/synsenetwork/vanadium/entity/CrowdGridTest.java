@@ -1,7 +1,7 @@
 package com.synsenetwork.vanadium.entity;
 
 import com.synsenetwork.vanadium.live.Threads;
-import com.synsenetwork.vanadium.tick.TickThread;
+import com.synsenetwork.vanadium.tick.WorkerThread;
 import net.minecraft.core.SectionPos;
 import net.minecraft.util.AbortableIterationConsumer;
 import net.minecraft.util.Continuation;
@@ -276,7 +276,7 @@ final class CrowdGridTest {
             List<Thread> threads = new ArrayList<>();
             for (int i = 0; i < WRITERS + READERS; i++) {
                 int index = i;
-                threads.add(new TickThread("crowd-grid-test") {
+                threads.add(new WorkerThread("crowd-grid-test") {
                     @Override
                     public void run() {
                         Traffic.this.participate(index);

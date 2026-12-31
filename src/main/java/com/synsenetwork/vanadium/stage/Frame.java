@@ -6,11 +6,11 @@ import com.synsenetwork.vanadium.concurrent.Interactions;
 import com.synsenetwork.vanadium.diagnostics.TickProfile;
 import com.synsenetwork.vanadium.entity.PlayerPositions;
 import com.synsenetwork.vanadium.entity.PlayerPositionsAccess;
-import com.synsenetwork.vanadium.tick.Attempt;
 import com.synsenetwork.vanadium.tick.RegionGrid;
 import com.synsenetwork.vanadium.tick.Stage;
+import com.synsenetwork.vanadium.tick.TaskTurns;
+import com.synsenetwork.vanadium.tick.TickAttempt;
 import com.synsenetwork.vanadium.tick.TickScheduler;
-import com.synsenetwork.vanadium.tick.Turns;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.minecraft.core.Holder;
 import net.minecraft.server.MinecraftServer;
@@ -82,7 +82,7 @@ public final class Frame {
 
     /** What every level's {@link BlockEntityStage} queues. */
     private final RegionGrid blockEntities = new RegionGrid(Stage.BLOCK_ENTITY);
-    private final Turns blockEntityTurns = new Turns(LEAST_BLOCK_ENTITIES);
+    private final TaskTurns blockEntityTurns = new TaskTurns(LEAST_BLOCK_ENTITIES);
 
     /** The running frame's time, in {@link System#nanoTime}; without a limit it ends at {@link Long#MAX_VALUE}. */
     private long begins;
@@ -106,7 +106,7 @@ public final class Frame {
         return this.blockEntities;
     }
 
-    Turns blockEntityTurns() {
+    TaskTurns blockEntityTurns() {
         return this.blockEntityTurns;
     }
 
@@ -121,7 +121,7 @@ public final class Frame {
                     - (long) (rate.nanosecondsPerTick() * AFTER_FRAME);
         }
         try {
-            Attempt.inFrame(() -> this.runSteps(levels, haveTime));
+            TickAttempt.inFrame(() -> this.runSteps(levels, haveTime));
         } finally {
             this.ends = Long.MAX_VALUE;
             for (ServerLevel level : levels) {

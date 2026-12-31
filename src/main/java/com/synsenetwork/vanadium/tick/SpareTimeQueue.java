@@ -11,7 +11,7 @@ import java.util.Deque;
  * <p>What a player waits for shares the time between ticks with the chunk tasks instead ({@link #takeTurn}). For the
  * server thread only.
  */
-public final class SpareTime {
+public final class SpareTimeQueue {
     /** Short, because a player's packet waits for the end of it. */
     private static final long SLICE_NANOS = 500_000;
 

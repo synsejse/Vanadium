@@ -6,7 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-final class SpinPolicyTest {
+final class WorkerSpinTest {
     /** The budgets of the policies under test, in nanoseconds. */
     private static final long LONG = 2_000_000;
     private static final long SHORT = 500_000;
@@ -18,13 +18,13 @@ final class SpinPolicyTest {
 
     @Test
     void spinsLongWithoutTickEvents() {
-        SpinPolicy policy = new SpinPolicy(LONG, SHORT);
+        WorkerSpin policy = new WorkerSpin(LONG, SHORT);
         assertEquals(LONG, policy.workerSpinNanos());
     }
 
     @Test
     void parksBetweenTicksWithSlackAndSpinsShortInsideThem() {
-        SpinPolicy policy = new SpinPolicy(LONG, SHORT);
+        WorkerSpin policy = new WorkerSpin(LONG, SHORT);
         endTick(policy, SLACK);
         assertEquals(0, policy.workerSpinNanos(), "workers kept spinning through a sleep");
         assertTrue(policy.spinUntil() - System.nanoTime() <= 0, "workers kept spinning through the gap");
@@ -36,13 +36,13 @@ final class SpinPolicyTest {
     }
 
     /** One that ran parallel work. */
-    private static void endTick(SpinPolicy policy, long nanosUntilNextTick) {
+    private static void endTick(WorkerSpin policy, long nanosUntilNextTick) {
         policy.tickEnded(nanosUntilNextTick, false, true);
     }
 
     @Test
     void spinsLongThroughEveryGapUnderPressure() {
-        SpinPolicy policy = new SpinPolicy(LONG, SHORT);
+        WorkerSpin policy = new WorkerSpin(LONG, SHORT);
         for (long slack : new long[]{-5_000_000, 0, LONG - 1}) {
             endTick(policy, SLACK);
             endTick(policy, slack);
@@ -59,12 +59,12 @@ final class SpinPolicyTest {
         assertEquals(SHORT, policy.workerSpinNanos());
     }
 
-    private static void endSprintingTick(SpinPolicy policy, long nanosUntilNextTick) {
+    private static void endSprintingTick(WorkerSpin policy, long nanosUntilNextTick) {
         policy.tickEnded(nanosUntilNextTick, true, true);
     }
 
     /** Between ticks and inside the next one. */
-    private static void assertSpinsLong(SpinPolicy policy, String lastTick) {
+    private static void assertSpinsLong(WorkerSpin policy, String lastTick) {
         assertEquals(LONG, policy.workerSpinNanos(), "between ticks: " + lastTick);
         policy.tickStarted();
         assertEquals(LONG, policy.workerSpinNanos(), "inside a tick: " + lastTick);
@@ -72,7 +72,7 @@ final class SpinPolicyTest {
 
     @Test
     void theCallerSpinsThroughLongTailsOnlyUnderPressure() {
-        SpinPolicy policy = new SpinPolicy(LONG, SHORT, HOT, CALLER);
+        WorkerSpin policy = new WorkerSpin(LONG, SHORT, HOT, CALLER);
         assertEquals(CALLER, policy.callerSpinNanos(), "without tick events");
         endSprintingTick(policy, 0);
         policy.tickStarted();
@@ -87,7 +87,7 @@ final class SpinPolicyTest {
         assertEquals(CALLER, policy.callerSpinNanos());
 
         // Never shorter than the workers' budget.
-        SpinPolicy hot = new SpinPolicy(LONG, SHORT, HOT, CALLER);
+        WorkerSpin hot = new WorkerSpin(LONG, SHORT, HOT, CALLER);
         hot.configure(IdleWorkers.HOT);
         hot.tickStarted();
         assertEquals(HOT, hot.callerSpinNanos());
@@ -95,7 +95,7 @@ final class SpinPolicyTest {
 
     @Test
     void hotSpinsThroughGapsAndLeanParks() {
-        SpinPolicy policy = new SpinPolicy(LONG, SHORT, HOT, CALLER);
+        WorkerSpin policy = new WorkerSpin(LONG, SHORT, HOT, CALLER);
         policy.configure(IdleWorkers.HOT);
         policy.tickStarted();
         assertEquals(HOT, policy.workerSpinNanos(), "hot workers parked between waves of a tick");
@@ -117,13 +117,13 @@ final class SpinPolicyTest {
     }
 
     /** One that ran nothing in parallel. */
-    private static void endIdleTick(SpinPolicy policy, long nanosUntilNextTick) {
+    private static void endIdleTick(WorkerSpin policy, long nanosUntilNextTick) {
         policy.tickEnded(nanosUntilNextTick, false, false);
     }
 
     @Test
     void serverSpinsBeforeTicksThatRanParallelWork() {
-        SpinPolicy policy = new SpinPolicy(LONG, SHORT);
+        WorkerSpin policy = new WorkerSpin(LONG, SHORT);
         for (IdleWorkers mode : IdleWorkers.values()) {
             policy.configure(mode);
             endTick(policy, SLACK);
@@ -135,7 +135,7 @@ final class SpinPolicyTest {
 
     @Test
     void theProductionPolicyKeepsItsDefaults() {
-        SpinPolicy policy = SpinPolicy.fromSystemProperties();
+        WorkerSpin policy = WorkerSpin.fromSystemProperties();
         assertEquals(2_000_000, policy.workerSpinNanos());
         assertEquals(10_000_000, policy.callerSpinNanos());
         endTick(policy, SLACK);

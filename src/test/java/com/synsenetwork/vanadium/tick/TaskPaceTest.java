@@ -8,10 +8,10 @@ import java.util.IntSummaryStatistics;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-final class PaceTest {
+final class TaskPaceTest {
     @Test
     void whatFitsFollowsTheLatestSpeed() {
-        Pace pace = new Pace(100);
+        TaskPace pace = new TaskPace(100);
         for (int i = 0; i < 20; i++) {
             pace.ran(1_000, 5_000_000);
         }
@@ -30,7 +30,7 @@ final class PaceTest {
 
     @Test
     void tasksTakeTurns() {
-        Turns turns = new Turns(100);
+        TaskTurns turns = new TaskTurns(100);
         int[] ran = new int[1_000];
         assertEquals(1_000, tick(turns, ran, Long.MAX_VALUE));
         for (int i = 0; i < 20; i++) {
@@ -61,7 +61,7 @@ final class PaceTest {
      * Offers the tasks in a tick with so much time, each taking 1 µs, and counts for each how often it ran. Returns how
      * many did.
      */
-    private static int tick(Turns turns, int[] ran, long nanos) {
+    private static int tick(TaskTurns turns, int[] ran, long nanos) {
         turns.begin(nanos);
         int count = 0;
         for (int i = 0; i < ran.length; i++) {
@@ -77,7 +77,7 @@ final class PaceTest {
 
     @Test
     void turnsGoOnWhenTasksComeAndGo() {
-        Turns turns = new Turns(100);
+        TaskTurns turns = new TaskTurns(100);
         int[] many = new int[2_000];
         int[] few = new int[300];
         tick(turns, many, Long.MAX_VALUE);
@@ -98,7 +98,7 @@ final class PaceTest {
 
     @Test
     void whoRunsOutOfTurnCountsAsRun() {
-        Turns turns = new Turns(100);
+        TaskTurns turns = new TaskTurns(100);
         int[] ran = new int[1_000];
         tick(turns, ran, Long.MAX_VALUE);
         for (int i = 0; i < 20; i++) {

@@ -1,7 +1,7 @@
 package com.synsenetwork.vanadium.mixin.world.level.dimension.end;
 
 import com.llamalad7.mixinextras.injector.ModifyReturnValue;
-import com.synsenetwork.vanadium.tick.Attempt;
+import com.synsenetwork.vanadium.tick.TickAttempt;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.boss.enderdragon.EnderDragon;
@@ -47,6 +47,6 @@ public abstract class EnderDragonFightMixin {
      */
     @Inject(method = "setDragonKilled", at = @At("HEAD"))
     private void vanadium$killOnce(EnderDragon dragon, CallbackInfo ci) {
-        Attempt.commit();
+        TickAttempt.commit();
     }
 }

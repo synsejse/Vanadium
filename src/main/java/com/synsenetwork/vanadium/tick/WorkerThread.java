@@ -11,7 +11,7 @@ import org.jspecify.annotations.Nullable;
  * A pool worker. Its fields are what tick code asks for so often that looking it up in a {@code ThreadLocal} would add
  * up. Only the thread itself touches them.
  */
-public abstract class TickThread extends Thread {
+public abstract class WorkerThread extends Thread {
     /** This thread's side of the entity wave, typed by {@link Interactions}. */
     public @Nullable Object context;
 
@@ -21,7 +21,7 @@ public abstract class TickThread extends Thread {
     /** Who runs the wave whose tasks this thread runs, or null between waves. */
     CurrentWave.@Nullable Caller waveCaller;
 
-    protected TickThread(String name) {
+    protected WorkerThread(String name) {
         super(name);
     }
 }

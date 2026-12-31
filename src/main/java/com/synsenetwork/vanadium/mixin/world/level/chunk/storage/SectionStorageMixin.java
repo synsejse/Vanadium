@@ -5,7 +5,7 @@ import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.synsenetwork.vanadium.VanadiumServer;
 import com.synsenetwork.vanadium.collections.ConcurrentLongSet;
 import com.synsenetwork.vanadium.collections.SectionColumns;
-import com.synsenetwork.vanadium.tick.Attempt;
+import com.synsenetwork.vanadium.tick.TickAttempt;
 import it.unimi.dsi.fastutil.HashCommon;
 import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
 import it.unimi.dsi.fastutil.longs.LongLinkedOpenHashSet;
@@ -133,7 +133,7 @@ public abstract class SectionStorageMixin<R, P> {
 
         ChunkPos pos = ChunkPos.unpack(chunk);
         VanadiumServer vanadium = VanadiumServer.instance();
-        boolean waits = vanadium == null || !Attempt.isRunning() || vanadium.arrivals().isSearching();
+        boolean waits = vanadium == null || !TickAttempt.isRunning() || vanadium.arrivals().isSearching();
         if (!waits && !this.prefetch(pos).isDone()) {
             return new BitSet();
         }

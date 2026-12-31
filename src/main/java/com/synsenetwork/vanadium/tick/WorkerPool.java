@@ -17,7 +17,7 @@ import java.util.function.LongConsumer;
  *
  * <p>Wake-up fans out: the caller unparks at most {@link #CALLER_WAKES} parked helpers, and every helper that joins a
  * waking batch unparks further ones from the batch's shared wake cursor before it claims work, so the server thread
- * never issues a wake-up per worker. Idle workers spin for {@link SpinPolicy}'s budget, which follows the server's tick
+ * never issues a wake-up per worker. Idle workers spin for {@link WorkerSpin}'s budget, which follows the server's tick
  * events, then park. Between ticks, {@link IdleWorkers} decides whether they park until the next tick's start wakes
  * them, or keep spinning.
  *
@@ -36,7 +36,7 @@ public final class WorkerPool implements AutoCloseable {
     static final int CALLER_WAKES = 2;
 
     /**
-     * Least caller spin while waiting for the wave tail before parking; {@link SpinPolicy#callerSpinNanos} raises it
+     * Least caller spin while waiting for the wave tail before parking; {@link WorkerSpin#callerSpinNanos} raises it
      * under pressure.
      */
     private static final long CALLER_SPIN_FLOOR_NANOS = 200_000;
@@ -54,12 +54,12 @@ public final class WorkerPool implements AutoCloseable {
     }
 
     /** Runs what its pool publishes; between batches it spins for a while, then parks. */
-    static final class WorkerThread extends TickThread {
+    static final class Worker extends WorkerThread {
         private final WorkerPool pool;
         private final int index;
         private volatile boolean parked;
 
-        private WorkerThread(WorkerPool pool, int index) {
+        private Worker(WorkerPool pool, int index) {
             super("Vanadium-Worker-" + (index + 1));
             this.pool = pool;
             this.index = index;
@@ -111,7 +111,7 @@ public final class WorkerPool implements AutoCloseable {
                 }
                 if (!rested) {
                     long now = System.nanoTime();
-                    SpinPolicy spin = this.pool.spin;
+                    WorkerSpin spin = this.pool.spin;
                     if (now - idleSince < spin.workerSpinNanos() || spin.spinUntil() - now > 0) {
                         Thread.onSpinWait();
                         continue;
@@ -152,9 +152,9 @@ public final class WorkerPool implements AutoCloseable {
         }
     }
 
-    private final SpinPolicy spin;
+    private final WorkerSpin spin;
 
-    private final WorkerThread[] workers;
+    private final Worker[] workers;
 
     /** The latest batch: a wave, or a tick start's wake-up. Only the thread that runs waves publishes. */
     private final AtomicReference<@Nullable WorkBatch> current = new AtomicReference<>();
@@ -163,7 +163,7 @@ public final class WorkerPool implements AutoCloseable {
 
     /**
      * One bit per worker between announcing a park and leaving it; the caller reads the bits of a wave's helpers after
-     * publishing it (Dekker with {@link WorkerThread#park}). Workers outside a small wave may stay parked without
+     * publishing it (Dekker with {@link Worker#park}). Workers outside a small wave may stay parked without
      * making its caller start a fan-out.
      */
     private final AtomicLongArray parkedBits;
@@ -177,17 +177,17 @@ public final class WorkerPool implements AutoCloseable {
     private volatile @Nullable ParkHook parkHook;
 
     public WorkerPool(int threads) {
-        this(threads, SpinPolicy.fromSystemProperties());
+        this(threads, WorkerSpin.fromSystemProperties());
     }
 
-    WorkerPool(int threads, SpinPolicy spin) {
+    WorkerPool(int threads, WorkerSpin spin) {
         this.spin = spin;
-        this.workers = new WorkerThread[Math.max(1, threads)];
+        this.workers = new Worker[Math.max(1, threads)];
         for (int i = 0; i < this.workers.length; i++) {
-            this.workers[i] = new WorkerThread(this, i);
+            this.workers[i] = new Worker(this, i);
         }
         this.parkedBits = new AtomicLongArray(Math.ceilDiv(this.workers.length, Long.SIZE));
-        for (WorkerThread worker : this.workers) {
+        for (Worker worker : this.workers) {
             worker.start();
         }
     }
@@ -287,7 +287,7 @@ public final class WorkerPool implements AutoCloseable {
 
     /**
      * Publishes {@code batch}, then starts its wake-up if one of its helpers may be parked. Dekker with
-     * {@link WorkerThread#park}: a worker sets its bit in {@link #parkedBits} before its last look at {@link #current},
+     * {@link Worker#park}: a worker sets its bit in {@link #parkedBits} before its last look at {@link #current},
      * and the bits are read here after publishing, so a helper whose bit is clear will see the batch without being
      * woken.
      */
@@ -355,12 +355,12 @@ public final class WorkerPool implements AutoCloseable {
     @Override
     public void close() {
         this.closed = true;
-        for (WorkerThread worker : this.workers) {
+        for (Worker worker : this.workers) {
             LockSupport.unpark(worker);
         }
 
         boolean interrupted = false;
-        for (WorkerThread worker : this.workers) {
+        for (Worker worker : this.workers) {
             if (worker == Thread.currentThread()) {
                 continue;
             }

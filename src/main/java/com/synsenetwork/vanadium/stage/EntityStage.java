@@ -7,8 +7,8 @@ import com.synsenetwork.vanadium.config.DeveloperProperties;
 import com.synsenetwork.vanadium.config.VanadiumConfig;
 import com.synsenetwork.vanadium.diagnostics.TickProfile;
 import com.synsenetwork.vanadium.navigation.BlockChangesAccess;
-import com.synsenetwork.vanadium.tick.Attempt;
 import com.synsenetwork.vanadium.tick.Stage;
+import com.synsenetwork.vanadium.tick.TickAttempt;
 import com.synsenetwork.vanadium.tick.TickScheduler;
 import com.synsenetwork.vanadium.tick.WaveHomes;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -76,7 +76,7 @@ public final class EntityStage implements PersistentTickTasks.TickList<Entity> {
     private final Consumer<Entity> tickNonPassenger =
             entity -> ((ServerLevel) entity.level()).tickNonPassenger(entity);
 
-    private final Consumer<Entity> attempt = entity -> Attempt.tick(this.tickNonPassenger, entity);
+    private final Consumer<Entity> attempt = entity -> TickAttempt.tick(this.tickNonPassenger, entity);
     private final Consumer<Entity> body = this::tickEntity;
 
     EntityStage(MinecraftServer server, TickScheduler scheduler, Interactions interactions) {

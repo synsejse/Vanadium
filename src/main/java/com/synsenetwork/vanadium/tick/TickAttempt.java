@@ -8,14 +8,15 @@ import java.util.function.Supplier;
 
 /**
  * Work that does not wait for a chunk: the tick of a player, a mob or a block, a block's update, the search for the
- * place where somebody arrives. At the first chunk that is not there it ends ({@link NotThere}). The chunk loads in the
- * background, and the work starts over once it has come, or with the next tick. What it did before it ended stays done.
+ * place where somebody arrives. At the first chunk that is not there it ends ({@link NotLoadedException}). The chunk
+ * loads in the background, and the work starts over once it has come, or with the next tick. What it did before it
+ * ended stays done.
  *
  * <p>Vanilla loads the chunk on the spot, and the whole server waits for it. Its ticks hardly ever read further than
  * what is loaded around them: a phantom circles a place whose player has left, a bee's hive is far away, a redstone
  * line runs over the edge. Those of mods may.
  */
-public final class Attempt {
+public final class TickAttempt {
     private static final ThreadLocal<State> STATES = ThreadLocal.withInitial(State::new);
 
     /** Where one thread stands. */
@@ -24,10 +25,10 @@ public final class Attempt {
         private boolean inFrame;
 
         /** What the running attempt lacked, or null. */
-        private @Nullable NotThere missing;
+        private @Nullable NotLoadedException missing;
     }
 
-    private Attempt() {
+    private TickAttempt() {
     }
 
     /** Whether what this thread does ends at a missing chunk. */
@@ -36,10 +37,10 @@ public final class Attempt {
     }
 
     /** Runs {@code work} for {@code item}. Returns null when it has finished, or what was missing. */
-    public static <T> @Nullable NotThere run(Consumer<T> work, T item) {
+    public static <T> @Nullable NotLoadedException run(Consumer<T> work, T item) {
         State state = STATES.get();
         boolean outerRunning = state.running;
-        NotThere outerMissing = state.missing;
+        NotLoadedException outerMissing = state.missing;
         state.running = true;
         state.missing = null;
         try {
@@ -62,7 +63,7 @@ public final class Attempt {
      * tick.
      */
     public static <T> boolean tick(Consumer<T> tick, T item) {
-        NotThere missing = run(tick, item);
+        NotLoadedException missing = run(tick, item);
         if (missing == null) {
             return true;
         }
@@ -73,10 +74,10 @@ public final class Attempt {
 
     /**
      * What to throw to end the running attempt; it ends even if somebody catches that. {@code request} asks for what is
-     * missing ({@link NotThere#request}).
+     * missing ({@link NotLoadedException#request}).
      */
-    public static NotThere end(Supplier<? extends CompletableFuture<?>> request) {
-        NotThere missing = new NotThere(request);
+    public static NotLoadedException end(Supplier<? extends CompletableFuture<?>> request) {
+        NotLoadedException missing = new NotLoadedException(request);
         STATES.get().missing = missing;
         return missing;
     }

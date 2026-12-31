@@ -4,9 +4,9 @@ import com.mojang.datafixers.DataFixer;
 import com.synsenetwork.vanadium.diagnostics.ChunkMissEvent;
 import com.synsenetwork.vanadium.diagnostics.ChunkWaitEvent;
 import com.synsenetwork.vanadium.locate.AsyncLocate;
-import com.synsenetwork.vanadium.tick.Attempt;
 import com.synsenetwork.vanadium.tick.CurrentWave;
-import com.synsenetwork.vanadium.tick.NotThere;
+import com.synsenetwork.vanadium.tick.NotLoadedException;
+import com.synsenetwork.vanadium.tick.TickAttempt;
 import net.minecraft.core.SectionPos;
 import net.minecraft.server.level.ChunkHolder;
 import net.minecraft.server.level.ChunkLevel;
@@ -39,11 +39,11 @@ import java.util.concurrent.Executor;
 import java.util.function.Function;
 
 /**
- * Finds loaded full chunks without a lock, on any thread. One that is missing ends the {@link Attempt} that needs it;
- * for anything else the server thread waits as in vanilla.
+ * Finds loaded full chunks without a lock, on any thread. One that is missing ends the {@link TickAttempt} that needs
+ * it; for anything else the server thread waits as in vanilla.
  */
 public final class ParallelChunkCache extends ServerChunkCache {
-    /** Around a full chunk that an {@link Attempt} lacks: what it reads next is mostly in a neighbour. */
+    /** Around a full chunk that a {@link TickAttempt} lacks: what it reads next is mostly in a neighbour. */
     private static final int MISSED_RADIUS = 1;
 
     /** How often a search in the background asks for a chunk that is gone again before it has come. */
@@ -113,7 +113,7 @@ public final class ParallelChunkCache extends ServerChunkCache {
         if (!load) {
             return null;
         }
-        if (Attempt.isRunning()) {
+        if (TickAttempt.isRunning()) {
             throw this.notThere(new ChunkPos(chunkX, chunkZ), status);
         }
         if (inWave) {
@@ -144,7 +144,7 @@ public final class ParallelChunkCache extends ServerChunkCache {
         if (this.getChunkNow(chunkX, chunkZ) != null) {
             return true;
         }
-        return !CurrentWave.isInWave() && !Attempt.isInFrame() && super.hasChunk(chunkX, chunkZ);
+        return !CurrentWave.isInWave() && !TickAttempt.isInFrame() && super.hasChunk(chunkX, chunkZ);
     }
 
     /** Whether every chunk within a block of {@code box} is loaded. */
@@ -296,8 +296,8 @@ public final class ParallelChunkCache extends ServerChunkCache {
         }
     }
 
-    /** What ends the running {@link Attempt}. */
-    private NotThere notThere(ChunkPos pos, ChunkStatus status) {
+    /** What ends the running {@link TickAttempt}. */
+    private NotLoadedException notThere(ChunkPos pos, ChunkStatus status) {
         ChunkMissEvent event = new ChunkMissEvent();
         if (event.shouldCommit()) {
             event.x = pos.x();
@@ -310,7 +310,7 @@ public final class ParallelChunkCache extends ServerChunkCache {
         // For a tick the chunk only has to load: nothing in it ticks, and it goes again soon. A search needs all of its
         // chunks at once.
         TicketType type = this.arrivals.isSearching() ? TicketType.PORTAL : TicketType.PLAYER_SPAWN;
-        return Attempt.end(() -> this.load(pos, area, type));
+        return TickAttempt.end(() -> this.load(pos, area, type));
     }
 
     /**

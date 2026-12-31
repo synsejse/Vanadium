@@ -1,6 +1,6 @@
 package com.synsenetwork.vanadium.concurrent;
 
-import com.synsenetwork.vanadium.tick.TickThread;
+import com.synsenetwork.vanadium.tick.WorkerThread;
 import net.minecraft.util.RandomSource;
 import org.junit.jupiter.api.Test;
 
@@ -23,7 +23,7 @@ final class PerThreadRandomSourceTest {
         assertNotSame(owners, other.get(5, TimeUnit.SECONDS));
 
         FutureTask<RandomSource> onWorker = new FutureTask<>(source::current);
-        TickThread worker = new TickThread("PerThreadRandomSourceTest-Worker") {
+        WorkerThread worker = new WorkerThread("PerThreadRandomSourceTest-Worker") {
             @Override
             public void run() {
                 onWorker.run();

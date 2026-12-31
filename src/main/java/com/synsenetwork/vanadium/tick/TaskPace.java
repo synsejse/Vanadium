@@ -1,7 +1,7 @@
 package com.synsenetwork.vanadium.tick;
 
 /** How many of a stage's tasks fit into the time it has, judging by how fast they ran lately. Server thread only. */
-public final class Pace {
+public final class TaskPace {
     private static final double FIRST_GUESS_NANOS = 2_000;
 
     /** High: a flood's tasks differ from the few that ran before it, and only the first waves are misjudged. */
@@ -16,7 +16,7 @@ public final class Pace {
      * @param least tasks that always fit; waves of fewer teach nothing, since their fixed cost would pass for slow
      *              tasks
      */
-    public Pace(int least) {
+    public TaskPace(int least) {
         this.least = least;
     }
 

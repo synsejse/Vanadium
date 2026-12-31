@@ -2,8 +2,8 @@ package com.synsenetwork.vanadium.concurrent;
 
 import com.synsenetwork.vanadium.Vanadium;
 import com.synsenetwork.vanadium.config.DeveloperProperties;
-import com.synsenetwork.vanadium.tick.TickThread;
 import com.synsenetwork.vanadium.tick.WorkerPool;
+import com.synsenetwork.vanadium.tick.WorkerThread;
 import net.minecraft.world.entity.Entity;
 import org.jspecify.annotations.Nullable;
 
@@ -444,7 +444,7 @@ public final class Interactions {
      */
     private @Nullable Context context() {
         Thread thread = Thread.currentThread();
-        if (!(thread instanceof TickThread worker)) {
+        if (!(thread instanceof WorkerThread worker)) {
             return thread == this.caller ? this.callerContext : null;
         }
 

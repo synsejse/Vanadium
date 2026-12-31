@@ -1,7 +1,7 @@
 package com.synsenetwork.vanadium.locate;
 
 import com.synsenetwork.vanadium.Vanadium;
-import com.synsenetwork.vanadium.tick.Attempt;
+import com.synsenetwork.vanadium.tick.TickAttempt;
 
 import java.util.Locale;
 import java.util.concurrent.Callable;
@@ -56,9 +56,12 @@ public final class AsyncLocate {
         this.pool.allowCoreThreadTimeOut(true);
     }
 
-    /** What an {@link Attempt} searches for is always searched here: it would start over at every chunk it lacks. */
+    /**
+     * What a {@link TickAttempt} searches for is always searched here: it would start over at every chunk it lacks.
+     */
     public boolean isEnabled() {
-        return Vanadium.config().enabled && (Vanadium.config().asyncLocate || Attempt.isRunning()) && !this.isStopped();
+        return Vanadium.config().enabled && (Vanadium.config().asyncLocate || TickAttempt.isRunning())
+                && !this.isStopped();
     }
 
     /** Any thread. Once this is true, searches end without a result. */

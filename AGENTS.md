@@ -62,8 +62,8 @@ Paths below are relative to `com/synsenetwork/vanadium/` under `src/main/java/`.
   (the JVM's settings and log) and `ZgcCheck`.
 - `tick/`: wave machinery only: adaptive region planning (`RegionGrid`), claim and dataflow waves, stage
   scheduler, caller-participating spin-then-park worker pool (`WorkerPool`, `WorkBatch`), whether the calling thread is
-  in a wave (`CurrentWave`); the time budget's arithmetic (`Pace`, `Turns`), the queue of work between ticks
-  (`SpareTime`), and work that ends at a missing chunk instead of waiting (`Attempt`).
+  in a wave (`CurrentWave`); the time budget's arithmetic (`TaskPace`, `TaskTurns`), the queue of work between ticks
+  (`SpareTimeQueue`), and work that ends at a missing chunk instead of waiting (`TickAttempt`).
 - `stage/`: `Frame` replaces vanilla's loop over the levels: each step once, for all of them, within the frame's
   time. What each stage queues: `EntityStage`/`PersistentTickTasks` (entity wave) and `ScheduledTickStage`, one per
   frame; `ChunkStage` (spawning and chunk ticks) and `BlockEntityStage`, one per level, created at their vanilla
@@ -135,12 +135,12 @@ Paths below are relative to `com/synsenetwork/vanadium/` under `src/main/java/`.
 
 - Nobody waits for what somebody else needs. The server thread must not wait for a chunk, a file or another
   thread's long work: whoever needs it waits alone (`Arrivals`, `HeldInput`), and the work runs between ticks
-  (`SpareTime`) or on a background pool. `getChunk` without loading never waits for a chunk that is still loading.
+  (`SpareTimeQueue`) or on a background pool. `getChunk` without loading never waits for a chunk that is still loading.
   Check `vanadium.ChunkWait` events in a recording after touching anything that reads blocks far away.
 - A frame ticks all levels, one step after the other, through one shared scheduler. Enqueue/reset operations
   belong to the server thread; workers read/run regions only within a wave.
 - A stage ends when its part of the frame is over (`Frame.Part`). What it leaves must be able to wait: it takes turns
-  (`Turns`), has a deadline (`PersistentTickTasks`) or stays in vanilla's queue, and the next frame begins with it.
+  (`TaskTurns`), has a deadline (`PersistentTickTasks`) or stays in vanilla's queue, and the next frame begins with it.
   Players, projectiles and what carries them always tick.
 - Create a fresh scheduler/pool per server lifecycle and close the pool after the final wave.
 - Entities, players included, tick in one flat wave with no regions: any two entity ticks may overlap,
@@ -172,7 +172,7 @@ Paths below are relative to `com/synsenetwork/vanadium/` under `src/main/java/`.
   for all tasks before restoring the caller's interrupt flag; it does not cancel a wave.
 - Workers must never block on work only the server thread can perform (chunk loading/generation,
   main-thread tasks): it participates in the wave, so the wait never ends. What may ask for a chunk that is not
-  loaded runs as an `Attempt`: it ends there and starts over later, so it must bear being run twice up to any
+  loaded runs as a `TickAttempt`: it ends there and starts over later, so it must bear being run twice up to any
   read of a block. In a wave, asking for a missing chunk outside an attempt is an error. What only the server thread may
   do (commands, teams, what changes a level's players, mods' callbacks) is queued with
   `CurrentWave.runAfterParallelWave`, from any thread of the wave; it runs once all tasks are done.
@@ -242,9 +242,9 @@ How to write them:
 
 - **Read the neighbours first**: Before adding a class, a mixin, a check or a fixture, read the nearest existing one and
   build the new one the same way: the same words (`frame`, `stage`, `wave`, `region`, `turn`, `owner`, `claim`), the
-  same lifecycle (`begin`, `run`, `end`, `close`), the same kind of Javadoc, and the machinery it already uses (`Turns`,
-  `SpareTime`, `Attempt`, `Interactions`, `Outbox`). The code is valued for being consistent, more than for any single
-  rule below.
+  same lifecycle (`begin`, `run`, `end`, `close`), the same kind of Javadoc, and the machinery it already uses
+  (`TaskTurns`, `SpareTimeQueue`, `TickAttempt`, `Interactions`, `Outbox`). The code is valued for being consistent,
+  more than for any single rule below.
 - **Add to what is there, in its shape**: The diff of a change shows the change. Put the new steps into the existing
   method and keep its loops, names and comments, rather than rebuilding the method around them. When a class gets a new
   duty, add a sentence to its Javadoc: don't replace the one that says why with one that says what.
@@ -330,14 +330,14 @@ comes before all others, and on tick paths the last one does.
   parameters to carry the locals of the loop it was cut from is no phase: leave the loop and move out the step with few
   inputs.
 - **Lifecycle methods return nothing**: `begin`, `run`, `end` and `close` do the work of their step. A value that the
-  caller needs has a getter of its own (`Turns.waiting()`).
+  caller needs has a getter of its own (`TaskTurns.waiting()`).
 - **A budget counts what its name says**: Its Javadoc names the unit, what is exempt and why (players tick after the
   entities' part of the frame is over, too).
 - **One job per class, in the package of its topic**: `Outbox` orders and batches what a player is sent, and
   `FrameEncoder` encodes it. A feature gets a package of its own (`tracking/`, `spawning/`) instead of growing a
   neighbour's. Packages nest at most one level.
 - **Extend what exists instead of adding a twin**: A new kind of foreign write is a value of `Interactions.Write`, and
-  new work between ticks goes through `SpareTime`. No copy of a class or method with a suffix.
+  new work between ticks goes through `SpareTimeQueue`. No copy of a class or method with a suffix.
 - **A named method, factory or enum instead of a boolean parameter**: `enter`, `enterShared` and `enterPair`, not one
   method with two flags. Likewise two methods for two steps, not one with a mode.
 - **Keep what concerns another mod in one named place**: `compat/` and `mixin/compat/`, with one check each, not

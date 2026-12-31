@@ -180,7 +180,7 @@ public final class WorkerPoolBench {
         long[] joined = new long[rounds];
         long[] caller = new long[rounds];
         long unparks = 0;
-        try (WorkerPool pool = new WorkerPool(workers, new SpinPolicy(longSpinNanos, MINUTE_NANOS))) {
+        try (WorkerPool pool = new WorkerPool(workers, new WorkerSpin(longSpinNanos, MINUTE_NANOS))) {
             for (int round = -WAKE_WARMUP; round < rounds; round++) {
                 if (start != Start.SPINNING) {
                     parkAll(pool, workers);
@@ -236,7 +236,7 @@ public final class WorkerPoolBench {
         }
         System.out.println(header);
 
-        try (WorkerPool pool = new WorkerPool(workers, new SpinPolicy(MINUTE_NANOS, MINUTE_NANOS))) {
+        try (WorkerPool pool = new WorkerPool(workers, new WorkerSpin(MINUTE_NANOS, MINUTE_NANOS))) {
             // Next to spinning workers, as in the waves: a processor alone is faster.
             BurnTask sample = new BurnTask(100_000);
             double nanosPerIteration = nanosPerIteration(sample);

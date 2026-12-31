@@ -7,7 +7,7 @@ import com.synsenetwork.vanadium.diagnostics.WaveDiagnostics;
 import com.synsenetwork.vanadium.live.Reflection;
 import com.synsenetwork.vanadium.live.Threads;
 import com.synsenetwork.vanadium.stage.ScheduledTickStage;
-import com.synsenetwork.vanadium.tick.Pace;
+import com.synsenetwork.vanadium.tick.TaskPace;
 import com.synsenetwork.vanadium.tick.TickScheduler;
 import com.synsenetwork.vanadium.tick.WorkerPool;
 import net.minecraft.core.BlockPos;
@@ -137,7 +137,7 @@ final class TickSafetyChecks {
 
     private void runDue(ScheduledTickStage stage, LevelTicks<String> ticks, long time,
                         BiConsumer<BlockPos, String> callback) {
-        stage.runDue(List.of(new ScheduledTickStage.Source<>(this.level, ticks, time, callback)), new Pace(1),
+        stage.runDue(List.of(new ScheduledTickStage.Source<>(this.level, ticks, time, callback)), new TaskPace(1),
                 Long.MAX_VALUE);
     }
 

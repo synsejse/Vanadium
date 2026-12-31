@@ -32,11 +32,11 @@ tocHeading: 'Subsystems'
 <Term>A frame that ends on time, and queues for the rest</Term>
 
 - **One frame (`Frame`):** each stage runs once, for all dimensions together.
-- **Time budget (`Pace`, `Turns`):** mobs, block entities, chunk ticks and spawning that do not fit take turns over the next ticks. Players and projectiles always tick.
+- **Time budget (`TaskPace`, `TaskTurns`):** mobs, block entities, chunk ticks and spawning that do not fit take turns over the next ticks. Players and projectiles always tick.
 - **Input on arrival (`PlayerInput`):** answered between ticks, as soon as it comes.
-- **Between ticks (`SpareTime`):** chunk loading, joins and travel share the time, and an autosave fills the gaps in half-millisecond slices.
+- **Between ticks (`SpareTimeQueue`):** chunk loading, joins and travel share the time, and an autosave fills the gaps in half-millisecond slices.
 - **Arrivals (`Arrivals`):** only the traveller waits for the chunks at the other end.
-- **Missing chunks (`Attempt`):** a tick that reads a block that is not loaded ends there, and starts over once the chunk has come.
+- **Missing chunks (`TickAttempt`):** a tick that reads a block that is not loaded ends there, and starts over once the chunk has come.
 
 </Side>
 
@@ -444,7 +444,7 @@ return type;
 <Term>Wait-free status reads and thread-owned state</Term>
 
 - **`ParallelChunkCache`:** Published full chunks in `NonBlockingHashMapLong` satisfy every `ChunkStatus` lock-free; border proto-chunks outside loaded chunks cache per spawning wave (`beginStructureWave` / `endStructureWave`).
-- **No waiting for a chunk:** A task that needs one that is not loaded ends (`Attempt`); the chunk loads in the background, and the task starts over once it is there. No chunk work runs during a wave, so no worker waits for the server thread.
+- **No waiting for a chunk:** A task that needs one that is not loaded ends (`TickAttempt`); the chunk loads in the background, and the task starts over once it is there. No chunk work runs during a wave, so no worker waits for the server thread.
 - **Lock-free spawning &amp; world state:** mob caps from where the players are (`PlayerMobCaps`), lazy mob counting when `spawn_mobs` is false, per-thread `PerThreadRandomSource` / `randValue` / `CollectingNeighborUpdater`, scratch-sorted `StableDistance` sensors, and players' positions noted once per frame for every mob that asks who is nearest (`PlayerPositions`).
 
 </Side>

@@ -18,7 +18,7 @@ import com.synsenetwork.vanadium.config.DeveloperProperties;
  * <p>Without tick events (tests, benchmarks, before the first tick) workers spin {@link #longNanos}. Events come from
  * the server thread; workers only read {@link #workerSpinNanos} and {@link #spinUntil}.
  */
-final class SpinPolicy {
+final class WorkerSpin {
     /** Idle spin under pressure: two milliseconds covers inter-wave gaps on the Xeon VM. */
     private static final long LONG_SPIN_NANOS = 2_000_000;
 
@@ -71,11 +71,11 @@ final class SpinPolicy {
     private volatile long spinUntil = System.nanoTime();
     private boolean serverSpins;
 
-    SpinPolicy(long longNanos, long shortNanos) {
+    WorkerSpin(long longNanos, long shortNanos) {
         this(longNanos, shortNanos, HOT_SPIN_NANOS, CALLER_PRESSURE_SPIN_NANOS);
     }
 
-    SpinPolicy(long longNanos, long shortNanos, long hotNanos, long callerPressureNanos) {
+    WorkerSpin(long longNanos, long shortNanos, long hotNanos, long callerPressureNanos) {
         this.longNanos = longNanos;
         this.shortNanos = shortNanos;
         this.hotNanos = hotNanos;
@@ -88,8 +88,8 @@ final class SpinPolicy {
      * The production policy: {@code vanadium.workerSlackSpinMicros} sets the short spin and
      * {@code vanadium.callerPressureSpinMicros} the caller's under pressure; everything else is fixed.
      */
-    static SpinPolicy fromSystemProperties() {
-        return new SpinPolicy(LONG_SPIN_NANOS, SLACK_SPIN_NANOS);
+    static WorkerSpin fromSystemProperties() {
+        return new WorkerSpin(LONG_SPIN_NANOS, SLACK_SPIN_NANOS);
     }
 
     long workerSpinNanos() {

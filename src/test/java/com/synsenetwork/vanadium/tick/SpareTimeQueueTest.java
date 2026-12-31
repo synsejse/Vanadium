@@ -12,13 +12,13 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-final class SpareTimeTest {
+final class SpareTimeQueueTest {
     /** Until the next tick. */
     private static final long PLENTY = TimeUnit.SECONDS.toNanos(1);
     private static final long STEP_NANOS = TimeUnit.MILLISECONDS.toNanos(1);
 
     /** Work whose steps each take a slice. */
-    private static final class SlowWork implements SpareTime.Work {
+    private static final class SlowWork implements SpareTimeQueue.Work {
         private final int steps;
         private int done;
 
@@ -38,7 +38,7 @@ final class SpareTimeTest {
         }
     }
 
-    private final SpareTime spare = new SpareTime();
+    private final SpareTimeQueue spare = new SpareTimeQueue();
 
     /** What the steps of a test noted. */
     private final List<String> order = new ArrayList<>();
@@ -98,7 +98,7 @@ final class SpareTimeTest {
     }
 
     /** Work of a single step. */
-    private SpareTime.Work noting(String name) {
+    private SpareTimeQueue.Work noting(String name) {
         return () -> {
             this.order.add(name);
             return false;

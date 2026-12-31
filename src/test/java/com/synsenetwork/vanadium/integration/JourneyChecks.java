@@ -5,7 +5,7 @@ import com.synsenetwork.vanadium.chunk.Arrivals;
 import com.synsenetwork.vanadium.chunk.TravellerAccess;
 import com.synsenetwork.vanadium.live.LiveServer;
 import com.synsenetwork.vanadium.live.TestPlayer;
-import com.synsenetwork.vanadium.tick.Attempt;
+import com.synsenetwork.vanadium.tick.TickAttempt;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.MinecraftServer;
@@ -70,7 +70,7 @@ final class JourneyChecks {
         public TeleportTransition getPortalDestination(ServerLevel level, Entity entity, BlockPos pos) {
             this.asked++;
             if (!this.loaded.isDone()) {
-                throw Attempt.end(() -> this.loaded);
+                throw TickAttempt.end(() -> this.loaded);
             }
 
             return new TeleportTransition(this.to, this.place, Vec3.ZERO, 0, 0, TeleportTransition.DO_NOTHING);

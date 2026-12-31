@@ -1,15 +1,15 @@
 package com.synsenetwork.vanadium.tick;
 
 /**
- * Which of a stage's tasks run when not all fit into its time ({@link Pace}). The tasks sit on {@link #PLACES} places,
- * the first on the first and so on, round and round; the turn passes over the places from tick to tick. So each task
- * runs as often as the others, also when a few come or go, and those of one tick are spread over all of them.
+ * Which of a stage's tasks run when not all fit into its time ({@link TaskPace}). The tasks sit on {@link #PLACES}
+ * places, the first on the first and so on, round and round; the turn passes over the places from tick to tick. So each
+ * task runs as often as the others, also when a few come or go, and those of one tick are spread over all of them.
  */
-public final class Turns {
+public final class TaskTurns {
     /** Few, so that a tick's tasks are close to its share of them even when there are only some hundred. */
     private static final int PLACES = 128;
 
-    private final Pace pace;
+    private final TaskPace pace;
 
     /** Where the turn has got to. */
     private double position;
@@ -21,8 +21,8 @@ public final class Turns {
     private int ran;
 
     /** @param least tasks that run in any case */
-    public Turns(int least) {
-        this.pace = new Pace(least);
+    public TaskTurns(int least) {
+        this.pace = new TaskPace(least);
     }
 
     /** Starts a tick in which the stage has {@code nanos}, {@link Long#MAX_VALUE} for as long as it takes. */

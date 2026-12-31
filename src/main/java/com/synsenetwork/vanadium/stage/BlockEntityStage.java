@@ -2,9 +2,9 @@ package com.synsenetwork.vanadium.stage;
 
 import com.synsenetwork.vanadium.Vanadium;
 import com.synsenetwork.vanadium.config.VanadiumConfig;
-import com.synsenetwork.vanadium.tick.Attempt;
+import com.synsenetwork.vanadium.tick.TaskTurns;
+import com.synsenetwork.vanadium.tick.TickAttempt;
 import com.synsenetwork.vanadium.tick.TickScheduler;
-import com.synsenetwork.vanadium.tick.Turns;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
@@ -95,7 +95,7 @@ public final class BlockEntityStage {
         }
 
         BlockEntity blockEntity = blockEntity(ticker);
-        Turns turns = this.frame.blockEntityTurns();
+        TaskTurns turns = this.frame.blockEntityTurns();
         if (!turns.next()) {
             if (blockEntity == null || canWait(blockEntity)) {
                 return;
@@ -105,7 +105,7 @@ public final class BlockEntityStage {
         }
 
         if (!config.parallelBlockEntities || blockEntity == null || isSerial(config, blockEntity)) {
-            Attempt.tick(TICK, ticker);
+            TickAttempt.tick(TICK, ticker);
             return;
         }
 

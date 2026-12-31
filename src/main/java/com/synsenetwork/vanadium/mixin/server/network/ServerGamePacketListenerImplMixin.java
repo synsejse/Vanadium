@@ -8,7 +8,7 @@ import com.synsenetwork.vanadium.VanadiumServer;
 import com.synsenetwork.vanadium.network.HeldInput;
 import com.synsenetwork.vanadium.network.PlayerConnectionAccess;
 import com.synsenetwork.vanadium.network.PlayerInput;
-import com.synsenetwork.vanadium.tick.Attempt;
+import com.synsenetwork.vanadium.tick.TickAttempt;
 import net.minecraft.network.Connection;
 import net.minecraft.network.protocol.game.ServerboundClientCommandPacket;
 import net.minecraft.server.MinecraftServer;
@@ -148,7 +148,7 @@ public abstract class ServerGamePacketListenerImplMixin extends ServerCommonPack
             target = "Lnet/minecraft/server/level/ServerPlayer;doTick()V"))
     private void vanadium$tickWithoutWaiting(ServerPlayer player, Operation<Void> original) {
         if (Vanadium.config().enabled) {
-            Attempt.tick(original::call, player);
+            TickAttempt.tick(original::call, player);
         } else {
             original.call(player);
         }

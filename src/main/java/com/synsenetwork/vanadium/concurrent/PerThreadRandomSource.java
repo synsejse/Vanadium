@@ -1,6 +1,6 @@
 package com.synsenetwork.vanadium.concurrent;
 
-import com.synsenetwork.vanadium.tick.TickThread;
+import com.synsenetwork.vanadium.tick.WorkerThread;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.levelgen.PositionalRandomFactory;
 import net.minecraft.world.level.levelgen.SingleThreadedRandomSource;
@@ -13,8 +13,8 @@ import net.minecraft.world.level.levelgen.SingleThreadedRandomSource;
  * independent streams keep the distribution without coordination. {@link #setSeed} reseeds only the calling thread's
  * stream.
  *
- * <p>A worker has one stream for all levels on its {@link TickThread}, and the thread that made the source (the server
- * thread) has one in a field, so spawning and chunk ticks look nothing up in a {@code ThreadLocal}.
+ * <p>A worker has one stream for all levels on its {@link WorkerThread}, and the thread that made the source (the
+ * server thread) has one in a field, so spawning and chunk ticks look nothing up in a {@code ThreadLocal}.
  */
 public final class PerThreadRandomSource implements RandomSource {
     /** 2^64 divided by the golden ratio: tells the seeds of threads apart whose ids differ by one. */
@@ -33,7 +33,7 @@ public final class PerThreadRandomSource implements RandomSource {
     /** The calling thread's generator. */
     public RandomSource current() {
         Thread thread = Thread.currentThread();
-        if (thread instanceof TickThread worker) {
+        if (thread instanceof WorkerThread worker) {
             return worker.random;
         }
         return thread == this.ownerThread ? this.ownerRandom : this.local.get();

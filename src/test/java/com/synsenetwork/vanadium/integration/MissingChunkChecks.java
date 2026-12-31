@@ -11,8 +11,8 @@ import com.synsenetwork.vanadium.stage.BlockEntityStage;
 import com.synsenetwork.vanadium.stage.ChunkStage;
 import com.synsenetwork.vanadium.stage.ChunkTickAccess;
 import com.synsenetwork.vanadium.stage.ScheduledTickStage;
-import com.synsenetwork.vanadium.tick.Attempt;
-import com.synsenetwork.vanadium.tick.Pace;
+import com.synsenetwork.vanadium.tick.TaskPace;
+import com.synsenetwork.vanadium.tick.TickAttempt;
 import com.synsenetwork.vanadium.tick.WorkerPool;
 import it.unimi.dsi.fastutil.longs.LongSet;
 import net.minecraft.core.BlockPos;
@@ -65,7 +65,7 @@ import static com.synsenetwork.vanadium.live.Checks.check;
 
 /**
  * What needs a chunk that is not loaded ends there and starts over once it has come, on a worker as on the server
- * thread: nobody waits for it ({@link Attempt}).
+ * thread: nobody waits for it ({@link TickAttempt}).
  */
 final class MissingChunkChecks {
     private static final Field BLOCK_EVENTS = Reflection.field(ServerLevel.class, "blockEvents");
@@ -205,7 +205,7 @@ final class MissingChunkChecks {
         ChunkPos unknown = this.untracked(3100, -3001);
         this.chunks.addTicketAndLoadWithRadius(TicketType.PLAYER_LOADING, scheduled, 0);
         check(this.chunks.hasChunk(scheduled.x(), scheduled.z()), "chunk " + scheduled + " is not on its way");
-        Attempt.inFrame(() -> check(!this.chunks.hasChunk(scheduled.x(), scheduled.z()),
+        TickAttempt.inFrame(() -> check(!this.chunks.hasChunk(scheduled.x(), scheduled.z()),
                 "a level's tick would wait for chunk " + scheduled));
 
         AtomicInteger ended = new AtomicInteger();
@@ -290,12 +290,12 @@ final class MissingChunkChecks {
             finished.incrementAndGet();
         };
 
-        stage.runDue(List.of(new ScheduledTickStage.Source<>(this.level, ticks, 0, ticker)), new Pace(1),
+        stage.runDue(List.of(new ScheduledTickStage.Source<>(this.level, ticks, 0, ticker)), new TaskPace(1),
                 Long.MAX_VALUE);
         check(begun.get() == 1 && finished.get() == 0 && ticks.hasScheduledTick(pos, "test"),
                 begun + " ticks began, " + finished + " finished, " + ticks.count() + " are left");
         this.awaitChunk(missing, ChunkStatus.FULL);
-        stage.runDue(List.of(new ScheduledTickStage.Source<>(this.level, ticks, 1, ticker)), new Pace(1),
+        stage.runDue(List.of(new ScheduledTickStage.Source<>(this.level, ticks, 1, ticker)), new TaskPace(1),
                 Long.MAX_VALUE);
         check(begun.get() == 2 && finished.get() == 1 && ticks.count() == 0,
                 begun + " ticks began, " + finished + " finished, " + ticks.count() + " are left");
@@ -310,11 +310,11 @@ final class MissingChunkChecks {
         this.chunks.addTicketAndLoadWithRadius(TicketType.FORCED, pos, 1);
         try {
             check(this.level.shouldTickBlocksAt(pos.pack()), "chunk " + pos + " will not tick");
-            Attempt.inFrame(this.level::runBlockEvents);
+            TickAttempt.inFrame(this.level::runBlockEvents);
             check(!Fixtures.isLoaded(this.level, pos), "the server waited for chunk " + pos);
             check(events.contains(event), "the event is gone although its chunk is not loaded");
             this.awaitChunk(pos, ChunkStatus.FULL);
-            Attempt.inFrame(this.level::runBlockEvents);
+            TickAttempt.inFrame(this.level::runBlockEvents);
             check(!events.contains(event), "the event still waits");
         } finally {
             this.chunks.removeTicketWithRadius(TicketType.FORCED, pos, 1);
@@ -427,7 +427,7 @@ final class MissingChunkChecks {
         ticks.addContainer(NEAR, new LevelChunkTicks<>());
         ticks.schedule(new ScheduledTick<>(Blocks.COMMAND_BLOCK, FIRST_COMMAND, 0, 0));
         new ScheduledTickStage(LiveServer.vanadium().scheduler()).runDue(
-                List.of(new ScheduledTickStage.Source<>(this.level, ticks, 0, this.level::tickBlock)), new Pace(1),
+                List.of(new ScheduledTickStage.Source<>(this.level, ticks, 0, this.level::tickBlock)), new TaskPace(1),
                 Long.MAX_VALUE);
         List<Integer> ran = List.of(this.successCount(FIRST_COMMAND), this.successCount(NEXT_COMMAND));
         check(ran.equals(List.of(1, 1)) && ticks.count() == 0,
@@ -501,7 +501,7 @@ final class MissingChunkChecks {
 
     /** Whether the work came to its end, as a tick that may start over. */
     private static boolean attempt(Runnable work) {
-        return Attempt.tick(Runnable::run, work);
+        return TickAttempt.tick(Runnable::run, work);
     }
 
     /** Runs the body on a worker and on the server thread at once. */
