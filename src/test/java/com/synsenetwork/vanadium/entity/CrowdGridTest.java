@@ -564,7 +564,7 @@ final class CrowdGridTest {
     }
 
     @Test
-    void oneTwoAndLargeMultiCellQueriesMatchFullScanInListOrder() {
+    void queriesOfOneAndMoreCellsMatchFullScanInListOrder() {
         SplittableRandom random = new SplittableRandom(31);
         Section section = new Section(KEY);
         for (int i = 0; i < 90; i++) {
@@ -583,7 +583,7 @@ final class CrowdGridTest {
                 new AABB(-15.5, 51.2, 32.5, -14.5, 52.8, 33.5),
                 // Two cells where one cell is outside all entities (empty cell shortcut).
                 new AABB(-15.8, 61, 32.2, -13.2, 63, 33.8),
-                // Many cells (4×4×4 = 64 <= MAX_QUERY_CELLS, >32 candidates) exercising Scratch mergeSort + dedupe.
+                // As many cells as a query may have: 4×4×4.
                 new AABB(-15.5, 48.5, 32.5, -8.5, 63, 39.5));
 
         for (AABB query : queries) {

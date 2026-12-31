@@ -265,7 +265,7 @@ Every box query iterates the entire section storage and allocates a per-query se
 <Term>Lock-free 2×4×2 cells above 24 entities</Term>
 
 - **Wait-free 1-cell path:** Queries inside a single 2×4×2 cell do one volatile array load: zero locks, zero sequence retries, zero scratch memory.
-- **Zero-scratch 2-cell merge:** Overlapping two cells merges two pre-sorted immutable arrays inline.
+- **Merged, not sorted:** Each cell is an immutable array in list order, so a query of several merges them in a buffer that the thread keeps.
 - **Lock-free moves:** Moving entities CAS into new cells before updating their box, opening the sequence counter only during old-cell deletion.
 - **Vanilla-exact output:** Candidates are re-tested on live boxes and emitted in exact section list order.
 

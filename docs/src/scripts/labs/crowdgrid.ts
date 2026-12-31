@@ -112,7 +112,7 @@ function draw(): void {
   render(vanillaCanvas, false);
   render(vanadiumCanvas, true);
   const visited = (cells.maxX - cells.minX + 1) * (cells.maxY - cells.minY + 1);
-  const mode = visited === 1 ? 'wait-free 1-cell' : visited === 2 ? 'zero-scratch 2-cell' : `${visited} cells`;
+  const mode = visited === 1 ? 'wait-free 1-cell' : `${visited} cells merged`;
   byId('cgVanillaCount').textContent = `${mobs.length} tested (${hits} hits)`;
   byId('cgVanadiumCount').textContent = `${tested} tested (${mode})`;
 }
