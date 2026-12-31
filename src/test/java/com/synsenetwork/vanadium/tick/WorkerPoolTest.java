@@ -476,7 +476,7 @@ final class WorkerPoolTest {
 
     /** Spins for a minute in every state but after a tick with slack, so parking happens only when a test asks. */
     private static WorkerPool steadyPool(int threads) {
-        return new WorkerPool(threads, new SpinPolicy(MINUTE, MINUTE), WorkerPool.CALLER_WAKES);
+        return new WorkerPool(threads, new SpinPolicy(MINUTE, MINUTE));
     }
 
     /** Ends a tick with an hour of slack, more than any spin: idle workers park at once. */
@@ -721,8 +721,7 @@ final class WorkerPoolTest {
      * the next tick is slack when it is at least {@code longSpinNanos}.
      */
     private static WorkerPool tickingPool(int threads, long longSpinNanos) {
-        SpinPolicy spin = new SpinPolicy(longSpinNanos, MINUTE, MINUTE, 10_000_000);
-        return new WorkerPool(threads, spin, WorkerPool.CALLER_WAKES);
+        return new WorkerPool(threads, new SpinPolicy(longSpinNanos, MINUTE, MINUTE, 10_000_000));
     }
 
     /** One tick whose widest wave had this many helpers, with this gap until the next one. */

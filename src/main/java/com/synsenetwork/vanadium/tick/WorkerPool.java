@@ -160,9 +160,6 @@ public final class WorkerPool implements AutoCloseable {
 
     private final SpinPolicy spin;
 
-    /** Parked helpers the caller unparks itself; {@link Integer#MAX_VALUE} is the serial loop, kept for benchmarks. */
-    private final int callerWakes;
-
     private final WorkerThread[] workers;
 
     /** The latest batch: a wave, or a tick start's wake-up. Only the thread that runs waves publishes. */
@@ -187,12 +184,11 @@ public final class WorkerPool implements AutoCloseable {
     private volatile @Nullable ParkHook parkHook;
 
     public WorkerPool(int threads) {
-        this(threads, SpinPolicy.fromSystemProperties(), CALLER_WAKES);
+        this(threads, SpinPolicy.fromSystemProperties());
     }
 
-    WorkerPool(int threads, SpinPolicy spin, int callerWakes) {
+    WorkerPool(int threads, SpinPolicy spin) {
         this.spin = spin;
-        this.callerWakes = callerWakes;
         this.workers = new WorkerThread[Math.max(1, threads)];
         for (int i = 0; i < this.workers.length; i++) {
             this.workers[i] = new WorkerThread(this, i);
@@ -310,11 +306,9 @@ public final class WorkerPool implements AutoCloseable {
      * woken.
      */
     private void publish(WorkBatch batch) {
-        // Unlimited caller wakes is the serial loop the fan-out replaced, kept for comparison in benchmarks.
-        boolean fanOut = this.callerWakes != Integer.MAX_VALUE;
         // Only a hint, read before publishing: it lets spinning helpers, which see the batch first, help wake from the
         // start. The read after publishing decides.
-        if (fanOut && this.anyParked(batch.helpers())) {
+        if (this.anyParked(batch.helpers())) {
             batch.startWaking();
         }
         this.current.set(batch);
@@ -324,11 +318,9 @@ public final class WorkerPool implements AutoCloseable {
             return;
         }
 
-        if (fanOut) {
-            batch.startWaking();
-        }
+        batch.startWaking();
         this.lastFanOut = true;
-        this.lastCallerUnparks = batch.wake(this.workers, this.callerWakes);
+        this.lastCallerUnparks = batch.wake(this.workers, CALLER_WAKES);
     }
 
     /** Whether any of the first {@code helpers} workers has announced a park. */
