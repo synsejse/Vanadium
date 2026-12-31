@@ -3,9 +3,7 @@ package com.synsenetwork.vanadium.io
 import java.nio.file.Path
 import java.util.Collections
 import java.util.concurrent.CompletableFuture
-import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
-import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
@@ -14,13 +12,10 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
-class AsyncPlayerIoTest {
-    private fun ioPool() = Executors.newFixedThreadPool(2)
-
+class FileWritesTest {
     @Test
     fun serializesWritesToSamePathInFifoOrder() {
-        val pool = ioPool()
-        val pending = ConcurrentHashMap<Path, CompletableFuture<Void>>()
+        val writes = FileWrites()
         val key = Path.of("/tmp/vanadium-player-io-fifo.dat").toAbsolutePath().normalize()
         try {
             val firstStarted = CountDownLatch(1)
@@ -29,7 +24,7 @@ class AsyncPlayerIoTest {
             val active = AtomicInteger()
             val maxOverlap = AtomicInteger()
 
-            val first = AsyncPlayerIo.enqueueSerialized(pool, pending, key, "write-1", {
+            val first = writes.enqueue(key, "write-1", {
                 maxOverlap.accumulateAndGet(active.incrementAndGet(), ::maxOf)
                 firstStarted.countDown()
                 assertTrue(releaseFirst.await(5, TimeUnit.SECONDS))
@@ -40,7 +35,7 @@ class AsyncPlayerIoTest {
             assertTrue(firstStarted.await(5, TimeUnit.SECONDS))
             var tail = first
             for (i in 2..5) {
-                tail = AsyncPlayerIo.enqueueSerialized(pool, pending, key, "write-$i", {
+                tail = writes.enqueue(key, "write-$i", {
                     maxOverlap.accumulateAndGet(active.incrementAndGet(), ::maxOf)
                     order.add(i)
                     active.decrementAndGet()
@@ -51,46 +46,44 @@ class AsyncPlayerIoTest {
 
             assertEquals(listOf(1, 2, 3, 4, 5), order)
             assertEquals(1, maxOverlap.get(), "writes to the same path must never overlap")
-            assertTrue(pending.isEmpty(), "completed tail write should clean up pending map")
+            assertTrue(writes.isEmpty, "completed tail write should clean up pending map")
         } finally {
-            pool.shutdownNow()
+            writes.close()
         }
     }
 
     @Test
     fun runsDifferentPathsConcurrently() {
-        val pool = ioPool()
-        val pending = ConcurrentHashMap<Path, CompletableFuture<Void>>()
+        val writes = FileWrites()
         val pathA = Path.of("/tmp/vanadium-player-a.dat").toAbsolutePath().normalize()
         val pathB = Path.of("/tmp/vanadium-player-b.dat").toAbsolutePath().normalize()
         try {
             val bothEntered = CountDownLatch(2)
-            val f1 = AsyncPlayerIo.enqueueSerialized(pool, pending, pathA, "a", {
+            val f1 = writes.enqueue(pathA, "a", {
                 bothEntered.countDown()
                 assertTrue(bothEntered.await(5, TimeUnit.SECONDS))
             }, { error("unexpected: $it") })
-            val f2 = AsyncPlayerIo.enqueueSerialized(pool, pending, pathB, "b", {
+            val f2 = writes.enqueue(pathB, "b", {
                 bothEntered.countDown()
                 assertTrue(bothEntered.await(5, TimeUnit.SECONDS))
             }, { error("unexpected: $it") })
             CompletableFuture.allOf(f1, f2).get(5, TimeUnit.SECONDS)
         } finally {
-            pool.shutdownNow()
+            writes.close()
         }
     }
 
     @Test
     fun isolatesErrorsAndContinuesSubsequentWrites() {
-        val pool = ioPool()
-        val pending = ConcurrentHashMap<Path, CompletableFuture<Void>>()
+        val writes = FileWrites()
         val key = Path.of("/tmp/vanadium-player-err.dat").toAbsolutePath().normalize()
         try {
             val caught = AtomicReference<Throwable>()
             val secondRan = CountDownLatch(1)
-            AsyncPlayerIo.enqueueSerialized(pool, pending, key, "boom", {
+            writes.enqueue(key, "boom", {
                 throw IllegalStateException("disk full")
             }, { caught.set(it) })
-            val second = AsyncPlayerIo.enqueueSerialized(pool, pending, key, "next", {
+            val second = writes.enqueue(key, "next", {
                 secondRan.countDown()
             }, { error("unexpected: $it") })
             second.get(5, TimeUnit.SECONDS)
@@ -98,7 +91,7 @@ class AsyncPlayerIoTest {
             assertNotNull(caught.get())
             assertEquals("disk full", caught.get().message)
         } finally {
-            pool.shutdownNow()
+            writes.close()
         }
     }
 }

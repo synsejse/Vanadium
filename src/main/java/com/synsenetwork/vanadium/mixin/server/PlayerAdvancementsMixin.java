@@ -7,6 +7,7 @@ import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.JsonOps;
+import com.synsenetwork.vanadium.VanadiumServer;
 import com.synsenetwork.vanadium.io.AsyncPlayerIo;
 import com.synsenetwork.vanadium.tick.CurrentWave;
 import net.minecraft.advancements.AdvancementRewards;
@@ -57,35 +58,36 @@ public abstract class PlayerAdvancementsMixin {
 
     @WrapMethod(method = "save")
     private void vanadium$saveAsync(Operation<Void> original) {
-        if (!AsyncPlayerIo.isEnabled()) {
-            AsyncPlayerIo.saveNow(this.playerSavePath, original::call);
+        VanadiumServer vanadium = VanadiumServer.instance();
+        if (vanadium == null) {
+            original.call();
+            return;
+        }
+
+        AsyncPlayerIo playerIo = vanadium.asyncPlayerIo();
+        if (!playerIo.isEnabled()) {
+            playerIo.saveNow(this.playerSavePath, original::call);
             return;
         }
 
         JsonElement json = this.codec.encodeStart(JsonOps.INSTANCE, this.asData()).getOrThrow();
-        AsyncPlayerIo.saveJson(this.playerSavePath, "advancements", GSON, json);
+        playerIo.saveJson(this.playerSavePath, "advancements", GSON, json);
     }
 
     @WrapOperation(method = "load", at = @At(value = "INVOKE",
             target = "Ljava/nio/file/Files;isRegularFile(Ljava/nio/file/Path;[Ljava/nio/file/LinkOption;)Z"))
     private boolean vanadium$usePreloadedExists(Path path, LinkOption[] options, Operation<Boolean> original) {
-        Optional<String> preloaded = AsyncPlayerIo.peekPreloadedText(path);
-        if (preloaded != null) {
-            return preloaded.isPresent();
-        }
-
-        AsyncPlayerIo.awaitPending(path);
-        return original.call(path, options);
+        VanadiumServer vanadium = VanadiumServer.instance();
+        Optional<String> preloaded = vanadium == null ? null : vanadium.asyncPlayerIo().peekPreloadedText(path);
+        return preloaded == null ? original.call(path, options) : preloaded.isPresent();
     }
 
     @WrapOperation(method = "load", at = @At(value = "INVOKE",
             target = "Ljava/nio/file/Files;newBufferedReader(Ljava/nio/file/Path;Ljava/nio/charset/Charset;)"
                     + "Ljava/io/BufferedReader;"))
     private BufferedReader vanadium$usePreloadedReader(Path path, Charset charset, Operation<BufferedReader> original) {
-        Optional<String> preloaded = AsyncPlayerIo.consumePreloadedText(path);
-        if (preloaded != null && preloaded.isPresent()) {
-            return new BufferedReader(new StringReader(preloaded.get()));
-        }
-        return original.call(path, charset);
+        VanadiumServer vanadium = VanadiumServer.instance();
+        String preloaded = vanadium == null ? null : vanadium.asyncPlayerIo().takePreloadedText(path);
+        return preloaded == null ? original.call(path, charset) : new BufferedReader(new StringReader(preloaded));
     }
 }

@@ -2,6 +2,7 @@ package com.synsenetwork.vanadium.mixin.world.level.storage;
 
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.synsenetwork.vanadium.VanadiumServer;
 import com.synsenetwork.vanadium.io.AsyncPlayerIo;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.players.NameAndId;
@@ -30,8 +31,15 @@ public abstract class PlayerDataStorageMixin {
 
     @WrapMethod(method = "save")
     private void vanadium$saveAsync(Player player, Operation<Void> original) {
-        if (!AsyncPlayerIo.isEnabled()) {
-            AsyncPlayerIo.savePlayerDataNow(this.playerDir.toPath(), player.getUUID(), () -> original.call(player));
+        VanadiumServer vanadium = VanadiumServer.instance();
+        if (vanadium == null) {
+            original.call(player);
+            return;
+        }
+
+        AsyncPlayerIo playerIo = vanadium.asyncPlayerIo();
+        if (!playerIo.isEnabled()) {
+            playerIo.savePlayerDataNow(this.playerDir.toPath(), player.getUUID(), () -> original.call(player));
             return;
         }
 
@@ -46,13 +54,16 @@ public abstract class PlayerDataStorageMixin {
             LOGGER.warn("Failed to save player data for {}", player.getPlainTextName(), e);
             return;
         }
-        AsyncPlayerIo.savePlayerData(this.playerDir.toPath(), player.getUUID(), tag);
+        playerIo.savePlayerData(this.playerDir.toPath(), player.getUUID(), tag);
     }
 
     @WrapMethod(method = "load(Lnet/minecraft/server/players/NameAndId;Ljava/lang/String;)Ljava/util/Optional;")
     private Optional<CompoundTag> vanadium$awaitPendingBeforeLoad(NameAndId nameAndId, String suffix,
             Operation<Optional<CompoundTag>> original) {
-        AsyncPlayerIo.awaitPending(this.playerDir.toPath().resolve(nameAndId.id() + ".dat"));
+        VanadiumServer vanadium = VanadiumServer.instance();
+        if (vanadium != null) {
+            vanadium.asyncPlayerIo().awaitPending(this.playerDir.toPath().resolve(nameAndId.id() + ".dat"));
+        }
         return original.call(nameAndId, suffix);
     }
 }

@@ -47,10 +47,9 @@ public abstract class PlayerListMixin {
     @WrapMethod(method = "loadPlayerData")
     private Optional<CompoundTag> vanadium$usePreloadedPlayerData(NameAndId nameAndId,
             Operation<Optional<CompoundTag>> original) {
-        Optional<CompoundTag> cached = AsyncPlayerIo.getPreloadedPlayerData(nameAndId.id());
-        if (cached != null) {
-            return cached;
-        }
-        return original.call(nameAndId);
+        VanadiumServer vanadium = VanadiumServer.instance();
+        Optional<CompoundTag> preloaded = vanadium == null
+                ? null : vanadium.asyncPlayerIo().preloadedPlayerData(nameAndId.id());
+        return preloaded == null ? original.call(nameAndId) : preloaded;
     }
 }

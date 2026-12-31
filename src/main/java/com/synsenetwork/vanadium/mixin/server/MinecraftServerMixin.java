@@ -4,7 +4,6 @@ import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.synsenetwork.vanadium.Vanadium;
 import com.synsenetwork.vanadium.VanadiumServer;
-import com.synsenetwork.vanadium.io.AsyncPlayerIo;
 import com.synsenetwork.vanadium.network.PlayerInput;
 import com.synsenetwork.vanadium.tick.CurrentWave;
 import net.minecraft.network.PacketProcessor;
@@ -241,12 +240,13 @@ public abstract class MinecraftServerMixin {
         }
     }
 
-    /** `/save-all flush` reports that everything is on the disk, and backups start from there. */
+    /** {@code /save-all flush} reports that everything is on the disk, and backups start from there. */
     @Inject(method = "saveEverything", at = @At("RETURN"))
     private void vanadium$flushPlayerFiles(boolean silent, boolean flush, boolean force,
                                            CallbackInfoReturnable<Boolean> cir) {
-        if (flush) {
-            AsyncPlayerIo.drainPendingWrites();
+        VanadiumServer vanadium = VanadiumServer.instance();
+        if (flush && vanadium != null) {
+            vanadium.asyncPlayerIo().drain();
         }
     }
 

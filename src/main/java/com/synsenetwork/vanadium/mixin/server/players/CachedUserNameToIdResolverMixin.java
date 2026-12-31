@@ -3,6 +3,7 @@ package com.synsenetwork.vanadium.mixin.server.players;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import com.synsenetwork.vanadium.VanadiumServer;
 import com.synsenetwork.vanadium.io.AsyncPlayerIo;
 import net.minecraft.server.players.CachedUserNameToIdResolver;
 import org.spongepowered.asm.mixin.Final;
@@ -37,10 +38,17 @@ public abstract class CachedUserNameToIdResolverMixin {
     @WrapMethod(method = "save")
     private void vanadium$saveInBackground(Operation<Void> original) {
         this.vanadium$latest = this.getTopMRUProfiles(VANADIUM$SAVED).toList();
-        if (AsyncPlayerIo.isEnabled()) {
-            AsyncPlayerIo.saveUserCache(this.file.toPath(), original::call);
+        VanadiumServer vanadium = VanadiumServer.instance();
+        if (vanadium == null) {
+            original.call();
+            return;
+        }
+
+        AsyncPlayerIo playerIo = vanadium.asyncPlayerIo();
+        if (playerIo.isEnabled()) {
+            playerIo.saveUserCache(this.file.toPath(), original::call);
         } else {
-            AsyncPlayerIo.saveNow(this.file.toPath(), original::call);
+            playerIo.saveNow(this.file.toPath(), original::call);
         }
     }
 

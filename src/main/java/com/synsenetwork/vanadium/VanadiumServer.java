@@ -45,6 +45,7 @@ public final class VanadiumServer {
     private final ServerSpin serverSpin = new ServerSpin();
     private final Arrivals arrivals;
     private final AsyncLocate asyncLocate;
+    private final AsyncPlayerIo asyncPlayerIo;
     /** The running tick's, null between ticks. */
     private @Nullable ServerTickEvent tickEvent;
 
@@ -75,8 +76,8 @@ public final class VanadiumServer {
         this.tracking = new TrackingStage(server, this.scheduler);
         this.arrivals = new Arrivals(server, this.spareTime);
         this.asyncLocate = new AsyncLocate(server, workers);
+        this.asyncPlayerIo = new AsyncPlayerIo(server);
         PerThreadRandValue.setServerThread(Thread.currentThread());
-        AsyncPlayerIo.INSTANCE.start();
     }
 
     /** The running server's, or null while none runs. Any thread. */
@@ -132,6 +133,10 @@ public final class VanadiumServer {
         return this.asyncLocate;
     }
 
+    public AsyncPlayerIo asyncPlayerIo() {
+        return this.asyncPlayerIo;
+    }
+
     /** What the pool's idle workers do: the config's mode, from the next tick on. */
     public IdleWorkers idleWorkers() {
         return this.pool.idleWorkers();
@@ -173,7 +178,7 @@ public final class VanadiumServer {
     private void close() {
         // Again, for a server that never said that it is about to stop.
         this.asyncLocate.stop();
-        AsyncPlayerIo.INSTANCE.drainAndShutdown();
+        this.asyncPlayerIo.close();
         PlayerInput.INSTANCE.getWaiting().clear();
         TickBenchmark.INSTANCE.onServerStopped();
         TickProfiler.INSTANCE.onServerStopped();
