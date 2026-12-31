@@ -78,22 +78,20 @@ public abstract class LevelChunkMixin {
     /** Publishes full chunks to the lock-free lookup used by worker threads. */
     @Inject(method = "setLoaded", at = @At("TAIL"))
     private void vanadium$publishLoaded(boolean loaded, CallbackInfo ci) {
-        if (this.level instanceof ServerLevel serverLevel
-                && serverLevel.getChunkSource() instanceof ParallelChunkCache cache) {
-            cache.setLoaded((LevelChunk) (Object) this, loaded);
+        if (this.level instanceof ServerLevel serverLevel) {
+            ((ParallelChunkCache) serverLevel.getChunkSource()).setLoaded((LevelChunk) (Object) this, loaded);
         }
     }
 
     /**
      * Tracks C2ME's block-ticking flag in {@link ParallelChunkCache} so hot callers
      * ({@code ChunkMap.collectSpawningChunks}, {@code ChunkStage}, {@code isPositionTicking}) read a lock-free
-     * map instead of C2ME's {@code getTickingChunk()} future wrapper. Absent without C2ME's chunk system.
+     * map instead of C2ME's {@code getTickingChunk()} future wrapper.
      */
-    @Inject(method = "c2me$setBlockTicking", at = @At("TAIL"), require = 0)
+    @Inject(method = "c2me$setBlockTicking", at = @At("TAIL"))
     private void vanadium$publishBlockTicking(boolean ticking, CallbackInfo ci) {
-        if (this.level instanceof ServerLevel serverLevel
-                && serverLevel.getChunkSource() instanceof ParallelChunkCache cache) {
-            cache.setBlockTicking((LevelChunk) (Object) this, ticking);
+        if (this.level instanceof ServerLevel serverLevel) {
+            ((ParallelChunkCache) serverLevel.getChunkSource()).setBlockTicking((LevelChunk) (Object) this, ticking);
         }
     }
 }

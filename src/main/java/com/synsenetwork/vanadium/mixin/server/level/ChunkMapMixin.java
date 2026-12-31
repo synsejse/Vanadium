@@ -164,18 +164,15 @@ public abstract class ChunkMapMixin implements EntityTrackerAccess {
      */
     @WrapMethod(method = "collectSpawningChunks")
     private void vanadium$collectSpawningChunks(List<LevelChunk> output, Operation<Void> original) {
-        if (Vanadium.config().fastPaths
-                && this.level.getChunkSource() instanceof ParallelChunkCache cache
-                && cache.isTrackingTickingChunks()) {
-            this.vanadium$collectSpawningChunksFast(output, cache);
-            return;
+        if (Vanadium.config().fastPaths) {
+            this.vanadium$collectSpawningChunksFast(output);
+        } else {
+            original.call(output);
         }
-
-        original.call(output);
     }
 
     @Unique
-    private void vanadium$collectSpawningChunksFast(List<LevelChunk> output, ParallelChunkCache cache) {
+    private void vanadium$collectSpawningChunksFast(List<LevelChunk> output) {
         int playerCount = 0;
         double[] xs = this.vanadium$spawnPlayerX;
         double[] zs = this.vanadium$spawnPlayerZ;
@@ -198,6 +195,7 @@ public abstract class ChunkMapMixin implements EntityTrackerAccess {
             return;
         }
 
+        ParallelChunkCache cache = (ParallelChunkCache) this.level.getChunkSource();
         LongIterator candidates = this.getDistanceManager().getSpawnCandidateChunks();
         while (candidates.hasNext()) {
             long packed = candidates.nextLong();
@@ -217,21 +215,6 @@ public abstract class ChunkMapMixin implements EntityTrackerAccess {
                 }
             }
         }
-    }
-
-    /**
-     * Reads published {@code BLOCK_TICKING} chunks from {@link ParallelChunkCache} instead of C2ME's
-     * {@code getTickingChunk()}, which synchronizes on {@code ItemHolder} and allocates a wrapper
-     * {@code CompletableFuture} per chunk on every tick.
-     */
-    @Redirect(method = "collectSpawningChunks", at = @At(value = "INVOKE",
-            target = "Lnet/minecraft/server/level/ChunkHolder;getTickingChunk()"
-                    + "Lnet/minecraft/world/level/chunk/LevelChunk;"))
-    private LevelChunk vanadium$fastTickingChunk(ChunkHolder holder) {
-        if (this.level.getChunkSource() instanceof ParallelChunkCache cache && cache.isTrackingTickingChunks()) {
-            return cache.getTickingChunkNow(holder.getPos().pack());
-        }
-        return holder.getTickingChunk();
     }
 
     /**

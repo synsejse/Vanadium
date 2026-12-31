@@ -154,8 +154,8 @@ public final class HeldInput {
     }
 
     private static boolean isLoadingAt(Entity entity, double x, double z) {
-        return entity.level().getChunkSource() instanceof ParallelChunkCache chunks
-                && chunks.isLoading(entity.getBoundingBox().move(x - entity.getX(), 0.0, z - entity.getZ()));
+        return ((ParallelChunkCache) entity.level().getChunkSource())
+                .isLoading(entity.getBoundingBox().move(x - entity.getX(), 0.0, z - entity.getZ()));
     }
 
     /**

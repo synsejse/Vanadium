@@ -50,7 +50,7 @@ final class VanadiumMixinPluginTest {
             registered.add(this.config.get("package").getAsString() + "." + mixin.getAsString());
         }
         for (String name : List.of(VanadiumMixinPlugin.SYNC_ALL, VanadiumMixinPlugin.RAND_VALUE,
-                VanadiumMixinPlugin.POI_TAKE_AT, VanadiumMixinPlugin.POI_UNLOAD)) {
+                VanadiumMixinPlugin.POI_TAKE_AT)) {
             assertTrue(registered.contains(name), name + " is not in vanadium.mixins.json");
             read(name);
         }
@@ -70,9 +70,8 @@ final class VanadiumMixinPluginTest {
     }
 
     @Test
-    void optionalHooksExist() throws IOException {
+    void optionalHookExists() throws IOException {
         assertHasMethod(VanadiumMixinPlugin.POI_TAKE_AT, VanadiumMixinPlugin.TAKE_AT_HOOK);
-        assertHasMethod(VanadiumMixinPlugin.POI_UNLOAD, VanadiumMixinPlugin.SHOULD_UNLOAD_POI_HOOK);
     }
 
     private static void assertHasMethod(String owner, String name) throws IOException {

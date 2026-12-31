@@ -30,10 +30,11 @@ public abstract class StructureManagerMixin {
                     + "Lnet/minecraft/world/level/chunk/ChunkAccess;"))
     private @Nullable ChunkAccess vanadium$doNotWait(LevelAccessor level, int x, int z, ChunkStatus status,
                                                      Operation<ChunkAccess> original) {
-        if (!Attempt.isRunning() || !(level.getChunkSource() instanceof ParallelChunkCache chunks)) {
+        if (!Attempt.isRunning()) {
             return original.call(level, x, z, status);
         }
 
+        ParallelChunkCache chunks = (ParallelChunkCache) level.getChunkSource();
         ChunkAccess chunk = chunks.getChunk(x, z, status, false);
         if (chunk == null) {
             CurrentWave.runAfterParallelWave(() -> chunks.loadForAWhile(ChunkPos.pack(x, z), status));

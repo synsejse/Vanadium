@@ -63,7 +63,7 @@ public abstract class ServerChunkCacheMixin implements ChunkTickAccess {
         this.chunkHoldersToBroadcast = Collections.newSetFromMap(new ConcurrentHashMap<>());
         VanadiumServer vanadium = Objects.requireNonNull(VanadiumServer.instance(), "a level needs a running server");
         this.vanadium$chunkStage = new ChunkStage(
-                (ServerChunkCache) (Object) this, this.level, vanadium.frame(), vanadium.scheduler());
+                (ParallelChunkCache) (Object) this, this.level, vanadium.frame(), vanadium.scheduler());
     }
 
     @Override
@@ -122,13 +122,12 @@ public abstract class ServerChunkCacheMixin implements ChunkTickAccess {
      */
     @WrapMethod(method = "getFullChunk")
     private void vanadium$getFullChunk(long pos, Consumer<LevelChunk> output, Operation<Void> original) {
-        if ((Object) this instanceof ParallelChunkCache cache) {
-            LevelChunk loaded = cache.getChunkNow(pos);
-            if (loaded != null) {
-                output.accept(loaded);
-                return;
-            }
+        LevelChunk loaded = ((ParallelChunkCache) (Object) this).getChunkNow(pos);
+        if (loaded != null) {
+            output.accept(loaded);
+            return;
         }
+
         original.call(pos, output);
     }
 

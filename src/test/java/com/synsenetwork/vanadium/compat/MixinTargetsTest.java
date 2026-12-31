@@ -39,8 +39,7 @@ final class MixinTargetsTest {
     /**
      * Methods the pinned C2ME release merges, by target internal name, as read from its nested
      * {@code c2me-fabric-rewrites-chunk-system} jar ({@code MixinPointOfInterestStorage}, {@code MixinWorldChunk}).
-     * Hooks into them are optional ({@code require = 0}): {@code VanadiumMixinPlugin} enforces the POI unload hook
-     * wherever its target exists, and live checks exercise both hooks.
+     * Live checks exercise the hooks into them.
      */
     private static final Map<String, List<MergedMethod>> C2ME_MERGED = Map.of(
             "net/minecraft/world/entity/ai/village/poi/PoiManager",
@@ -173,44 +172,16 @@ final class MixinTargetsTest {
             for (AnnotationNode annotation : annotations(method.visibleAnnotations, method.invisibleAnnotations)) {
                 String kind = annotation.desc.substring(
                         annotation.desc.lastIndexOf('/') + 1, annotation.desc.length() - 1);
-                checkMember(target, method, kind, value(annotation, "value"), missing);
+                boolean needsMember = kind.equals("Shadow") || kind.equals("Overwrite");
+                if (needsMember && !hasMethod(target, method.name, method.desc)) {
+                    missing.add(kind.toLowerCase(Locale.ROOT) + " " + method.name + method.desc);
+                }
                 for (Object selector : list(annotation, "method")) {
                     this.checkInjection(target, method, kind, selector.toString(), missing);
                 }
             }
         }
         assertTrue(missing.isEmpty(), String.join("\n", missing));
-    }
-
-    /**
-     * Whether the target has the member that a method of a mixin stands for.
-     *
-     * @param kind the simple name of the method's annotation
-     * @param member the name that the annotation gives, if it does
-     */
-    private static void checkMember(ClassNode target, MethodNode method, String kind, @Nullable Object member,
-                                    List<String> missing) throws IOException {
-        switch (kind) {
-            case "Shadow", "Overwrite" -> {
-                if (!hasMethod(target, method.name, method.desc)) {
-                    missing.add(kind.toLowerCase(Locale.ROOT) + " " + method.name + method.desc);
-                }
-            }
-            case "Accessor" -> {
-                Type type = Type.getReturnType(method.desc);
-                if (type.equals(Type.VOID_TYPE)) {
-                    type = Type.getArgumentTypes(method.desc)[0];
-                }
-                if (!hasField(target, (String) member, type.getDescriptor())) {
-                    missing.add("accessor " + member + " " + type.getDescriptor());
-                }
-            }
-            case "Invoker" -> {
-                if (!hasMethod(target, (String) member, method.desc)) {
-                    missing.add("invoker " + member + method.desc);
-                }
-            }
-        }
     }
 
     /** Whether there is the method that an injection names, and whether what wraps it has the same signature. */

@@ -28,6 +28,6 @@ public abstract class PhantomSpawnerMixin {
         }
 
         AABB surroundings = new AABB(player.blockPosition()).inflate(VANADIUM$REACH);
-        return player.level().getChunkSource() instanceof ParallelChunkCache chunks && !chunks.isLoaded(surroundings);
+        return !((ParallelChunkCache) player.level().getChunkSource()).isLoaded(surroundings);
     }
 }

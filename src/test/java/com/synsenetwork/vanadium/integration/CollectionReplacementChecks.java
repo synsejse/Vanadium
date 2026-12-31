@@ -113,9 +113,7 @@ final class CollectionReplacementChecks {
         if (((ChunkTickAccess) level.getChunkSource()).vanadium$chunkStage() == null) {
             this.failures.add(name + " has no chunk stage");
         }
-        if (level.getChunkSource() instanceof ParallelChunkCache cache) {
-            this.checkTickingChunks(name, cache);
-        }
+        this.checkTickingChunks(name, (ParallelChunkCache) level.getChunkSource());
         BlockEntityStage stage = Reflection.get(blockEntityStage(), level);
         if (stage == null) {
             this.failures.add(name + " has no block-entity stage");
@@ -127,16 +125,7 @@ final class CollectionReplacementChecks {
     }
 
     private void checkTickingChunks(String name, ParallelChunkCache cache) {
-        long[] loaded = cache.loadedChunkPositions();
-        if (loaded.length == 0) {
-            return;
-        }
-        if (!cache.isTrackingTickingChunks()) {
-            this.failures.add(name + " ParallelChunkCache did not observe C2ME c2me$setBlockTicking");
-            return;
-        }
-
-        for (long pos : loaded) {
+        for (long pos : cache.loadedChunkPositions()) {
             ChunkHolder holder = cache.getVisibleChunkIfPresent(pos);
             LevelChunk expected = holder == null ? null : holder.getTickingChunk();
             LevelChunk actual = cache.getTickingChunkNow(pos);

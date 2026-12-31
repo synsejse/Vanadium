@@ -17,7 +17,6 @@ import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongConsumer;
 import it.unimi.dsi.fastutil.longs.LongIterator;
 import it.unimi.dsi.fastutil.longs.LongSet;
-import net.minecraft.server.level.ChunkHolder;
 import net.minecraft.server.level.ChunkLevel;
 import net.minecraft.server.level.ChunkMap;
 import net.minecraft.server.level.DistanceManager;
@@ -134,9 +133,9 @@ public final class ChunkStage {
      * One entity-ticking chunk position's random and precipitation ticks, the positions vanilla's
      * {@code forEachBlockTickingChunk} visits. The positions come from the simulation levels and are cached until that
      * map's {@link ConcurrentLongByteMap#version} changes ({@link #refresh}), so an unchanged level only re-enqueues
-     * its cached tasks. Each task resolves the visible holder and its ticking chunk when it runs, as vanilla does while
-     * it iterates, so holders that appear, finish loading or unload without a level change are seen the same tick. The
-     * order is the level map's, as in vanilla, which shuffles only the separate spawning pass.
+     * its cached tasks. Each task looks its ticking chunk up when it runs, as vanilla does while it iterates, so chunks
+     * that finish loading or unload without a level change are seen the same tick. The order is the level map's, as in
+     * vanilla, which shuffles only the separate spawning pass.
      */
     private final class ChunkTask implements Runnable {
         private final long pos;
@@ -147,17 +146,14 @@ public final class ChunkStage {
 
         @Override
         public void run() {
-            LevelChunk chunk = ChunkStage.this.tickingChunk(this.pos);
+            LevelChunk chunk = ChunkStage.this.cache.getTickingChunkNow(this.pos);
             if (chunk != null) {
                 Attempt.tick(ChunkStage.this.tickChunk, chunk);
             }
         }
     }
 
-    private final ServerChunkCache cache;
-
-    /** {@link #cache}, unless another mod has replaced it. */
-    private final @Nullable ParallelChunkCache parallelCache;
+    private final ParallelChunkCache cache;
     private final ServerLevel level;
     private final Frame frame;
     private final TickScheduler scheduler;
@@ -198,9 +194,8 @@ public final class ChunkStage {
     private Long2ObjectOpenHashMap<ChunkTask> byPosition = new Long2ObjectOpenHashMap<>();
     private Long2ObjectOpenHashMap<ChunkTask> spare = new Long2ObjectOpenHashMap<>();
 
-    public ChunkStage(ServerChunkCache cache, ServerLevel level, Frame frame, TickScheduler scheduler) {
+    public ChunkStage(ParallelChunkCache cache, ServerLevel level, Frame frame, TickScheduler scheduler) {
         this.cache = cache;
-        this.parallelCache = cache instanceof ParallelChunkCache parallel ? parallel : null;
         this.level = level;
         this.frame = frame;
         this.scheduler = scheduler;
@@ -315,15 +310,11 @@ public final class ChunkStage {
 
     private void runSpawning() {
         long began = System.nanoTime();
-        if (this.parallelCache != null) {
-            this.parallelCache.beginStructureWave();
-        }
+        this.cache.beginStructureWave();
         try {
             this.scheduler.run(this.spawning);
         } finally {
-            if (this.parallelCache != null) {
-                this.parallelCache.endStructureWave();
-            }
+            this.cache.endStructureWave();
             this.clearSpawning();
         }
         this.spawningTurns.end(System.nanoTime() - began);
@@ -341,7 +332,7 @@ public final class ChunkStage {
     /** Whether every structure start that {@code chunk} refers to is there; asks for those that are not, later. */
     private boolean findStructureStarts(LevelChunk chunk) {
         // The map itself: getAllReferences() allocates an unmodifiable wrapper on every spawn task.
-        if (this.parallelCache == null || chunk.structureReferences.isEmpty()) {
+        if (chunk.structureReferences.isEmpty()) {
             return true;
         }
 
@@ -349,7 +340,8 @@ public final class ChunkStage {
         for (LongSet starts : chunk.structureReferences.values()) {
             for (LongIterator iterator = starts.iterator(); iterator.hasNext(); ) {
                 long start = iterator.nextLong();
-                if (!this.parallelCache.isAvailable(start, ChunkStatus.STRUCTURE_STARTS)) {
+                if (this.cache.getChunk(ChunkPos.getX(start), ChunkPos.getZ(start), ChunkStatus.STRUCTURE_STARTS,
+                        false) == null) {
                     this.missingStarts.add(start);
                     found = false;
                 }
@@ -363,18 +355,9 @@ public final class ChunkStage {
      * Public for the live checks.
      */
     public void loadMissingStarts() {
-        while (this.parallelCache != null && !this.missingStarts.isEmpty()) {
-            this.parallelCache.loadForAWhile(this.missingStarts.removeFirstLong(), ChunkStatus.STRUCTURE_STARTS);
+        while (!this.missingStarts.isEmpty()) {
+            this.cache.loadForAWhile(this.missingStarts.removeFirstLong(), ChunkStatus.STRUCTURE_STARTS);
         }
-    }
-
-    private @Nullable LevelChunk tickingChunk(long pos) {
-        if (this.parallelCache != null && this.parallelCache.isTrackingTickingChunks()) {
-            return this.parallelCache.getTickingChunkNow(pos);
-        }
-
-        ChunkHolder holder = this.cache.getVisibleChunkIfPresent(pos);
-        return holder == null ? null : holder.getTickingChunk();
     }
 
     /** Brings the cached positions up to date with the simulation levels. */

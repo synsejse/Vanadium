@@ -63,7 +63,6 @@ public final class ParallelChunkCache extends ServerChunkCache {
      * {@code ItemHolder} and allocating a {@code ChunkResult} and a {@code CompletableFuture} on every call.
      */
     private final NonBlockingHashMapLong<LevelChunk> tickingChunks = new NonBlockingHashMapLong<>();
-    private volatile boolean trackingTickingChunks;
 
     /**
      * Border proto-chunks (at {@code STRUCTURE_STARTS} or {@code STRUCTURE_REFERENCES}, outside {@link #loadedChunks})
@@ -193,22 +192,14 @@ public final class ParallelChunkCache extends ServerChunkCache {
         return this.loadedChunks.keySetLong();
     }
 
-    /** Whether C2ME's {@code c2me$setBlockTicking} hook is feeding {@link #tickingChunks}. */
-    public boolean isTrackingTickingChunks() {
-        return this.trackingTickingChunks;
-    }
-
-    /** Lock-free {@code ChunkHolder.getTickingChunk()}, valid while {@link #isTrackingTickingChunks}. */
+    /** Lock-free {@code ChunkHolder.getTickingChunk()}. */
     public @Nullable LevelChunk getTickingChunkNow(long pos) {
         return this.tickingChunks.get(pos);
     }
 
     @Override
     public boolean isPositionTicking(long pos) {
-        if (this.trackingTickingChunks) {
-            return this.getLevel().shouldTickBlocksAt(pos) && this.tickingChunks.get(pos) != null;
-        }
-        return super.isPositionTicking(pos);
+        return this.getLevel().shouldTickBlocksAt(pos) && this.tickingChunks.get(pos) != null;
     }
 
     /** From {@code LevelChunk.setLoaded}, on whichever thread (the server's or C2ME's) changes the state. */
@@ -231,10 +222,6 @@ public final class ParallelChunkCache extends ServerChunkCache {
 
     /** From C2ME's {@code c2me$setBlockTicking}, when a chunk enters or leaves {@code BLOCK_TICKING}. */
     public void setBlockTicking(LevelChunk chunk, boolean ticking) {
-        if (!this.trackingTickingChunks) {
-            this.trackingTickingChunks = true;
-        }
-
         long pos = chunk.getPos().pack();
         synchronized (this.loadedChunks) {
             if (ticking && this.loadedChunks.get(pos) == chunk) {
@@ -256,34 +243,6 @@ public final class ParallelChunkCache extends ServerChunkCache {
         if (!this.waveStructureChunks.isEmpty()) {
             this.waveStructureChunks.clear();
         }
-    }
-
-    /**
-     * Whether a worker can get {@code status} at packed {@code pos} without the server thread: a published full chunk,
-     * or a holder that has already reached {@code status}. Never blocks. Without a holder it returns false at once;
-     * with one, {@link #completed} may start work toward {@code status} on that holder as a side effect (no holder is
-     * ever created).
-     */
-    public boolean isAvailable(long pos, ChunkStatus status) {
-        if (this.loadedChunks.containsKey(pos)) {
-            return true;
-        }
-
-        boolean isStructure = this.structureWaveActive && isStructureStatus(status);
-        if (isStructure && this.waveStructureChunk(pos, status) != null) {
-            return true;
-        }
-
-        ChunkHolder holder = this.getVisibleChunkIfPresent(pos);
-        ChunkAccess chunk = holder == null ? null : this.completed(holder, status);
-        if (chunk == null) {
-            return false;
-        }
-
-        if (isStructure) {
-            this.waveStructureChunks.putIfAbsent(pos, chunk);
-        }
-        return true;
     }
 
     /**

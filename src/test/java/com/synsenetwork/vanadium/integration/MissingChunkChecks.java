@@ -355,7 +355,7 @@ final class MissingChunkChecks {
         try {
             this.await("chunk " + center + " to tick", () -> this.chunks.isPositionTicking(center.pack()));
             for (ChunkPos pos : ChunkPos.rangeClosed(center, 1).toList()) {
-                check(this.chunks.isAvailable(pos.pack(), ChunkStatus.FULL),
+                check(this.isLoaded(pos),
                         "chunk " + pos + " is not loaded although " + center + " ticks");
             }
             new BlockEntityStage(this.level, new ArrayList<>(), vanadium.frame(), vanadium.scheduler()).tick(ticker);
@@ -551,7 +551,8 @@ final class MissingChunkChecks {
     }
 
     private void awaitChunk(ChunkPos pos, ChunkStatus status) {
-        this.await("chunk " + pos + " (" + status + ")", () -> this.chunks.isAvailable(pos.pack(), status));
+        this.await("chunk " + pos + " (" + status + ")",
+                () -> this.chunks.getChunk(pos.x(), pos.z(), status, false) != null);
     }
 
     private void await(String what, BooleanSupplier condition) {

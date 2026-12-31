@@ -11,15 +11,14 @@ import org.objectweb.asm.tree.MethodNode;
 import org.spongepowered.asm.mixin.extensibility.IMixinConfigPlugin;
 import org.spongepowered.asm.mixin.extensibility.IMixinInfo;
 
-import java.util.List;
 import java.util.Set;
 
 /**
  * Vanadium's Mixin config plugin. After every mixin has been applied to a target (so other mods' merged code is
  * covered too), it stamps ACC_SYNCHRONIZED on every instance method of the {@code SyncAllMixin} targets
  * (non-thread-safe helpers Vanadium touches from worker threads), makes {@code Level.randValue} per-thread in the
- * {@code RandValueMixin} targets, and checks that the optional hooks into other mods' merged POI methods
- * (Lithium's {@code takeAt}, C2ME's {@code shouldUnloadPoi}) bound wherever their target exists.
+ * {@code RandValueMixin} targets, and checks that the optional hook into Lithium's merged {@code takeAt} bound if that
+ * method exists.
  *
  * <p>Mixins are matched by class name: {@code VanadiumMixinPluginTest} checks the constants below against
  * {@code vanadium.mixins.json}.
@@ -39,9 +38,6 @@ public final class VanadiumMixinPlugin implements IMixinConfigPlugin {
     static final String POI_TAKE_AT = "com.synsenetwork.vanadium.mixin.world.entity.ai.village.poi.PoiTakeAtMixin";
     private static final String TAKE_AT = "lithium$takeAt";
     static final String TAKE_AT_HOOK = "vanadium$claimOrEmpty";
-    static final String POI_UNLOAD = "com.synsenetwork.vanadium.mixin.world.entity.ai.village.poi.PoiUnloadMixin";
-    private static final String SHOULD_UNLOAD_POI = "c2me$shouldUnloadPoi";
-    static final String SHOULD_UNLOAD_POI_HOOK = "vanadium$keepResident";
 
     /**
      * Methods that only read volatile or concurrent state; locking them would serialize hot read paths.
@@ -53,44 +49,11 @@ public final class VanadiumMixinPlugin implements IMixinConfigPlugin {
             "net.minecraft.world.entity.ai.village.poi.PoiSection#getRecords");
 
     @Override
-    public void onLoad(String mixinPackage) {
-    }
-
-    @Override
-    public String getRefMapperConfig() {
-        return null;
-    }
-
-    @Override
-    public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {
-        return true;
-    }
-
-    @Override
-    public void acceptTargets(Set<String> myTargets, Set<String> otherTargets) {
-    }
-
-    @Override
-    public List<String> getMixins() {
-        return null;
-    }
-
-    @Override
-    public void preApply(String targetClassName, ClassNode targetClass, String mixinClassName, IMixinInfo mixinInfo) {
-    }
-
-    @Override
     public void postApply(String targetClassName, ClassNode targetClass, String mixinClassName, IMixinInfo mixinInfo) {
         switch (mixinClassName) {
             case SYNC_ALL -> synchronizeAll(targetClassName, targetClass);
             case RAND_VALUE -> perThreadRandValue(targetClassName, targetClass);
-            case POI_TAKE_AT -> checkOptionalHook(targetClassName, targetClass, TAKE_AT, TAKE_AT_HOOK,
-                    "Lithium ai.poi disabled",
-                    "a claim without a ticket would return the position (Lithium changed the method?)");
-            case POI_UNLOAD -> checkOptionalHook(targetClassName, targetClass, SHOULD_UNLOAD_POI,
-                    SHOULD_UNLOAD_POI_HOOK,
-                    "no C2ME chunk-system POI unloading",
-                    "C2ME could unload POI mid-wave or drop village centres (C2ME changed the method?)");
+            case POI_TAKE_AT -> checkTakeAtHook(targetClassName, targetClass);
             default -> {
             }
         }
@@ -99,51 +62,46 @@ public final class VanadiumMixinPlugin implements IMixinConfigPlugin {
     private static void synchronizeAll(String targetClassName, ClassNode targetClass) {
         int excludedMethodFlags = Opcodes.ACC_STATIC | Opcodes.ACC_SYNTHETIC | Opcodes.ACC_NATIVE | Opcodes.ACC_ABSTRACT
                 | Opcodes.ACC_BRIDGE;
+        int count = 0;
         for (MethodNode method : targetClass.methods) {
             if ((method.access & excludedMethodFlags) == 0 && !method.name.equals("<init>")
                     && !method.name.startsWith("vanadium$")
                     && !UNSYNCHRONIZED.contains(targetClassName + "#" + method.name)) {
                 method.access |= Opcodes.ACC_SYNCHRONIZED;
-                LOGGER.info("Setting synchronize bit for {} in {}.", method.name, targetClassName);
+                count++;
             }
         }
+        LOGGER.info("Made {} methods synchronized in {}.", count, targetClassName);
     }
 
     /**
-     * Hooks into a method another mod merges are {@code require = 0} only because that mod's option or module may
-     * be off, leaving no method: Lithium's {@code ai.poi} adds {@code takeAt}, C2ME's chunk-system rewrite adds
-     * {@code shouldUnloadPoi}. With the method present, an unbound hook would silently lose the guarantee. Both hooks
-     * are plain {@code @Inject}s, applied before this runs (MixinExtras' late injectors are not, so they cannot be
-     * checked here).
+     * The hook into {@code takeAt} is {@code require = 0} only because the method is missing while Lithium's
+     * {@code ai.poi} is off. With the method present, an unbound hook would silently lose the guarantee. It is a plain
+     * {@code @Inject}, applied before this runs (MixinExtras' late injectors are not, so they cannot be checked here).
      */
-    private static void checkOptionalHook(String targetClassName, ClassNode targetClass, String methodName, String hook,
-                                          String absentReason, String unboundConsequence) {
+    private static void checkTakeAtHook(String targetClassName, ClassNode targetClass) {
         MethodNode target = null;
         for (MethodNode method : targetClass.methods) {
-            if (method.name.equals(methodName)) {
-                if (target != null) {
-                    throw new IllegalStateException("Several " + methodName + " methods in " + targetClassName);
-                }
-
+            if (method.name.equals(TAKE_AT)) {
                 target = method;
             }
         }
         if (target == null) {
-            LOGGER.info("No {} in {} ({}); its hook is not applied.", methodName, targetClassName, absentReason);
+            LOGGER.info("No {} in {} (Lithium's ai.poi is off); its hook is not applied.", TAKE_AT, targetClassName);
             return;
         }
 
         boolean called = false;
         for (AbstractInsnNode insn = target.instructions.getFirst(); insn != null && !called; insn = insn.getNext()) {
             called = insn instanceof MethodInsnNode call && call.owner.equals(targetClass.name)
-                    && (call.name.equals(hook) || call.name.endsWith("$" + hook));
+                    && (call.name.equals(TAKE_AT_HOOK) || call.name.endsWith("$" + TAKE_AT_HOOK));
         }
         if (!called) {
-            throw new IllegalStateException(methodName + " in " + targetClassName + " does not call " + hook + ": "
-                    + unboundConsequence);
+            throw new IllegalStateException(TAKE_AT + " in " + targetClassName + " does not call " + TAKE_AT_HOOK
+                    + ": a claim without a ticket would return the position (Lithium changed the method?)");
         }
 
-        LOGGER.info("Bound {} in {}#{}.", hook, targetClassName, methodName);
+        LOGGER.info("Bound {} in {}#{}.", TAKE_AT_HOOK, targetClassName, TAKE_AT);
     }
 
     /** Replaces field accesses outside constructors (which only seed the shared field) with per-thread state. */
