@@ -19,7 +19,7 @@ public final class LiveOptions {
     private static final Set<String> RESTART_ONLY = Set.of("workers");
 
     /** By name, in declaration order. */
-    private static final Map<String, Option> OPTIONS = live(Option.ALL, CHOICES.keySet());
+    private static final Map<String, ConfigOption> OPTIONS = live(ConfigOption.ALL, CHOICES.keySet());
 
     private LiveOptions() {
     }
@@ -28,9 +28,9 @@ public final class LiveOptions {
      * What of {@code options} can change live: every boolean and integer except {@link #RESTART_ONLY}, and the texts
      * named in {@code choices}. Other types and other texts never can.
      */
-    static Map<String, Option> live(List<Option> options, Set<String> choices) {
-        Map<String, Option> live = new LinkedHashMap<>();
-        for (Option option : options) {
+    static Map<String, ConfigOption> live(List<ConfigOption> options, Set<String> choices) {
+        Map<String, ConfigOption> live = new LinkedHashMap<>();
+        for (ConfigOption option : options) {
             boolean settable = option.type() == boolean.class || option.type() == int.class
                     || option.type() == String.class && choices.contains(option.name());
             if (settable && !RESTART_ONLY.contains(option.name())) {
@@ -45,7 +45,7 @@ public final class LiveOptions {
     }
 
     public static boolean isBoolean(String name) {
-        Option option = OPTIONS.get(name);
+        ConfigOption option = OPTIONS.get(name);
         return option != null && option.type() == boolean.class;
     }
 
@@ -56,13 +56,13 @@ public final class LiveOptions {
 
     /** Null when there is no such option. */
     public static @Nullable Object get(VanadiumConfig config, String name) {
-        Option option = OPTIONS.get(name);
+        ConfigOption option = OPTIONS.get(name);
         return option != null ? option.get(config) : null;
     }
 
     /** Null on success; restores the previous value and returns the reason on validation failure. */
     public static @Nullable String set(VanadiumConfig config, String name, String text) {
-        Option option = OPTIONS.get(name);
+        ConfigOption option = OPTIONS.get(name);
         if (option == null) {
             return "unknown option '" + name + "'; live options: " + String.join(", ", names());
         }
@@ -84,7 +84,7 @@ public final class LiveOptions {
     }
 
     /** {@code text} as a value of {@code option}, or null when it is none. */
-    private static @Nullable Object parse(Option option, String text) {
+    private static @Nullable Object parse(ConfigOption option, String text) {
         if (option.type() == boolean.class) {
             return switch (text.toLowerCase(Locale.ROOT)) {
                 case "true", "on" -> true;
@@ -108,7 +108,7 @@ public final class LiveOptions {
         return null;
     }
 
-    private static String accepted(Option option) {
+    private static String accepted(ConfigOption option) {
         if (option.type() == boolean.class) {
             return "true/false or on/off";
         }

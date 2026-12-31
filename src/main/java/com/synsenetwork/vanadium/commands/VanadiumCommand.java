@@ -10,8 +10,8 @@ import com.mojang.brigadier.suggestion.SuggestionsBuilder;
 import com.synsenetwork.vanadium.Vanadium;
 import com.synsenetwork.vanadium.VanadiumServer;
 import com.synsenetwork.vanadium.config.ConfigFile;
+import com.synsenetwork.vanadium.config.ConfigOption;
 import com.synsenetwork.vanadium.config.LiveOptions;
-import com.synsenetwork.vanadium.config.Option;
 import com.synsenetwork.vanadium.config.VanadiumConfig;
 import com.synsenetwork.vanadium.config.WorkerCount;
 import net.fabricmc.loader.api.FabricLoader;
@@ -89,7 +89,7 @@ public final class VanadiumCommand {
         MutableComponent message = Component.literal("Vanadium " + version + " — ").append(config.enabled
                 ? Component.literal("enabled").withStyle(ChatFormatting.GREEN)
                 : Component.literal("disabled").withStyle(ChatFormatting.RED));
-        for (Option option : Option.ALL) {
+        for (ConfigOption option : ConfigOption.ALL) {
             if (!option.name().equals("enabled")) {
                 message.append("\n  " + option.name() + ": ").append(switch (option.name()) {
                     case "workers" -> describeWorkers(config);

@@ -10,8 +10,9 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * The options of {@code config/vanadium.toml} ({@link ConfigFile}): each public field is one key ({@link Option}).
- * Fields are public for the file, {@code /vanadium set} and the mixins, which read them on every tick.
+ * The options of {@code config/vanadium.toml} ({@link ConfigFile}): each public field is one key
+ * ({@link ConfigOption}). Fields are public for the file, {@code /vanadium set} and the mixins, which read them on
+ * every tick.
  */
 public final class VanadiumConfig {
     @Comment("Master switch: false disables parallel ticking and optional optimizations; structural mixins, locks and "

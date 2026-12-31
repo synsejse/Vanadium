@@ -72,7 +72,7 @@ final class LiveOptionsTest {
     @Test
     void onlyListedTextFieldsAreLive() {
         // A new text field without accepted values stays out instead of registering and failing on set.
-        List<Option> options = Option.of(Fields.class);
+        List<ConfigOption> options = ConfigOption.of(Fields.class);
         assertEquals(List.of("flag", "count", "mode"),
                 List.copyOf(LiveOptions.live(options, Set.of("mode")).keySet()));
         assertEquals(List.of("flag", "count"), List.copyOf(LiveOptions.live(options, Set.of()).keySet()));

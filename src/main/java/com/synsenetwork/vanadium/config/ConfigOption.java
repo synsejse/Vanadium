@@ -8,17 +8,17 @@ import java.util.ArrayList;
 import java.util.List;
 
 /** One option of {@link VanadiumConfig}: a public instance field that is not transient, by reflection. */
-public record Option(Field field) {
+public record ConfigOption(Field field) {
     /** Every option, in declaration order. */
-    public static final List<Option> ALL = of(VanadiumConfig.class);
+    public static final List<ConfigOption> ALL = of(VanadiumConfig.class);
 
     /** What {@code type} declares. The parameter lets tests pass a class with other fields. */
-    static List<Option> of(Class<?> type) {
-        List<Option> options = new ArrayList<>();
+    static List<ConfigOption> of(Class<?> type) {
+        List<ConfigOption> options = new ArrayList<>();
         for (Field field : type.getDeclaredFields()) {
             int modifiers = field.getModifiers();
             if (Modifier.isPublic(modifiers) && !Modifier.isStatic(modifiers) && !Modifier.isTransient(modifiers)) {
-                options.add(new Option(field));
+                options.add(new ConfigOption(field));
             }
         }
         return List.copyOf(options);
