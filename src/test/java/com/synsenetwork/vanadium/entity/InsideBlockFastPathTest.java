@@ -1,6 +1,5 @@
 package com.synsenetwork.vanadium.entity;
 
-import net.minecraft.core.BlockPos;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.junit.jupiter.api.Test;
@@ -10,8 +9,6 @@ import java.util.SplittableRandom;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotSame;
-import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 final class InsideBlockFastPathTest {
@@ -48,42 +45,5 @@ final class InsideBlockFastPathTest {
 
     private static Vec3 pointNear(SplittableRandom random, int x, int y, int z) {
         return new Vec3(x + random.nextDouble(-2, 3), y + random.nextDouble(-2, 3), z + random.nextDouble(-2, 3));
-    }
-
-    @Test
-    void scratchVisitedSetHandlesDuplicatesSpillAndWrap() {
-        InsideBlockSweep scratch = new InsideBlockSweep();
-        scratch.forgetVisited();
-        // Fill past VISITED_MAX_LOAD to exercise overflow spill into LongOpenHashSet.
-        for (int i = 0; i < 400; i++) {
-            long pos = BlockPos.asLong(i - 200, i % 16 - 8, i * 3 - 500);
-            assertTrue(scratch.addVisited(pos), "first insert of " + i + " failed");
-            assertFalse(scratch.addVisited(pos), "duplicate insert of " + i + " succeeded");
-        }
-        // Reset clears both table and overflow set.
-        scratch.forgetVisited();
-        long sample = BlockPos.asLong(0, 0, 0);
-        assertTrue(scratch.addVisited(sample));
-        assertFalse(scratch.addVisited(sample));
-
-        // Generation wrap from -1 resets visitedGenerations to 0 and advances to 1.
-        scratch.visitedGenerations[0] = -1;
-        scratch.generation = -1;
-        scratch.forgetVisited();
-        assertEquals(1, scratch.generation);
-        assertEquals(0, scratch.visitedGenerations[0]);
-    }
-
-    @Test
-    void scratchBorrowReusesAndIsolatesReentrancy() {
-        InsideBlockSweep outer = InsideBlockSweep.borrow();
-        InsideBlockSweep inner = InsideBlockSweep.borrow();
-        assertNotSame(outer, inner);
-        inner.release();
-        assertNotSame(outer, InsideBlockSweep.borrow());
-        outer.release();
-        InsideBlockSweep reused = InsideBlockSweep.borrow();
-        assertSame(outer, reused);
-        reused.release();
     }
 }

@@ -19,10 +19,12 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicIntegerArray;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.LockSupport;
 import java.util.function.BooleanSupplier;
 import java.util.function.IntConsumer;
+import java.util.function.LongConsumer;
 import java.util.stream.IntStream;
 
 import static com.synsenetwork.vanadium.live.Threads.await;
@@ -843,6 +845,24 @@ final class WorkerPoolTest {
             RuntimeException failure = assertThrows(RuntimeException.class, () -> pool.runWave(tasks, null, 4, homes));
             assertInstanceOf(IllegalStateException.class, failure.getCause());
             assertEachRanOnce(visits, "the failed wave");
+        }
+    }
+
+    @Test
+    void waitCallbackRunsAfterCompletionEvenWhenATaskFails() {
+        AtomicInteger finished = new AtomicInteger();
+        AtomicLong waited = new AtomicLong(-1);
+        List<Runnable> tasks = List.of(() -> {
+            finished.incrementAndGet();
+            throw new IllegalStateException("fixture");
+        }, finished::incrementAndGet);
+        LongConsumer callerWait = nanos -> {
+            assertEquals(2, finished.get());
+            waited.set(nanos);
+        };
+        try (WorkerPool pool = new WorkerPool(2)) {
+            assertThrows(RuntimeException.class, () -> pool.runWave(tasks, callerWait, 2, null));
+            assertTrue(waited.get() >= 0);
         }
     }
 }

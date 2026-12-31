@@ -11,12 +11,9 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.atomic.AtomicLong;
-import java.util.function.LongConsumer;
 import java.util.stream.LongStream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 final class TickProfileTest {
@@ -146,23 +143,5 @@ final class TickProfileTest {
         JsonObject ticks = profile.toJson().getAsJsonObject("ticks");
         assertEquals(TickProfile.MAX_SAMPLES + 1, ticks.get("count").getAsInt());
         assertEquals(TickProfile.MAX_SAMPLES, ticks.get("percentileSamples").getAsInt());
-    }
-
-    @Test
-    void waitCallbackRunsAfterCompletionEvenWhenATaskFails() {
-        AtomicInteger finished = new AtomicInteger();
-        AtomicLong waited = new AtomicLong(-1);
-        List<Runnable> tasks = List.of(() -> {
-            finished.incrementAndGet();
-            throw new IllegalStateException("fixture");
-        }, finished::incrementAndGet);
-        LongConsumer callerWait = nanos -> {
-            assertEquals(2, finished.get());
-            waited.set(nanos);
-        };
-        try (WorkerPool pool = new WorkerPool(2)) {
-            assertThrows(RuntimeException.class, () -> pool.runWave(tasks, callerWait, 2, null));
-            assertTrue(waited.get() >= 0);
-        }
     }
 }
