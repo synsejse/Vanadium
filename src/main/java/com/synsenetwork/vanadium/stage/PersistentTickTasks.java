@@ -53,7 +53,7 @@ import java.util.function.LongSupplier;
  */
 public final class PersistentTickTasks<E> {
     /** A {@link #dispatch} without a deadline: every member ticks. */
-    public static final long NO_DEADLINE = Long.MAX_VALUE;
+    static final long NO_DEADLINE = Long.MAX_VALUE;
 
     private static final int INITIAL_CAPACITY = 256;
     private static final int INITIAL_GROUPS = 64;
@@ -96,7 +96,7 @@ public final class PersistentTickTasks<E> {
             : Double.compare(b.longestNanos, a.longestNanos);
 
     /** The tick list the tasks serve: its members, their rules, and how its waves run. */
-    public interface TickList<E> {
+    interface TickList<E> {
         /** Unique while the member exists. */
         int id(E item);
 
@@ -349,7 +349,7 @@ public final class PersistentTickTasks<E> {
 
     private long waited;
 
-    public PersistentTickTasks(TickList<E> list) {
+    PersistentTickTasks(TickList<E> list) {
         this(list, System::nanoTime);
     }
 
@@ -402,7 +402,7 @@ public final class PersistentTickTasks<E> {
      *
      * @param rulesKey another object whenever {@link TickList#fixedSerial} may answer differently
      */
-    public void dispatch(Object rulesKey, int homes, Consumer<E> body, long deadline) {
+    void dispatch(Object rulesKey, int homes, Consumer<E> body, long deadline) {
         this.update(rulesKey);
 
         int participants = this.waveSize == 0
@@ -438,7 +438,7 @@ public final class PersistentTickTasks<E> {
     }
 
     /** Drops all state: for the disabled path, where the tick list is iterated directly. */
-    public void stop() {
+    void stop() {
         if (this.tracking || this.size > 0) {
             this.tracking = false;
             this.clear();
@@ -952,7 +952,7 @@ public final class PersistentTickTasks<E> {
     }
 
     /** Member ticks that did not happen for want of time, ever. */
-    public long waited() {
+    long waited() {
         return this.waited;
     }
 

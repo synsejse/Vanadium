@@ -154,7 +154,7 @@ public final class TickProfile {
         }
     }
 
-    public void recordTick(long nanos) {
+    void recordTick(long nanos) {
         this.ticks.add(nanos);
     }
 

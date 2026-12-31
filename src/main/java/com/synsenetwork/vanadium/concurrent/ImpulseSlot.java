@@ -27,7 +27,7 @@ public final class ImpulseSlot {
 
     /** What applies the pushes that a slot held. */
     @FunctionalInterface
-    public interface Receiver<T> {
+    interface Receiver<T> {
         void push(T target, double x, double y, double z, boolean sync);
     }
 
@@ -47,7 +47,7 @@ public final class ImpulseSlot {
      *
      * @param sync whether clients have to hear of it at once
      */
-    public boolean add(double x, double y, double z, boolean sync) {
+    boolean add(double x, double y, double z, boolean sync) {
         int before = this.state;
         while (before == LOCKED || !STATE.compareAndSet(this, before, LOCKED)) {
             Thread.onSpinWait();
@@ -68,7 +68,7 @@ public final class ImpulseSlot {
      *
      * @param target handed on, so that the receiver doesn't have to capture it
      */
-    public <T> boolean drain(T target, Receiver<T> receiver) {
+    <T> boolean drain(T target, Receiver<T> receiver) {
         while (true) {
             if (this.isEmpty()) {
                 return false;

@@ -192,7 +192,7 @@ public final class FrameEncoder {
      * Reads {@code frames} made with {@code threshold} and hands each packet to {@code each} as vanilla's encoder would
      * have written it, neither framed nor compressed. {@code each} owns the buffer it gets.
      */
-    public void unframe(ByteBuf frames, int threshold, Consumer<ByteBuf> each) {
+    void unframe(ByteBuf frames, int threshold, Consumer<ByteBuf> each) {
         while (frames.isReadable()) {
             ByteBuf frame = frames.readSlice(VarInt.read(frames));
             int inflatedLength = threshold < 0 ? 0 : VarInt.read(frame);

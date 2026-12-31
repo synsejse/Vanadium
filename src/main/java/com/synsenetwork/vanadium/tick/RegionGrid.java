@@ -30,7 +30,7 @@ import java.util.Map;
  */
 public final class RegionGrid {
     /** Side of a tile and of the largest region, in chunks. */
-    static final int TILE = 16;
+    private static final int TILE = 16;
     private static final int TILE_SHIFT = 4;
     private static final int TILE_MASK = TILE - 1;
 
@@ -38,7 +38,7 @@ public final class RegionGrid {
     public static final int MAX_ISOLATION = TILE;
 
     /** Regions per participant the split aims for when work is heavy enough to pay for them. */
-    static final int SPLIT_FACTOR = 4;
+    private static final int SPLIT_FACTOR = 4;
 
     /** Smallest region worth claiming, as estimated work. */
     private static final double MIN_REGION_NANOS = 25_000;
@@ -174,15 +174,15 @@ public final class RegionGrid {
         this.worlds.put(this.world.name, this.world);
     }
 
-    public Stage stage() {
+    Stage stage() {
         return this.stage;
     }
 
-    public boolean isEmpty() {
+    boolean isEmpty() {
         return this.logSize == 0;
     }
 
-    public int taskCount() {
+    int taskCount() {
         return this.logSize;
     }
 

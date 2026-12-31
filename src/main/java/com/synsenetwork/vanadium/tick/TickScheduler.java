@@ -211,7 +211,7 @@ public final class TickScheduler {
         return this.pool.latestWaveProgress();
     }
 
-    public @Nullable Integer spawnParticipants() {
+    @Nullable Integer spawnParticipants() {
         return this.spawnParticipants;
     }
 

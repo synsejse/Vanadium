@@ -69,7 +69,7 @@ public final class OwnerLocks {
         private volatile @Nullable Waiter waiters;
 
         /** For tests. */
-        public boolean isLocked() {
+        boolean isLocked() {
             return this.owner != null;
         }
 
@@ -87,7 +87,7 @@ public final class OwnerLocks {
             return false;
         }
 
-        public boolean tryLock() {
+        boolean tryLock() {
             Thread current = Thread.currentThread();
             Thread held = this.owner;
             if (held == null) {
@@ -105,7 +105,7 @@ public final class OwnerLocks {
             return false;
         }
 
-        public void unlock() {
+        void unlock() {
             int remaining = this.holds - 1;
             if (remaining > 0) {
                 this.holds = remaining;
@@ -173,7 +173,7 @@ public final class OwnerLocks {
     /**
      * One thread's position in the protocol: plain state that only {@link OwnerLocks} changes. Each thread has its own.
      */
-    public static class Context {
+    static class Context {
         /** The lock of the task running on this thread, held or released for a foreign scope. */
         @Nullable Lock ownLock;
 
@@ -198,22 +198,22 @@ public final class OwnerLocks {
     private final AtomicLong cycles = new AtomicLong();
     private final AtomicLong timeouts = new AtomicLong();
 
-    public OwnerLocks(long timeoutNanos) {
+    OwnerLocks(long timeoutNanos) {
         this.timeoutNanos = timeoutNanos;
     }
 
     /** Waits abandoned because the waiter and a lock's holder were waiting for each other. */
-    public long cycles() {
+    long cycles() {
         return this.cycles.get();
     }
 
     /** Waits abandoned after the time limit: a lock outside the protocol was probably involved. */
-    public long timeouts() {
+    long timeouts() {
         return this.timeouts.get();
     }
 
     /** Starts a task that owns {@code lock}'s object; waits for a foreign write to it to finish. */
-    public void beginOwn(Context context, Lock lock) {
+    void beginOwn(Context context, Lock lock) {
         if (context.ownLock != null || context.depth != 0) {
             throw new IllegalStateException("an owner task is already running on this thread");
         }
@@ -222,7 +222,7 @@ public final class OwnerLocks {
         context.ownHeld = this.acquire(context, lock);
     }
 
-    public void endOwn(Context context) {
+    void endOwn(Context context) {
         if (context.depth != 0) {
             throw new IllegalStateException("owner task ended inside a foreign scope");
         }
@@ -235,7 +235,7 @@ public final class OwnerLocks {
      * The running task's object has another owner's lock from now on: the task holds {@code lock} instead of the one it
      * had.
      */
-    public void changeOwn(Context context, Lock lock) {
+    void changeOwn(Context context, Lock lock) {
         releaseOwn(context);
         context.ownLock = lock;
         if (context.depth == 0) {
@@ -247,7 +247,7 @@ public final class OwnerLocks {
      * Opens a scope for writing to the object guarded by {@code target}, or to shared state with no single owner when
      * {@code target} is null. Scopes nest; each needs one {@link #exitForeign}.
      */
-    public void enterForeign(Context context, @Nullable Lock target) {
+    void enterForeign(Context context, @Nullable Lock target) {
         this.open(context, target != null ? target : this.shared);
     }
 
@@ -257,7 +257,7 @@ public final class OwnerLocks {
      * queue instead of each holding one lock and waiting for the other. Counts as two scopes: needs two
      * {@link #exitForeign} calls.
      */
-    public void enterPair(Context context, Lock first, Lock second) {
+    void enterPair(Context context, Lock first, Lock second) {
         this.open(context, first);
         this.open(context, second);
     }
@@ -273,7 +273,7 @@ public final class OwnerLocks {
     }
 
     /** Closes the innermost scope; closing the last takes the owner's lock back. */
-    public void exitForeign(Context context) {
+    void exitForeign(Context context) {
         if (context.depth == 0) {
             throw new IllegalStateException("no foreign scope to exit");
         }

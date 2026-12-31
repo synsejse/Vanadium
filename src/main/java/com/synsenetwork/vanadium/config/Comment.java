@@ -8,6 +8,6 @@ import java.lang.annotation.Target;
 /** The explanation that {@code config/vanadium.toml} gives above an option. {@link ConfigFile} reads it at run time. */
 @Target(ElementType.FIELD)
 @Retention(RetentionPolicy.RUNTIME)
-public @interface Comment {
+@interface Comment {
     String value();
 }

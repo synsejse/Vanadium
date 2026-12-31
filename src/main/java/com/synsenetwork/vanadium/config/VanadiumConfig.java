@@ -164,7 +164,7 @@ public final class VanadiumConfig {
     }
 
     /** Throws {@link IllegalArgumentException} naming the first invalid option; compiles the serial type rules. */
-    public void validate() {
+    void validate() {
         if (this.isolation < 1 || this.isolation > RegionGrid.MAX_ISOLATION) {
             throw new IllegalArgumentException("isolation must be within 1.." + RegionGrid.MAX_ISOLATION + " (got "
                     + this.isolation + ").");

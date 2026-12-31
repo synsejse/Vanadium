@@ -28,12 +28,12 @@ public record Option(Field field) {
         return this.field.getName();
     }
 
-    public Class<?> type() {
+    Class<?> type() {
         return this.field.getType();
     }
 
     /** What the config file says about it, or null. */
-    public @Nullable String comment() {
+    @Nullable String comment() {
         Comment comment = this.field.getAnnotation(Comment.class);
         return comment != null ? comment.value() : null;
     }
@@ -46,7 +46,7 @@ public record Option(Field field) {
         }
     }
 
-    public void set(VanadiumConfig config, Object value) {
+    void set(VanadiumConfig config, Object value) {
         try {
             this.field.set(config, value);
         } catch (IllegalAccessException e) {

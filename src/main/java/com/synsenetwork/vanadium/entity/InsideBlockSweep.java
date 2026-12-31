@@ -28,7 +28,7 @@ import java.util.Arrays;
  * and the box, {@link #run}, {@link #release}. Its fields are the thread's alone.
  */
 final class InsideBlockSweep {
-    static final int VISITED_CAPACITY = 256;
+    private static final int VISITED_CAPACITY = 256;
     private static final int VISITED_MASK = VISITED_CAPACITY - 1;
 
     /** With more positions than this they move to {@link #overflow}. */

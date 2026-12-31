@@ -58,7 +58,7 @@ public final class Frame {
      * A stage's part of the frame: when it should be over, as a share of the frame, and the time it gets even if
      * earlier stages used it up. What a stage does not need is left to those after it.
      */
-    public enum Part {
+    enum Part {
         BLOCK_TICKS(0.15, 1_000_000),
         FLUID_TICKS(0.30, 1_000_000),
         SPAWNING(0.40, 1_000_000),

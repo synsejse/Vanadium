@@ -19,7 +19,7 @@ public record SpawningPlayerSnapshot(ServerPlayer[] players, double[] x, double[
      * Every lookup tests every player, so with many of them the lists per chunk, each made once, are cheaper. The limit
      * is not measured; the mixed bench has 8 players.
      */
-    public static final int MAX_PLAYERS = 64;
+    static final int MAX_PLAYERS = 64;
 
     /** Vanilla's 128 blocks around a player in which mobs spawn, squared. */
     public static final double SPAWN_DISTANCE_SQR = 16384.0;

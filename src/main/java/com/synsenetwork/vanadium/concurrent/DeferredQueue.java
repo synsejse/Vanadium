@@ -15,7 +15,7 @@ import java.util.function.Consumer;
  * after the wave's barrier. The drain swaps every list for an empty spare before it applies anything, so items added
  * while a parallel round runs (by the round's own tasks) land in fresh lists and are applied in the next round.
  */
-public final class DeferredQueue<T> {
+final class DeferredQueue<T> {
     /** Items that one parallel task applies. */
     private static final int SLICE_SIZE = 32;
 
@@ -26,7 +26,7 @@ public final class DeferredQueue<T> {
     private static final int MAX_PARALLEL_ROUNDS = 4;
 
     /** One thread's list. */
-    public static final class Local<T> {
+    static final class Local<T> {
         /** Null: never pruned (a caller's list, which may be used on any thread). */
         private final @Nullable Thread owner;
         private ArrayList<T> items = new ArrayList<>();
@@ -37,7 +37,7 @@ public final class DeferredQueue<T> {
         }
 
         /** Called only by the owning thread during a wave. */
-        public void add(T item) {
+        void add(T item) {
             this.items.add(item);
         }
     }
@@ -57,7 +57,7 @@ public final class DeferredQueue<T> {
     private final CopyOnWriteArrayList<Local<T>> locals = new CopyOnWriteArrayList<>();
     private final List<ArrayList<T>> draining = new ArrayList<>();
 
-    public DeferredQueue() {
+    DeferredQueue() {
         this(SLICE_SIZE, PARALLEL_FROM);
     }
 
@@ -67,7 +67,7 @@ public final class DeferredQueue<T> {
     }
 
     /** A list for {@code owner}'s items. Rare: once per thread. */
-    public Local<T> register(@Nullable Thread owner) {
+    Local<T> register(@Nullable Thread owner) {
         Local<T> local = new Local<>(owner);
         this.locals.add(local);
         return local;
@@ -95,7 +95,7 @@ public final class DeferredQueue<T> {
      *
      * @return the number of parallel rounds
      */
-    public int drain(Consumer<T> inline, Consumer<T> parallel, @Nullable Consumer<List<Runnable>> runWave) {
+    int drain(Consumer<T> inline, Consumer<T> parallel, @Nullable Consumer<List<Runnable>> runWave) {
         int rounds = 0;
         while (true) {
             int total = this.takeAll();

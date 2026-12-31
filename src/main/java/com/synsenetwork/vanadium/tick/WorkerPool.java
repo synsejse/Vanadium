@@ -30,7 +30,7 @@ import java.util.function.LongConsumer;
  */
 public final class WorkerPool implements AutoCloseable {
     /** The wave caller's participant slot in a homed wave; worker i is slot i + 1. */
-    static final int CALLER_SLOT = 0;
+    private static final int CALLER_SLOT = 0;
 
     /**
      * Parked helpers the caller unparks itself; each of them unparks more. Two start the fan-out on two threads while
@@ -206,7 +206,7 @@ public final class WorkerPool implements AutoCloseable {
         }
     }
 
-    public int workerCount() {
+    int workerCount() {
         return this.workers.length;
     }
 
@@ -259,8 +259,8 @@ public final class WorkerPool implements AutoCloseable {
      * As {@link #runWave(Collection, LongConsumer, int, WaveHomes)}, but a claim always takes one task, so that tasks
      * begin in list order.
      */
-    public long runWaveSingly(Collection<? extends Runnable> tasks, @Nullable LongConsumer callerWait,
-                              int maxParticipants, @Nullable WaveHomes homes) {
+    long runWaveSingly(Collection<? extends Runnable> tasks, @Nullable LongConsumer callerWait,
+                       int maxParticipants, @Nullable WaveHomes homes) {
         return this.runWave(tasks, callerWait, maxParticipants, homes, 1);
     }
 
