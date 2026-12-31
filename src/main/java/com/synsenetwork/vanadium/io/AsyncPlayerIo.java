@@ -18,7 +18,6 @@ import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
-import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
@@ -216,7 +215,7 @@ public final class AsyncPlayerIo implements AutoCloseable {
     }
 
     private void enqueue(Path path, String label, FileWrites.Write write) {
-        this.writes.enqueue(normalize(path), label, write,
+        this.writes.enqueue(normalize(path), write,
                 failure -> Vanadium.LOGGER.warn("Async player save ({}) failed", label, failure));
     }
 
@@ -225,7 +224,6 @@ public final class AsyncPlayerIo implements AutoCloseable {
             return;
         }
 
-        long start = System.nanoTime();
         UUID uuid = player.id();
         readAhead(this.preloadedData, uuid, () -> this.server.getPlayerList().loadPlayerData(player));
         if (!preload.isCancelled() && !this.hasLegacyStats(player)) {
@@ -236,12 +234,7 @@ public final class AsyncPlayerIo implements AutoCloseable {
         }
         if (preload.isCancelled()) {
             this.evictPreloaded(uuid);
-            return;
         }
-
-        Vanadium.LOGGER.debug("Async player load ({}) took {} ms on {}", player.name(),
-                String.format(Locale.ROOT, "%.1f", (System.nanoTime() - start) / 1e6),
-                Thread.currentThread().getName());
     }
 
     private void readTextAhead(Path path) throws Exception {
