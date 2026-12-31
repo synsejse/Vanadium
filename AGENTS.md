@@ -79,8 +79,8 @@ Paths below are relative to `com/synsenetwork/vanadium/` under `src/main/java/`.
   of them (`ExplorerMap`, `EyesOfEnder`).
 - `network/`: what players send, handled as it arrives (`PlayerInput`) or held while their surroundings load
   (`HeldInput`), and what they are sent, batched and encoded once (`Outbox`, `FrameEncoder`).
-- `collections/`: fastutil-compatible adapters over JDK/JCTools collections, including the concrete
-  subtypes above and `PackedPositionKeys` (hash encoding for packed-position keys).
+- `collections/`: fastutil-compatible adapters over JDK/JCTools collections (`BackingMap`), including the concrete
+  subtypes above.
 - `concurrent/`: entity ownership for the flat entity wave (`Interactions`, `OwnerLocks`, `ImpulseSlot` /
   `DeferredQueue` inboxes, `StableDistance`), POI claims (`PoiClaims`), striped locks and per-thread random sources.
 - `tracking/`: who sees which entity and what they hear of it (`TrackingStage`; `EntityTracker`: a wave with a task per

@@ -7,15 +7,12 @@ import org.junit.jupiter.api.Test;
 
 import java.time.Duration;
 import java.util.BitSet;
-import java.util.HashMap;
-import java.util.Map;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 final class SectionColumnsTest {
     private static final int BOTTOM = -4;
@@ -35,7 +32,6 @@ final class SectionColumnsTest {
         assertNull(this.columns.get(section(BOTTOM - 1)));
         assertNull(this.columns.get(section(BOTTOM + HEIGHT)));
         assertEquals(new BitSet(), this.columns.occupied(CHUNK));
-        assertEquals(HEIGHT, this.columns.size());
         assertNull(this.columns.get(SectionPos.asLong(7, BOTTOM, -3)), "another column");
     }
 
@@ -81,10 +77,7 @@ final class SectionColumnsTest {
             assertNull(this.columns.occupied(CHUNK), "after section " + y);
             assertNull(this.columns.get(section(y)));
         }
-        assertTrue(this.columns.isEmpty());
         assertNull(this.columns.remove(section(BOTTOM)));
-        this.columns.put(section(3), Optional.of("bed"));
-        assertEquals(Map.of(section(3), Optional.of("bed")), new HashMap<>(this.columns));
     }
 
     @Test

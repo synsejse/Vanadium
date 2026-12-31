@@ -28,7 +28,10 @@ public abstract class LevelChunkMixin {
     @Final
     Level level;
 
-    /** Makes the section's registry if it has none yet. */
+    /**
+     * Makes the section's registry if it has none yet, for one caller at a time: the map's computeIfAbsent isn't
+     * atomic.
+     */
     @WrapMethod(method = "getListenerRegistry")
     private synchronized GameEventListenerRegistry vanadium$getListenerRegistry(int ySectionCoord,
             Operation<GameEventListenerRegistry> original) {

@@ -1,30 +1,30 @@
 package com.synsenetwork.vanadium.collections;
 
+import it.unimi.dsi.fastutil.HashCommon;
 import it.unimi.dsi.fastutil.longs.AbstractLong2ByteMap;
 import it.unimi.dsi.fastutil.longs.AbstractLongSet;
 import it.unimi.dsi.fastutil.longs.Long2ByteMap;
 import it.unimi.dsi.fastutil.longs.LongByteBiConsumer;
 import it.unimi.dsi.fastutil.longs.LongIterator;
 import it.unimi.dsi.fastutil.longs.LongSet;
-import it.unimi.dsi.fastutil.objects.AbstractObjectSet;
-import it.unimi.dsi.fastutil.objects.ObjectIterator;
 import it.unimi.dsi.fastutil.objects.ObjectSet;
+import it.unimi.dsi.fastutil.objects.ObjectSets;
 import org.jctools.maps.NonBlockingHashMapLong;
 import org.jspecify.annotations.Nullable;
 
-import java.util.Iterator;
-import java.util.Map;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
- * Fastutil field adapter; JCTools owns storage, publication and resizing. Byte values are JVM-cached.
+ * Thread-safe {@link Long2ByteMap} for packed positions. The JVM caches the boxed values. Its views are read-only.
  *
  * <p>A {@link #versioned} map counts writes that may change an entry, so a reader can cache what it derived from it:
  * read {@link #version} before deriving, and the cache is current while it still returns that value. Only for rarely
  * written maps (simulation levels): every write increments one shared counter.
  */
 public final class ConcurrentLongByteMap extends AbstractLong2ByteMap {
-    /** The keys without boxing. Removals are changes of the map. */
+    private static final int EXPECTED_ENTRIES = 16;
+
+    /** The keys without boxing. */
     private final class KeySet extends AbstractLongSet {
         @Override
         public int size() {
@@ -32,102 +32,31 @@ public final class ConcurrentLongByteMap extends AbstractLong2ByteMap {
         }
 
         @Override
-        public boolean contains(long key) {
-            return ConcurrentLongByteMap.this.backing.containsKey(key);
-        }
-
-        @Override
-        public boolean remove(long key) {
-            if (ConcurrentLongByteMap.this.backing.remove(key) == null) {
-                return false;
-            }
-
-            ConcurrentLongByteMap.this.changed();
-            return true;
-        }
-
-        @Override
-        public void clear() {
-            ConcurrentLongByteMap.this.clear();
-        }
-
-        @Override
         public LongIterator iterator() {
-            return new KeyIterator();
-        }
-    }
-
-    /** Removals are changes of the map. */
-    private final class KeyIterator implements LongIterator {
-        private final NonBlockingHashMapLong<Byte>.IteratorLong source =
-                ConcurrentLongByteMap.this.backing.new IteratorLong();
-
-        private long lastKey;
-        private boolean hasLast;
-
-        @Override
-        public boolean hasNext() {
-            return this.source.hasNext();
-        }
-
-        @Override
-        public long nextLong() {
-            this.lastKey = this.source.nextLong();
-            this.hasLast = true;
-            return this.lastKey;
-        }
-
-        @Override
-        public void remove() {
-            if (!this.hasLast) {
-                throw new IllegalStateException("nextLong() was not called, or the key was already removed");
-            }
-
-            this.hasLast = false;
-            if (ConcurrentLongByteMap.this.backing.remove(this.lastKey) != null) {
-                ConcurrentLongByteMap.this.changed();
-            }
-        }
-    }
-
-    /** Copies of the entries. Removals are changes of the map. */
-    private final class EntrySet extends AbstractObjectSet<Long2ByteMap.Entry> {
-        @Override
-        public int size() {
-            return ConcurrentLongByteMap.this.backing.size();
-        }
-
-        @Override
-        public ObjectIterator<Long2ByteMap.Entry> iterator() {
-            Iterator<Map.Entry<Long, Byte>> source = ConcurrentLongByteMap.this.backing.entrySet().iterator();
-            return new ObjectIterator<>() {
+            NonBlockingHashMapLong<Byte>.IteratorLong source = ConcurrentLongByteMap.this.backing.new IteratorLong();
+            return new LongIterator() {
                 @Override
                 public boolean hasNext() {
                     return source.hasNext();
                 }
 
                 @Override
-                public Long2ByteMap.Entry next() {
-                    Map.Entry<Long, Byte> entry = source.next();
-                    return new BasicEntry(entry.getKey(), entry.getValue());
-                }
-
-                @Override
-                public void remove() {
-                    source.remove();
-                    ConcurrentLongByteMap.this.changed();
+                public long nextLong() {
+                    return HashCommon.invMix(source.nextLong());
                 }
             };
         }
     }
 
-    private final NonBlockingHashMapLong<Byte> backing = new NonBlockingHashMapLong<>();
+    private final BackingMap<Byte> backing = new BackingMap<>(EXPECTED_ENTRIES);
 
     /** Null when the map is not versioned. */
     private final @Nullable AtomicLong writes;
 
     private final LongSet keys = new KeySet();
-    private final ObjectSet<Long2ByteMap.Entry> entries = new EntrySet();
+
+    private final ObjectSet<Long2ByteMap.Entry> entries = ObjectSets.unmodifiable(this.backing.entriesAs(
+            entry -> new BasicEntry(HashCommon.invMix(entry.getKey()), entry.getValue().byteValue())));
 
     public ConcurrentLongByteMap() {
         this(null);
@@ -161,29 +90,19 @@ public final class ConcurrentLongByteMap extends AbstractLong2ByteMap {
     }
 
     @Override
-    public boolean isEmpty() {
-        return this.backing.isEmpty();
-    }
-
-    @Override
     public byte get(long key) {
-        Byte value = this.backing.get(key);
+        Byte value = this.backing.get(HashCommon.mix(key));
         return value != null ? value : this.defRetValue;
     }
 
     @Override
     public boolean containsKey(long key) {
-        return this.backing.containsKey(key);
-    }
-
-    @Override
-    public boolean containsValue(byte value) {
-        return this.backing.containsValue(value);
+        return this.backing.containsKey(HashCommon.mix(key));
     }
 
     @Override
     public byte put(long key, byte value) {
-        Byte previous = this.backing.put(key, Byte.valueOf(value));
+        Byte previous = this.backing.put(HashCommon.mix(key), Byte.valueOf(value));
         if (previous == null || previous != value) {
             this.changed();
         }
@@ -192,7 +111,7 @@ public final class ConcurrentLongByteMap extends AbstractLong2ByteMap {
 
     @Override
     public byte remove(long key) {
-        Byte previous = this.backing.remove(key);
+        Byte previous = this.backing.remove(HashCommon.mix(key));
         if (previous == null) {
             return this.defRetValue;
         }
@@ -202,19 +121,13 @@ public final class ConcurrentLongByteMap extends AbstractLong2ByteMap {
     }
 
     @Override
-    public void clear() {
-        this.backing.clear();
-        this.changed();
-    }
-
-    @Override
     public void forEach(LongByteBiConsumer consumer) {
         NonBlockingHashMapLong<Byte>.IteratorLong keys = this.backing.new IteratorLong();
         while (keys.hasNext()) {
             long key = keys.nextLong();
             Byte value = this.backing.get(key);
             if (value != null) {
-                consumer.accept(key, value.byteValue());
+                consumer.accept(HashCommon.invMix(key), value.byteValue());
             }
         }
     }
