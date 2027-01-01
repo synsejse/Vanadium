@@ -63,6 +63,8 @@ V3 has its own entry point and resources in `src/v3/` and its tests in `src/v3Te
   `FirstPublished` shares immutable noises, random factories and samplers. `DensityCompiler` assigns one
   cache number per input across all the samplers of a random state.
   `DensityPools` lends the state's scratch buffers to one generator at a time per pool.
+- `due/` in `src/v3/java/`: `DueTicks` connects the level's block or fluid ticks to `DueQueues`.
+  `DueColumn` seals arrivals into a `DueRun`. A worker can order it before the host needs it.
 - `world/` and `mob/` in `src/v3/java/`: `WorldSimulation` belongs to one level. `MobTurns` adopts eligible
   animals and projects their poses. `MobTurn` computes its next body from immutable inputs on any turn worker.
   `MobCells` changes membership in the body's plan. `MobContacts` reads nearby bodies and pushes only its own.

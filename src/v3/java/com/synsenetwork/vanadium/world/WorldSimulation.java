@@ -2,6 +2,7 @@ package com.synsenetwork.vanadium.world;
 
 import com.synsenetwork.vanadium.VanadiumServer;
 import com.synsenetwork.vanadium.column.ColumnDirectory;
+import com.synsenetwork.vanadium.due.DueTurns;
 import com.synsenetwork.vanadium.machine.MachineTurns;
 import com.synsenetwork.vanadium.mob.MobTurns;
 import com.synsenetwork.vanadium.pickup.PickupTurns;
@@ -10,7 +11,7 @@ import net.minecraft.world.entity.Entity;
 import org.jspecify.annotations.Nullable;
 
 /**
- * What Vanadium simulates of one level: terrain, mobs, pickups and machines.
+ * The terrain, mobs, pickups, machines and scheduled ticks that Vanadium owns in one level.
  * {@link WorldSimulations} starts and closes it. A level without one is vanilla's alone.
  *
  * <p>The live level belongs to the server thread, and so do all methods here.
@@ -21,6 +22,7 @@ public final class WorldSimulation {
     private final MobTurns mobs;
     private final PickupTurns pickups;
     private final MachineTurns machines;
+    private final DueTurns due;
 
     /** Set before the mobs are settled for the last time. */
     private boolean closing;
@@ -32,6 +34,7 @@ public final class WorldSimulation {
         this.mobs = new MobTurns(server, level, this.columns);
         this.pickups = new PickupTurns(server, level, dimension);
         this.machines = new MachineTurns(server, level, dimension);
+        this.due = new DueTurns(server, level);
     }
 
     /** The level's, or null before it starts and after it has closed. */
@@ -57,6 +60,10 @@ public final class WorldSimulation {
 
     public MachineTurns machines() {
         return this.machines;
+    }
+
+    public DueTurns due() {
+        return this.due;
     }
 
     /**
@@ -85,7 +92,7 @@ public final class WorldSimulation {
     void close() {
         this.checkHost();
         this.closing = true;
-        try (this.columns; this.mobs; this.machines) {
+        try (this.due; this.columns; this.mobs; this.machines) {
             this.pickups.close();
         }
     }

@@ -968,6 +968,7 @@ cover a subset of the target machine.
 | `terrain`     | Immutable sections, palettes of 4 × 4 × 4 blocks, captured collision shapes and a motion solver per worker.                        |
 | `column`      | Loaded column lives, section requests and host publication of terrain edits.                                                       |
 | `generation`  | Background turns for the vanilla biome and terrain steps, including requests while simulation is frozen.                           |
+| `due`         | Per-column block and fluid tick queues, ordering on workers and admission by game time.                                            |
 | `world`       | One simulation per level and hooks for loading, ticking, block changes and unloading.                                              |
 | `mob`         | Autonomous movement, looking and strolling, and the handoff between published state and the live animal.                           |
 | `inventory`   | Immutable stacks, pickup receipts and two-sided transfers for players and hoppers.                                                 |
@@ -1025,6 +1026,15 @@ features, lighting and chunk I/O. Those functions operate on chunks under constr
 locks. The simulation's bytecode check stops at the call into the future task.
 `runTerrain` checks generation and light across a column border on each side of the origin, then checks the
 edits after writing and loading those chunks.
+
+`DueColumn` collects scheduled block or fluid ticks for one column. Once sealed, a batch of more than
+eight ticks gets a turn to put them in order. A frozen game can still prepare batches. A tree of next
+due times lets the host skip future work and remove a column's batches at unload. A due batch in a
+non-ticking column stays in the tree. The host can order a batch itself if it reaches its deadline first.
+
+The host merges due batches, checks the tick limit and runs the callbacks. Overdue work takes precedence
+across columns, where vanilla can choose by priority. Ticks admitted but still waiting to run count in
+a save. On shutdown `DueTicks` hands the remaining ticks back in vanilla queues.
 
 `MobTurns` lets a suitable animal settle before taking over `ServerLevel.tickNonPassenger`. A worker runs
 `MobTurn` against terrain images, privately computes acceleration, gravity, step-up, friction and a next pose,

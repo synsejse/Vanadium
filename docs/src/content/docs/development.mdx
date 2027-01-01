@@ -104,6 +104,11 @@ checks that another owner and the server tick keep moving. It freezes the simula
 compares the biomes and samples of the terrain with vanilla's biome source and noise columns. It repeats
 the comparison for jobs requested during the freeze and removes the tickets.
 
+`ScheduledChecks` compares tick order and queue contents with vanilla across replacements, clears and
+unloads. A frozen level has 16 repeaters and 16 water shafts. Workers have to order the ticks before
+the save. Repeaters and water have to change at their due game times once the level runs. The unit tests
+hold the workers, enforce the tick limit and check that unloading releases far-future work.
+
 `PickupChecks` gives one player space for one of five items. It moves, removes and shrinks drops after a touch,
 changes a slot before installation and lets both players race for one drop. It checks worker and host counts,
 each live inventory, the remainder and the pickup and removal packets at both clients.
