@@ -1001,6 +1001,9 @@ The [live checks](development#the-v3-build) hold one pig inside its ordinary tur
 and two players observe the world. Hoppers and player actions in that test still use vanilla. The test proves
 that these operations can finish during that turn. It does not show how much work one server can sustain.
 
+`runRemoval` reopens a copy of the saved world with the stock server and checks the animals, block edits and
+container contents before saving again. The test only covers a clean stop. Minecraft still writes separate files.
+
 ### Keeping vanilla outside a turn
 
 Use mixins at the host and protocol boundaries to hand over control. A worker runs Java code over owned data. A

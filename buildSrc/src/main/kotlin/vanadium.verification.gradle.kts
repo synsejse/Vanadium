@@ -7,7 +7,9 @@ import com.synsenetwork.vanadium.gradle.LiveLaunch
 import com.synsenetwork.vanadium.gradle.LiveServerTurn
 import com.synsenetwork.vanadium.gradle.ModBuild
 import com.synsenetwork.vanadium.gradle.PrepareLiveRun
+import com.synsenetwork.vanadium.gradle.PrepareVanillaRun
 import com.synsenetwork.vanadium.gradle.VerifyLiveRun
+import net.fabricmc.loom.LoomGradleExtension
 import net.fabricmc.loom.api.LoomGradleExtensionAPI
 import java.time.Duration
 import java.util.UUID
@@ -160,6 +162,34 @@ liveRuns.forEach { (fixture, run) ->
             runtimeMods.map { it.get().destination.get().asFile }, layout.buildDirectory.file("test-mods/${fixture.modName()}.jar").get().asFile,
             run.launch.map { it.settings().serverSettings() }))
         doLast(VerifyLiveRun(run.launch))
+    }
+}
+
+if (modBuild == ModBuild.V3) {
+    val savedRun = liveRuns.getValue(LiveFixture.INTEGRATION)
+    val vanillaRun = file("${savedRun.directory.asFile.path}-vanilla")
+    // Loom has the server as Mojang publishes it, beside the merged jar that it compiles against.
+    val minecraft = providers.provider { LoomGradleExtension.get(project).minecraftProvider }
+    val serverJar = minecraft.map { it.minecraftServerJar }
+
+    tasks.register<JavaExec>("runRemoval") {
+        group = "verification"
+        description = "Reopens the world that runIntegration saved on the unmodified Minecraft server, without Fabric and Vanadium"
+        dependsOn("testClasses", LiveFixture.INTEGRATION.runTask(), awaitLiveServerTurn)
+        usesService(liveServerTurn)
+        timeout.set(savedRun.launch.map { Duration.ofMinutes(it.settings().timeoutMinutes()) })
+        classpath = files(testOutput)
+        mainClass = "com.synsenetwork.vanadium.removal.VanillaServerChecks"
+        workingDir = vanillaRun
+        jvmArgs("-XX:+UseZGC")
+        systemProperty("vanadium.live.lock", liveServerLock.path)
+        // Where the server unpacks its libraries, which every run can share.
+        val libraries = temporaryDir
+        argumentProviders.add(CommandLineArgumentProvider {
+            savedRun.launch.get().settings().jvmArgs() +
+                listOf("-DbundlerRepoDir=$libraries", "-jar", serverJar.get().path, "nogui")
+        })
+        doFirst(PrepareVanillaRun(savedRun.directory.asFile, vanillaRun, serverJar, minecraft.map { it.versionInfo.download("server").sha1() }))
     }
 }
 

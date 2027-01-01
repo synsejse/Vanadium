@@ -26,6 +26,7 @@ Do not upgrade Minecraft, mappings, Loom, Gradle, or runtime mods as incidental 
     the live suite in a fresh `.vanadium/runs/` directory.
   - `./gradlew genSources`: Minecraft sources for reviewing injection targets.
   - `./gradlew -Pvanadium.v3=true build runIntegration`: the dedicated v3 build and its own isolated live fixture.
+    `./gradlew -Pvanadium.v3=true runRemoval` runs that fixture, then reopens a copy with Mojang's server jar.
     See [The v3 build](docs/src/content/docs/development.mdx#the-v3-build) and [the v3 design](docs/src/content/docs/v3.mdx).
     The default build and the wave, Lithium and C2ME requirements below describe v2.
 - Live runs (`runIntegration`, `runFeatureBench`, `runMixedBench`, `runCrowdBench`) need an
@@ -60,6 +61,7 @@ V3 has its own entry point and resources in `src/v3/` and its tests in `src/v3Te
   animals and projects their poses. `MobTurn` computes its next body from immutable inputs on any turn worker.
 - `live/` and `integration/` in `src/v3Test/java/`: `TestClient` logs in over TCP. `TickedChecks` runs the live
   checks as their conditions become true. `HeldMobTurn` gates a private move for the independence checks.
+- `removal/` in `src/v3Test/java/`: `VanillaServerChecks` controls an unmodified server over its console.
 
 The v2 paths below are relative to `com/synsenetwork/vanadium/` under `src/main/java/`.
 [architecture.mdx](docs/src/content/docs/architecture.mdx) explains how the parts work; the rules below are the invariants.

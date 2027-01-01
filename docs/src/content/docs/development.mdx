@@ -43,6 +43,7 @@ for the entire Gradle invocation. Both use the same pinned Java, Minecraft, Fabr
 ```sh title="In the Nix shell"
 ./gradlew -Pvanadium.v3=true build
 ./gradlew -Pvanadium.v3=true runIntegration
+./gradlew -Pvanadium.v3=true runRemoval
 ```
 
 The v3 mod lives in `src/v3/` and its tests in `src/v3Test/`. The jars are in `build/v3/libs/`.
@@ -66,6 +67,13 @@ turn after planning its move. Both clients must see a neighbouring cow move and 
 receive an acknowledgement, and hoppers in the Overworld and the End must transfer their items before release.
 The pig remains at its published position and cannot start another turn. After release both clients see it move.
 The suite checks the final positions and UUIDs in the saved vanilla entity regions after shutdown.
+
+`runRemoval` includes `runIntegration`. It checks the world for unexpected files and opens a copy in a sibling
+directory ending in `-vanilla`. The task checks Mojang's server jar against the version manifest and launches it
+without Fabric. Console commands check the placed stone, the mined grass, the diamond in the barrel and the
+presence of a pig and a cow. Minecraft must save the world again and stop cleanly. The console may warn about
+Fabric's missing built-in data packs. An unknown block, entity or saved data warning fails the run.
+This tests clean shutdown and removal. It cannot rule out partial writes after a crash.
 
 The fixture shares the live-server lock with v2. Add `-Plive.jfr=true` for a recording. The v2 benchmark tasks
 only exist in the default build. The gate tests progress without imposing a speed threshold.
