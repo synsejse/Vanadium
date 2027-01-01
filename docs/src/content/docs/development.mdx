@@ -60,6 +60,12 @@ It rejects monitors, known blocking calls, writes to static fields and access to
 control visits real host methods that must fail the checks. The scan cannot see all dynamic calls, injected code,
 reflection, static initializers or hidden locks. The live checks and recordings still matter.
 
+The integration and terrain jars include test mixins that throw before a turn worker reaches selected
+chunk, ticket, entity, network, storage and waiting methods. `WorkerBoundaryChecks` makes an ordinary
+turn try each call. A generation job also asks the live level for a biome. The check must catch the
+chunk lookup before it can wait. An unexpected violation withdraws the pass marker even if Minecraft
+catches the error. The benchmark and release jars have no such mixins.
+
 The `publication` tests hold a publisher before and after its decision, race two pickups, invalidate an old life
 and cut saves while transfers run. They check the images in memory. They do not open a world file.
 The `turn` tests hold one owner while its neighbours run on the same shard. They also race arrivals with parking,

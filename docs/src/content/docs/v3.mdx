@@ -1256,6 +1256,10 @@ blocking calls and references to live world APIs. Audit utility methods too. A m
 populate a cache. In a development run trap unexpected vanilla ticks, mutators, sends and saves with the owner and
 call site. A passing bytecode scan alone cannot detect an indirect callback or a library lock.
 
+The [live checks](development#the-v3-build) guard selected methods in a running world. A breach names
+the owner, worker and call site. The checks leave generation's private chunks alone. Raw section, biome,
+height and structure reads, direct channel writes and player files remain outside these guards.
+
 ### What to keep and what to retire
 
 The v2 invariants still apply to v2. A worker cannot outlive `runWave` while touching a v2 list or vanilla chunk.

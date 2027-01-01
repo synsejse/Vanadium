@@ -1,5 +1,7 @@
 package com.synsenetwork.vanadium.terrain;
 
+import com.synsenetwork.vanadium.boundary.WorkerBoundary;
+import com.synsenetwork.vanadium.boundary.WorkerBoundaryChecks;
 import com.synsenetwork.vanadium.live.LiveServer;
 import com.synsenetwork.vanadium.live.TickedChecks;
 import net.fabricmc.api.DedicatedServerModInitializer;
@@ -10,6 +12,7 @@ public final class ServerTerrainChecks implements DedicatedServerModInitializer 
     @Override
     public void onInitializeServer() {
         LiveServer.takeTurn();
+        WorkerBoundary.watch();
         if (Boolean.getBoolean("vanadium.live.jfr")) {
             LiveServer.record();
         }
@@ -23,6 +26,7 @@ public final class ServerTerrainChecks implements DedicatedServerModInitializer 
                 storage.release();
                 overworld.removeTickets();
             });
+            new WorkerBoundaryChecks(server).schedule(checks);
             overworld.schedule(checks);
             new StructureChecks(server).schedule(checks);
             storage.schedule(checks);

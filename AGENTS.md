@@ -117,6 +117,8 @@ V3 has its own entry point and resources in `src/v3/` and its tests in `src/v3Te
 - `removal/` in `src/v3Test/java/`: `VanillaServerChecks` controls an unmodified server over its console.
 - `boundary/` in `src/v3Test/java/`: `TurnBoundaryTest` follows calls in the release jar to check worker access
   to the live world, monitors and blocking operations. Keep its positive controls when changing the roots.
+  `WorkerBoundary` guards live Minecraft calls in the integration and terrain fixtures. Its mixins stay out
+  of the release and the benchmarks.
 
 The v2 paths below are relative to `com/synsenetwork/vanadium/` under `src/main/java/`.
 [architecture.mdx](docs/src/content/docs/architecture.mdx) explains how the parts work; the rules below are the invariants.

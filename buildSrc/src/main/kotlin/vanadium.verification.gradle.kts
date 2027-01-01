@@ -80,16 +80,25 @@ liveRuns.keys.forEach { fixture ->
         dependsOn("testClasses")
         archiveFileName = "${fixture.modName()}.jar"
         destinationDirectory = layout.buildDirectory.dir("test-mods")
+        val guardWorkers = modBuild == ModBuild.V3 &&
+            (fixture == LiveFixture.INTEGRATION || fixture == LiveFixture.TERRAIN)
         from(testOutput) {
             include("com/synsenetwork/vanadium/${fixture.packageDirectory()}/**", "com/synsenetwork/vanadium/live/**")
             if (modBuild == ModBuild.V3 && fixture == LiveFixture.INTEGRATION) {
                 include("com/synsenetwork/vanadium/mob/*Trace*.class")
+            }
+            if (guardWorkers) {
+                include("com/synsenetwork/vanadium/boundary/Worker*.class",
+                    "com/synsenetwork/vanadium/boundary/mixin/**", "com/synsenetwork/vanadium/turn/WorkerTurns.class")
             }
             // Unit tests of fixture helpers stay in the test task.
             exclude("**/*Test.class", "**/*Test$*.class")
         }
         from("${modBuild.testDirectory()}/resources") {
             include("${fixture.modName()}.*")
+            if (guardWorkers) {
+                include("worker-boundary.mixins.json")
+            }
             rename(".*fabric.mod.json", "fabric.mod.json")
         }
     }

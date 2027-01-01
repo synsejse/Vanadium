@@ -1,5 +1,7 @@
 package com.synsenetwork.vanadium.integration;
 
+import com.synsenetwork.vanadium.boundary.WorkerBoundary;
+import com.synsenetwork.vanadium.boundary.WorkerBoundaryChecks;
 import com.synsenetwork.vanadium.live.LiveServer;
 import com.synsenetwork.vanadium.live.TickedChecks;
 import net.fabricmc.api.DedicatedServerModInitializer;
@@ -22,6 +24,7 @@ public final class ServerIntegrationChecks implements DedicatedServerModInitiali
     @Override
     public void onInitializeServer() {
         LiveServer.takeTurn();
+        WorkerBoundary.watch();
         if (Boolean.getBoolean("vanadium.live.jfr")) {
             LiveServer.record();
         }
@@ -32,6 +35,7 @@ public final class ServerIntegrationChecks implements DedicatedServerModInitiali
             ColumnChecks.run(server.overworld());
             IndependenceChecks independence = new IndependenceChecks(server);
             TickedChecks checks = new TickedChecks(server, independence::release);
+            new WorkerBoundaryChecks(server).schedule(checks);
             independence.schedule(checks);
             new HostPauseChecks(server, independence).schedule(checks);
             new ContactChecks(server, independence).schedule(checks);
