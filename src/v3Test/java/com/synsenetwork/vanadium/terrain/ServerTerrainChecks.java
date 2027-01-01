@@ -27,6 +27,7 @@ public final class ServerTerrainChecks implements DedicatedServerModInitializer 
                 overworld.removeTickets();
             });
             new WorkerBoundaryChecks(server).schedule(checks);
+            new TerrainWriteChecks(server).schedule(checks);
             overworld.schedule(checks);
             new StructureChecks(server).schedule(checks);
             storage.schedule(checks);

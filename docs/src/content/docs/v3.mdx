@@ -1023,6 +1023,11 @@ turn. Generation can run during startup and `/tick freeze`. The number of active
 background worker budget. Minecraft's outstanding chunk requests determine the queue size. Shutdown hands
 waiting and later jobs to Minecraft before closing the pool.
 
+Before the first noise job, each dimension initializes its fluid picker. During surface construction
+and carving, `TerrainWrites` takes each section's threading detector once for that phase. Only the
+worker building that chunk can skip the repeated calls on individual blocks. Other threads still
+reach the detector. This ownership ends before decoration can write into neighbouring chunks.
+
 `FirstPublished` shares the noises, positional random factories and density samplers of each `RandomState`.
 Each lookup reads one bucket. Threads missing the same key can build equivalent results in parallel and
 keep the first one published. These tables grow with the world settings and data packs, independently of
