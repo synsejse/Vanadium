@@ -21,10 +21,20 @@ record MobBody(MobTraits traits, MobPose pose, MobIntent intent, Vec3 impulse, i
         return new MobBody(traits, pose, MobIntent.none(random), Vec3.ZERO, 0, 0.0, lastTurn, false);
     }
 
-    /** At a pose that something else gave it. It forgets where it was going. */
+    /** At a pose that something else gave it. It forgets where it was going, but not its chores, as in vanilla. */
     MobBody movedTo(MobPose pose, Vec3 impulse) {
-        return new MobBody(this.traits, pose, MobIntent.none(this.intent.random()), impulse, this.landings,
-                this.landedFrom, this.lastTurn, false);
+        MobIntent intent = MobIntent.none(this.intent.random()).withChores(this.intent.chores());
+        return new MobBody(this.traits, pose, intent, impulse, this.landings, this.landedFrom, this.lastTurn, false);
+    }
+
+    MobBody withTraits(MobTraits traits) {
+        return new MobBody(traits, this.pose, this.intent, this.impulse, this.landings, this.landedFrom,
+                this.lastTurn, this.handedBack);
+    }
+
+    MobBody withChores(MobChores chores) {
+        return new MobBody(this.traits, this.pose, this.intent.withChores(chores), this.impulse, this.landings,
+                this.landedFrom, this.lastTurn, this.handedBack);
     }
 
     MobBody handBack() {

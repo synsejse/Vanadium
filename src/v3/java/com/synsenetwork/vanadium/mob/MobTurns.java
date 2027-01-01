@@ -13,10 +13,13 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundEvent;
+import net.minecraft.sounds.SoundEvents;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.animal.Animal;
+import net.minecraft.world.entity.animal.chicken.Chicken;
 import net.minecraft.world.entity.animal.pig.Pig;
+import net.minecraft.world.entity.animal.sheep.Sheep;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.gameevent.GameEvent;
 import net.minecraft.world.level.gamerules.GameRules;
@@ -74,6 +77,7 @@ public final class MobTurns implements AutoCloseable {
     private final TurnPool pool;
     private final GroundTable ground = GroundTable.ofRegisteredBlocks();
     private final MobProjection projection;
+    private final AnimalChores chores;
     private final MobSimulation simulation;
     private final PublishedMobs published;
 
@@ -91,6 +95,7 @@ public final class MobTurns implements AutoCloseable {
         this.level = level;
         this.columns = columns;
         this.projection = new MobProjection(level);
+        this.chores = new AnimalChores(level);
         this.pool = server.turns();
         MobCells cells = new MobCells(server.publications().slots(), columns.dimension());
         this.simulation = new MobSimulation(server.publications(), this.pool.workerCount(), server.clock(),
@@ -202,7 +207,8 @@ public final class MobTurns implements AutoCloseable {
         // The slot that is due is the first one's: vanilla doesn't tick the mob in this tick any more.
         long lastTurn = this.simulation.clock().slot() - 1;
         long random = HashCommon.mix(uuid.getMostSignificantBits() ^ uuid.getLeastSignificantBits()) + lastTurn;
-        MobBody body = MobBody.adopted(MobTraits.of(mob), MobPose.of(mob), random, lastTurn);
+        MobBody body = this.chores.equip(mob,
+                MobBody.adopted(MobTraits.of(mob), MobPose.of(mob), random, lastTurn));
         HostInput input = new HostInput(Vec3.ZERO, isIdle(mob), onlookers.eyes(), mob.getX(), mob.getZ());
         EntityMotion motion = EntityMotion.of(mob);
         MobTurn turn = this.published.create(this.simulation, uuid, body, input, motion, mob.getId());
@@ -245,7 +251,7 @@ public final class MobTurns implements AutoCloseable {
             this.settling.put(mob.getId(), -REST_TICKS);
             return false;
         }
-        if (this.missedTicks(known) || !OrdinaryMobs.isSuitable(this.level, mob)) {
+        if (this.missedTicks(known) || !OrdinaryMobs.isSuitable(this.level, mob) || this.chores.wereChanged(known)) {
             this.release(known);
             return false;
         }
@@ -369,6 +375,7 @@ public final class MobTurns implements AutoCloseable {
                 this.level.gameEvent(GameEvent.STEP, mob.position(), GameEvent.Context.of(mob, state));
             }
         }
+        this.chores.settle(known, body);
     }
 
     /** Only the pose. What the vanilla mob was pushed meanwhile stays in its velocity. */
@@ -394,6 +401,13 @@ public final class MobTurns implements AutoCloseable {
     private static SoundEvent stepSound(Animal mob) {
         if (mob instanceof Pig) {
             return Objects.requireNonNull(mob.get(DataComponents.PIG_SOUND_VARIANT)).value().adultSounds()
+                    .stepSound().value();
+        }
+        if (mob instanceof Sheep) {
+            return SoundEvents.SHEEP_STEP;
+        }
+        if (mob instanceof Chicken) {
+            return Objects.requireNonNull(mob.get(DataComponents.CHICKEN_SOUND_VARIANT)).value().adultSounds()
                     .stepSound().value();
         }
         return Objects.requireNonNull(mob.get(DataComponents.COW_SOUND_VARIANT)).value().stepSound().value();

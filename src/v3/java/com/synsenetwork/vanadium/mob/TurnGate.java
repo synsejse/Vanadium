@@ -21,6 +21,10 @@ public interface TurnGate {
      */
     void drafted(UUID mob, Vec3 published, Vec3 planned);
 
+    /** A sheep's turn has chosen the block to eat but has not claimed it or the sheep. */
+    default void bite(UUID mob) {
+    }
+
     /** A completed simulation turn, excluding refused plans and handbacks to vanilla. On the same worker. */
     default void published(UUID mob) {
     }

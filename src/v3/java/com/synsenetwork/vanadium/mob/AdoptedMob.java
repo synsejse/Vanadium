@@ -2,6 +2,7 @@ package com.synsenetwork.vanadium.mob;
 
 import com.synsenetwork.vanadium.turn.TurnHandle;
 import net.minecraft.world.entity.animal.Animal;
+import net.minecraft.world.entity.animal.chicken.Chicken;
 import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
 
@@ -24,6 +25,16 @@ final class AdoptedMob {
     /** {@link MobBody#landings} that have been settled in the world. */
     int landings;
 
+    /** {@link MobChores#meals} that clients have been told of. */
+    int meals;
+
+    /** {@link MobChores#bites} that have been settled in the world, as the {@link #eggs}. */
+    int bites;
+    int eggs;
+
+    /** What a vanilla chicken's {@code eggTime} was given last, in ticks. 0 for others. */
+    int eggTime;
+
     /** The {@code moveDist} at which it makes its next step. */
     float nextStep;
 
@@ -41,6 +52,7 @@ final class AdoptedMob {
         this.turn = turn;
         this.handle = handle;
         this.input = input;
+        this.eggTime = mob instanceof Chicken chicken ? chicken.eggTime : 0;
         this.nextStep = (int) mob.moveDist + 1;
         this.position = mob.position();
         this.velocity = mob.getDeltaMovement();

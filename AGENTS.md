@@ -72,6 +72,7 @@ V3 has its own entry point and resources in `src/v3/` and its tests in `src/v3Te
   `MobCells` changes membership in the body's plan. `MobContacts` reads nearby bodies and pushes only its own.
   `MobNavigation` follows the body's route. `PathSearch` keeps its working arrays on one worker and stores
   unfinished searches in `MobIntent`.
+  `MobChores` keeps a sheep's meals and a chicken's eggs. `AnimalChores` settles them against the live level.
   `MobProjection` uses `DryLand` for support and block effects that can be decided on ordinary ground.
 - `spatial/` in `src/v3/java/`: `SectionCrowd` indexes a crowded vanilla entity section on the server thread.
   `CrowdGrid` follows every change to a member's bounding box and filters small box queries in list order.

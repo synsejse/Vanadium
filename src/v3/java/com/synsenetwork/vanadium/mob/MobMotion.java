@@ -6,6 +6,7 @@ import com.synsenetwork.vanadium.terrain.ShapeDependence;
 import com.synsenetwork.vanadium.terrain.TerrainBlock;
 import com.synsenetwork.vanadium.terrain.TerrainView;
 import it.unimi.dsi.fastutil.HashCommon;
+import net.minecraft.core.BlockPos;
 import net.minecraft.util.Mth;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
@@ -15,8 +16,8 @@ import static com.synsenetwork.vanadium.mob.GroundTable.TOUCH_TOLERANCE;
 
 /**
  * Works out a body's next turn from nothing but its state, what the server thread told it and the terrain: where it
- * strolls and looks, and vanilla's {@code LivingEntity.aiStep} and {@code travelInAir} for a mob on dry ground. The
- * same input always gives the same turn.
+ * strolls and looks, when it eats or lays an egg, and vanilla's {@code LivingEntity.aiStep} and {@code travelInAir}
+ * for a mob on dry ground. The same input always gives the same turn.
  *
  * <p>Keeps buffers between calls: one per worker, used by one thread at a time.
  */
@@ -25,6 +26,11 @@ final class MobMotion {
     private static final int STROLL_INTERVAL = 120;
     /** How far away a stroll ends at most, along each axis, in blocks. */
     private static final int STROLL_DISTANCE = 10;
+
+    /** One in so many turns begins a grown sheep's meal, if there is something to eat. */
+    private static final int MEAL_INTERVAL = 1000;
+    /** A chicken lays its next egg after so many turns, and up to as many again. */
+    private static final int MIN_EGG_TURNS = 6000;
 
     /** Vanilla's probability of looking at a player or elsewhere, per turn. */
     private static final float LOOK_PROBABILITY = 0.02F;
@@ -80,7 +86,8 @@ final class MobMotion {
         MobTraits traits = body.traits();
         MobPose pose = body.pose();
         this.random = body.intent().random();
-        MobIntent intent = this.chooseLook(this.chooseWalk(body, input, terrain), input);
+        MobIntent intent = this.doChores(body, terrain, slot);
+        intent = this.chooseLook(this.chooseWalk(intent, body, input, terrain), input);
 
         float yRot = pose.yRot();
         Vec3 heading = this.navigation.heading();
@@ -142,9 +149,12 @@ final class MobMotion {
         }
 
         float airDrag = modifiedFriction(AIR_DRAG, traits.airDragModifier());
-        Vec3 slowed = new Vec3((stoppedX ? 0.0 : velocity.x) * friction * airDrag,
-                ((stoppedY ? 0.0 : velocity.y) - traits.gravity())
-                        * modifiedFriction(FALL_DRAG, traits.airDragModifier()),
+        double slowedY = ((stoppedY ? 0.0 : velocity.y) - traits.gravity())
+                * modifiedFriction(FALL_DRAG, traits.airDragModifier());
+        if (!onGround && slowedY < 0.0) {
+            slowedY *= traits.descent();
+        }
+        Vec3 slowed = new Vec3((stoppedX ? 0.0 : velocity.x) * friction * airDrag, slowedY,
                 (stoppedZ ? 0.0 : velocity.z) * friction * airDrag);
 
         boolean landed = onGround && fallDistance > 0.0;
@@ -154,10 +164,52 @@ final class MobMotion {
                 landed ? body.landings() + 1 : body.landings(), landed ? fallDistance : body.landedFrom(), slot, false);
     }
 
-    /** Begins a stroll now and then, and goes on with one until it ends. */
-    private MobIntent chooseWalk(MobBody body, HostInput input, TerrainView terrain) {
-        this.navigation.clear();
+    /** What the body means to do in this turn, once its eggs and meals are seen to. */
+    private MobIntent doChores(MobBody body, TerrainView terrain, long slot) {
         MobIntent intent = body.intent();
+        MobChores chores = intent.chores();
+        if (slot >= chores.eggSlot()) {
+            chores = chores.layEgg(slot + MIN_EGG_TURNS + this.nextInt(MIN_EGG_TURNS));
+        }
+        Pasture pasture = body.traits().pasture();
+        if (pasture != null) {
+            chores = this.graze(chores, pasture, body.pose().position(), terrain, slot);
+        }
+        return chores == intent.chores() ? intent : intent.withChores(chores);
+    }
+
+    /** Begins a meal now and then, and goes on with one until it ends, as {@code EatBlockGoal} does. */
+    private MobChores graze(MobChores chores, Pasture pasture, Vec3 position, TerrainView terrain, long slot) {
+        if (!chores.isEating()) {
+            return this.nextInt(MEAL_INTERVAL) == 0 && isFed(pasture, position, terrain) ? chores.beginMeal(slot)
+                    : chores;
+        }
+
+        if (slot >= chores.biteSlot()) {
+            chores = isFed(pasture, position, terrain)
+                    ? chores.bite(BlockPos.asLong(Mth.floor(position.x), Mth.floor(position.y), Mth.floor(position.z)))
+                    : chores.missBite();
+        }
+        return slot >= chores.mealEnd() ? chores.endMeal() : chores;
+    }
+
+    /** Whether there is something to eat here. Without its terrain the body doesn't get through this turn anyway. */
+    private static boolean isFed(Pasture pasture, Vec3 position, TerrainView terrain) {
+        int x = Mth.floor(position.x);
+        int y = Mth.floor(position.y);
+        int z = Mth.floor(position.z);
+        TerrainBlock feet = GroundTable.block(terrain, x, y, z);
+        TerrainBlock below = GroundTable.block(terrain, x, y - 1, z);
+        return feet != null && below != null && pasture.feeds(feet.stateId(), below.stateId());
+    }
+
+    /** Begins a stroll now and then, and goes on with one until it ends or a meal begins. */
+    private MobIntent chooseWalk(MobIntent intent, MobBody body, HostInput input, TerrainView terrain) {
+        this.navigation.clear();
+        if (intent.chores().isEating()) {
+            return intent.stand();
+        }
+
         MobPose pose = body.pose();
         if (intent.isWalking()) {
             intent = intent.withTurns(intent.walkTurns() - 1, pose.blocked() ? intent.blockedTurns() + 1 : 0);
@@ -185,7 +237,7 @@ final class MobMotion {
         int lookTurns = Math.max(0, intent.lookTurns() - 1);
         boolean watching = intent.watching();
         float lookYRot = intent.lookYRot();
-        if (intent.isWalking() || watching && input.watched() == null) {
+        if (intent.isWalking() || intent.chores().isEating() || watching && input.watched() == null) {
             lookTurns = 0;
         } else if (lookTurns == 0) {
             if (input.watched() != null && this.nextFloat() < LOOK_PROBABILITY) {

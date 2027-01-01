@@ -954,8 +954,8 @@ save only after every required write succeeds. Test the actual files with an unm
 
 Use the [v3 build](development#the-v3-build) only with disposable worlds. The live checks exercise a flat
 survival world and a separate normal Overworld. No test establishes that an existing world is safe.
-The dedicated entry point in `src/v3/` loads without v2's mixins, Lithium or C2ME. **Adult pigs and cows on
-ordinary dry ground** can run movement and simple behaviour independently. Workers also check player movement.
+The dedicated entry point in `src/v3/` loads without v2's mixins, Lithium or C2ME. **Adult pigs, cows, sheep
+and chickens on ordinary dry ground** can run movement and simple behaviour independently. Workers also check player movement.
 Combat, final player movement and most other gameplay still run on the Minecraft server thread.
 The [first hub measurements](performance#v3-hub-with-one-slow-animal)
 cover a subset of the target machine.
@@ -1048,6 +1048,13 @@ a save. On shutdown `DueTicks` hands the remaining ticks back in vanilla queues.
 `MobTurn` against terrain images, privately computes acceleration, gravity, step-up, friction and a next pose,
 and tries to publish it. A held turn occupies one worker. Neighbours may read the previous pose. Pushes
 accumulate separately. A teleport replaces the body and invalidates a turn drafted from the old pose.
+
+`MobChores` records when a sheep eats and when a chicken lays its next egg. The host checks a bite against
+the live block before regrowing wool and respects `mob_griefing`. A delayed host applies only the latest
+bite. A bite still pending at handoff can be lost. Chicken drops use Minecraft's loot table. Only settled
+eggs advance the live timer saved in `EggLayTime`. A change to that timer returns the chicken to Minecraft.
+Turns choose meals from the tags at level startup. After a reload, the host rechecks the current tags when
+applying a bite.
 
 `MobNavigation` keeps a straight walk cheap. When the path drops away, becomes hazardous or stays blocked,
 `PathSearch` looks for a detour. The search visits up to 32 places per turn and 256 in total, over at most

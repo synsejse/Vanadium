@@ -6,16 +6,19 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.animal.Animal;
+import net.minecraft.world.entity.animal.chicken.Chicken;
 import net.minecraft.world.entity.animal.cow.Cow;
 import net.minecraft.world.entity.animal.pig.Pig;
+import net.minecraft.world.entity.animal.sheep.Sheep;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.scores.Team;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Which mobs can have turns of their own, and when: grown pigs and cows without equipment on dry ground, as long as
- * they have nothing to do but stroll and look around. Everything else about them, such as panic, breeding, riding,
- * leashes, effects, teams that don't push everybody and dying, is vanilla's. Server thread.
+ * Which mobs can have turns of their own, and when: grown pigs, cows, sheep and chickens without equipment on dry
+ * ground, as long as they have nothing to do but stroll, look around, graze and lay eggs. Everything else about them,
+ * such as panic, breeding, riding, leashes, effects, teams that don't push everybody and dying, is vanilla's. Server
+ * thread.
  */
 final class OrdinaryMobs {
     /** How far from the world border, in blocks. Its turns keep within {@link HostInput#RANGE} of a place near it. */
@@ -29,7 +32,9 @@ final class OrdinaryMobs {
 
     /** The entity if it is of a type that can have turns, else null. A mod's subclass may do something else. */
     static @Nullable Animal ofPortedType(Entity entity) {
-        return entity.getClass() == Pig.class || entity.getClass() == Cow.class ? (Animal) entity : null;
+        Class<?> type = entity.getClass();
+        boolean ported = type == Pig.class || type == Cow.class || type == Sheep.class || type == Chicken.class;
+        return ported ? (Animal) entity : null;
     }
 
     /** Whether the mob is in a state that its turns know. Asked in every tick. */
@@ -46,6 +51,11 @@ final class OrdinaryMobs {
         boolean dry = !mob.isInLiquid() && !mob.isInPowderSnow && !mob.wasInPowderSnow;
         // Vanilla's tick takes over changed attributes.
         if (!grown || !unharmed || !dry || !mob.getAttributes().getAttributesToUpdate().isEmpty()) {
+            return false;
+        }
+
+        // A jockey's chicken lays no eggs, and despawns.
+        if (mob instanceof Chicken chicken && chicken.isChickenJockey()) {
             return false;
         }
 
@@ -77,6 +87,10 @@ final class OrdinaryMobs {
     /** Whether the mob can have its first turn here. */
     static boolean canBegin(ServerLevel level, Animal mob, GroundTable ground) {
         if (!mob.onGround() || mob.isPanicking()) {
+            return false;
+        }
+        // Sample halfway through the tick. At the start of the first tick its head is still up.
+        if (mob instanceof Sheep sheep && sheep.getHeadEatPositionScale(0.5F) != 0.0F) {
             return false;
         }
 

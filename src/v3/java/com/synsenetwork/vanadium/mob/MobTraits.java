@@ -2,8 +2,10 @@ package com.synsenetwork.vanadium.mob;
 
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.animal.chicken.Chicken;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+import org.jspecify.annotations.Nullable;
 
 /**
  * What a body's motion needs to know of its mob and doesn't change while it has turns: a mob whose attributes or size
@@ -16,16 +18,35 @@ import net.minecraft.world.phys.Vec3;
  * @param jumpPower         upwards, in blocks per turn
  * @param frictionModifier  how much of the ground's friction counts
  * @param airDragModifier   how much of the air's drag counts
+ * @param descent           how much of its downward velocity a turn in the air leaves, after gravity and drag
+ * @param pasture           what it eats when it chooses to, or null if it doesn't eat by itself
  */
 record MobTraits(float width, float height, float eyeHeight, float movementSpeed, double gravity, float stepHeight,
-                 float jumpPower, float frictionModifier, float airDragModifier) {
+                 float jumpPower, float frictionModifier, float airDragModifier, double descent,
+                 @Nullable Pasture pasture) {
+    /** How vanilla's {@code Chicken.aiStep} slows a fall. */
+    private static final double CHICKEN_DESCENT = 0.6;
+
+    /** Of a mob that falls as most do and doesn't eat by itself. */
+    MobTraits(float width, float height, float eyeHeight, float movementSpeed, double gravity, float stepHeight,
+              float jumpPower, float frictionModifier, float airDragModifier) {
+        this(width, height, eyeHeight, movementSpeed, gravity, stepHeight, jumpPower, frictionModifier,
+                airDragModifier, 1.0, null);
+    }
+
     /** Server thread. */
     static MobTraits of(LivingEntity mob) {
         return new MobTraits(mob.getBbWidth(), mob.getBbHeight(), mob.getEyeHeight(),
                 (float) mob.getAttributeValue(Attributes.MOVEMENT_SPEED), mob.getGravity(), mob.maxUpStep(),
                 (float) mob.getAttributeValue(Attributes.JUMP_STRENGTH),
                 (float) mob.getAttributeValue(Attributes.FRICTION_MODIFIER),
-                (float) mob.getAttributeValue(Attributes.AIR_DRAG_MODIFIER));
+                (float) mob.getAttributeValue(Attributes.AIR_DRAG_MODIFIER),
+                mob instanceof Chicken ? CHICKEN_DESCENT : 1.0, null);
+    }
+
+    MobTraits withPasture(Pasture pasture) {
+        return new MobTraits(this.width, this.height, this.eyeHeight, this.movementSpeed, this.gravity,
+                this.stepHeight, this.jumpPower, this.frictionModifier, this.airDragModifier, this.descent, pasture);
     }
 
     /** The box of a body that stands at the position, as vanilla's {@code EntityDimensions} make it. */

@@ -24,8 +24,7 @@ final class MobCells {
     static final int SHARDS = 4;
 
     /**
-     * What a body in the index measures at most, in blocks: searches look no further than that. Grown pigs and cows do
-     * unless their scale was changed.
+     * The maximum width and height in blocks. Searches rely on these bounds even when a command changes a mob's scale.
      */
     static final float MAX_WIDTH = 1.0F;
     static final float MAX_HEIGHT = 1.5F;

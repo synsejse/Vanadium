@@ -84,7 +84,12 @@ final class MobTurn implements Turn {
         PublishResult result;
         try {
             this.simulation.cells().stage(plan, image, next);
-            gate.drafted(this.mob, current.pose().position(), next.pose().position());
+            if (gate != TurnGate.OPEN) {
+                gate.drafted(this.mob, current.pose().position(), next.pose().position());
+                if (next.intent().chores().bites() != current.intent().chores().bites()) {
+                    gate.bite(this.mob);
+                }
+            }
             result = worker.publisher().publish(plan);
         } finally {
             this.simulation.cells().forgetEmpty(image, next);
