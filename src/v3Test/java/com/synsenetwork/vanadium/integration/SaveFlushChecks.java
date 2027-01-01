@@ -100,7 +100,8 @@ final class SaveFlushChecks {
     }
 
     void schedule(TickedChecks checks) {
-        checks.then("flush: load a chunk", () -> this.level.setChunkForced(PLACE.x(), PLACE.z(), true));
+        // Not setChunkForced, which waits for the chunk.
+        checks.then("flush: load a chunk", () -> this.level.getChunkSource().updateChunkForced(PLACE, true));
         checks.await("flush: the chunk ticks", LIMIT,
                 () -> this.level.isPositionTickingWithEntitiesLoaded(PLACE.pack()));
         this.scheduleHeld(checks);
@@ -108,7 +109,7 @@ final class SaveFlushChecks {
         this.scheduleFailures(checks);
         checks.then("flush: let the chunk go", () -> {
             this.server.setAutoSave(true);
-            this.level.setChunkForced(PLACE.x(), PLACE.z(), false);
+            this.level.getChunkSource().updateChunkForced(PLACE, false);
             this.finished = true;
         });
     }

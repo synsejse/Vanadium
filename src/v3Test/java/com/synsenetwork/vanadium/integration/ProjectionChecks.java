@@ -69,7 +69,8 @@ final class ProjectionChecks {
 
     /** After the checks that have a gate of their own, which this replaces. */
     void schedule(TickedChecks checks) {
-        checks.then("projection: load a chunk", () -> this.level.setChunkForced(CHUNK.x(), CHUNK.z(), true));
+        // Not setChunkForced, which waits for the chunk.
+        checks.then("projection: load a chunk", () -> this.level.getChunkSource().updateChunkForced(CHUNK, true));
         checks.await("projection: the chunk ticks entities", LIMIT,
                 () -> this.level.isPositionEntityTicking(this.floor));
         checks.then("projection: add a cow between walls", this::addCow);
@@ -83,7 +84,7 @@ final class ProjectionChecks {
             this.simulation().mobs().setGate(TurnGate.OPEN);
             this.cow.discard();
             this.build(Blocks.AIR.defaultBlockState());
-            this.level.setChunkForced(CHUNK.x(), CHUNK.z(), false);
+            this.level.getChunkSource().updateChunkForced(CHUNK, false);
         });
     }
 

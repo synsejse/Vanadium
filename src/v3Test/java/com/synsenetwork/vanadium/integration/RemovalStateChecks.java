@@ -120,7 +120,8 @@ final class RemovalStateChecks {
     /** Needs room for one player. The last checks of all, as what they leave has to be in the last save. */
     void schedule(TickedChecks checks) {
         checks.then("removal: load a chunk in two levels", () -> {
-            this.level.setChunkForced(CHUNK.x(), CHUNK.z(), true);
+            // Not setChunkForced, which waits for the chunk.
+            this.level.getChunkSource().updateChunkForced(CHUNK, true);
             this.nether.getChunkSource().addTicketWithRadius(NETHER_TICKET, CHUNK, 0);
         });
         checks.await("removal: they are there", GENERATION_LIMIT, () -> this.level.isPositionEntityTicking(this.corner)
@@ -151,7 +152,7 @@ final class RemovalStateChecks {
 
         checks.then("removal: let the finished scene go", () -> {
             this.checkScene();
-            this.level.setChunkForced(CHUNK.x(), CHUNK.z(), false);
+            this.level.getChunkSource().updateChunkForced(CHUNK, false);
             this.nether.getChunkSource().removeTicketWithRadius(NETHER_TICKET, CHUNK, 0);
         });
     }

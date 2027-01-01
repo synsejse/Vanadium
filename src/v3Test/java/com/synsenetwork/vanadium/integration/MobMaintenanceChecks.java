@@ -138,7 +138,8 @@ final class MobMaintenanceChecks {
 
     /** Needs no client and sets no gate. */
     void schedule(TickedChecks checks) {
-        checks.then("maintenance: load a chunk", () -> this.level.setChunkForced(CHUNK.x(), CHUNK.z(), true));
+        // Not setChunkForced, which waits for the chunk.
+        checks.then("maintenance: load a chunk", () -> this.level.getChunkSource().updateChunkForced(CHUNK, true));
         checks.await("maintenance: the chunk ticks entities", LIMIT,
                 () -> this.level.isPositionEntityTicking(this.floor));
         checks.then("maintenance: add two cows between walls", () -> {
@@ -159,7 +160,7 @@ final class MobMaintenanceChecks {
             this.other.discard();
             this.build(this.floor, Blocks.AIR.defaultBlockState());
             this.build(this.otherFloor, Blocks.AIR.defaultBlockState());
-            this.level.setChunkForced(CHUNK.x(), CHUNK.z(), false);
+            this.level.getChunkSource().updateChunkForced(CHUNK, false);
         });
     }
 

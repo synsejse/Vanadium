@@ -141,7 +141,8 @@ final class ItemMotionChecks {
     }
 
     void schedule(TickedChecks checks) {
-        checks.then("items: load a chunk", () -> this.level.setChunkForced(CHUNK.x(), CHUNK.z(), true));
+        // Not setChunkForced, which waits for the chunk.
+        checks.then("items: load a chunk", () -> this.level.getChunkSource().updateChunkForced(CHUNK, true));
         checks.await("items: the chunk ticks entities", LIMIT, this::isTicking);
 
         this.scheduleIndependence(checks);
@@ -155,7 +156,7 @@ final class ItemMotionChecks {
         this.scheduleUnload(checks);
         checks.then("items: let the chunk go", () -> {
             this.clear();
-            this.level.setChunkForced(CHUNK.x(), CHUNK.z(), false);
+            this.level.getChunkSource().updateChunkForced(CHUNK, false);
         });
 
         this.schedulePickup(checks);
@@ -393,13 +394,13 @@ final class ItemMotionChecks {
             this.add(this.inChunk(LYING), COUNT);
         });
         this.scheduleHold(checks, "unload");
-        checks.then("unload: let the chunk go", () -> this.level.setChunkForced(CHUNK.x(), CHUNK.z(), false));
+        checks.then("unload: let the chunk go", () -> this.level.getChunkSource().updateChunkForced(CHUNK, false));
         checks.await("unload: the item is gone", LIMIT, () -> this.held().isRemoved()
                 && this.level.getEntity(this.held().getUUID()) == null);
         checks.then("unload: release the turn and load the chunk again", () -> {
             check(!this.trace.hasTurns(this.held()), "an item that isn't loaded has turns");
             this.trace.release();
-            this.level.setChunkForced(CHUNK.x(), CHUNK.z(), true);
+            this.level.getChunkSource().updateChunkForced(CHUNK, true);
         });
         checks.await("unload: the item is there again and has turns", LIMIT, () -> {
             Entity item = this.level.getEntity(this.held().getUUID());

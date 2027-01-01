@@ -136,7 +136,8 @@ final class FurnaceChecks {
 
     /** Needs no client. */
     void schedule(TickedChecks checks) {
-        checks.then("furnaces: load a chunk", () -> this.level.setChunkForced(CHUNK.x(), CHUNK.z(), true));
+        // Not setChunkForced, which waits for the chunk.
+        checks.then("furnaces: load a chunk", () -> this.level.getChunkSource().updateChunkForced(CHUNK, true));
         checks.await("furnaces: the chunk ticks", LIMIT, () -> this.level.isPositionEntityTicking(this.furnace));
 
         this.scheduleIndependence(checks);
@@ -150,7 +151,7 @@ final class FurnaceChecks {
 
         checks.then("furnaces: let the chunk go", () -> {
             this.turns.setGate(FurnaceGate.OPEN);
-            this.level.setChunkForced(CHUNK.x(), CHUNK.z(), false);
+            this.level.getChunkSource().updateChunkForced(CHUNK, false);
         });
     }
 
@@ -371,14 +372,14 @@ final class FurnaceChecks {
         this.holdResult(checks, "unload");
         checks.then("unload: let the chunk go", () -> {
             this.unloaded = this.blockEntity(this.furnace);
-            this.level.setChunkForced(CHUNK.x(), CHUNK.z(), false);
+            this.level.getChunkSource().updateChunkForced(CHUNK, false);
         });
         checks.await("unload: the furnace is gone", LIMIT, () -> Objects.requireNonNull(this.unloaded).isRemoved()
                 && this.level.getChunkSource().getChunkNow(CHUNK.x(), CHUNK.z()) == null);
         checks.then("unload: release the turn and load the chunk again", () -> {
             check(!this.turns.hasTurns(this.furnace), "a furnace that isn't loaded has turns");
             this.work.released.countDown();
-            this.level.setChunkForced(CHUNK.x(), CHUNK.z(), true);
+            this.level.getChunkSource().updateChunkForced(CHUNK, true);
         });
         checks.await("unload: the furnace has turns again", LIMIT, () ->
                 this.level.isPositionEntityTicking(this.furnace) && this.turns.hasTurns(this.furnace));

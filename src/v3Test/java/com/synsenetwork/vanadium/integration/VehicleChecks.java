@@ -96,7 +96,8 @@ final class VehicleChecks {
 
     /** Needs no client. */
     void schedule(TickedChecks checks) {
-        checks.then("vehicles: load a chunk", () -> this.level.setChunkForced(CHUNK.x(), CHUNK.z(), true));
+        // Not setChunkForced, which waits for the chunk.
+        checks.then("vehicles: load a chunk", () -> this.level.getChunkSource().updateChunkForced(CHUNK, true));
         checks.await("vehicles: the chunk ticks entities", LIMIT, this::isTicking);
         checks.then("vehicles: build a pool and add two boats with a cow and a pig each", () -> {
             this.build();
@@ -115,7 +116,7 @@ final class VehicleChecks {
             this.turns.setGate(VehicleGate.OPEN);
             this.level.getEntities((Entity) null, this.pool()).forEach(Entity::discard);
             this.fill(FIRST_WALL, LAST_WALL, WALL_HEIGHT, Blocks.AIR.defaultBlockState());
-            this.level.setChunkForced(CHUNK.x(), CHUNK.z(), false);
+            this.level.getChunkSource().updateChunkForced(CHUNK, false);
         });
     }
 
@@ -190,13 +191,13 @@ final class VehicleChecks {
     /** The old turn ends after the boat's chunk has gone, and before the boat comes back with the same UUID. */
     private void scheduleUnload(TickedChecks checks) {
         this.holdTurn(checks, "unload");
-        checks.then("unload: let the chunk go", () -> this.level.setChunkForced(CHUNK.x(), CHUNK.z(), false));
+        checks.then("unload: let the chunk go", () -> this.level.getChunkSource().updateChunkForced(CHUNK, false));
         checks.await("unload: the boat is gone", LIMIT, () -> this.crew().boat.isRemoved()
                 && this.level.getEntity(this.crew().boat.getUUID()) == null);
         checks.then("unload: release the turn and load the chunk again", () -> {
             check(this.trace.position(this.crew().boat) == null, "a boat that isn't loaded has turns");
             this.trace.release();
-            this.level.setChunkForced(CHUNK.x(), CHUNK.z(), true);
+            this.level.getChunkSource().updateChunkForced(CHUNK, true);
         });
         checks.await("unload: the boat is there again and has turns", LIMIT, () -> {
             Entity boat = this.level.getEntity(this.crew().boat.getUUID());

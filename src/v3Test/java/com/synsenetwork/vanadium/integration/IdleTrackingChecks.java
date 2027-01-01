@@ -489,9 +489,10 @@ final class IdleTrackingChecks {
         return new Watcher(client, packets);
     }
 
+    /** Not setChunkForced, which waits for the chunk. */
     private void forceChunks(boolean forced) {
         for (ChunkPos chunk : List.of(HOME, ASIDE, AWAY)) {
-            this.level.setChunkForced(chunk.x(), chunk.z(), forced);
+            this.level.getChunkSource().updateChunkForced(chunk, forced);
         }
     }
 

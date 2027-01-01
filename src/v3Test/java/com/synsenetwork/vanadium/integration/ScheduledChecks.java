@@ -95,7 +95,8 @@ public final class ScheduledChecks {
         checks.then("scheduled ticks: the queues do what Minecraft's do", ScheduledChecks::checkSameAsVanilla);
         checks.then("scheduled ticks: a chunk that goes takes its ticks along", ScheduledChecks::checkInterruptedTick);
 
-        checks.then("scheduled ticks: load a chunk", () -> this.level.setChunkForced(CHUNK.x(), CHUNK.z(), true));
+        // Not setChunkForced, which waits for the chunk.
+        checks.then("scheduled ticks: load a chunk", () -> this.level.getChunkSource().updateChunkForced(CHUNK, true));
         checks.await("scheduled ticks: the chunk ticks", LIMIT,
                 () -> this.level.isPositionTickingWithEntitiesLoaded(CHUNK.pack()));
         checks.then("scheduled ticks: build in a frozen game", () -> {
@@ -152,7 +153,7 @@ public final class ScheduledChecks {
         });
         checks.then("scheduled ticks: clear the chunk and let it go", () -> {
             this.clear();
-            this.level.setChunkForced(CHUNK.x(), CHUNK.z(), false);
+            this.level.getChunkSource().updateChunkForced(CHUNK, false);
         });
     }
 

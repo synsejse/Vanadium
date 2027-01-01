@@ -87,7 +87,8 @@ final class ProjectionEvidenceChecks {
 
     /** Needs no client. After the checks that have a gate of their own, which this replaces. */
     void schedule(TickedChecks checks) {
-        checks.then("evidence: load a chunk", () -> this.level.setChunkForced(CHUNK.x(), CHUNK.z(), true));
+        // Not setChunkForced, which waits for the chunk.
+        checks.then("evidence: load a chunk", () -> this.level.getChunkSource().updateChunkForced(CHUNK, true));
         checks.await("evidence: the chunk ticks entities", LIMIT,
                 () -> this.level.isPositionEntityTicking(this.floor));
         checks.then("evidence: add a cow between walls", () -> {
@@ -108,7 +109,7 @@ final class ProjectionEvidenceChecks {
             this.cow.discard();
             this.build(this.floor, Blocks.AIR.defaultBlockState());
             this.build(this.otherFloor, Blocks.AIR.defaultBlockState());
-            this.level.setChunkForced(CHUNK.x(), CHUNK.z(), false);
+            this.level.getChunkSource().updateChunkForced(CHUNK, false);
         });
     }
 

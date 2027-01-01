@@ -92,7 +92,8 @@ final class LivestockChecks {
 
     /** After the checks that have a gate of their own, which this replaces. */
     void schedule(TickedChecks checks) {
-        checks.then("livestock: load a chunk", () -> this.level.setChunkForced(CHUNK.x(), CHUNK.z(), true));
+        // Not setChunkForced, which waits for the chunk.
+        checks.then("livestock: load a chunk", () -> this.level.getChunkSource().updateChunkForced(CHUNK, true));
         checks.await("livestock: the chunk ticks entities", LIMIT,
                 () -> this.level.isPositionEntityTicking(this.pasture));
         checks.then("livestock: add a sheep and a chicken", this::addAnimals);
@@ -109,7 +110,7 @@ final class LivestockChecks {
             this.droppedItems().forEach(Entity::discard);
             this.buildPen(this.pasture, Blocks.AIR.defaultBlockState());
             this.buildPen(this.coop, Blocks.AIR.defaultBlockState());
-            this.level.setChunkForced(CHUNK.x(), CHUNK.z(), false);
+            this.level.getChunkSource().updateChunkForced(CHUNK, false);
         });
     }
 

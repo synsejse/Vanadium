@@ -112,7 +112,8 @@ final class MobHostChecks {
 
     /** Needs no client and sets no gate. */
     void schedule(TickedChecks checks) {
-        checks.then("mob host: load a chunk", () -> this.level.setChunkForced(CHUNK.x(), CHUNK.z(), true));
+        // Not setChunkForced, which waits for the chunk.
+        checks.then("mob host: load a chunk", () -> this.level.getChunkSource().updateChunkForced(CHUNK, true));
         checks.await("mob host: the chunk ticks entities", LIMIT,
                 () -> this.level.isPositionEntityTicking(BlockPos.containing(this.spot)));
         checks.then("mob host: add a cow", () -> this.add(this.cow));
@@ -125,7 +126,7 @@ final class MobHostChecks {
         checks.then("mob host: remove the cows and let the chunk go", () -> {
             this.cow.discard();
             this.stack.forEach(Entity::discard);
-            this.level.setChunkForced(CHUNK.x(), CHUNK.z(), false);
+            this.level.getChunkSource().updateChunkForced(CHUNK, false);
         });
     }
 

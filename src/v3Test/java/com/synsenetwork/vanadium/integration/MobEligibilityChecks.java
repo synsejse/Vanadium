@@ -103,7 +103,8 @@ final class MobEligibilityChecks {
 
     /** Needs no client. Replaces the level's gate, and opens it at the end. */
     void schedule(TickedChecks checks) {
-        checks.then("eligibility: load a chunk", () -> this.level.setChunkForced(CHUNK.x(), CHUNK.z(), true));
+        // Not setChunkForced, which waits for the chunk.
+        checks.then("eligibility: load a chunk", () -> this.level.getChunkSource().updateChunkForced(CHUNK, true));
         checks.await("eligibility: the chunk ticks entities", LIMIT,
                 () -> this.level.isPositionEntityTicking(BlockPos.containing(this.otherSpot)));
         checks.then("eligibility: add a cow", () ->
@@ -117,7 +118,7 @@ final class MobEligibilityChecks {
         checks.then("eligibility: remove the cow and let the chunk go", () -> {
             this.simulation.mobs().setGate(TurnGate.OPEN);
             this.cow.discard();
-            this.level.setChunkForced(CHUNK.x(), CHUNK.z(), false);
+            this.level.getChunkSource().updateChunkForced(CHUNK, false);
         });
     }
 

@@ -98,7 +98,8 @@ final class OnlookerChecks {
     /** Has a client of its own and sets no gate. */
     void schedule(TickedChecks checks) {
         checks.then("onlooker: load a chunk and connect a player", () -> {
-            this.level.setChunkForced(CHUNK.x(), CHUNK.z(), true);
+            // Not setChunkForced, which waits for the chunk.
+            this.level.getChunkSource().updateChunkForced(CHUNK, true);
             this.client = TestClient.connect(NAME, this.server.getPort(), this.server.registryAccess());
         });
         checks.await("onlooker: the player is in the game and the chunk ticks entities", LIMIT, () -> {
@@ -127,7 +128,7 @@ final class OnlookerChecks {
             this.pig.discard();
             this.buildPen(this.cowFloor, Blocks.AIR);
             this.buildPen(this.pigFloor, Blocks.AIR);
-            this.level.setChunkForced(CHUNK.x(), CHUNK.z(), false);
+            this.level.getChunkSource().updateChunkForced(CHUNK, false);
         });
     }
 

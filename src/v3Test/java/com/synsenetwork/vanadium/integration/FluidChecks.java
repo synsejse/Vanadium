@@ -336,9 +336,10 @@ final class FluidChecks {
         }
     }
 
+    /** Not setChunkForced, which waits for the chunk. */
     private void setForced(boolean forced) {
-        this.level.setChunkForced(WEST.x(), WEST.z(), forced);
-        this.level.setChunkForced(EAST.x(), EAST.z(), forced);
+        this.level.getChunkSource().updateChunkForced(WEST, forced);
+        this.level.getChunkSource().updateChunkForced(EAST, forced);
     }
 
     private FluidTurns fluids() {
