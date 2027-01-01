@@ -66,7 +66,7 @@ V3 has its own entry point and resources in `src/v3/` and its tests in `src/v3Te
   Each `DemandSource` has one turn to plan which chunks enter or leave when players move.
 - `streaming/` in `src/v3/java/`: `StreamingTurns` shares `RecordedSections` of a live chunk across viewers.
   `ChunkStreams` bounds outstanding copies and chooses the prepared chunks to send in a batch.
-- `generation/` in `src/v3/java/`: `GenerationTurns` schedules Minecraft's biome and terrain jobs on the
+- `generation/` in `src/v3/java/`: `GenerationTurns` schedules structure, biome and terrain jobs on the
   background workers. Hand waiting and later jobs to Minecraft before closing the pool.
   `TerrainWrites` holds the exclusive sections of one chunk while a worker builds its surface or carves caves.
   `CarverSettingsMixin` publishes each source chunk's biome settings to the workers carving nearby chunks.
@@ -76,6 +76,7 @@ V3 has its own entry point and resources in `src/v3/` and its tests in `src/v3Te
 - `structure/` in `src/v3/java/`: `StrongholdChoices` and the fortress start own the counts for one attempt.
   A box gets a private copy of its block selector.
   `RingPositions` resumes the structure step once the level knows the positions of its strongholds.
+  `StructureStarts` checks candidate chunks. `StartCreation` sends a worker's result to the dispatcher.
 - `decoration/` in `src/v3/java/`: `OreAssembly` computes veins from a 3 × 3 area for one destination.
   The destination's `OreLayer` holds its changes until decoration begins.
 - `due/` in `src/v3/java/`: `DueTicks` connects the level's block or fluid ticks to `DueQueues`.

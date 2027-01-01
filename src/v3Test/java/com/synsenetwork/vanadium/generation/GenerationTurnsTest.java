@@ -268,7 +268,7 @@ final class GenerationTurnsTest {
                     }
                 }
                 assertEquals(2 * threads * perThread, runs.get());
-                for (Step step : Step.values()) {
+                for (Step step : List.of(Step.BIOMES, Step.TERRAIN)) {
                     Progress progress = generation.progress(step);
                     assertEquals(threads * perThread, progress.submitted());
                     await(() -> generation.progress(step).outstanding() == 0, "the jobs were miscounted");

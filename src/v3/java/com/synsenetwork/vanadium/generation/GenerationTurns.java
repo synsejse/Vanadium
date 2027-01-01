@@ -13,9 +13,10 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.LongAdder;
 
 /**
- * Runs Minecraft's own code for the biomes and the terrain of new chunks in {@link TurnPriority#BACKGROUND} turns, so
- * that exploration shares the workers with the simulation instead of competing with it from Minecraft's threads. What a
- * job computes, what it depends on and who hears of its result stay Minecraft's.
+ * Runs Minecraft's own code for the structure starts, the biomes and the terrain of new chunks in
+ * {@link TurnPriority#BACKGROUND} turns, so that exploration shares the workers with the simulation instead of
+ * competing with it from Minecraft's threads. What a job computes, what it depends on and who hears of its result stay
+ * Minecraft's.
  *
  * <p>A few owners, the lanes, take the jobs in the order of their arrival, one per turn. So no more than that many run
  * at a time. The queue has no limit of its own, because a job can't be refused without losing its chunk: it holds one
@@ -27,6 +28,7 @@ import java.util.concurrent.atomic.LongAdder;
 public final class GenerationTurns implements AutoCloseable {
     /** What Minecraft generates here. */
     public enum Step {
+        STRUCTURES,
         BIOMES,
         TERRAIN
     }
@@ -115,6 +117,7 @@ public final class GenerationTurns implements AutoCloseable {
 
     private final Queue<Job> waiting = new ConcurrentLinkedQueue<>();
     private final Lane[] lanes;
+    private final Counts structures = new Counts();
     private final Counts biomes = new Counts();
     private final Counts terrain = new Counts();
     private final AtomicBoolean closed = new AtomicBoolean();
@@ -194,6 +197,7 @@ public final class GenerationTurns implements AutoCloseable {
 
     private Counts counts(Step step) {
         return switch (step) {
+            case STRUCTURES -> this.structures;
             case BIOMES -> this.biomes;
             case TERRAIN -> this.terrain;
         };

@@ -202,7 +202,8 @@ public final class VanadiumServer {
         } finally {
             try (this.watchdog; this.turns) {
                 this.generation.close();
-                long handedOver = this.generation.progress(GenerationTurns.Step.BIOMES).handedOver()
+                long handedOver = this.generation.progress(GenerationTurns.Step.STRUCTURES).handedOver()
+                        + this.generation.progress(GenerationTurns.Step.BIOMES).handedOver()
                         + this.generation.progress(GenerationTurns.Step.TERRAIN).handedOver();
                 VanadiumMod.LOGGER.info("Minecraft finishes chunk generation during shutdown. "
                         + "{} waiting jobs have been handed over", handedOver);

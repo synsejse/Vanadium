@@ -41,6 +41,9 @@ import static com.synsenetwork.vanadium.live.Checks.check;
  * workers are held its jobs wait, and the server thread, the clock and another owner go on. Then the clock is frozen
  * with the jobs still waiting: they end all the same, and so do those that are asked for while it stands still.
  *
+ * <p>Structure starts share the workers and come before the biomes. So the chunks that wait for the held workers get
+ * theirs beforehand, or none of them would get as far as asking for its biomes.
+ *
  * <p>The chunks stop after the terrain's step, before features of other chunks could change them. The tickets here
  * are not saved, and nothing in the Overworld changes. Other chunks may be generated meanwhile, so the counts are
  * only ever compared with a minimum.
@@ -50,7 +53,8 @@ final class GenerationChecks {
     private static final int CHUNKS_PER_LEVEL = 2;
 
     /** The terrain of a chunk depends on its own biomes and those of its neighbours. */
-    private static final int BIOMES_PER_CHUNK = 9;
+    private static final int BIOMES_RADIUS = 1;
+    private static final int BIOMES_PER_CHUNK = (2 * BIOMES_RADIUS + 1) * (2 * BIOMES_RADIUS + 1);
 
     /** Loads, and nothing else: no simulation, no end by itself and no place in the save. */
     private static final TicketType TICKET = new TicketType(TicketType.NO_TIMEOUT, TicketType.FLAG_LOADING);
@@ -91,17 +95,49 @@ final class GenerationChecks {
             this.source().removeTicketWithRadius(TICKET, this.pos, TICKET_RADIUS);
         }
 
-        /**
-         * Its terrain, or null as long as there is none. The first call after the tick that has seen the ticket asks
-         * vanilla to generate it. Never waits.
-         */
+        /** Its terrain, or null as long as there is none. Also asks for it. */
         @Nullable ChunkAccess terrain() {
-            ChunkHolder holder = this.source().chunkMap.getUpdatingChunkIfPresent(this.pos.pack());
-            if (holder == null || holder.getTicketLevel() > ChunkLevel.byStatus(ChunkStatus.TERRAIN)) {
+            return this.generate(this.pos, ChunkStatus.TERRAIN);
+        }
+
+        /**
+         * Whether all chunks whose biomes the terrain needs have come to the step before those. Also asks for that.
+         * The ticket reaches them and the chunks with the structures around them.
+         */
+        boolean isReadyForBiomes() {
+            boolean isReady = true;
+            for (ChunkPos near : this.biomeChunks()) {
+                // All of them each time, because the first call for each is what asks for it.
+                isReady &= this.generate(near, ChunkStatus.STRUCTURE_REFERENCES) != null;
+            }
+            return isReady;
+        }
+
+        /** Asks for nothing. Only once they have been {@linkplain #isReadyForBiomes ready}. */
+        void checkNoBiomes() {
+            for (ChunkPos near : this.biomeChunks()) {
+                ChunkHolder holder = this.source().chunkMap.getUpdatingChunkIfPresent(near.pack());
+                ChunkStatus status = holder == null ? null : holder.getLatestStatus();
+                check(status == ChunkStatus.STRUCTURE_REFERENCES,
+                        () -> near + ", which " + this + " needs, is at the step " + status);
+            }
+        }
+
+        private List<ChunkPos> biomeChunks() {
+            return ChunkPos.rangeClosed(this.pos, BIOMES_RADIUS).toList();
+        }
+
+        /**
+         * A chunk at this step, or null as long as it hasn't got there. The first call after the tick that has seen the
+         * ticket asks vanilla to generate it. Never waits.
+         */
+        private @Nullable ChunkAccess generate(ChunkPos chunk, ChunkStatus status) {
+            ChunkHolder holder = this.source().chunkMap.getUpdatingChunkIfPresent(chunk.pack());
+            if (holder == null || holder.getTicketLevel() > ChunkLevel.byStatus(status)) {
                 return null;
             }
 
-            return holder.scheduleChunkGenerationTask(ChunkStatus.TERRAIN, this.source().chunkMap)
+            return holder.scheduleChunkGenerationTask(status, this.source().chunkMap)
                     .getNow(GenerationChunkHolder.UNLOADED_CHUNK).orElse(null);
         }
 
@@ -175,9 +211,19 @@ final class GenerationChecks {
 
     /** Chunks wait for their biomes, and nobody waits for the chunks. */
     private void scheduleHold(TickedChecks checks) {
-        checks.then("generation: hold it and ask for chunks", () -> {
+        checks.then("generation: ask for the structures of chunks", () -> this.early.forEach(FarChunk::addTicket));
+        checks.await("generation: the chunks only need biomes and terrain", GENERATION_LIMIT, () -> {
+            boolean areReady = true;
+            for (FarChunk chunk : this.early) {
+                areReady &= chunk.isReadyForBiomes();
+            }
+            return areReady;
+        });
+
+        checks.then("generation: hold it and ask for the terrain", () -> {
+            this.early.forEach(FarChunk::checkNoBiomes);
             this.holdGeneration();
-            this.early.forEach(FarChunk::addTicket);
+            this.checkNoneGenerated();
         });
         checks.await("generation: the jobs of the chunks wait", REQUEST_LIMIT, () -> {
             this.checkNoneGenerated();
@@ -270,10 +316,11 @@ final class GenerationChecks {
                 (_, _) -> this.otherTurns.incrementAndGet()), "the pool has no place for another owner");
     }
 
-    /** Also asks for the terrain, once the tickets have taken effect. */
+    /** Neither the terrain nor any of the biomes that it needs. Also asks for the terrain. */
     private void checkNoneGenerated() {
         for (FarChunk chunk : this.early) {
             check(chunk.terrain() == null, () -> chunk + " was generated while all background workers were held");
+            chunk.checkNoBiomes();
         }
     }
 

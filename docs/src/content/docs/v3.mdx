@@ -981,7 +981,7 @@ In that test v2 uses less CPU and answers players sooner. The
 | `action`      | Checking simple plant breaks and acknowledging a connection's actions in order.                                                    |
 | `session`     | Packet groups, flow control, play routes and ordered prediction receipts.                                                          |
 | `tracking`    | One motion publisher per adoption, with a single outstanding update per viewer.                                                    |
-| `structure`   | Stronghold searches, per-start counts and choices for strongholds and Nether fortresses, and per-box block selectors.              |
+| `structure`   | Structure starts, stronghold searches, per-start choices for strongholds and Nether fortresses, and per-box block selectors.       |
 | `blast`       | Turns that trace the blocks reached by ordinary primed TNT, and the final check for changes to its path.                           |
 | `projectile`  | Independent traces for arrows in flight and checks against their current motion and terrain.                                       |
 | `poi`         | Path probes for a villager's bed, job site or meeting place and the checks before claiming it.                                     |
@@ -1100,6 +1100,16 @@ different chunks can still share mutable state, including the flags for chests a
 `RingPositions` lets a chunk's structure starts wait for the level's stronghold searches. The generation
 dispatcher can run other tasks meanwhile. Loading a generated chunk skips this wait. The startup loop
 keeps doing work until the searches finish in all three dimensions, before players can use `/locate`.
+
+`StructureStarts` checks each placement grid on the generation dispatcher. If a chunk has a candidate,
+a background turn can create its starts. The worker owns that chunk. `StartCreation` sends the
+announcement back to the dispatcher before the next step can read the chunk. A failed job fails the
+step without announcing it. After shutdown begins, Minecraft's background executor takes new and
+waiting jobs. The first lookup of a template can still wait for a file.
+
+End cities share a flag for their ships and stay on the dispatcher. Unknown generators, biome sources
+or structure parts can keep a level's starts on the dispatcher too. The log names the obstacle.
+The dispatcher still manages references and the placement of structure blocks.
 
 `OreAssembly` computes ordinary Overworld veins for a single destination. It uses the seed, feature
 index and biome cells of the nine possible origins. Its private `OreRandom` computes the two scales
