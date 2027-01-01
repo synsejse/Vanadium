@@ -50,6 +50,9 @@ The distribution tests open the release jar, check the dedicated entry point and
 and test fixtures. The v3 server runs without Lithium or C2ME. Its manifest rejects both.
 Use disposable worlds only. Interactive v3 runs default to `.vanadium/run-v3/`.
 
+The `publication` tests hold a publisher before and after its decision, race two pickups, invalidate an old life
+and cut saves while transfers run. They check the images in memory. They do not open a world file.
+
 The [live test prerequisites](#live-server-integration-tests) apply to both builds. The v3 suite launches a fresh
 flat server on loopback with two offline player slots, checks the loaded mods, changes a block, saves and shuts
 down. It shares the live-server lock with v2. Add `-Plive.jfr=true` for a recording. The v2 benchmark tasks only

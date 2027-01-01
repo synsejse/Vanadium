@@ -32,7 +32,13 @@ if (modBuild == ModBuild.V3) {
         }
         test {
             java.setSrcDirs(listOf("${modBuild.testDirectory()}/java"))
-            java.source(shared("src/test/java", *sharedPackages))
+            java.source(
+                shared(
+                    "src/test/java", *sharedPackages,
+                    "com/synsenetwork/vanadium/live/Checks.java",
+                    "com/synsenetwork/vanadium/live/Threads.java"
+                )
+            )
             resources.setSrcDirs(listOf("${modBuild.testDirectory()}/resources"))
         }
     }

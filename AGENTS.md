@@ -48,6 +48,9 @@ ZGC is the only supported collector: runs, fixtures and docs use it, and nothing
 V3 has its own entry point and resources in `src/v3/` and its tests in `src/v3Test/`. The
 [v3 implementation](docs/src/content/docs/v3.mdx#implementation-status) lists the parts that run.
 
+- `publication/` in `src/main/java/`: v3's immutable slot images, private `Plan`, one `Publisher` per writer and
+  `SaveCuts`. A publisher never runs two plans at once. A failed claim ends the attempt without waiting.
+
 The v2 paths below are relative to `com/synsenetwork/vanadium/` under `src/main/java/`.
 [architecture.mdx](docs/src/content/docs/architecture.mdx) explains how the parts work; the rules below are the invariants.
 

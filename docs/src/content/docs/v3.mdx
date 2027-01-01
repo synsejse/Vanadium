@@ -954,7 +954,16 @@ save only after every required write succeeds. Test the actual files with an unm
 
 Use the [v3 build](development#the-v3-build) on a disposable flat world. The dedicated entry point in `src/v3/`
 loads without v2's mixins, Lithium or C2ME. The live fixture in `src/v3Test/` checks that boundary, block editing
-and a flushed shutdown. Vanilla still runs the simulation in this first build. There is no v3 performance result.
+and a flushed shutdown. Vanilla still runs the simulation. There is no v3 performance result.
+
+| Package       | What it owns                                                                                             |
+| ------------- | -------------------------------------------------------------------------------------------------------- |
+| `publication` | Immutable images of typed slots, private plans, one publisher per writer and save generations in memory. |
+
+`Plan.require` pins a specific image. `Publisher.publish` tries the changed slots in key order and checks the
+remaining inputs against their exact heads. Readers can use the last committed value during a claim. A competing
+writer that needs the claimed slot gets `RETRY`. One decision makes every change visible. `SaveCuts` hands off
+a generation once its publishers leave, and retains failed writes for the next cut. It has no disk writer yet.
 
 ### Keeping vanilla outside a turn
 

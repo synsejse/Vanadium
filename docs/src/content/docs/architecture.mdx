@@ -57,7 +57,8 @@ Vanilla ticks one level after the other. `TickFrame` replaces that loop (`Minecr
 
 The rest of vanilla's tick follows: connections, the player list, sending chunks. Last come two flat waves over all levels, [tracking and output](#tracking), and then every player's packets of the tick go out together.
 
-The [v3 design proposal](v3#what-a-slow-mob-can-delay) explores how a player could receive those updates while an unrelated entity tick is still running.
+The [v3 package map](v3#implementation-status) describes the separate dedicated build. Its
+[design](v3#what-a-slow-mob-can-delay) explains how a player can receive updates while another entity tick is still running.
 
 No stage starts before the previous one is complete: spawning ends before the separate block-ticking chunk pass, and that one before custom spawners and broadcasts. Due scheduled ticks are collected under the `LevelTicks` monitor, claimed lock-free and dispatched after its release. An exception in a step makes vanilla's crash report, with the level it happened in. Another mod's mixin into `ServerLevel.tick` does not run while Vanadium is enabled; Fabric's level events do, for all levels before the first step and after the last one.
 
