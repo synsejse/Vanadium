@@ -6,7 +6,8 @@ import java.util.Map;
 
 /**
  * {@code -Phub.*} properties of v3's manual hub benchmark: connected players and mobs in one small area, something
- * that stalls at intervals, and players who explore meanwhile. Its baselines on v2 and without Vanadium take the same.
+ * that stalls at intervals, and players who explore meanwhile. Its baselines on v2 and without Vanadium take the same,
+ * but no stalls and no numbers of workers.
  */
 final class HubBenchSettings {
     /** For starting, joining, saving and stopping. */
@@ -19,19 +20,52 @@ final class HubBenchSettings {
     /** Every part of the survival workload has to get something done: a furnace takes 10 s for an item. */
     private static final int MIN_SURVIVAL_SECONDS = 30;
 
+    /** What v3's {@code CpuBudget} accepts, which the build can't ask. It alone has the defaults. */
+    private static final int MIN_WORKERS = 2;
+    private static final int MAX_WORKERS = 1_024;
+
     private HubBenchSettings() {
     }
 
     static FixtureSettings of(StrictProperties properties) {
         // How long each stall takes, 0 for none.
         properties.integer("hub.stallMillis", 100, 0, MAX_STALL_MILLIS);
+        readWorkers(properties);
         return workload(properties);
+    }
+
+    /** Hands v3 the numbers of workers that are set, as its own properties. Without them it decides itself. */
+    private static void readWorkers(StrictProperties properties) {
+        Integer workers = properties.optionalInteger("hub.workers", MIN_WORKERS, MAX_WORKERS);
+        Integer backgroundWorkers = properties.optionalInteger("hub.backgroundWorkers", 1, MAX_WORKERS - 1);
+        if (backgroundWorkers != null && workers == null) {
+            throw new IllegalArgumentException(
+                    "hub.backgroundWorkers needs hub.workers: only the server knows how many there are by default");
+        }
+        if (backgroundWorkers != null && backgroundWorkers >= workers) {
+            throw new IllegalArgumentException("hub.backgroundWorkers must be below hub.workers, not "
+                    + backgroundWorkers + " of " + workers);
+        }
+
+        properties.values().remove("hub.workers");
+        properties.values().remove("hub.backgroundWorkers");
+        if (workers != null) {
+            properties.values().put("workers", String.valueOf(workers));
+        }
+        if (backgroundWorkers != null) {
+            properties.values().put("backgroundWorkers", String.valueOf(backgroundWorkers));
+        }
     }
 
     /** Of a server without turns. A pause elsewhere would not be the one that v3 is measured with. */
     static FixtureSettings ofBaseline(StrictProperties properties) {
         if (properties.integer("hub.stallMillis", 0, 0, MAX_STALL_MILLIS) != 0) {
             throw new IllegalArgumentException("hub.stallMillis must be 0 here: only v3 has turns to hold");
+        }
+        if (properties.optionalInteger("hub.workers", MIN_WORKERS, MAX_WORKERS) != null
+                || properties.optionalInteger("hub.backgroundWorkers", 1, MAX_WORKERS - 1) != null) {
+            throw new IllegalArgumentException(
+                    "hub.workers and hub.backgroundWorkers must not be set here: they are v3's");
         }
         return workload(properties);
     }

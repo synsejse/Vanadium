@@ -114,6 +114,32 @@ final class HubBenchSettingsTest {
     }
 
     @Test
+    void workersReachV3UnderItsOwnNames() {
+        Map<String, String> expected = new HashMap<>(launch(Map.of()).systemProperties());
+        expected.put("vanadium.workers", "72");
+        assertEquals(expected, launch(Map.of("hub.workers", "72")).systemProperties());
+
+        expected.put("vanadium.backgroundWorkers", "12");
+        assertEquals(expected, launch(Map.of("hub.workers", "72", "hub.backgroundWorkers", "12")).systemProperties());
+
+        launch(Map.of("hub.workers", "2", "hub.backgroundWorkers", "1"));
+        launch(Map.of("hub.workers", "1024", "hub.backgroundWorkers", "1023"));
+    }
+
+    @Test
+    void refusesWorkersThatCannotRun() {
+        for (String workers : List.of("1", "0", "-1", "1025", "", "many")) {
+            assertThrows(IllegalArgumentException.class, () -> launch(Map.of("hub.workers", workers)), workers);
+        }
+        for (String background : List.of("0", "-1", "36", "37", "", "few")) {
+            assertThrows(IllegalArgumentException.class,
+                    () -> launch(Map.of("hub.workers", "36", "hub.backgroundWorkers", background)), background);
+        }
+        assertThrows(IllegalArgumentException.class, () -> launch(Map.of("hub.backgroundWorkers", "4")),
+                "the build doesn't know how many workers there are");
+    }
+
+    @Test
     void aRunWithoutItsResultFails() throws IOException {
         Files.createDirectories(this.run.resolve("logs"));
         Files.writeString(this.run.resolve("logs/latest.log"), "[Server thread/INFO]: done\n");

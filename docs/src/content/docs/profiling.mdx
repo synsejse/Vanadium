@@ -69,19 +69,21 @@ in circles, break grass and attack animals within reach. Explorers fly over the 
 routes. Each explorer waits for terrain two chunks ahead. Both dimensions use seed 12345. View distance
 is six chunks and simulation distance four.
 
-| Property               | Default | What it sets                                                                   |
-| ---------------------- | ------- | ------------------------------------------------------------------------------ |
-| `hub.players`          | 4       | Total TCP clients, 2 to 128. At least one stays in the square.                 |
-| `hub.mobs`             | 256     | Animals, 4 to 20,000. The square grows with the population.                    |
-| `hub.explore`          | `true`  | Reserve clients for the Nether.                                                |
-| `hub.explorers`        | 1       | Separate routes, 1 to 4. More than one needs `hub.explore=true`.               |
-| `hub.survival`         | `false` | Add the surrounding sites and one visitor. Needs at least 30 measured seconds. |
-| `hub.warmupSeconds`    | 15      | Warm-up before the first hold, 1 to 300 seconds.                               |
-| `hub.seconds`          | 30      | Measured time, 3 to 1,800 seconds.                                             |
-| `hub.stallMillis`      | 100     | Time to hold a worker before publication, 0 to 5,000 ms. Zero disables holds.  |
-| `hub.stallEveryMillis` | 1,000   | Minimum interval between hold starts, 100 to 60,000 ms.                        |
-| `hub.heap`             | `3g`    | Fixed ZGC heap, 1 to 64 GiB.                                                   |
-| `live.jfr`             | `false` | Record `live.jfr` from startup through shutdown.                               |
+| Property                | Default   | What it sets                                                                            |
+| ----------------------- | --------- | --------------------------------------------------------------------------------------- |
+| `hub.players`           | 4         | Total TCP clients, 2 to 128. At least one stays in the square.                          |
+| `hub.mobs`              | 256       | Animals, 4 to 20,000. The square grows with the population.                             |
+| `hub.explore`           | `true`    | Reserve clients for the Nether.                                                         |
+| `hub.explorers`         | 1         | Separate routes, 1 to 4. More than one needs `hub.explore=true`.                        |
+| `hub.survival`          | `false`   | Add the surrounding sites and one visitor. Needs at least 30 measured seconds.          |
+| `hub.warmupSeconds`     | 15        | Warm-up before the first hold, 1 to 300 seconds.                                        |
+| `hub.seconds`           | 30        | Measured time, 3 to 1,800 seconds.                                                      |
+| `hub.stallMillis`       | 100       | Time to hold a worker before publication, 0 to 5,000 ms. Zero disables holds.           |
+| `hub.stallEveryMillis`  | 1,000     | Minimum interval between hold starts, 100 to 60,000 ms.                                 |
+| `hub.workers`           | automatic | V3 only. Set the [worker count](configuration#configuration) for this run.              |
+| `hub.backgroundWorkers` | automatic | V3 only. Set the background limit. Also supply `hub.workers` so the build can check it. |
+| `hub.heap`              | `3g`      | Fixed ZGC heap, 1 to 64 GiB.                                                            |
+| `live.jfr`              | `false`   | Record `live.jfr` from startup through shutdown.                                        |
 
 `hub.json` in the run directory records the settings, machine, JVM, versions, worker budget, process and
 thread CPU times, collections and work completed. The thread totals omit work by threads that exit between

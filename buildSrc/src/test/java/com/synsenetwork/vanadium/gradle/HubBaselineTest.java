@@ -67,6 +67,17 @@ final class HubBaselineTest {
     }
 
     @Test
+    void theyRefuseV3sWorkers() {
+        for (ModBuild build : ModBuild.values()) {
+            for (Map<String, String> workers : List.of(Map.of("hub.workers", "36"),
+                    Map.of("hub.backgroundWorkers", "4"),
+                    Map.of("hub.workers", "36", "hub.backgroundWorkers", "4"), Map.of("hub.workers", "many"))) {
+                assertThrows(IllegalArgumentException.class, () -> baseline(build, workers), workers.toString());
+            }
+        }
+    }
+
+    @Test
     void neitherHasSettingsForItsMods() {
         for (ModBuild build : ModBuild.values()) {
             ServerSettings settings = baseline(build, Map.of()).settings().serverSettings();

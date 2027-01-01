@@ -15,6 +15,11 @@ physical cores available to the process on Linux, reserves a quarter of the logi
 keeps at least two workers. When the topology is unknown it starts from two thirds of the available processors.
 Background turns can use a quarter of the workers, with at least one.
 
+For measurements, `-Dvanadium.workers=N` selects between 2 and 1,024 workers. This can exceed the
+physical core count. `-Dvanadium.backgroundWorkers=N` lets that many workers take background jobs.
+It must leave at least one worker for other work. Either flag can be used alone. Invalid values stop
+startup. The [hub workload](profiling#v3-hub-benchmark) accepts these settings through Gradle.
+
 V3 follows `/tick rate` and `/tick freeze`. It warns that `/tick step` and `/tick sprint` only affect vanilla.
 The empty-server pause holds the simulation clock until the next regular tick. Connections stay open.
 The watchdog logs an owner and its stack after one second in a turn, or ten seconds for background work.
