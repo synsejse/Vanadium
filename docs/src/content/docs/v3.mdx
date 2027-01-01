@@ -1487,10 +1487,14 @@ Before saving a player who disconnects, the host finishes their pending strikes 
 
 `MachineTurns` runs an enabled hopper that faces a hopper, a single chest, a barrel, a dispenser or a dropper.
 The hopper can take items from another such container above it. A double chest, an unopened loot table or
-a loose item in the intake leaves the work to vanilla. A turn proposes a push and a pull together. Hoppers
-that share a container wait for its pending transfer. Other hoppers keep going. The host checks block entities,
-facing, power and slot contents before installation. While the host stalls, each hopper can finish at most one
-pending transfer. Vanilla continues to save the live items and cooldowns.
+a loose item in the intake leaves the work to vanilla. A turn publishes a push and a pull together.
+Every hopper that uses a changed container can work from its latest image immediately. After 16 transfers
+waiting for installation, that hopper pauses until the host makes room.
+
+The host follows the changes to each container in revision order. One hopper tick takes up to 32 steps
+through the chain, including visits to earlier hoppers. The next ticks take what remains. Before moving
+the items, the host checks the route, power, block entities and slots. A change that contradicts a
+transfer also invalidates the transfers that depend on it. Minecraft saves the installed items and cooldowns.
 
 A furnace, blast furnace or smoker has one `FurnaceTurn` while working. It advances the fire and
 cooking timers to the next change of fuel, finished ingredient or end of the fire. Between events the

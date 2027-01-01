@@ -14,6 +14,18 @@ final class MirroredHopper {
     /** The game time at which the level ticked it last. */
     long tickedAt;
 
+    /** The exchange that last looked for its live containers. See {@link HopperMirrors#exchange}. */
+    long followedIn;
+
+    /**
+     * The game time at which its transfers were last found to wait for more than one exchange could end. Others don't
+     * go back through it in that tick. Its own exchange still tries.
+     */
+    long heldBackAt = Long.MIN_VALUE;
+
+    /** The newest transfer that is in the live containers, or null if none of the published ones is. */
+    @Nullable CompletedTransfer installed;
+
     /** Its turns have ended, and vanilla ticks it. What they published may still have to go. */
     boolean releasing;
 
@@ -27,6 +39,35 @@ final class MirroredHopper {
 
     MirroredContainer hopper() {
         return this.containers[0];
+    }
+
+    /** What its turns have moved and the live containers don't have yet, or null. The oldest. */
+    @Nullable CompletedTransfer oldestPending() {
+        CompletedTransfers transfers = this.turn.transferSlot().observe().value();
+        if (transfers == null) {
+            return null;
+        }
+        int index = transfers.indexAfter(this.installed);
+        return index == transfers.size() ? null : transfers.get(index);
+    }
+
+    /** Whether one of its transfers that aren't installed is the next change of what the container has. */
+    boolean changesNext(MirroredContainer container) {
+        CompletedTransfers transfers = this.turn.transferSlot().observe().value();
+        if (transfers == null) {
+            return false;
+        }
+
+        for (int i = transfers.indexAfter(this.installed); i < transfers.size(); i++) {
+            for (int j = 0; j < this.containers.length; j++) {
+                CompletedTransfer.Change change = transfers.get(i).change(j);
+                if (this.containers[j] == container && change != null && change.life() == container.life()
+                        && change.revision() == container.revision()) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     /** Whether it moves items between the same places, whichever containers are there. */

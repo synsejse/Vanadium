@@ -311,6 +311,10 @@ block during a fill and leaves a gap in the loaded chunks. It checks a function,
 
 `MachineChecks` powers one hopper while another runs, changes a barrel after capture and races two hoppers
 for the last space. Every step checks the item totals. Successful transfers have to come from workers.
+`HopperChainChecks` holds the host while hoppers pass items along, then changes the power, a hopper or
+the source inventory. `HopperChainTest` checks their publication order and the limit per hopper.
+`HopperBacklogTest` runs a line of 48 hoppers in reverse order to check the limit per tick. Freezing
+or unloading part of an active chain still needs a live check.
 
 `FurnaceChecks` holds one furnace while a neighbour smelts. It changes fuel, input and blocks, checks
 hoppers, a comparator, lava, wet sponges, XP and the saved contents, and unloads a working furnace.

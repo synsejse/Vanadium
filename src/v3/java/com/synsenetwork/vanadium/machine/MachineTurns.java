@@ -4,11 +4,13 @@ import com.synsenetwork.vanadium.VanadiumServer;
 import com.synsenetwork.vanadium.turn.TurnClock;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
+import net.minecraft.server.level.FullChunkStatus;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.Container;
 import net.minecraft.world.WorldlyContainerHolder;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.ChestBlock;
 import net.minecraft.world.level.block.HopperBlock;
 import net.minecraft.world.level.block.entity.BarrelBlockEntity;
@@ -37,7 +39,9 @@ import java.util.function.Predicate;
  * <p>The live containers stay the truth, for players, comparators and saves. In the tick in which vanilla would move
  * an item, the server thread looks at the blocks again and installs what the hopper's turn has moved. The turns follow
  * the {@link TurnClock}, like everything that Vanadium simulates: they hold still during {@code /tick step}, and keep
- * their rate during a sprint. A hopper completes one transfer at most before the server thread gets to it.
+ * their rate during a sprint. While the server thread is busy they go on from hopper to hopper, each until it has
+ * {@link CompletedTransfers#MAX} transfers that aren't installed. If the live world has changed by then, the transfers
+ * that it contradicts are refused, and the turns begin again with what is there.
  *
  * <p>Server thread, except for the counts.
  */
@@ -52,6 +56,7 @@ public final class MachineTurns implements AutoCloseable {
     private final TurnClock clock;
     private final HopperMirrors mirrors;
     private boolean fullReported;
+    private boolean pauseReported;
     private boolean closed;
 
     /** @param dimension the server's number for this level in the keys of its slots */
@@ -59,7 +64,15 @@ public final class MachineTurns implements AutoCloseable {
         this.level = level;
         this.clock = server.clock();
         this.mirrors = new HopperMirrors(dimension, server.publications(), server.hostPublisher(), server.turns(),
-                server.clock(), server::requireRunning);
+                server.clock(), server::requireRunning, this::routeAt);
+    }
+
+    /**
+     * How many transfers turns have published. Those that are neither installed nor refused wait for the server thread.
+     * Any thread.
+     */
+    public long completedTransfers() {
+        return this.mirrors.completedTransfers();
     }
 
     /** How many transfers that turns have moved are in the live containers. Any thread. */
@@ -70,6 +83,11 @@ public final class MachineTurns implements AutoCloseable {
     /** How many were dropped because the live world had changed meanwhile. Any thread. */
     public long refusedTransfers() {
         return this.mirrors.refusedTransfers();
+    }
+
+    /** How often a hopper had as many transfers as can wait for the server thread, and stood still. Any thread. */
+    public long pausedHoppers() {
+        return this.mirrors.pausedHoppers();
     }
 
     /** In place of vanilla's tick of a hopper. False if vanilla has to do it. */
@@ -110,6 +128,11 @@ public final class MachineTurns implements AutoCloseable {
         }
 
         this.mirrors.exchange(hopper, route, slot, gameTime);
+        if (!this.pauseReported && this.mirrors.pausedHoppers() > 0) {
+            this.pauseReported = true;
+            LOGGER.warn("Hoppers in {} paused because the server thread was late. {} transfers of each wait for it",
+                    this.level.dimension().identifier(), CompletedTransfers.MAX);
+        }
         return true;
     }
 
@@ -119,6 +142,20 @@ public final class MachineTurns implements AutoCloseable {
             LOGGER.warn("Vanadium has no room for another hopper in {}. Minecraft itself ticks those that find none",
                     this.level.dimension().identifier());
         }
+    }
+
+    /** {@link #route} for a hopper that isn't ticking, by its packed position. Null also if no hopper is there. */
+    private @Nullable HopperRoute routeAt(long position) {
+        BlockPos pos = BlockPos.of(position);
+        LevelChunk chunk = this.level.getChunkSource().getChunkNow(SectionPos.blockToSectionCoord(pos.getX()),
+                SectionPos.blockToSectionCoord(pos.getZ()));
+        // A neighbour must not advance a hopper whose own ticker would be skipped by LevelChunk.
+        if (chunk == null || !chunk.getFullStatus().isOrAfter(FullChunkStatus.BLOCK_TICKING)
+                || !this.level.getWorldBorder().isWithinBounds(pos) || !this.level.areEntitiesLoaded(ChunkPos.pack(pos))
+                || !(this.level.getBlockEntity(pos) instanceof HopperBlockEntity hopper) || hopper.isRemoved()) {
+            return null;
+        }
+        return this.route(pos, chunk.getBlockState(pos), hopper);
     }
 
     /** What the hopper moves items between, or null if it is vanilla's in this tick. */

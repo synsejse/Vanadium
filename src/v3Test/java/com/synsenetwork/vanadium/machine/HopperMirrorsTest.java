@@ -9,6 +9,7 @@ import com.synsenetwork.vanadium.publication.PublishResult;
 import com.synsenetwork.vanadium.publication.Slot;
 import com.synsenetwork.vanadium.turn.TurnClock;
 import com.synsenetwork.vanadium.turn.TurnPool;
+import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import net.minecraft.SharedConstants;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.component.DataComponentMap;
@@ -55,47 +56,16 @@ final class HopperMirrorsTest {
     private static final long NOW = 100;
     private static final long CHEST = BlockPos.asLong(0, 0, 0);
 
-    /** Vanilla's hopper, as far as the mirrors know it. */
-    private static final class TestHopper extends SimpleContainer implements HopperAccess {
-        private int cooldown;
-        private long tickedGameTime;
-
-        TestHopper(int dirt) {
-            super(5);
-            if (dirt > 0) {
-                this.setItem(0, new ItemStack(Items.DIRT, dirt));
-            }
-        }
-
-        @Override
-        public int vanadium$cooldown() {
-            return this.cooldown;
-        }
-
-        @Override
-        public void vanadium$setCooldown(int ticks) {
-            this.cooldown = ticks;
-        }
-
-        @Override
-        public long vanadium$tickedGameTime() {
-            return this.tickedGameTime;
-        }
-
-        @Override
-        public void vanadium$setTickedGameTime(long gameTime) {
-            this.tickedGameTime = gameTime;
-        }
-    }
-
     private final Publications publications = new Publications(WORKERS + 2, 8, 16);
     private final AtomicReference<@Nullable Throwable> failure = new AtomicReference<>();
     private final AtomicBoolean running = new AtomicBoolean();
     private final TurnClock clock = new TurnClock(0, 1_000_000);
     private final TurnPool pool = new TurnPool(WORKERS, 64, 1,
             (handle, thrown) -> this.failure.compareAndSet(null, thrown));
+    /** By packed hopper position, as the level would find them. */
+    private final Long2ObjectOpenHashMap<HopperRoute> routes = new Long2ObjectOpenHashMap<>();
     private final HopperMirrors mirrors = new HopperMirrors(0, this.publications, this.publications.publisher(HOST),
-            this.pool, this.clock, _ -> this.running.get());
+            this.pool, this.clock, _ -> this.running.get(), this.routes::get);
 
     @BeforeAll
     @SuppressWarnings("deprecation")
@@ -119,6 +89,7 @@ final class HopperMirrorsTest {
     }
 
     private MirroredHopper admit(HopperRoute route) {
+        this.routes.put(route.hopperPosition(), route);
         MirroredHopper hopper = this.mirrors.admit(route);
         assertNotNull(hopper);
         return hopper;
@@ -127,6 +98,7 @@ final class HopperMirrorsTest {
     /** One game tick of the hopper at a time at which it can move items; the clock's slots count with the game time. */
     private void tick(MirroredHopper hopper, HopperRoute route, long time) {
         assertTrue(hopper.follows(route));
+        this.routes.put(route.hopperPosition(), route);
         this.mirrors.exchange(hopper, route, time, time);
     }
 
@@ -156,8 +128,9 @@ final class HopperMirrorsTest {
         assertEquals(PublishResult.APPLIED, this.publish(this.plan(mirrored, NOW)));
         assertEquals(2, dirtIn(hopper));
         assertEquals(0, dirtIn(chest));
-        // The next one has to wait until this one is installed, however late it is.
-        assertNull(this.plan(mirrored, NOW + 100));
+        // The next one doesn't have to wait until this one is installed, only for the cooldown.
+        assertNull(this.plan(mirrored, NOW + 7));
+        assertNotNull(this.plan(mirrored, NOW + 8));
 
         this.tick(mirrored, route, NOW + 1);
         assertEquals(1, dirtIn(hopper));
@@ -257,16 +230,16 @@ final class HopperMirrorsTest {
         Plan secondPlan = this.plan(secondMirrored, NOW);
         assertEquals(PublishResult.APPLIED, this.publish(firstPlan));
         assertEquals(PublishResult.RETRY, this.publish(secondPlan));
-        assertNull(this.plan(secondMirrored, NOW));
-
-        // The tick of the one that waits leaves the other's transfer alone.
-        this.tick(secondMirrored, secondRoute, NOW + 1);
+        // The loser goes on from what the other one has left there.
+        assertEquals(PublishResult.APPLIED, this.publish(this.plan(secondMirrored, NOW)));
         assertEquals(62, dirtIn(chest));
-        this.tick(firstMirrored, firstRoute, NOW + 1);
-        assertEquals(63, dirtIn(chest));
-        this.publish(this.plan(secondMirrored, NOW + 1));
-        this.tick(secondMirrored, secondRoute, NOW + 2);
+
+        // Whichever ticks first, the first one's transfer comes before the second's.
+        this.tick(secondMirrored, secondRoute, NOW + 1);
         assertEquals(64, dirtIn(chest));
+        this.tick(firstMirrored, firstRoute, NOW + 1);
+        assertEquals(64, dirtIn(chest));
+        assertEquals(2, this.mirrors.installedTransfers());
         assertEquals(0, dirtIn(first) + dirtIn(second));
         assertEquals(0, this.mirrors.refusedTransfers());
     }
@@ -348,7 +321,7 @@ final class HopperMirrorsTest {
         assertTrue(released.turn.move(late, NOW));
         assertEquals(PublishResult.RETRY, this.publish(late));
         for (MirroredContainer container : released.containers) {
-            assertFalse(container.slot.observe().isPresent());
+            assertFalse(container.shared.slot.observe().isPresent());
         }
         assertFalse(released.turn.transferSlot().observe().isPresent());
         // One that begins only now finds that it is over.
@@ -399,7 +372,7 @@ final class HopperMirrorsTest {
     private void assertMovesNothing(MirroredHopper released, Plan late, MirroredHopper successor) {
         List<Image<ContainerInventory>> before = new ArrayList<>();
         for (MirroredContainer container : successor.containers) {
-            before.add(container.slot.observe());
+            before.add(container.shared.slot.observe());
         }
 
         assertTrue(released.turn.move(late, NOW));
@@ -407,7 +380,7 @@ final class HopperMirrorsTest {
         assertEquals(HopperTurn.WAITING, released.turn.dueAt(this.publications.newPlan()));
 
         for (int i = 0; i < before.size(); i++) {
-            Slot<ContainerInventory> slot = successor.containers[i].slot;
+            Slot<ContainerInventory> slot = successor.containers[i].shared.slot;
             assertSame(before.get(i), slot.observe());
             assertSame(slot, this.publications.slots().slot(slot.key()));
         }
@@ -468,10 +441,13 @@ final class HopperMirrorsTest {
         Threads.await(() -> {
             gameTime[0]++;
             ItemStack taken = gameTime[0] % DISTURBANCE_TICKS == 0 ? chest.removeItemNoUpdate(0) : ItemStack.EMPTY;
-            int dirt = taken.getCount();
             for (int i = 0; i < hoppers.size(); i++) {
                 this.tickWhenDue(hoppers.get(i), routes.get(i), gameTime[0]);
-                dirt += dirtIn(routes.get(i).hopper());
+            }
+            // A later hopper's tick can also install a transfer from one that has had its tick.
+            int dirt = taken.getCount();
+            for (HopperRoute route : routes) {
+                dirt += dirtIn(route.hopper());
             }
             assertEquals(total, dirt + dirtIn(chest));
             // Into a slot of its own if the hoppers have used the first one meanwhile.

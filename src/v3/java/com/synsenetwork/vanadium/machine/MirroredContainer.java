@@ -4,7 +4,6 @@ import com.synsenetwork.vanadium.inventory.ContainerInventory;
 import com.synsenetwork.vanadium.inventory.HeldSlots;
 import com.synsenetwork.vanadium.inventory.HeldStack;
 import com.synsenetwork.vanadium.publication.Kind;
-import com.synsenetwork.vanadium.publication.Slot;
 import net.minecraft.world.Container;
 import net.minecraft.world.item.ItemStack;
 import org.jspecify.annotations.Nullable;
@@ -21,32 +20,51 @@ final class MirroredContainer {
     /** Not {@link ContainerInventory#KIND}: vanilla saves the live container, so no save cut may have its copy. */
     static final Kind<ContainerInventory> KIND = Kind.inMemory(300, "hopper container");
 
-    /** The same one for as long as it has users: their turns keep it, too. */
-    final Slot<ContainerInventory> slot;
+    /** {@link #life} while there is no image to start from. No image that holds something has this life. */
+    private static final long NOT_CAPTURED = 0;
+
+    final SharedContainer shared;
 
     /** The hoppers that move items in or out of it, or are it. */
-    final List<MirroredHopper> users = new ArrayList<>();
+    private final List<MirroredHopper> users = new ArrayList<>();
 
     private Container live;
 
-    /** The life of the image that was made of {@link #contents}, or {@link CompletedTransfer#UNTOUCHED} for none. */
-    private long life = CompletedTransfer.UNTOUCHED;
+    /** The life of the images that began with what the live container had, or {@link #NOT_CAPTURED}. */
+    private long life = NOT_CAPTURED;
 
-    /** What the live container had when its image was made. Null before the first. */
+    /** Of the image that has {@link #contents}. Turns can have published later ones, which aren't installed yet. */
+    private long revision;
+
+    /** What the live container had when it was captured or last installed. Null before the first capture. */
     private @Nullable ContainerInventory contents;
 
     /** What a hopper's cooldown was set to last. Another one means that vanilla's code has moved items. */
     private int knownCooldown;
 
-    MirroredContainer(Slot<ContainerInventory> slot, Container live) {
-        this.slot = slot;
+    MirroredContainer(SharedContainer shared, Container live) {
+        this.shared = shared;
         this.live = live;
         this.knownCooldown = cooldownOf(live);
     }
 
     /** Packed block position. */
     long position() {
-        return this.slot.key().low();
+        return this.shared.slot.key().low();
+    }
+
+    List<MirroredHopper> users() {
+        return this.users;
+    }
+
+    void addUser(MirroredHopper hopper) {
+        this.users.add(hopper);
+        this.shared.add(hopper.handle);
+    }
+
+    void removeUser(MirroredHopper hopper) {
+        this.users.remove(hopper);
+        this.shared.remove(hopper.handle);
     }
 
     private static int cooldownOf(Container container) {
@@ -59,6 +77,10 @@ final class MirroredContainer {
 
     long life() {
         return this.life;
+    }
+
+    long revision() {
+        return this.revision;
     }
 
     /** What was captured or installed last. */
@@ -77,19 +99,21 @@ final class MirroredContainer {
 
     /** Has the container captured again, and refuses every transfer that started from its image. */
     void invalidate() {
-        this.life = CompletedTransfer.UNTOUCHED;
+        this.life = NOT_CAPTURED;
     }
 
     boolean isCaptured() {
-        return this.life != CompletedTransfer.UNTOUCHED;
+        return this.life != NOT_CAPTURED;
     }
 
+    /** After a new life has begun with what the live container has. */
     void captured(ContainerInventory contents, long life) {
         this.contents = contents;
         this.life = life;
+        this.revision = 0;
     }
 
-    /** Whether the live container still has exactly the items that it was captured with, each in its slot. */
+    /** Whether the live container still has exactly the {@link #contents}, each item in its slot. */
     boolean isUnchanged() {
         HeldSlots slots = this.contents().slots();
         if (this.live.getContainerSize() != slots.size()) {
@@ -112,10 +136,13 @@ final class MirroredContainer {
                 && held.item().components().equals(stack.getComponentsPatch());
     }
 
-    /** Puts what a transfer has changed into the live container, which {@linkplain #isUnchanged is unchanged}. */
-    void install(ContainerInventory after, long life) {
+    /**
+     * Puts what the next revision has changed into the live container, which {@linkplain #isUnchanged is unchanged}.
+     */
+    void install(ContainerInventory after) {
         HeldSlots before = this.contents().slots();
-        this.captured(after, life);
+        this.contents = after;
+        this.revision++;
         for (int i = 0; i < before.size(); i++) {
             HeldStack stack = after.slots().get(i);
             if (stack != before.get(i)) {

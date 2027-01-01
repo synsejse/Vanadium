@@ -148,7 +148,8 @@ V3 has its own entry point and resources in `src/v3/` and its tests in `src/v3Te
 - `combat/` in `src/v3/java/`: `CombatTurns` owns a level's strikes. `AttackerTurn` stages one blow with
   both participants and `PublishedCombat` installs it after checking the live attacker and target.
 - `machine/` in `src/v3/java/`: `MachineTurns` owns a level's hoppers. `HopperTurn` publishes a transfer from
-  captured containers. `HopperMirrors` installs it if both sides are still current.
+  captured containers. `SharedContainer` has the slot and the turns to wake. `CompletedTransfers` keeps one
+  hopper's pending transfers. `HopperMirrors` installs them in revision order if both sides are still current.
 - `furnace/` in `src/v3/java/`: `FurnaceTurn` advances fuel and cooking timers to the next event.
   `FurnaceMirrors` checks and applies the changes. `FurnaceTurns` wakes furnaces whose contents change.
 - `session/` and `tracking/` in `src/v3/java/`: `PacketOutput` bounds a connection's queued groups.

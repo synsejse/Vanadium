@@ -135,6 +135,8 @@ final class StatusReport {
     /** What the worlds that are loaded got from the workers, and what Minecraft had to do after all. */
     private static Component results(MinecraftServer server) {
         long transfers = 0;
+        long refused = 0;
+        long full = 0;
         long arrowSteps = 0;
         long repeatedSteps = 0;
         long ticks = 0;
@@ -148,6 +150,8 @@ final class StatusReport {
             }
 
             transfers += simulation.machines().installedTransfers();
+            refused += simulation.machines().refusedTransfers();
+            full += simulation.machines().pausedHoppers();
             FlightProgress arrows = simulation.arrows().progress();
             arrowSteps += arrows.handedOver();
             repeatedSteps += arrows.repeated();
@@ -159,7 +163,8 @@ final class StatusReport {
             randomTicks += random.ticked();
             missed += random.missed();
         }
-        return Component.literal("From workers since the worlds loaded: " + transfers + " hopper transfers, "
+        return Component.literal("From workers since the worlds loaded: " + transfers + " hopper transfers ("
+                + refused + " refused, " + full + " pauses at capacity), "
                 + arrowSteps + " arrow steps (" + repeatedSteps + " more by Minecraft), the order of " + orderedTicks
                 + " of " + ticks + " scheduled ticks, " + randomTicks + " random positions visited ("
                 + missed + " chunk ticks missed while waiting for draws)");
