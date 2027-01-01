@@ -69,6 +69,8 @@ V3 has its own entry point and resources in `src/v3/` and its tests in `src/v3Te
 - `structure/` in `src/v3/java/`: `StrongholdChoices` and the fortress start own the counts for one attempt.
   A box gets a private copy of its block selector.
   `RingPositions` resumes the structure step once the level knows the positions of its strongholds.
+- `decoration/` in `src/v3/java/`: `OreAssembly` computes veins from a 3 × 3 area for one destination.
+  The destination's `OreLayer` holds its changes until decoration begins.
 - `due/` in `src/v3/java/`: `DueTicks` connects the level's block or fluid ticks to `DueQueues`.
   `DueColumn` seals arrivals into a `DueRun`. A worker can order it before the host needs it.
 - `blast/` in `src/v3/java/`: `PendingBlasts` admits one `BlastTurn` per ordinary TNT. `BlastTurns` checks

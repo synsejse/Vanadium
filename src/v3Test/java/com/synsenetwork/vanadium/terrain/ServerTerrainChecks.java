@@ -23,7 +23,9 @@ public final class ServerTerrainChecks implements DedicatedServerModInitializer 
             BlendingChecks blending = new BlendingChecks(server.overworld());
             CarverChecks carvers = new CarverChecks(server.overworld());
             RingPositionChecks rings = new RingPositionChecks(server);
+            DecorationChecks decoration = new DecorationChecks(server.overworld());
             TickedChecks checks = new TickedChecks(server, () -> {
+                decoration.removeTickets();
                 rings.release();
                 carvers.removeTickets();
                 blending.release();
@@ -34,6 +36,7 @@ public final class ServerTerrainChecks implements DedicatedServerModInitializer 
             new TerrainWriteChecks(server).schedule(checks);
             carvers.schedule(checks);
             rings.schedule(checks);
+            decoration.schedule(checks);
             overworld.schedule(checks);
             new StructureChecks(server).schedule(checks);
             storage.schedule(checks);

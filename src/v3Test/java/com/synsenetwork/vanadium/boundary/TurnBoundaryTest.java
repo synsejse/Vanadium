@@ -130,6 +130,34 @@ final class TurnBoundaryTest {
         assertNone(breaches);
     }
 
+    /** Terrain jobs run behind the vanilla future. Check the private parts of ore placement separately. */
+    @Test
+    void oreProposalsUsePrivateRandomState() {
+        List<MethodId> roots = new ArrayList<>();
+        roots.addAll(this.classes.declared(ROOT + "decoration/OreRandom",
+                "<init>", "decorationSeed", "setFeatureSeed", "next", "nextGaussian"));
+        roots.addAll(this.classes.declared(ROOT + "decoration/OreHeight", "sample"));
+        roots.addAll(this.classes.declared(ROOT + "decoration/OreVein", "<init>", "forEachIn", "blockSeed"));
+        // The visitor reads the destination's unfinished sections. Only the terrain job can reach them.
+        MethodId replace = this.classes.declared(ROOT + "decoration/OreDraft", "replace").getFirst();
+        BoundaryScan scan = this.scan(roots, Set.of(replace));
+        assertEquals(Set.of(replace), scan.stoppedAt());
+        assertReaches(scan, "decoration/OreRandom", "setSeed");
+        assertNone(scan.breaches());
+
+        // The section type is also used in a live world. Still check the visitor's draws and calls for waits.
+        BoundaryScan visitor = this.scan(List.of(replace));
+        assertReaches(visitor, "decoration/OreDraft", "terrainAt");
+        List<Breach> breaches = new ArrayList<>(visitor.breaches());
+        breaches.removeIf(breach -> breach.kind() == Kind.LIVE_WORLD);
+        assertNone(breaches);
+
+        BoundaryScan vanilla = this.scan(this.classes.declared("net/minecraft/world/level/levelgen/WorldgenRandom",
+                "setFeatureSeed"));
+        assertTrue(vanilla.breaches().stream().anyMatch(breach -> breach.kind() == Kind.MONITOR),
+                "the scan missed the monitor in Minecraft's random");
+    }
+
     /** A scan that ends at a callback or an interface would find nothing wrong. */
     @Test
     void theScanGetsToWhatTheTurnsAreMadeOf() {

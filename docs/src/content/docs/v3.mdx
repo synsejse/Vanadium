@@ -987,6 +987,7 @@ cover a subset of the target machine.
 | `storage`     | One queue per region file for chunk data, entities and points of interest, with a bound on simultaneous file operations.           |
 | `blending`    | Old terrain searches and the biome and terrain steps waiting for them.                                                             |
 | `interest`    | Viewer counts by tracked chunk, with range checks for players and passengers.                                                      |
+| `decoration`  | Ordinary ore proposals and the layer of changes for one chunk's own terrain.                                                       |
 
 `Plan.require` pins a specific image. `Publisher.publish` tries the changed slots in key order and checks the
 remaining inputs against their exact heads. Readers can use the last committed value during a claim. A competing
@@ -1054,9 +1055,26 @@ different chunks can still share mutable state, including the flags for chests a
 dispatcher can run other tasks meanwhile. Loading a generated chunk skips this wait. The startup loop
 keeps doing work until the searches finish in all three dimensions, before players can use `/locate`.
 
-Minecraft still owns the generation functions, their continuations, chunk tickets, status dependencies,
-features, lighting and chunk I/O. Those functions operate on chunks under construction and may acquire vanilla
-locks. The simulation's bytecode check stops at the call into the future task.
+`OreAssembly` computes ordinary Overworld veins for a single destination. It uses the seed, feature
+index and biome cells of the nine possible origins. Its private `OreRandom` computes the two scales
+once. Reseeding discards the spare Gaussian so counts from data packs cannot depend on a previous
+chunk. Each block goes to the first matching replacement in feature order, then by origin x and z
+and finally by placement within the origin.
+
+The layer is built after the chunk's terrain and applied before its other features, skipping blocks
+that changed. It stays out of saves. A chunk loaded at the terrain step can compute the layer again.
+Assembly can run on the generation dispatcher if its terrain job has already finished.
+
+This changes ore placement. Biome checks use unblurred cells. Air across the border does not count
+toward exposure. Other features, including structures, can overwrite ores. A chunk saved between
+steps can already contain a neighbour's edits. A seam with vanilla decoration can have extra or
+partial veins. The supported features also include some rock, gravel, clay and dirt deposits.
+The Nether, infested stone, disks, lakes, trees and structures still use Minecraft's placement.
+
+Minecraft still owns the generation functions, most continuations, status dependencies, most
+features and lighting during generation. Jobs operate on chunks under construction and may acquire
+vanilla locks. The simulation's bytecode check stops at the future task. A separate check covers the
+private ore random, heights and vein geometry.
 `runTerrain` checks generation and light across a column border on each side of the origin, then checks the
 edits after writing and loading those chunks.
 

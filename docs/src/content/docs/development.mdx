@@ -212,6 +212,11 @@ unmodified classes and requires it to disturb the layouts.
 `RingPositionsTest` controls when the searches finish. `RingPositionChecks` holds a stronghold search
 while another job on the same dispatcher completes, then checks the chunk, positions and a locate.
 
+`OreRandomTest` and `OreCatalogueTest` compare seeds, draws and placement modifiers with Minecraft.
+`OreDraftTest` and `OreVeinTest` check which blocks each side of a border receives, in both orders.
+`DecorationChecks` compares four decisions with another assembly, unloads one pair between terrain
+and features and checks iron, copper and redstone in finished chunks and after a reload.
+
 `ChunkFilesTest` checks reads during writes, failed encoders, writes and flushes, closing, external
 chunks and damaged files. In `runTerrain`, `StorageChecks` edits four adjacent chunks in four region files.
 Minecraft reads copies of the files after a flush. A held scan must let the other three files answer
