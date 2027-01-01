@@ -1,0 +1,62 @@
+<div class="workbench" role="group" aria-labelledby="pickupTitle">
+  <div class="wb-bar">
+    <div class="wb-title" id="pickupTitle">
+      Pause player A during a pickup
+    </div>
+    <div class="wb-controls" role="group" aria-label="When to pause player A">
+      <button class="btn selected" type="button" data-pause-pickup="plan" aria-pressed="true">
+        While planning
+      </button>
+      <button class="btn" type="button" data-pause-pickup="claim" aria-pressed="false">
+        After claiming the drop
+      </button>
+      <button class="btn" type="button" data-pause-pickup="commit" aria-pressed="false">
+        After committing
+      </button>
+    </div>
+  </div>
+  <div class="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+    <label for="pickupSpace">Space in A’s last slot</label>
+    <input id="pickupSpace" type="range" min="1" max="5" value="1" class="accent-vanadium" />
+    <output for="pickupSpace" id="pickupSpaceLabel">
+      1 item
+    </output>
+  </div>
+  <div class="swim-grid" aria-live="polite" aria-atomic="true">
+    <div class="swim-panel">
+      <div class="swim-head">While A is paused</div>
+      <div class="swim-steps">
+        <div class="swim-step v">
+          <span class="swim-tag">B tries</span>
+          <span id="pickupAttempt">The drop is free. B takes all five before A claims it.</span>
+        </div>
+        <div class="swim-step ok">
+          <span class="swim-tag">Nearby</span>
+          <span>A third player opens a different chest and gets a reply.</span>
+        </div>
+      </div>
+    </div>
+    <div class="swim-panel">
+      <div class="swim-head">Once A resumes</div>
+      <div class="swim-steps">
+        <div class="swim-step n">
+          <span class="swim-tag">Resolve</span>
+          <span id="pickupResolution">A’s expected version is gone. A checks again and finds no drop.</span>
+        </div>
+        <div class="swim-step ok">
+          <span class="swim-tag">Taken</span>
+          <span class="font-mono" id="pickupCounts">
+            A +0 · B +5 · Ground 0
+          </span>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="wb-foot">
+    A worked example with five dropped items. B has room for all five. Both players stay in reach.
+  </div>
+</div>
+
+<script>
+  import '../../scripts/labs/pickup';
+</script>

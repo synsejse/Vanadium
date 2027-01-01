@@ -144,7 +144,7 @@ Every entity freely reads and mutates neighboring entities (push velocity, comba
 <Term>Own yourself; scope only foreign writes</Term>
 
 - **Self-ownership (`OwnerLocks`):** A tick holds its own vehicle tree's lock from start to finish, so normal self-mutations take no extra locks.
-- **Push inbox (`PushInbox`):** Pushes add three doubles into a lock-free spin-guarded slot with zero `Vec3` allocation and drain at the target's tick or post-wave.
+- **Push inbox (`PushInbox`):** A spin lock guards three doubles per target. Pushes add to them without allocating a `Vec3`. The target drains its inbox during its turn or at the end of the wave.
 - **Foreign scopes (`OwnershipScope.enter`):** Writing to another entity releases the caller's own lock first, then acquires the target's lock, breaking A/B deadlock cycles.
 - **Pairwise scopes (`OwnershipScope.enterPair`):** Item merges, XP merges, breeding, and gossip lock both entities in ID order and recheck state inside.
 - **Cache locality (`WaveHomes`):** Spread-out waves pin each entity slice to a home worker, cutting cross-socket cache transfers roughly 5×.

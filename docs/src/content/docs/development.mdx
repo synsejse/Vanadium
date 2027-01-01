@@ -127,7 +127,7 @@ npm run build    # static site in docs/dist/
 ```
 
 - **Pages** are MDX in `src/content/docs/`, ordered by their `order` frontmatter. Their prose is plain Markdown; the comparison blocks, notes, lock ladder and charts are components from `src/components/mdx/` and `src/components/charts/`, available in every page without an import.
-- **The overview's demos** are Astro components in `src/components/labs/`, each with its behaviour in a TypeScript module under `src/scripts/labs/`.
+- **Interactive demos** in the [overview](./) and [v3 design](v3#two-players-and-one-drop) are Astro components in `src/components/labs/`, each with its behaviour in a TypeScript module under `src/scripts/labs/`.
 - **Charts** use Observable Plot and read `src/data/performance.ts`. Update it together with the matching table and CSV in `benchmarks/`.
 - **Code blocks** are highlighted at build time; a fence's `title="…"` meta becomes its caption.
 - `DOCS_BASE=/Vanadium/` builds for a project-page deploy under a sub-path.

@@ -223,6 +223,7 @@ or a known gap changes.
 - `configuration.mdx`: every option, property and command, each once.
 - `development.mdx`: the tasks, what each checks, and what no test covers.
 - `performance.mdx`: what was measured. `profiling.mdx`: how to measure it.
+- `v3.mdx`: the proposed replacement for the server simulation, its trade-offs and acceptance tests.
 
 How to write them:
 

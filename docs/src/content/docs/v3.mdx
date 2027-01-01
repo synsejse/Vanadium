@@ -1,0 +1,1119 @@
+---
+title: 'Vanadium v3 design'
+nav: 'V3 design'
+order: 6
+summary: 'How a crowded survival hub can keep playing while a villager spends 100 ms finding a path and other players generate terrain. A proposed replacement for the server simulation on two Xeon E5-2699 v3 processors.'
+meta:
+  [
+    'Design proposal · no v3 measurements',
+    'Minecraft 26.3 · Java 25 · Fabric',
+    '36 cores · 72 threads · two NUMA nodes',
+  ]
+tocHeading: 'Design decisions'
+---
+
+import PickupLab from '../../components/labs/PickupLab.astro';
+
+## What a slow mob can delay
+
+A villager takes 100 ms to decide what to do. While it thinks, a player beside it opens a chest, another mob walks past,
+a repeater fires and their clients see the changes. An action that needs the decision waits for it. If a player breaks
+the destination bed, the villager cannot claim it when the search finishes.
+
+**Give each vehicle tree, terrain page, inventory and connection its own turns.** A worker plans a change in private.
+Readers keep using the last published state. Only the records changed together need a common decision, made after the
+expensive work. There is no end-of-tick meeting, including between actors in the same section.
+
+<Note>
+
+This is a proposal for a dedicated server. [Architecture](architecture) describes the shipping v2 mod. V3 keeps the
+vanilla client protocol and world files. Its first build targets Fabric without Lithium, C2ME or other gameplay mods.
+It favours throughput over reproducing vanilla execution order. All examples below describe proposed behaviour.
+
+</Note>
+
+Start with the [commit protocol](#a-short-commit) and the [contested pickup](#two-players-and-one-drop).
+The [implementation order](#implementation-order) leads to a first playable test.
+The [release test](#the-dual-xeon-release-test) defines what to measure on the dual Xeons.
+
+### Where v2 waits
+
+The survey uses [Vanadium 2.1.0 at b6efbcf](https://github.com/synsejse/Vanadium/tree/b6efbcf4090727d6dba4c2da89b0e40e4fb8e656),
+Lithium 0.26.3, C2ME 0.4.2-alpha.0.116 and the Minecraft 26.3 sources from
+[`./gradlew genSources`](development#tasks). Look up the named methods under `net/minecraft` in Loom's generated
+sources jar. The jar shows vanilla before Fabric applies mixins.
+
+| Boundary     | Minecraft 26.3                                                                                                                                                                            | What still connects unrelated work in v2                                                                                                                                                                                                            |
+| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Server       | `MinecraftServer.runServer` calls `processPacketsAndTick`, waits and pumps tasks. `tickChildren` suspends flushing, runs functions, clocks, levels, connections, players and chunk sends. | `MinecraftServerMixin` replaces the level loop with `TickFrame.runSteps`. All levels finish a step together. The work around the loop still runs on one thread.                                                                                     |
+| Entities     | `ServerLevel.tickNonPassenger` calls `commonTick`, `tick` and then the passengers.                                                                                                        | `EntityStage` runs serial exceptions first. `EntityTickTasks.Group.run` checks its deadline once at entry. `WorkerPool.runWave` runs a single task inline or joins the batch in `WorkBatch.awaitCompletion`. A deadline cannot stop a running tick. |
+| Interactions | A callback can read, mutate and call into several other objects.                                                                                                                          | `OwnerLocks.shared` orders even distant block writes from entities. Nested scopes can proceed unprotected on a cycle or timeout. `PushInbox` briefly spins on a target and `EntityOwnership.runWave` drains leftovers at the barrier.               |
+| Terrain      | `ServerChunkCache.getChunk` can dispatch to its main thread and join. `ChunkStatusTasks.full` installs mutable chunks there.                                                              | `LoadedChunkCache` makes hits cheap. A wave keeps chunk lifecycle changes out. A `TickAttempt` can end after earlier effects have escaped. Removing the join would also remove the lifetime guarantee.                                              |
+| Players      | `PacketProcessor` has one running thread. `ServerConnectionListener.tick` holds the connections monitor across connection ticks.                                                          | `PlayerInput` handles a round on the server thread. `TrackingStage.run` joins tracking and output waves, then calls `finish` before the shared flush.                                                                                               |
+| Other work   | Commands, loading and saves can each visit many chunks or players.                                                                                                                        | `SpareTimeQueue` shares spare time between jobs. One long call within a job can still delay the next tick. `CurrentWave.runAfterParallelWave` needs the wave to end.                                                                                |
+
+For a concrete path through this table, `VillagerMakeLoveMixin` takes both parents around `VillagerMakeLove.tick`.
+Inside, `takeVacantBed` can run pathfinding for a candidate. The parents hold each other up, and then the last worker
+holds up every client. Starting that group first can shorten the wait. Only removing the dependency lets a different
+player finish before the search.
+
+### The contract
+
+| Keep                                                                                               | Allow to change                                                                                                                    |
+| -------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| One authority for each live object. Items, charges, seats, damage, deaths and rewards settle once. | Which eligible player wins a contested pickup. The order of independent updates, even within a chunk.                              |
+| A player sees a legal packet sequence and receives the result of an action after its effects.      | Different clients can receive independent changes at different times. Stale movement can be replaced by a fresh absolute position. |
+| The normal 20 Hz game clock, player movement validation and real elapsed time for connections.     | An overloaded mob can miss turns. AI, contact forces, spawn timing, machines and command timing can differ.                        |
+| The seed, terrain and biomes. Vanilla-readable saves after normal shutdown.                        | Repeatable differences in decorations and structures. No bit-for-bit redstone, random sequence or farm parity promise.             |
+
+A global commit thread would put every successful move in one queue. A writer per region still gives a packed farm
+one writer. Mutating live vanilla objects concurrently leaves the nested callbacks in charge of the lock order.
+V3 orders **each object's changes**. The thread that publishes can change from turn to turn. A worker can
+publish several participants together, but it never needs permission from every player, chunk or worker.
+
+The simulation uses no `synchronized` methods or blocks, blocking locks, spin locks or waits on futures. A failed
+claim returns the worker. Use atomic publication only where two threads communicate. An exclusive file writer or
+an ordered connection can take turns independently. The JVM and libraries may still have internal locks. Keep
+blocking calls outside simulation workers and measure what the hot paths actually reach.
+
+## Replacing the server loop
+
+Keep the Fabric entry point, registries, data definitions, codecs, connection bootstrap, world lock and crash reporting.
+Use the Minecraft server thread for startup, administrative control and shutdown. Its running job is to accept control
+requests and report progress. It never hands out turns, drains play packets, advances all clocks in a loop, promotes
+chunks for workers, approves commits or flushes the players.
+
+Replace the running part of `MinecraftServer.runServer` at one explicit boundary after initialization. Keep its outer
+failure reporting and cleanup. Dispatch play traffic at the connection boundary. Replace the level, storage and generation
+entry points below. Do not leave an original `tickChildren`, `ServerLevel.tick`, `PlayerList.tick` or chunk loop running
+behind the replacement. `BlockableEventLoop.execute` can run inline, `executeBlocking` can join, and `managedBlock` can
+run other tasks reentrantly. None is a simulation API. Keep `isSameThread` truthful.
+
+Three parts of the host have to change at the same time.
+
+- Set `isReady` after the initial world and login services are ready. Move status refresh and autosave from
+  `tickServer` to independent timers. Publish player counts and status from snapshots.
+- Replace the launch of `ServerWatchdog` in `DedicatedServer.initServer`. It checks `getNextTickTime` and can terminate
+  a healthy server without that loop. Track the oldest runnable work and progress on each queue. Report a stalled
+  worker with its owner and stack. Distinguish an idle or frozen world from a server failing to service runnable work.
+- Replace the mutable part of `MinecraftServer.stopServer` even on failure. Only the v3 [shutdown](#cutting-a-consistent-snapshot)
+  drains, saves and closes storage. Vanilla's player saves and loop ticking chunk caches could overwrite newer state.
+
+| Owner                                    | State it publishes                                                               | Who can proceed without it                                              |
+| ---------------------------------------- | -------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| Vehicle root, including a player on foot | Member identities, pose, velocity, health, attachments, turn and behaviour state | Other roots, even those in its cell                                     |
+| Block page and column                    | Block and fluid values, indexes, height and sky inputs, lifecycle and readiness  | Independent pages, generation jobs and entities using published terrain |
+| Block entity, container or POI           | Contents, cooldown, binding to a block or entity, claims and timers              | Other devices, even in one section                                      |
+| Session and view                         | Input order, protocol, known entities, replication baselines and output          | Every other connection and the player's independent surroundings        |
+| Service key                              | One raid, team, map, objective, clock, command chain or file's order             | Other keys and the simulation that sent a request                       |
+
+Owners share workers. A server instance owns the pools and directories. A page groups many blocks.
+Use dense primitive arrays for scheduling and spatial membership, packed coordinates plus dimension for location,
+and stable handles for live identities. A worker owns its scratch buffers. A published image owns its immutable bytes.
+Keep the hot pose and bounds small, share unchanged inventory, brain and block pages, and copy only modified parts.
+Do not pass a live `Entity`, `LevelChunk`, mutable `ItemStack` or lazy vanilla query into another job.
+
+### Time and turns
+
+Publish a rate, a monotonic origin, a slot origin and a clock generation. Each worker derives the current due slot
+as `originSlot + floor(elapsedNanos × rate / nanosPerSecond)` using overflow-safe arithmetic. Rebase at the old rate
+before changing it. A slot labels **eligibility**. Nobody counts completions to open the next slot. Slots never go
+backwards, including across `/time set`. A rate, freeze or mode change invalidates work using the previous policy.
+
+- Game time is shared. `ServerLevel.tickTime` advances it only for the time-owning level and drives scheduled functions.
+  `ServerClockManager` handles separate daylight clocks. Give each clock's rate, pause, weather and sleep changes an
+  ordered record. A jump to morning changes daylight without replaying mob turns. Publish time sync independently.
+- At most one autonomous turn runs per root. While it runs, further periodic wakes collapse to the newest due slot.
+  Commit one ordinary movement step, never a giant elapsed-time step or a burst of missed attacks. Count age and
+  cooldowns by their declared clock. Use game-time deadlines for expiry, completed turns for AI steps and monotonic
+  time for keep-alives. Keep due scheduled events and accepted player actions until resolved.
+- A player, projectile or vehicle carrying one gets a reserved share of runnable work. Freeze stops ordinary admission,
+  preserving `TickRateManager.isEntityFrozen`'s player and passenger exception. Empty-server pause still admits logins.
+  Step and sprint are explicit diagnostic modes. For a finite run issue a bounded slot range and wait for its work
+  to settle before reporting it. Counting clock pulses as completed ticks would make an idle loop win the benchmark.
+
+### Ready work on two sockets
+
+Keep the locality idea of `WaveHomes`. Give each root a preferred worker, and each set of neighbouring pages a preferred
+NUMA node. Split the entities of a crowded column across workers. Shard ready queues, timers and incoming work by home.
+Pop one runnable turn at a time. Steal ready work from the same socket before crossing sockets. A worker going into
+a long call must leave the rest of its queue stealable. Do not take a private batch of unrelated jobs into that call.
+Allow other workers to claim due timer buckets, completion entries and wakeups too. Advance the bucket cursor only
+after handing off its entries. A home is a preference even when it owns the timer for the next turn.
+
+```text title="Pseudocode · one ready entry per owner"
+signal(owner, message):
+    if !owner.inbox.tryAppend(message):
+        return BACKPRESSURE
+    if owner.scheduled.compareAndSet(false, true):
+        ready[owner.home].publish(owner)
+    return ACCEPTED
+
+runOne(owner):
+    try:
+        job = owner.nextRunnable()
+        if job != NONE:
+            step(job, localBudget)           // publish, yield, request an input or finish
+    finally:
+        owner.scheduled.setVolatile(false)
+        if owner.hasRunnableWork() and owner.scheduled.compareAndSet(false, true):
+            ready[owner.home].publish(owner)
+```
+
+Reserve queue space for the owner when admitting it. Publishing that ready entry cannot fail. An append publishes its
+contents before signalling. The final recheck closes the race with a producer that saw `scheduled` still set. Only
+the winning worker touches the private cursor. The recheck reads published readiness, never that cursor. Park an idle
+worker only after advertising sleep and checking again. A prerequisite uses the same rule in reverse, registering its
+waiter and checking the version again so that a completion during registration cannot be lost.
+
+An unfinished producer must not leave a hole at the head of a queue used by unrelated owners. One implementation
+uses sharded ready bitsets. Each admitted owner has a bit. Publish it with an atomic OR. A worker chooses a set
+bit from a rotating cursor and takes it with compare-and-set. Clear the bit before running the turn. Keep a
+slot assigned until its old ready entry and in-flight signals retire. Skip empty words and distribute hot owners
+over different cache lines. Pause a producer between winning `scheduled` and publishing the bit. Another producer's
+work on the same shard must still run.
+
+`scheduled` protects one drain of this mailbox. Other actions can still publish changes to this owner through the
+protocol below. They invalidate an obsolete draft. Give a detached path search its own ready entry. It can return
+only a versioned result. The mob can keep acting with its last usable path. A turn waiting on terrain records its
+prerequisite and leaves the ready queue until signalled.
+
+Charge each queue for time used. Rotate among sessions, urgent gameplay, ordinary simulation and background work, giving
+old work service even under continuous input. Reserve capacity for player actions, output and completions that free
+memory. Limit search, generation, compression and disk queues separately by outstanding work **and bytes**. Stop accepting
+speculative work first. Bound a player's unconsumed input, apply transport backpressure and disconnect with a reason if
+necessary. A full inbox never discards an accepted inventory edit.
+
+An expensive algorithm yields at an explicit cursor. An unexpectedly long Java call still occupies a core. Run such
+calls only on bounded compute workers with private inputs. No thread can safely interrupt arbitrary vanilla mutation and
+continue as if it finished. One stalled worker cannot be a required timer, queue consumer or publisher for unrelated
+work. Exhausted cores, a stalled JVM, memory pressure and a saturated disk remain shared limits.
+
+On the [target VM](performance#environment-and-limits), start by spreading runnable simulation across physical cores
+on both nodes. Discover the guest CPU set and sibling pairs. Do not assume consecutive CPU numbers share a socket.
+Count compression, terrain, path searches and lighting against **one CPU budget**. Give them separate admission
+limits so a burst of exploration cannot fill every worker. Leave CPU time for Netty, storage and ZGC. Test SMT
+siblings as extra capacity. No worker count has been selected by measurement for v3.
+
+Keep the hot queue indexes and counters apart in memory. Batch cross-socket deliveries by destination, with a bound
+on time as well as size. Use per-worker counters sampled out of band. Avoid a shared sequence increment on each
+turn. Derive action IDs from the source cursor. Record same-socket and remote steals and reassign a busy home only
+after sustained imbalance. A preferred worker alone provides no guarantee about OS or heap placement.
+
+## Publishing a change
+
+Each owner has a slot whose head is either a committed image or a temporary claim. An image has a **life** and a
+**revision**. A new player after respawn, a column loaded again at the same coordinates and a bed replaced in place
+all get new lives. Revisions never go backwards within a life. Keep the slot stable, including an empty version for
+absence, while old work can name it. A committed image never becomes current again after replacement.
+
+There are three kinds of access.
+
+1. **Observe** a published value for a decision that tolerates age, such as which mob to look at. While a change is
+   under way a reader can use the previous image. Observing two owners separately does not give a single snapshot.
+2. **Require** the exact version behind a premise, such as a clear destination, a matching session, permission to edit,
+   or a chunk still admitting writes. Validate it when publishing. An empty query requires the version of the searched
+   range too. Testing only the entities found cannot detect an arrival in an empty cell.
+3. **Change** an owner. Build the new image and its effects from the expected committed image. Include source and
+   destination, consumed input, deadlines, random cursor and any change to membership. Merge duplicate keys, including
+   passengers of one root. A changed key already checks its old version.
+
+### A short commit
+
+A plan contains sorted, unique writes and disjoint required reads. The total order uses dimension, kind and full key,
+never a hash alone. Prepare a fresh decision for each attempt. Bound both sets and the work to validate them. Split a
+large operation at a legal boundary before publication. Reserve space for all images, dirty keys, receipts and required
+effects **before** the first claim. A plan that needs another key goes back to planning. No game code, allocation,
+file access, future, listener or unbounded loop runs with a claim held.
+
+```java title="Java-like pseudocode · any worker, one prepared plan"
+Result publish(Plan plan, Publisher worker) {
+    int held = 0;
+    try {
+        for (Write write : plan.writes) {
+            if (!write.slot.head.compareAndSet(write.before, write.claim)) {
+                return RETRY;
+            }
+            held++;
+        }
+
+        long generation = this.saveGeneration.get();
+        worker.publishing = generation;
+        if (this.saveGeneration.get() != generation) {
+            return RETRY;
+        }
+        for (Read read : plan.required) {
+            if (read.slot.head.get() != read.expected) {
+                return RETRY;
+            }
+        }
+
+        plan.decision.state = COMMITTED;
+        worker.dirty.rememberCommitted(generation, plan.changes);
+        return APPLIED;
+    } finally {
+        if (plan.decision.state == OPEN) {
+            plan.decision.state = ABORTED;
+        }
+        for (int i = held - 1; i >= 0; i--) {
+            Write write = plan.writes[i];
+            Image image = plan.decision.state == COMMITTED ? write.after : write.before;
+            write.slot.head.set(image);
+        }
+        worker.publishing = IDLE;
+    }
+}
+```
+
+Every claim points to the same decision and its own before and after images. Use volatile access for the decision,
+the worker's save slot and the save generation. Only the publisher can change a claimed slot. It prepares every byte
+before flipping the decision. An observer that encounters a claim reads the decision once and selects **after** only
+for `COMMITTED`. Cleanup can then replace each claim separately. The reserved dirty-table stores cannot fail or
+resize. They finish before releasing the claims and clearing the worker's announcement. The
+[save cut](#cutting-a-consistent-snapshot) waits for that announcement to clear. A fatal publisher failure after the
+decision poisons the save and stops the server. It cannot turn a visible commit into an abort.
+
+**Validation reads the raw head.** Suppose one action reads A to change B and another reads B to change A. If both
+validators accept the old value behind the other's open claim, both can succeed. Rejecting a foreign claim closes
+that race. With all writes reserved, a successful validation proves every required image was current together at the
+start of validation. A later change to a read-only key can follow this action in that order. Readers that need a
+coherent group collect the heads and recheck all identities, retrying later on a claim or a change. Ordinary observations
+alone never authorize a transfer.
+
+When a claim fails, release the entire prefix and return the worker. Rebuild stale plans against current state. On
+repeated contention, queue contenders by age at the contested key and give the oldest the next attempt. Subscribe
+and recheck before parking the request. Hold no other key in that queue. A conflict with another key can still cause
+a retry, so measure starvation and split long operations. A timeout reports the participants and the offending stack.
+It grants no right to write. A descheduled publisher can delay those keys and a pending save, never a disjoint commit.
+
+An accepted operation has a stable identity such as `(source key, source life, input sequence, effect index)`.
+Advance its input cursor in the change. Publish required follow-up work with the source, then wake consumers after cleanup.
+A consumer applies a message and advances its receipt in one change. Keep messages until acknowledged, in source order,
+so a lost wake can be retried and a duplicate does nothing. Coalesce only replaceable observations. Every transfer of
+ownership or value completes in the original change. A later notification must never be the other half of a trade.
+On retirement, keep the final receipt and undelivered effects in a record for the old life until consumers acknowledge
+them and senders can no longer retry. Bound outstanding sequences with admission credits and compact acknowledged
+prefixes. Bind the cost to the sender so a stalled recipient cannot consume the whole server's budget.
+
+### Two players and one drop
+
+`ItemEntity.playerTouch` passes the ground stack into `Inventory.add`. A survival player with one slot at 63 and no
+other room can take one item from five. The final insertion attempt can return false despite that transfer. Compute
+the actual slot changes and the remainder. For v3, credit the quantity moved.
+
+```text title="Pseudocode · the loser sees the winner's remainder"
+pickup(input):
+    p = plan(input.id)
+    if receipt = p.previousResult(input):
+        return receipt
+    player = p.changeCurrentMember(input.playerLife, input.route)
+    inventory = p.requireBoundInventory(player)
+    drop = p.requireIncludingAbsence(input.dropKey)
+    moved = 0
+    if drop.life == input.dropLife and canTake(player, drop):
+        edits, remainder, moved = simulateInsert(inventory, drop.stack)
+        if moved > 0:
+            p.applySlots(inventory, edits)
+            p.replaceStackOrRetireAndUnindex(drop, remainder)
+            player.creditPickup(drop.type, moved)
+    p.recordResultAndConsume(input, moved)
+    return publish(p)
+```
+
+`canTake` checks distance, pickup delay, ownership, game mode and the stack's components. `simulateInsert` leaves
+both inputs intact. Editing a required record promotes it to the write set with the same expected version. Recheck
+the current player life, route, inventory binding and receipt cursor as part of the decision. A negative answer that
+consumes input also needs its premises validated. A duplicate returns the recorded outcome, including a previous
+success. Two attempts may plan from the same five items. They cannot both subtract from that version.
+
+<PickupLab />
+
+### Cost in a crowded section
+
+Use one inline claim for a lone writer. Budget one successful claim and one cleanup store per written key, one final
+check per required key, one decision and a worker-local save announcement. Target zero allocations per **observed**
+neighbour. These costs remain unmeasured. A fresh object graph per turn could overwhelm ZGC. Keep scalar drafts
+and read sets in worker-local primitive buffers, size a publication by changed fields and use
+GC-managed immutable pages initially. Never recycle storage while an old reader can reach it. A suspended search pins
+only its explicit input pages and has a memory limit. There is no global reader epoch that a stalled mob can hold open.
+
+For example, walking within the same cells on unchanged terrain should write **one root**. The collision pages,
+border, route and membership of potential obstacles are reads. A boundary crossing adds the changed cell lists.
+Measure written keys, required reads, failed attempts, bytes copied and bytes retained per completed turn. Replacing
+a common section lock with a common revision that every walking mob writes would still serialize the farm.
+
+Separate a column's admission record from its changing demand counts and its page directory. A new viewer of a
+farm leaves every movement plan valid. Publish collision geometry separately from unrelated block properties when
+the shape really is unchanged. For example, a comparison must include any neighbour or block entity the shape
+depends on. A validator checks the identity of the specific immutable input it used.
+
+## Entities and players
+
+### Movement, vehicles and crowds
+
+Port the work under `ServerLevel.tick` as behaviour over a private draft. Keep despawn and range checks, `commonTick`'s
+old pose and tick count, root motion, then eligible passengers in order with `rideTick` semantics. Include the player
+work of `ServerGamePacketListenerImpl.tickPlayer` and `ServerPlayer.doTick` exactly once. A session supplies input and
+consumes results. It cannot independently advance the same body.
+
+```text title="Pseudocode · an ordinary turn"
+advance(root, route, clock, due):
+    p = plan(root.life, route, due)
+    p.requirePolicyAndRoute(clock.generation, route)
+    tree = p.change(root)
+    if !tree.isCurrentRoot() or !clock.eligible(tree, due) or due <= tree.lastTurn:
+        return STALE
+    for member in tree.parentFirst():
+        if member.lastTurn >= due:
+            continue
+        member.beginTurn(due)
+        member.applyInputsAndTimers()
+        contacts = p.observeNearby(member.bounds)
+        path = member.latestUsablePath()
+        motion = proposeMotion(member, contacts, path)
+        sweep = sweptBoundsIncludingStepUp(member, motion)
+        blocks = p.requireCollisionPagesAndBorder(sweep)
+        if blocks.missing:
+            return discardAndRequest(p, blocks.missing)
+        bodies = p.requireSolidCandidates(member, sweep)
+        member.move(clipAndStep(motion, blocks, bodies))
+        p.updateMembership(member)
+        member.lastTurn = due
+    tree.lastTurn = due
+    return publish(p)
+```
+
+A mount, dismount or dimension change publishes both sides, controlling seat, passenger order, routing generation,
+membership and each member's last turn together. Recheck ancestry, capacity and distance. A queued task for an old
+root loses its route check. A member moved between turns can never tick twice for one slot. Birth and removal publish
+identity and index changes together. Use a fresh life even when `PlayerList.respawn` reuses the numeric entity ID.
+
+Keep `EntitySectionIndex`'s sparse columns and `CrowdGrid`'s small cells as indexes of **handles**. A pose update within
+the same cells changes only the entity image. Entering or leaving cells changes the affected membership lists with the
+pose. Cover the entire swept box for collision queries, deduplicate handles in worker scratch and check the actual box.
+Keep a separate list for oversized bodies. For a strict vacancy check, require all intersected membership versions
+including empty cells and all candidate pose versions, even those rejected by the box test. This catches a body moving
+inside its cell. Keep a separate membership index for potential solid colliders, including boats and shulkers.
+Include changes of solidity and size. Follow `EntityGetter.getEntityCollisions` and `canCollideWith` for these bodies.
+This keeps a passing zombie's ordinary movement out of the required set for every other zombie. Split long sweeps
+at safe substeps, in order, and test the boundary between them. AI can use a previous view. Exact block collision
+and spending an item require current premises.
+
+Change ordinary crowd contact to a **pull**. Each body computes its own separation from observed neighbours once per
+turn and adds only its own velocity. In vanilla `LivingEntity.pushEntities` can visit the pair in both directions and
+`Entity.push` can change both bodies. The v3 rule removes a shared inbox on every contact. It can change crowd drift,
+cramming and farm throughput. Keep attacks, minecart speed exchange and warden anger as explicit actions. If every
+body overlaps every other, even the grid gives quadratic work. Bound ordinary separation by rotating through nearby
+handles, preserve a separate count for cramming and keep the sample out of hit detection and pickups.
+
+### AI and navigation
+
+Give sensing, goals, brain memories and movement separate revision stamps. Keep `Mob.serverAiStep`'s selector cadence
+and `Brain.tick`'s memory expiry as the starting behaviour. Stagger expensive sensors and route requests by owner.
+Movement uses the last safe path or stops at the last safe point. A pending path is different from an unreachable goal.
+
+`PathNavigation.createPath` mutates the navigation object. `PathFinder` owns a heap and evaluator, and
+`AmphibiousNodeEvaluator.prepare` can change the mob's costs. A probe for another villager in `YieldJobSite` must
+therefore use a detached movement profile. Keep the path type lookup and danger-section idea from `PathfindingFastPath`.
+Build immutable tables by block-state ID at registry load and maintain section counts in the block draft. Evaluate
+context-dependent shapes and hazards against the captured pages.
+
+```text title="Pseudocode · the frontier belongs to the request"
+search(request, allowance):
+    while request.open.notEmpty() and allowance.take():
+        if ++request.visited >= request.visitLimit:
+            return bestPartial(request)
+        node = request.open.pop()
+        if withinReach(node, request.targets):
+            return reached(request, node)
+        relaxNeighbours(request, node, request.collisionPages)
+    if request.open.empty():
+        return bestPartial(request)
+    return yieldToQueue(request)
+```
+
+Keep the open set, best costs, predecessors, random state and cumulative visit limit across slices. On a missing
+page resume from an unmodified expansion cursor or discard the search. Accept results only for the same life, request,
+profile and target. Validate the next swept move against current blocks. Damage alone need not cancel a path.
+`BlockChanges` becomes a set of changed page revisions, so a `/fill` does not visit every walking mob.
+
+For a birth, identify one attempt for the pair. Probe for a reachable bed without claiming either parent. Recheck both
+parents and the installed POI in a short commit. Settle food, cooldowns, birth, the bed ticket and the child's home once.
+Preserve the distinction in `VillagerMakeLove.tick` between a finished attempt with no bed, which still spends food,
+and a pending attempt, which spends nothing yet.
+
+### Combat and large effects
+
+`AbstractArrow.onHitEntity` updates the shooter's last target before damage. It can ignite the victim, try damage and
+restore fire on deflection. Separate messages for ignite, damage and restore could erase another arrow's successful hit.
+Plan the whole contact against the projectile, shooter and victim, merging roots where necessary. Recheck the swept hit,
+shield, cooldown, equipment and life. Publish pierce or deflection, health, fire, knockback, ammunition and the result
+together. A lethal hit checks death protection first. `LivingEntity.die` and `Zombie.killedEntity` can convert a villager
+instead of dropping loot. Decide that alternative once, including any created entities and consumed equipment.
+
+For TNT or a boss attack, freeze the origin, seed and input pages. Slice ray traversal and exposure tests with no
+claims. Give each target one ordered damage action and each affected area a bounded set of block actions. Recheck the
+target's life and the expected material. Commit drops with removal. Other actions may interleave between victims and
+between block groups. This makes an explosion visibly progressive under load and removes the serial exception for an
+entire entity type. Never invoke the original recursive explosion on a worker that owns a victim.
+
+## Chunks without a main-thread executor
+
+### Demand and lifetime
+
+Replace `DistanceManager.runAllUpdates`, holder promotion in `ChunkMap`, `ServerChunkCache.getChunk` and the C2ME
+holder interface as a unit. Track **load**, **view**, **block simulation**, **entity simulation** and **keep active**
+separately. `TicketType.PLAYER_LOADING` and `PLAYER_SIMULATION` have different flags. A client can see a column that
+does no simulation. Use `ChunkTrackingView` for view distance and `ChunkLevel` for the status thresholds.
+
+- Aggregate players sharing a centre. On movement apply entering strips before retiring leaving strips. Keep the last
+  installed mask and revision per source. After skipped revisions diff against that installed mask. An expired portal,
+  pearl or travel request releases only its own generation. Follow `TicketStorage.packTickets` for persistent types,
+  including `FORCED` and `PORTAL`. Save level and remaining time. Rebuild transient player requests on join.
+- Use one directory entry per dimension and packed column, with a life, requested status, pending work, ready images
+  and active consumers. `peek` returns a published image or `MISSING` immediately. `require` adds a request and wakes
+  only the dependent job. A cancelled request releases its interest. Other consumers keep theirs.
+- Separate a column **present for reads** from **ready to send**, **block ticking** and **entity ticking**. Vanilla
+  `ChunkStatusTasks.full` calls `setLoaded` before registering block entities and ticks. Entity storage loads separately
+  through `PersistentEntitySectionManager.processPendingLoads`. Install data, pending ticks, block entities, POIs,
+  postprocessing and entity membership once. Require the relevant readiness record for admission. Respect the neighbour
+  requirements of `ChunkMap.prepareTickingChunk` and `prepareEntityTickingChunk`. A requested status proves none of this.
+- Hold a local interest while required block events or neighbour updates need this column. Finish them or transfer
+  their remaining work to a service that can request the column again. Each interest has an owner and a release path.
+- On retirement, publish closed admission first. A writer must require the active life, but it might already have
+  passed validation. Capture the child directory, pages, scheduled work and membership with a strict double read
+  after closing. Retry on any claim or revision change. Every already-validated writer has its claims installed, so
+  the capture either sees its outcome or retries. Save that last accepted version and detach only the matching life.
+  Old completions cannot unload, relight or attach entities to a replacement. A quick return uses the latest image even
+  if its write is still pending. Never wait for every reader of the world.
+
+### Loading and generation
+
+`ChunkGenerationTask` and `ChunkPyramid` already describe dependencies. Keep the distinction between loading saved
+statuses and generating missing ones. Split `SerializableChunkData.read` into decode, data fixing and installation.
+It can enqueue light and touch POIs. A missing file, a cancelled read and corrupt data have different outcomes.
+Only confirmed absence creates empty terrain. Never overwrite an existing full chunk with a failed read or a proto-chunk.
+
+```text title="Pseudocode · one job per column life, generator version and step"
+expand(job):
+    step = chooseLoadOrGenerate(job.persistedStatus, job.target)
+    job.remaining = 1
+    for (column, status) in prerequisites(step, job.column):
+        child = directory.request(column, status, job.priority)
+        job.remaining.increment()
+        child.subscribeOrDeliver(job)
+    dependencyFinished(job, SUCCESS)
+
+dependencyFinished(job, result):
+    job.retainResultOrFailure(result)
+    if job.remaining.decrementAndGet() == 0:
+        ready.enqueue(job)       // inspect failures and life before executing
+```
+
+The initial count prevents an already-ready child from starting the parent during registration. Complete every edge once
+on success, failure or cancellation. Use queued completions to bound call depth. Propagate a waiting player's priority
+through shared requests. Release compute capacity when suspended. Admit exploration against the resident bytes of its
+dependency graph, counting shared pages once. Reserve room for dependencies, completion and eviction. Otherwise every
+slot can end up holding a parent waiting for a child that cannot start.
+
+Derive the ordinary edges from `ChunkStep.directDependencies` at Chebyshev distance. Check the loading pyramid's
+accumulated requirements before trusting a saved neighbourhood. In 26.3 `TERRAIN` writes its own chunk, `FEATURES`
+can write one chunk out and needs structure starts up to eight chunks out, and `LIGHT` needs neighbouring
+`INITIALIZE_LIGHT` inputs. Replace `ChunkStatusTasks.full`'s dispatch to `context.mainThreadExecutor()` with the local
+install described above. No worker calls `getChunk` to discover a dependency by blocking on it.
+
+### Repeatable terrain at a border
+
+Preserve the seed, biome sources, noise, aquifers, surface rules, blending, retrogen and **terrain-affecting** structure
+inputs. `NoiseBasedChunkGenerator.createNoiseChunk` uses a `Beardifier` derived from structures. Changing those pieces
+before building terrain can change the terrain itself. Keep their terrain contribution identical, even where later
+placement differs. Compare biome IDs and pre-decoration block states against vanilla.
+
+Make generation kernels take immutable world settings, input pages, a seed-derived random stream and a private output.
+`NoiseBasedChunkGenerator.buildTerrain` submits to `Util.backgroundExecutor`. Route that work through the bounded
+generation queue. Prepare ring positions before `ChunkGeneratorStructureState.getRingPositionsFor` can join. Resolve
+old-chunk data before `Blender.of` reaches `IOWorker.isOldChunkAround`. Capture the version of that neighbourhood.
+Make the shared piece weights, counts and selection state of `StrongholdPieces` and `NetherFortressPieces` private
+to a generation attempt. A thread-local is insufficient when a job yields or moves to another worker. Identify a chest
+by piece and position so a retry never races on a mutable `StructurePiece`.
+
+The block write radius covers only block writes. `NoiseBasedChunkGenerator.generateCarvers` visits sources up to
+eight chunks away and `ChunkAccess.carverBiome` lazily fills a neighbour's cache. Supply immutable biome settings for
+each source or use the uncached resolver. Keep the same source seeds, traversal order and carving mask.
+
+A worker decorating one chunk must never write through `WorldGenRegion` into a live neighbour. Split the step into
+**propose** and **assemble**. Each origin reads the same pre-decoration terrain, including the terrain of its neighbours.
+It produces ordered candidates with their entire footprint and related block entity, tick, POI and entity data.
+
+```text title="Pseudocode · decoration depends on terrain and proposals, never on a neighbour's finished decoration"
+assemble(destination):
+    candidates = proposalsReaching(destination)
+    for candidate in candidates:
+        for pos in candidate.footprint:
+            winner[pos] = highestStableKey(allProposalsCovering(pos))
+    output = draft(destination.terrain)
+    for candidate in candidates.inStableOrder():
+        if candidate.winsEveryPosition(winner):
+            output.applyPartInside(destination, candidate)
+    return output.finishFeatures()
+```
+
+Use decoration step, signed origin coordinates and local ordinal as the total key. Resolve **all** contenders for the
+whole footprint, even outside the destination. A losing tree can disappear entirely. Its trunk, chest or scheduled
+effects cannot survive as fragments of a losing proposal. Recompute the graph's halo and coordinate guards for these
+extra dependencies. Give each non-block effect one anchor and one output owner. Mark `FEATURES` complete only after
+assembling the entire destination. Persist only finished vanilla statuses. Discard unfinished private proposals.
+
+For fresh terrain make proposals reproducible from seed, generator settings and immutable terrain inputs alone.
+Cache by dimension, generator version, settings, seed and origin within a byte budget. Regenerate on a miss, including
+after a restart. When an origin already exists, reconstruct only the seed inputs needed by a fresh destination. Never
+decorate a saved, edited destination again or use player edits to resolve seed conflicts. An existing vanilla boundary,
+a generator change or an upgrade can leave seams. Test those separately from reproducibility on a fresh world.
+
+### Light
+
+`ThreadedLevelLightEngine.runUpdate` serializes a batch around `LightEngine.runLightUpdates`, which drains decreases
+then increases and swaps the visible maps. Keep v2's immutable light publication. Give disjoint output tiles private
+queues and inputs. Rebuild dirty tiles from sources so a removed lamp cannot light itself from a stale neighbour.
+
+1. Capture emission, dampening, face occlusion, sky sources and column lives. For a roof change rescan the direct sky
+   shaft down to the last affected block, including empty sections. A change to a source, attenuation, occluding face
+   or neighbour presence invalidates the affected output on both sides of the boundary. Skip unchanged inputs.
+2. Seed block light from emitters and sky light from exposed sky in dimensions that have it. Propagate strongest first
+   through open faces. For indirect light use `next = strength - max(1, destinationDampening)`. With maximum strength
+   15, a positive indirect result reaches at most 14 steps. Expand each output tile by those steps, solve both layers
+   in private and crop. That bound applies only **after** direct sky has been determined.
+3. If an input is missing, park just the dependent tile. Publish against the input revisions. A later edit keeps its
+   dirty mark. Coalesce invalidations and yield between buckets. Pair the first chunk send with matching light, then
+   order later edits and light updates by version. Compare the tiled solver to a full solve, especially across a roof,
+   slab, section edge and chunk corner.
+
+Removing a lamp in A can invalidate saved light in **unloaded** B. Commit that obligation with the edit. At a save
+cut, check existing neighbour records asynchronously, without generating absent chunks. Recompute light or omit
+`BlockLight`, `SkyLight` and `isLightOn` from the affected vanilla records before acknowledging success.
+`SerializableChunkData.read` can queue arrays even if the flag is false. Recheck boundary inputs on activation.
+
+## Blocks and machines
+
+### One change and its neighbours
+
+A write to a single block is more than a palette edit. `SimpleBitStorage.getAndSet` can share a packed word between
+positions. `LevelChunk.setBlockState` changes heightmaps, lighting inputs, block entities and neighbours. `Level.setBlock`
+reads the position again because callbacks can replace it. `Level.destroyBlock` can produce drops before replacement.
+Retrying those vanilla methods after a miss can duplicate effects.
+
+Give a section immutable subpages with private replacements for changed words and palettes. Publish a palette and its
+indices together. Update height, emptiness, sky input, collision and path flags, block entity binding and POI identity
+with the change. Use floor division and modulo for negative block, section and chunk coordinates. Put the **spent item,
+block and result** in one plan. Schedule lighting, observer edges, sounds, game events and network work only from a
+successful change.
+
+For a survival block break, the input path in 26.3 runs from `ServerGamePacketListenerImpl.handlePlayerAction`
+through `ServerPlayerGameMode.handleBlockBreakAction`. Finishing can happen later in `ServerPlayerGameMode.tick`.
+Give the player a mining record with target, start slot, tool, progress and input sequence. An abort or a different
+target cancels only that attempt. On completion, plan the effects of `destroyBlock` together.
+
+```text title="Pseudocode · completing one survival mining attempt"
+finishMining(input):
+    p = plan(input.id)
+    attempt, hand = p.requireMiningAttemptAndHand(input)
+    target = p.requireInstalledBlockAndContents(attempt.pos)
+    if target.missing:
+        return discardAndRequest(p, target.column)
+    if !mayFinish(attempt, hand, target, p.requireReachAndPermission()):
+        return publish(p.cancelWithCorrection(input, target))
+    drops = rollLoot(target, hand.beforeDamage, p.random)
+    p.removeBlockAndBinding(target)
+    p.damageToolAndFinishAttempt(attempt, hand)
+    p.addDropsAndExperience(drops)
+    p.recordNeighbourAndLightWork(target)
+    p.recordBlockResult(input, target)
+    return publish(p)
+```
+
+The example assumes a normal, harvestable block. Include the block's own destruction rules, enchantments and
+container contents in the draft. A racing hopper must see the old container or the removal. A start packet can
+acknowledge the accepted start. The [prediction sequence](#a-session-is-an-ordered-stream) for a completed break
+waits for its result. No packet, XP orb or damage to the tool escapes a retry.
+
+```text title="Pseudocode · a neighbour update can yield without holding a section"
+advanceCascade(cascade):
+    p = plan(cascade.id, cascade.cursor)
+    while p.hasBudget() and p.stack.notEmpty():
+        next = p.stack.peekNext()
+        inputs = p.requirePages(next)
+        if inputs.missing:
+            return discardAndRequest(p, inputs.missing)
+        p.stack.advance()
+        children = evaluateIntoDraft(next, p)
+        p.stack.pushInReverse(children)
+    p.storeRemainingStackAndLimits()
+    return publish(p)
+```
+
+Retain the root event, supplied state versus state read on arrival, orientation, flags, skipped direction, RNG,
+shape depth and total chained-update count. A stale plan starts again at the last **committed cursor**. A missing
+page never skips a direction. `CollectingNeighborUpdater` runs newly added children before resuming the parent.
+`NeighborUpdater.UPDATE_ORDER` visits west, east, down, up, north, south. Shape updates put north and south before
+down and up. Keep those local orders. Between slices other changes can become visible. A slice boundary cannot divide
+a piston move, a container transfer or any other indivisible action.
+
+### Redstone, fluids and due work
+
+Replace `LevelTicks`'s level-wide collection with per-column due queues. Index their next deadlines in the home
+worker's timer wheel. For each kind, deduplicate queued entries by position and type. Admit due entries in local
+order. `hasScheduledTick` sees queued work. `willTickThisTick` sees admitted work still pending. Remove the executing
+entry from that view in its private draft so it can schedule itself again. Keep the original entry recoverable until
+the decision that publishes its effects or rejects a changed block type. A miss consumes nothing. Retain the
+already-executed list for the local batch. `LevelTicks.clearArea` and `copyAreaFrom` also visit that list. A conflicting
+clear invalidates the corresponding execution draft.
+
+Use trigger time, priority and local insertion order. Vanilla compares due chunk heads by priority and sub-tick order.
+V3 drops that global comparison. Keep distinct observer and repeater edges that survive queue deduplication. A late event
+runs after its cause, even across a chunk boundary. Re-evaluate the fluid or block against the intervening edits.
+
+- **Dust** uses explicit non-wire inputs. `RedstoneWireBlock.getBlockSignal` toggles a field on the shared block.
+  Replace that switch with a query parameter and solve `power = max(direct, strongestConnectedWire - 1, 0)` from the
+  sources, including conductor, step-up and step-down rules. Publish ordered changed edges. Pulses internal to one
+  solve may disappear. A torch owns its burnout history by position instead of sharing `RECENT_TOGGLES`.
+- **Pistons** schedule a block event. Recheck power at execution as `PistonBaseBlock.triggerEvent` does. Validate
+  the whole movement line, sticky branches, destroyed blocks and moving block entities, then publish the move together.
+  A missing destination suspends this event only. A jammed machine cannot reserve the next section while it waits.
+- **Devices** wake for a timer, an input change or an arriving item. Register for changes and recheck the revision
+  before sleeping. A hopper transfer claims the actual source and destination, validates faces, capacity, binding and
+  cooldown, and advances both inventories and the comparator notification together. Include the receiving hopper's
+  last turn when computing its cooldown. A chest click races under the same rule. A beacon schedules independent
+  effect applications to nearby players.
+
+### Spawning, POIs and events
+
+Replace `NaturalSpawner.createState`'s scan of the level with membership deltas and periodic recounts over immutable
+slices. Keep load-only terrain out. A category owner divides available headroom into disjoint permits for spawn areas.
+A spawn consumes a permit with the new root and its membership after checking destination, light, collision and nearby
+players. Retire or return outstanding permits before redistributing them. Count moves and deaths once. Count and
+permit delays can slow spawning without slowing players.
+
+Vanilla tests whether **any** nearby player has room and charges **all** near the actual spawn. Its potential calculation
+can depend on every nonzero charge. Use a recent player and charge snapshot with local accepted changes for the first
+v3 policy. This trades exact pack sizes, mob caps and distribution for avoiding a write to every nearby player on
+every spawn. Track the error against a full recount. Keep precipitation, thunder, inhabited time, random ticks and
+custom spawners on their own schedules, even where counting is skipped.
+
+A POI claim needs the **installed** record's life and a free ticket. Couple the claim to the villager's memory. Release
+by claim identity, so an old villager cannot release a replacement's bed. Keep occupied village source summaries
+through column retirement and recompute nearby distances from those sources.
+
+Claim identities live in memory. `PoiRecord.Packed` stores position, type and free tickets. Villager memories store
+positions. At load, treat occupied capacity as anonymous. Match each compatible memory once to a still-unbound place
+and issue a fresh binding. Reject excess or incompatible memories and let those villagers search again. Never infer
+that a missing, unloaded villager has released a ticket. The original owner cannot always be recovered after restart.
+
+A listener registry publishes immutable section lists. A game event snapshots the matching listeners, keeps distance
+ordering where required and sends versioned deliveries. Recheck the receiver on delivery. A slow sensor, raid or
+warden holds no dispatch lock.
+
+## What players send and see
+
+### A session is an ordered stream
+
+Keep Netty framing, authentication, encryption, compression and vanilla codecs. Route play input where
+`Connection.channelRead0` dispatches it. Some handlers use `PacketUtils.ensureRunningOnSameThread` and others bypass
+the packet queue. Replace both routes. Decode and stamp a bounded input with session life and arrival order. Only
+the session changes protocol state. Only the player or vehicle owner validates movement against the world.
+
+Carry `handleClientTickEnd` boundaries through held movement, limit accumulated credit and check the controlled
+vehicle, teleport confirmation and last accepted position. A late chunk wakes this player's dependent actions.
+Keep connection liveness and signed chat state moving separately. A menu click includes its state ID, viewer, reach,
+cursor stack, slots and shared inventory versions. A stale menu gets authoritative contents.
+
+```text title="Pseudocode · completing a predicted block action"
+completed(session, result):
+    if result.route != session.currentRoute:
+        return
+    session.actions.complete(result.ordinal, result)
+    drainCompleted(session)
+
+drainCompleted(session):            // also on writable
+    while session.actions.firstIsComplete():
+        action = session.actions.first()
+        if !session.output.tryAppendGroup(action.changesOrCorrections, action.ack):
+            return                 // retry when the connection has space
+        session.actions.removeFirst()
+```
+
+An acknowledgement ends **all** predictions up to its sequence in `BlockStatePredictionHandler.endPredictionsUpTo`.
+Advance only the completed prefix in received order. The sequence numbers themselves need not be consecutive. Insert
+changes or corrections before the acknowledgement. The route includes session, player and view lives. Before
+switching it, close admission to the old route, settle accepted actions, correct cancelled predictions and order
+their acknowledgements or the protocol reset that clears them. Other sessions are never part of that prefix.
+
+### Tracking and output
+
+`ServerEntity.sendChanges` updates its position codec and consumes dirty state. Calling it once per view would lose
+changes. Capture immutable replication data once at publication. Keep the spatial subscriptions, revision cursor,
+known entity lives, passenger links and position baselines **per viewer**. Track the locator bar the same way.
+Use a short history per cell with a full rescan on overrun, including removals and metadata reset to defaults.
+
+```text title="Pseudocode · one view, on its own schedule"
+replicate(view, change):
+    if change.viewLife != view.life or view.isObsolete(change):
+        return
+    known = view.knownOrAbsent(change.id)
+    if change.removed or !view.stillWants(change):
+        group = removeIfSameLife(known, change.life)
+    else if !view.hasOrderedChunk(change.columnLife):
+        return view.retainLatest(change)
+    else if known.absent or known.life != change.life:
+        group = removeOldIfPresentThenPlayerInfoThenSpawn(known, change)
+    else if known.base == change.deltaBase:
+        group = sharedDelta(change, view.format)
+    else:
+        group = absoluteSyncAndMetadata(known, change)
+    if view.output.tryAppendGroup(group):
+        view.advanceCursorAndApply(group, change)
+    else:
+        view.markForResync(change.id)
+```
+
+Order changes by interest generation and entity life and revision. Remember the last accepted version after a
+departure, even for an unknown ID. A late enter cannot resurrect it. On numeric ID reuse, retire the previous life
+before admitting the replacement. Rescan against the known set on output pressure or a missing history entry.
+Publish removals even when the new position is outside the view. Insert the chunk before the spawn, the player
+info before a player spawn and both bodies before a passenger link. `PlayerChunkSender.onChunkBatchReceivedByClient`
+gives rate feedback, no per-chunk receipt. A relative move depends on the base that **this client** has in its stream.
+Dropping one and sending the next corrupts the position. Rebase from the last ordered state or send an absolute update.
+A delayed encoder checks the view, life and revision before insertion. It never holds a place in front of ready replies.
+
+In a hub, one changed entity can still have every player as a viewer. Append its revision once per affected cell
+and mark interested views ready once while they have work. Each view consumes a bounded slice of its cursors.
+Share common payloads. Charge outstanding references to each slow viewer and release them on reset or disconnect.
+Encoding once can save CPU. Sending the same bytes to every connection still costs bandwidth. Measure both.
+
+Retain `FrameEncoder`'s encode-once idea for identical payloads, baselines and formats and `Outbox`'s one ordered writer
+per connection. Batch up to a time and byte budget on that channel's event loop. Keep encryption and protocol transitions
+connection-local. Run expensive compression on bounded jobs with private buffers. Check the connection's compression
+settings again before ordering the result. Cap queued bytes, outstanding encodes and time per drain. Coalesce only
+obsolete positions and terrain **before** insertion. Once ordered, a packet may be the base of another packet.
+Keep events, confirmations, inventory and disconnects separate. Disconnect a persistently unwritable client before
+its history can retain the world. One stalled socket must not stall others on the same event loop.
+
+### Joining, travelling and respawning
+
+Replace `PrepareSpawnTask.Ready.spawn`'s wait and `PlayerList.placeNewPlayer`'s global mutation with a UUID admission
+record. Join the latest player image, terrain, entity load, restored mounts and pearls asynchronously. A pending
+logout image takes precedence over an older file. Accept one current session and one player life. Service joins
+while the game is paused for an empty server.
+
+For a portal, freeze source movement while a private search like `ArrivalSearches` finds an exit. The tree remains
+visible and damageable at the source. Death cancels travel. An invalidating hit requires a fresh draft.
+Pin the destination life and plan any portal construction. For a respawn, `ServerPlayer.findRespawnAndUseSpawnBlock`
+can consume an anchor charge. A speculative search may not call it with side effects enabled.
+
+```text title="Pseudocode · travel finishes once"
+finishTravel(request, exit):
+    p = plan(request.id)
+    source = p.changeTreeOrPendingRespawn(request.sourceLife)
+    p.requireAllRiderRoutesAndDestination(request, exit.columnLife)
+    if !source.stillCurrent(request) or !p.hasSpace(exit):
+        return retryOrCancel(request)
+    p.applyPortalOrSpendAnchorIfNeeded(exit)
+    p.moveTreeOrCreateRespawnBody(source, exit)
+    p.replaceMembershipAndFenceAffectedViews(request)
+    return publish(p)
+```
+
+A non-player tree needs no session. A dead player can already be detached and needs a fresh body. Resolve each
+affected player's old predictions before changing route. Send respawn for a dimension change or rebirth, then the
+position correction. For a local teleport send the correction alone. Resume movement on matching confirmation.
+A disconnect, changed exit, second teleport or lost anchor race invalidates stale work. Release pins on success and
+cancellation. Until the decision the source owns the tree. Afterwards the destination does. The save records whichever
+side owns it. No persistent transit state is needed.
+
+## Commands and shared services
+
+`Commands.executeCommandInContext` and `ExecutionContext.runCommandQueue` rely on a thread-local execution stack.
+Give each command or function chain its own source, permissions, registry version, frames, remaining command and fork
+limits, result callbacks and cursor. Route console, RCON, management and command blocks through the same admission
+rules. `DedicatedServer.runCommand` waits on the server thread and shares a response object. Keep each response with
+its request. Never run arbitrary Brigadier callbacks as a shortcut to mutate a live level.
+
+```text title="Pseudocode · large /fill with visible progress"
+continueFill(job):
+    p = plan(job.id, job.phase, job.cursor)
+    while p.hasBudget() and p.hasNext():
+        pos = p.peekPosition()
+        if !p.canRead(pos):
+            return discardAndRequest(p, pos)
+        if job.phase == PLACE:
+            p.placeAndRememberChangedPosition(pos)
+        else:
+            p.notifyNeighboursOfChangedPosition(pos)
+        p.advance()
+    p.advancePhaseOrFinishWithAffectedCount()
+    return publish(p)
+```
+
+Preserve `FillCommand.fillBlocks`'s placement and neighbour passes. Slice between complete edits. Other players can
+see partial work. A failure reports the committed part. `/execute store`, the next conditional command block and
+comparators see the final result once. Keep `BaseCommandBlock`'s execution time and success count with that result.
+Reject an unsupported instruction explicitly before executing it. `/locate`, maps and long selectors consume
+cancellable searches over published data with bounded chunk requests.
+
+Replace the blanket synchronization that `VanadiumMixinPlugin` adds to `SyncAllMixin` targets with their actual owners.
+A player's advancement transition grants its reward once. A raid, team membership, map, named loot sequence and score
+have their own keys. Use preallocated ranges for unique IDs where gaps are legal. Draw random values from a private
+cursor advanced with the accepted action. Retrying or changing workers cannot reroll the outcome. Keep world generation
+on its seed-defined streams. For `/reload` prepare immutable registries, recipes, tags and functions off-thread.
+Switch generations at an explicit maintenance boundary, retire old readers and invalidate stale plans. Avoid partial
+reloads of static vanilla tags visible to workers.
+
+## Vanilla world files
+
+**Removing the mod after a clean stop must leave a world that Minecraft 26.3 opens directly.** Use the existing
+dimension paths, region files, chunk and entity NBT, POI, player data, maps, advancements, stats and `level.dat`.
+No custom block or entity IDs, tags for private queues, recovery journal, side database, new region format or conversion
+step. Rebuild indexes, revisions and ready queues from vanilla data on load. The ownership protocol exists only in RAM.
+
+`MinecraftServer.saveEverything` saves players separately from levels. `ChunkMap.save` can clear the dirty mark before
+the asynchronous write succeeds. `SavedDataStorage.scheduleSave` can return a completed future when nothing is dirty
+even while an earlier write is pending. A clean bit or an empty queue cannot certify a flush.
+
+### Cutting a consistent snapshot
+
+Taking the player's inventory before a pickup and the ground item afterwards loses the item. Reversing those samples
+can duplicate it. Assign all changes of one decision to a single in-memory save generation. The generation changes
+only at a save cut. The [commit](#a-short-commit) announces its generation in a padded slot per publisher and checks
+it again before validation. A worker stalled in planning has no such slot.
+
+```text title="Pseudocode · only the save request waits"
+beginSave():
+    time = sampleGameTime()
+    old = saveGeneration.getAndIncrement()
+    whenNoPublisherAnnounces(old):
+        cut = sealCommittedVersionsThrough(old, time)
+        encodeChangedVanillaRecords(cut)
+        whenAllRequiredWritesAndFlushesFinish(cut):
+            reportSuccessOrRetainDirtyVersions(cut)
+```
+
+Serialize cuts. Sample the clock and change generation as one ordered clock operation. Scan the fixed publisher slots
+after advancing the generation. Resume the save on completion from any publishers still announcing the old generation.
+A worker can read the old generation, pause, then announce it **after** the scan. Its recheck must fail before it
+touches the sealed table. The invariant is that no old publisher can still write that table. It is safe for the
+old number to appear transiently in a slot. New writes keep the old images alive.
+
+Give each worker a dirty table per open or sealing generation. Reserve capacity independently of the generation and
+select the table only after announcing and rechecking it. Keep the latest committed version per key in each table,
+including deletions. Merge by version across workers. Storage keys use an increasing incarnation and revision even
+when a slot is reused. Keep no chain of every move since autosave.
+
+Combine the changed records with the preceding cut. Compose each column and player from those versions, never by
+traversing a live object graph. A vehicle with exactly one player passenger can move from entity storage to
+`ServerPlayer.saveParentVehicle`'s `RootVehicle` and back as riders change. Use the same topology for both files and
+save player-owned pearls once. A change to that topology dirties both storage locations.
+
+`LevelChunkTicks.pack` and `SavedTick.unpack` use **relative delays**. Repack loaded columns with pending block or
+fluid ticks against the cut's game time, even when their blocks stayed clean. Include queued and admitted entries,
+including one running privately until it commits. Preserve the frozen delays of already-unloaded columns. Otherwise
+saving twice and restarting can give a repeater extra time on each restart.
+
+Every published state must have a legal vanilla representation. Never leave an item or entity solely in a message.
+Unfinished private work can be discarded. Vanilla-representable timers are saved. Transient notifications can be
+rebuilt or lost on a crash. Before a clean stop, complete accepted work that has effects still required for a valid
+world, including pending neighbour cascades. Stop new input and autonomous turns first. Even while frozen, run the
+prerequisites of accepted work. Resolve or cancel travel, finish the required actions, then take the final cut. A
+stuck prerequisite must fail shutdown visibly. Close files, pools and the world lock in that order.
+
+### Writing and failure
+
+- Encode immutable images in parallel. Order file operations by path and by `(dimension, storage kind, region X, region Z)`
+  for terrain, entities and POIs. Use `floorDiv(chunk, 32)`. `RegionFile` shares the header and sector allocator and
+  handles vanilla oversized `.mcc` payloads. One file owner serializes its changes. No world monitor spans I/O.
+- Replace direct writes at `ChunkMap.save`, `EntityStorage.storeEntities`, `SectionStorage.writeChunk`, saved data,
+  player files and metadata. Preserve vanilla codecs and replacement conventions. Both reads and scans must see pending
+  newer versions and empty-column deletions. A late encode must never overwrite a newer write. Keep an evicted dirty
+  image until its version is safe to forget.
+- Track completion below `PlayerDataStorage.save`, `ServerStatsCounter.save`, `PlayerAdvancements.save`,
+  `LevelStorageAccess.saveDataTag` and `SavedDataStorage.tryWrite`. They can log an error and return. Obtain explicit
+  success or failure from the actual encode, write, replacement and flush steps.
+- Route autosave, unload, logout, `/save-all flush` and shutdown through the same ordered cuts. Batch unloads and
+  logouts. Hand off the latest in-memory version immediately. Avoid starting a world save for each departing player.
+  A later file subset cannot overtake an earlier cut. A flush includes earlier outstanding writes even when the
+  latest cut is empty. Honour `/save-off` and forced saves. Propagate write and flush errors, keep unacknowledged
+  revisions dirty, retry within a byte budget and report the path to the admin.
+  If dirty data cannot be retained, reject further mutations and stop safely with a visible failure.
+
+A cut is consistent **in memory**. Vanilla cannot atomically replace a player file and a region file together. A process
+or power failure between those writes can still lose or duplicate an item. V3 accepts that limitation. Report a clean
+save only after every required write succeeds. Test the actual files with an unmodified server after shutdown.
+
+## Building v3
+
+### Keeping vanilla outside a turn
+
+Use mixins at the host and protocol boundaries to hand over control. A worker runs Java code over owned data. A
+registry entry can name a behaviour without its singleton storing state for a turn. In the first flat world, port the
+specific movement, block, item and packet behaviours needed by the fixture. Refuse an unsupported world before play.
+Widen that set by reading the actual registered content and testing each new behaviour.
+
+| Boundary         | Accept                                                          | Reject in a simulation worker                                                                            |
+| ---------------- | --------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| World queries    | Packed position, dimension, read mode and immutable page result | `Level.getBlockState` on a live level, chunk creation on a miss, callbacks into a holder                 |
+| Behaviour        | Input values, a draft and explicit proposals for effects        | Calling `Entity.tick`, `BlockEntityTicker.tick` or a block callback on live objects                      |
+| Data and packets | Immutable values with one codec job owning its buffers          | Lazy reads of a moving entity, a shared packet cursor or a write directly to a channel                   |
+| Services         | Request with a result addressed to a life and sequence          | Calling `server.execute` to finish a turn, an arbitrary `Runnable` or a future that somebody has to join |
+
+Make these boundaries testable. Check compiled simulation classes for `ACC_SYNCHRONIZED`, monitor instructions,
+blocking calls and references to live world APIs. Audit utility methods too. A method that looks like a read can
+populate a cache. In a development run trap unexpected vanilla ticks, mutators, sends and saves with the owner and
+call site. A passing bytecode scan alone cannot detect an indirect callback or a library lock.
+
+### What to keep and what to retire
+
+The v2 invariants still apply to v2. A worker cannot outlive `runWave` while touching a v2 list or vanilla chunk.
+Use a separate v3 runtime selected before loading a world. Compare it with v2 in separate processes. Never allow
+both to tick, save or send for the same object. There is no live switch between them.
+
+| Boundary   | Retain or port                                                                                                  | Retire once its replacement owns the path                                                                                                           |
+| ---------- | --------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Scheduling | Per-server lifetime, home locality, learned costs, fairness and crash context                                   | `TickFrame`, stage barriers, `WorkBatch` completion, `CurrentWave` and the after-wave drain                                                         |
+| State      | Sparse columns, crowded cells, primitive geometry and path queries, immutable light pages, installed POI checks | Broad `SyncAllMixin` stamping, the shared write lock, class locks such as `FollowFlockLeaderGoalMixin`, fastutil adapters for fields no longer used |
+| Services   | Search preparation, per-path write order, batching, packet encoding, profile and fixture ideas                  | `TickAttempt` replay of live mutations, spare-time polling, global view rebuilds, shared flush and per-type serial exceptions                       |
+
+**Drop C2ME for the initial runtime.** The pinned `ServerAccessible` and `ServerBlockTicking` install state through
+Minecraft's executor. `ReadFromDisk` can save and unload through its own paths. V3 needs sole ownership of generation
+dependencies, readiness, postprocessing, lighting, sending and retirement. Replace the `c2me$setBlockTicking` hook,
+`C2MESpawnFilter` and POI unloading veto with the corresponding local rules. Audit the generation races that C2ME
+would otherwise cover.
+
+**Drop Lithium with the structures it optimizes.** Its entity lists, movement listeners, hopper wakeups, POI queries
+and per-world caches depend on the mutable objects being replaced. Port the useful algorithms behind
+`ClassInstanceMultiMapMixin`, `PathfindingFastPath` and `LevelChunkSectionMixin` to owned data. Remove the merged
+`lithium$takeAt` hook, its plugin check and the shared movement lock together with their callers.
+
+In the v3 build change `fabric.mod.json`, `vanadium.mixins.json`, the access widener, pin checks, download and install
+tasks, compile and test classpaths and live fixtures together. C2ME supplies MixinSquared at runtime in v2. Remove
+`CancelledMixins`, its entry point and the compile-only API when there is nothing to cancel. Recheck nested JCTools
+and night-config resolution. Boot from a clean mods directory. Reject competing writers at startup and name them
+in the log. Future integrations consume published views and submit typed requests. A callback has no authority to
+edit a foreign live object.
+
+### Implementation order
+
+1. **Prove isolation outside Minecraft.** A Java 25 harness owns ready queues, timers, immutable heads, commits and the
+   save cut. Test the races below with deterministic gates and a bounded wait. Check the test itself by restoring a
+   wave join during a turn, then by pausing a single shared publisher during a claim. Each should prevent progress.
+2. **Boot a disposable flat world.** Stand up the Fabric host, one loaded column and its neighbours, a real connection,
+   a player, a dropped item and a slow mob. Implement movement, pickup, a block edit, collision, one scheduled update,
+   output and vanilla save/reopen together. A second player must observe the winner through packets alone. This is the
+   first end-to-end milestone. No production world opens in this subset.
+3. **Own the column lifetime.** Add ticket changes, asynchronous read and decode, unload, generation, structures,
+   lighting, chunk sending and portal preparation. Cross negative boundaries while exploring and reconnect during load.
+   Verify that edits survive unload and that a fresh generation is repeatable under reordered work.
+4. **Fill in survival mechanics.** Port AI, passenger trees, combat, projectiles, machines, fluids, spawning, POIs,
+   travel, commands and services by complete action. Track each vanilla type and entry point as implemented, deliberately
+   changed or unsupported. Fail explicitly on an unsupported path. Never let a worker fall through into vanilla ticking.
+5. **Qualify a removable server mod.** Cover all supported content, normal shutdown, repeated startup, administration
+   and the combined workload below. Keep v2 available as a separate build. Roll back by stopping cleanly and reopening
+   a verified copy with vanilla or v2. Changes to generated terrain and gameplay outcomes remain in the world.
+
+## Proving independence
+
+### The 100 ms test
+
+Pause an **ordinary autonomous turn** in `advance` after a private change and before its first claim. Offloading just
+the path search would leave the rest of the tick untested. Use a gate for correctness. Inject a 100 ms delay
+separately to measure impact. A slow clock or a fast test machine must not decide whether the implementation passes.
+
+```text title="Proposed live check · all progress below happens before release"
+stall = holdInsideOrdinaryTurn(mob)
+try:
+    awaitBounded(stall.entered)
+    movement = startSameSectionNeighbourMoving()
+    edit = sameSectionPlayer.breakBlock()
+    transfer = enableIndependentHopper()
+    remote = movePlayerInOtherDimension()
+    awaitBounded(observer.receivedMovement(movement))
+    awaitBounded(sameSectionPlayer.receivedAck(edit))
+    awaitBounded(observer.receivedBlockChange(edit))
+    awaitBounded(transfer.committed())
+    awaitBounded(otherDimensionObserver.receivedMovement(remote))
+    expect(!mob.privateChangeVisible() and !mob.startedOverlappingTurn())
+finally:
+    stall.release()
+awaitBounded(mob.settledOnce())
+```
+
+Repeat with the blocked worker as the neighbours' preferred worker. Separately pause a detached villager path probe,
+break the bed, release the probe and ensure its obsolete result cannot claim the bed. The villager can still move
+on its last safe path. Pause a pickup after the first claim and again after the decision but before cleanup. Only
+the contested keys may be unavailable to writers.
+
+Gate terrain generation, region I/O, a client that stops reading and the host's control queue separately. Run a healthy
+host past the configured watchdog window. Verify progress through actual output. Give tests a timeout and dump the
+outstanding owner, inputs, dependencies and worker stacks on failure.
+
+### Races that must pass
+
+Adapt the [live checks](development#live-server-integration-tests) by outcome. Keep `Races`'s controlled interleavings
+and `ClientEntities`'s client-side reconstruction. Replace `FrameChecks` and `StageDispatchChecks` assertions about
+barrier order with assertions about dependencies.
+
+In the Java harness gate a publisher immediately after its first generation read, advance the save, scan the slots,
+then allow the late announcement. It must abort. Pause a different publisher after validation and before recording its
+dirty keys. This time the save must wait, while other publishers commit in the next generation. Transfer items between
+random inventories and check their sum at **every sealed cut**. Run negative controls by removing the generation recheck,
+clearing the worker slot early and accepting observed images for strict reads, one fault per run. Each must fail.
+
+| Area                 | Case and required outcome                                                                                                                                                                                                        |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Publication          | Two writers each require the other's old value. They cannot both commit. Inject failure after each claim. No abandoned claim, lost wakeup, duplicated effect or unprotected write.                                               |
+| Entities             | Partial pickup against a hopper and death, reciprocal flame arrows, two pairs for one bed, a passenger changing trees. Conserve value, settle each hit once and tick each member at most once per slot.                          |
+| Spatial queries      | Cross zero and negative section boundaries. Move a previously rejected box inside its own cell. A strict empty-range result cannot survive a conflicting arrival.                                                                |
+| Blocks               | Race two edits in one packed word. Interrupt a piston and an observer across an unloaded border. Both edits survive, moves stay whole, scheduled edges survive retry and drops appear once.                                      |
+| Generation and light | Vary worker count, request order, cancellation and restart. Compare fresh terrain and biomes to vanilla and decorations to other v3 runs. Compare every light cell after roof edits, border lamp removal and reload.             |
+| Network              | Delay chunk or movement encodes, reorder block results, reuse an entity ID and disconnect in a portal. No spawn before its chunk, invalid relative delta, premature acknowledgement or ghost player.                             |
+| Files                | Reverse encode completion, delay an old write behind a flush, inject disk failure and move a mount between player and entity storage. Never report false success. Check negative regions, oversized chunks and deletions.        |
+| Removal              | Load a vanilla world, play, save, stop, remove v3 and open a copy on an unmodified 26.3 server. Check inventories, vehicles, scheduled ticks, POIs, dimensions, maps and world metadata. Check for extra files and unknown tags. |
+
+Exercise the boundaries where a restart changes what the implementation can know.
+
+- Close a column between a writer's validation and decision. Unload, reopen and deliver the old completion late.
+  The accepted edit survives exactly once. Within a live session a duplicate pickup against a retired drop returns
+  its original receipt.
+- Generate A, edit it and stop. Generate B across the border after restart. Compare B to a run that generated B
+  first, keep A's edit and count a chest spanning the boundary once. Remove a lamp in A while B is unloaded and
+  reopen both with vanilla. Neither side should keep light from the lamp.
+- Save a loaded repeater twice as its deadline approaches, then reopen. Check its remaining delay and the relative
+  order of simultaneous edges. Reopen with occupied beds and a pending portal ticket. Check capacity and expiry.
+
+### The dual-Xeon release test
+
+The deciding workload is **a crowded survival hub while other players explore new terrain**. Combine the TCP clients
+and acknowledgements of the [crowd fixture](profiling#crowd-benchmark) with the hoppers, redstone, farms, villagers
+and natural spawning of the [mixed fixture](profiling#mixed-whole-server-benchmark). Keep combat running in the hub.
+Drive separate clients into uncached terrain in several directions during the same window. Include joins, transfers,
+mass edits, TNT, autosave and the isolated slow mob. These combined checks are proposed work. Neither current Gradle
+task runs this scenario alone.
+
+- Compare clean vanilla, pinned v2 with Lithium and C2ME, and v3 without both. Start from copies of one world.
+  Alternate fresh JVMs, fix seed, routes, offered actions, view and simulation distances, warmup and window lengths.
+  Measure the hub and explorers separately, first without the disturbance and then with it. Record client CPU separately
+  or run the clients elsewhere. `enabled=false` leaves structural changes installed in v2.
+- On both Xeon E5-2699 v3 sockets record CPU placement, NUMA policy, heap, Java 25 flags, ZGC, storage, versions,
+  commit and date. Count all CPU workers, including generation and encoding. Record v2 isolation and C2ME parallelism.
+  Sweep below, at and above the physical core count. Verify actual thread placement and remote traffic. Compare idle
+  CPU, local and remote steals and tail latency before spending SMT capacity on spinning.
+- Measure input-to-acknowledgement and input-to-observer latency, movement gaps, corrections and per-owner turn age
+  at the median, p95, p99 and worst case. Count completed attacks, transfers, due ticks, AI turns, spawns and delivered
+  terrain per second, plus explorer time to playable terrain. Report missed turns, backlog age, rejected work and
+  fairness. An idle client or a mob that never ticks cannot count as a speedup.
+- Log claim conflicts, retries by key, longest publication, page retention, dirty bytes, queue saturation and save
+  latency. Use [JFR](profiling#flight-recorder) with 100 µs monitor and park thresholds, CPU and allocation samples,
+  `jdk.ZAllocationStall` and chunk waits. Sample hot bytecode for boxing and capturing lambdas. Replace wave-only
+  watchdog reports with owner progress, oldest runnable work and the exact missing prerequisite.
+
+Accept the design only if independent actions complete under the gate, correctness and removal checks pass, and the
+target machine sustains more useful work at comparable player latency or lower tail latency at equal useful work.
+Report mechanics changes and any loss of service to explorers separately. The [v2 measurements](performance) establish
+neither v3 throughput nor its memory cost. Both remain unmeasured.
