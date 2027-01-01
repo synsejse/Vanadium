@@ -154,6 +154,10 @@ final class TurnBoundaryTest {
         BoundaryScan hopper = this.scan(this.classes.declared(ROOT + "machine/HopperTurn", "run"));
         assertReaches(hopper, "inventory/HopperTransfer", "move");
         assertReaches(hopper, "publication/Publisher", "publish");
+
+        BoundaryScan player = this.scan(this.classes.declared(ROOT + "player/PlayerMoves", "run"));
+        assertReaches(player, "player/MoveSolver", "solve");
+        assertReaches(player, "terrain/MotionSolver", "solve");
     }
 
     /** Also what no turn uses yet. */

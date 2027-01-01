@@ -111,6 +111,10 @@ each live inventory, the remainder and the pickup and removal packets at both cl
 `MachineChecks` powers one hopper while another runs, changes a barrel after capture and races two hoppers
 for the last space. Every step checks the item totals. Successful transfers have to come from workers.
 
+`PlayerMovementChecks` sends three walks of 17 moves each from one client. Workers have to solve each walk
+while the server thread is paused. The host has to use the first set of answers, reject the second after
+a wall is placed and ignore the third after a teleport. The checks include the corrections the client sees.
+
 `runTerrain` starts a normal Overworld with seed 12345 and no clients. It requests two pairs of distant chunks
 across the x = 0 border. At the terrain step it compares every biome and samples caves and fluids against a
 separate noise calculation. At full status it checks ore and sky light. It places blocks on both sides of each

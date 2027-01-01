@@ -955,8 +955,9 @@ save only after every required write succeeds. Test the actual files with an unm
 Use the [v3 build](development#the-v3-build) only with disposable worlds. The live checks exercise a flat
 survival world and a separate normal Overworld. No test establishes that an existing world is safe.
 The dedicated entry point in `src/v3/` loads without v2's mixins, Lithium or C2ME. **Adult pigs and cows on
-ordinary dry ground** can run movement and simple behaviour independently. Players, combat and most other
-gameplay still run on the Minecraft server thread. The [first hub measurements](performance#v3-hub-with-one-slow-animal)
+ordinary dry ground** can run movement and simple behaviour independently. Workers also check player movement.
+Combat, final player movement and most other gameplay still run on the Minecraft server thread.
+The [first hub measurements](performance#v3-hub-with-one-slow-animal)
 cover a subset of the target machine.
 
 | Package       | What it owns                                                                                                                       |
@@ -972,6 +973,7 @@ cover a subset of the target machine.
 | `inventory`   | Immutable stacks, pickup receipts and two-sided transfers for players and hoppers.                                                 |
 | `pickup`      | One turn owner per player for item touches, ordered results and live inventory checks.                                             |
 | `machine`     | Eligible hoppers, shared container images, cooldowns and host installation.                                                        |
+| `player`      | One bounded movement inbox per session, collision answers and host revalidation.                                                   |
 | `session`     | Packet groups, flow control, play routes and ordered prediction receipts.                                                          |
 | `tracking`    | One motion publisher per adoption, with a single outstanding update per viewer.                                                    |
 
@@ -1067,6 +1069,14 @@ a loose item in the intake leaves the work to vanilla. A turn proposes a push an
 that share a container wait for its pending transfer. Other hoppers keep going. The host checks block entities,
 facing, power and slot contents before installation. While the host stalls, each hopper can finish at most one
 pending transfer. Vanilla continues to save the live items and cooldowns.
+
+`PlayerMoves` starts a collision check as soon as the connection receives a move. One turn can solve 16 moves
+in input order using the captured sections. There is room for 64 outstanding moves per client. While the
+host is paused the worker can finish a walk. Only the host accepts positions and sends corrections.
+
+`PlayerMovement` uses a result for the same player, life, box, movement and terrain. It checks entities and the
+border on the host. Walls, changes of pose, other obstructions, late answers and excess moves leave Minecraft
+to do the collision checks. Speed, flight, teleport and fall checks remain in the normal packet handler.
 
 For adopted animals, `MotionPublisher` offers a new absolute pose to the viewers after publication. Vanilla
 still determines who sees the animal and sends its spawn, metadata and removal. Each pairing keeps only its
