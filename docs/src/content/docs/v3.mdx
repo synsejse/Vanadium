@@ -1392,8 +1392,9 @@ The deciding workload is **a crowded survival hub while other players explore ne
 and acknowledgements of the [crowd fixture](profiling#crowd-benchmark) with the hoppers, redstone, farms, villagers
 and natural spawning of the [mixed fixture](profiling#mixed-whole-server-benchmark). Keep combat running in the hub.
 Drive separate clients into uncached terrain in several directions during the same window. Include joins, transfers,
-mass edits, TNT, autosave and the isolated slow mob. These combined checks are proposed work. Neither current Gradle
-task runs this scenario alone.
+mass edits, TNT, autosave and the isolated slow mob. The [hub benchmark](profiling#v3-hub-benchmark)
+uses the same clients, animals, combat, clocks, hoppers and single explorer on v3, v2 and Fabric API.
+Only v3 can hold one animal's turn. The complete workload remains untested.
 
 - Compare clean vanilla, pinned v2 with Lithium and C2ME, and v3 without both. Start from copies of one world.
   Alternate fresh JVMs, fix seed, routes, offered actions, view and simulation distances, warmup and window lengths.
@@ -1414,5 +1415,6 @@ task runs this scenario alone.
 
 Accept the design only if independent actions complete under the gate, correctness and removal checks pass, and the
 target machine sustains more useful work at comparable player latency or lower tail latency at equal useful work.
-Report mechanics changes and any loss of service to explorers separately. The [v2 measurements](performance) establish
-neither v3 throughput nor its memory cost. Both remain unmeasured.
+Report mechanics changes and any loss of service to explorers separately. The
+[v3 measurements](performance#v3-hub-with-one-slow-animal) cover eight physical cores on one socket.
+Throughput and memory use on both sockets remain unmeasured.

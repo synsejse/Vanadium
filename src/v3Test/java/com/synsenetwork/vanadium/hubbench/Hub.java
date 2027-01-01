@@ -17,6 +17,7 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.HopperBlock;
 import net.minecraft.world.level.block.ObserverBlock;
+import net.minecraft.world.level.block.entity.HopperBlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
 
@@ -132,6 +133,11 @@ final class Hub {
 
     Map<UUID, HubMob> mobs() {
         return this.mobs;
+    }
+
+    /** Those in the level, and for up to a second those that have died. */
+    List<Animal> population() {
+        return this.population;
     }
 
     /** Asks for the chunks and keeps them ticking, wherever the players are. Doesn't wait for them. */
@@ -276,8 +282,14 @@ final class Hub {
         return this.clockChanges;
     }
 
-    int hoppers() {
-        return 2 * this.pairs.size();
+    /** Both of each pair. */
+    List<HopperBlockEntity> hoppers() {
+        List<HopperBlockEntity> hoppers = new ArrayList<>();
+        for (BlockPos west : this.pairs) {
+            hoppers.add((HopperBlockEntity) this.container(west));
+            hoppers.add((HopperBlockEntity) this.container(west.east()));
+        }
+        return hoppers;
     }
 
     /** How many animals have been without a player near for so long that they only stand. */

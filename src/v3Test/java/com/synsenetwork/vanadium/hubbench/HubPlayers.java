@@ -36,7 +36,7 @@ final class HubPlayers implements AutoCloseable {
     private static final Duration STOP_LIMIT = Duration.ofSeconds(10);
 
     private final MinecraftServer server;
-    private final MobStalls stalls;
+    private final @Nullable MobStalls stalls;
     private final List<Vec3> homes;
     private final boolean explores;
 
@@ -56,8 +56,11 @@ final class HubPlayers implements AutoCloseable {
     /** From one round to the next during the measured time. */
     private final Distribution pollIntervals = new Distribution();
 
-    /** @param homes where the players of the square walk, one each */
-    HubPlayers(MinecraftServer server, MobStalls stalls, List<Vec3> homes, boolean explores) {
+    /**
+     * @param stalls null where no turn can be held
+     * @param homes  where the players of the square walk, one each
+     */
+    HubPlayers(MinecraftServer server, @Nullable MobStalls stalls, List<Vec3> homes, boolean explores) {
         this.server = server;
         this.stalls = stalls;
         this.homes = homes;
@@ -204,9 +207,11 @@ final class HubPlayers implements AutoCloseable {
         JsonObject json = new JsonObject();
         json.add("entityMoveGap", gaps.millis());
         json.add("blockAnswer", answers.millis());
-        json.addProperty("stallsWatched", watched);
-        json.addProperty("stallsWithOtherMobMoves", seen);
-        json.addProperty("blockAnswersWithinAStall", answered);
+        if (this.stalls != null) {
+            json.addProperty("stallsWatched", watched);
+            json.addProperty("stallsWithOtherMobMoves", seen);
+            json.addProperty("blockAnswersWithinAStall", answered);
+        }
         json.add("pollInterval", this.pollIntervals.millis());
         json.add("each", each);
         return json;

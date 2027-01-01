@@ -45,7 +45,9 @@ final class HubPlayer {
     private final String name;
     private final TestClient client;
     private final ClientView view;
-    private final MobStalls stalls;
+
+    /** Null where no turn can be held. */
+    private final @Nullable MobStalls stalls;
 
     /** The middle of the circle, on the ground. */
     private final Vec3 home;
@@ -100,7 +102,7 @@ final class HubPlayer {
     private int seenStalls;
     private int answersInStalls;
 
-    HubPlayer(String name, TestClient client, Vec3 home, MobStalls stalls) {
+    HubPlayer(String name, TestClient client, Vec3 home, @Nullable MobStalls stalls) {
         this.name = name;
         this.client = client;
         this.view = client.view();
@@ -161,7 +163,7 @@ final class HubPlayer {
     }
 
     private void read() {
-        Stall current = this.stalls.current();
+        Stall current = this.stalls == null ? null : this.stalls.current();
         if (current != this.stall) {
             this.endStall();
             this.stall = current;
@@ -313,8 +315,10 @@ final class HubPlayer {
         json.addProperty("corrections", this.corrections);
         json.addProperty("skippedObservations", this.skipped);
         json.addProperty("lostAnswers", this.lostAnswers);
-        json.addProperty("stallsWatched", this.watchedStalls);
-        json.addProperty("stallsWithOtherMobMoves", this.seenStalls);
+        if (this.stalls != null) {
+            json.addProperty("stallsWatched", this.watchedStalls);
+            json.addProperty("stallsWithOtherMobMoves", this.seenStalls);
+        }
         return json;
     }
 }

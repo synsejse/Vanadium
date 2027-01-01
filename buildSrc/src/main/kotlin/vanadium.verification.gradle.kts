@@ -50,10 +50,34 @@ val checkModDependencies = tasks.register<CheckModDependencies>("checkModDepende
 tasks.named("check") { dependsOn(checkModDependencies) }
 
 val testOutput = sourceSets.named("test").map { it.output }
+
+// The hub benchmark of v3 without what needs v3, for the server that this build compares it with. This build's mod is on
+// neither of its class paths: the benchmark compiles without it, and HUB_BENCH_FABRIC starts without it.
+val hubBaseline = LiveFixture.hubBaseline(modBuild)
+val hubBaselineSources = sourceSets.create("hubBaseline") {
+    val main = sourceSets.getByName("main")
+    compileClasspath = main.compileClasspath
+    // Without its own output, which the run has as a mod jar.
+    runtimeClasspath = main.runtimeClasspath - main.output
+    java.source(objects.sourceDirectorySet("hub", "hub benchmark and its client").apply {
+        srcDir("${ModBuild.V3.testDirectory()}/java")
+        include("com/synsenetwork/vanadium/hubbench/*.java")
+        include(listOf("ClientSession", "ClientView", "KnownEntity", "LiveServer", "Observation", "TestClient")
+            .map { "com/synsenetwork/vanadium/live/$it.java" })
+        exclude("**/HubBench.java", "**/TurnObserver.java", "**/*Test.java")
+    })
+    java.source(objects.sourceDirectorySet("shared", "test helpers shared with v2").apply {
+        srcDir("${ModBuild.V2.testDirectory()}/java")
+        include("com/synsenetwork/vanadium/live/Checks.java", "com/synsenetwork/vanadium/live/Reflection.java")
+    })
+}
+// So that a build notices when the benchmark comes to need v3.
+tasks.named("check") { dependsOn(hubBaselineSources.classesTaskName) }
+
 // Loom finalises run directories during configuration, so each is a fresh path chosen now. Everything else a
 // fixture launches with is resolved once, and only when its own run reads it.
 class LiveRun(val directory: Directory, val launch: Provider<LiveLaunch>)
-val liveRuns = LiveFixture.of(modBuild).associateWith { fixture ->
+val liveRuns = (LiveFixture.of(modBuild) + hubBaseline).associateWith { fixture ->
     val launch = lazy { LiveLaunch.resolve(modBuild, fixture) { providers.gradleProperty(it).orNull } }
     LiveRun(layout.projectDirectory.dir(".vanadium/runs/${fixture.runName()}-${UUID.randomUUID()}"), providers.provider { launch.value })
 }
@@ -69,11 +93,14 @@ loom.runs {
             systemProperties.putAll(run.launch.map { it.systemProperties() })
             systemProperties.put("vanadium.live.lock", liveServerLock.path)
             jvmArguments.addAll(run.launch.map { it.settings().jvmArgs() })
+            if (fixture == LiveFixture.HUB_BENCH_FABRIC) {
+                sourceSet.set(hubBaselineSources.name)
+            }
         }
     }
 }
 
-liveRuns.keys.forEach { fixture ->
+LiveFixture.of(modBuild).forEach { fixture ->
     tasks.register<Jar>(fixture.jarTask()) {
         group = "verification"
         description = "Packages the ${fixture.runName()} live fixture"
@@ -101,6 +128,18 @@ liveRuns.keys.forEach { fixture ->
             }
             rename(".*fabric.mod.json", "fabric.mod.json")
         }
+    }
+}
+
+tasks.register<Jar>(hubBaseline.jarTask()) {
+    group = "verification"
+    description = "Packages the ${hubBaseline.runName()} live fixture"
+    archiveFileName = "${hubBaseline.modName()}.jar"
+    destinationDirectory = layout.buildDirectory.dir("test-mods")
+    from(hubBaselineSources.output)
+    from("${ModBuild.V3.testDirectory()}/resources") {
+        include("hub-baseline.fabric.mod.json")
+        rename { "fabric.mod.json" }
     }
 }
 

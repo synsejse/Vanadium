@@ -227,6 +227,10 @@ only exist in the default build. The gate tests progress without imposing a spee
 
 The opt-in [v3 hub benchmark](profiling#v3-hub-benchmark) uses `runHubBench` and writes `hub.json` in
 the fresh run directory. The build checks its settings, pass marker and result file. It has no timing threshold.
+`runHubBenchV2` in the default build runs the same hub with the pinned Lithium and C2ME jars.
+`runHubBenchFabric` in the v3 build runs it on Fabric API alone. Both compile the shared fixture and
+clients without Vanadium. The Fabric run also checks that no Vanadium classes are visible at startup.
+Each command starts a separate server. See [the comparison settings](profiling#v3-hub-benchmark).
 
 ### The v2 build
 

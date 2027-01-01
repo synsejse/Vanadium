@@ -1,7 +1,6 @@
 package com.synsenetwork.vanadium.hubbench;
 
 import com.google.gson.JsonObject;
-import com.synsenetwork.vanadium.mob.TurnGate;
 import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
 
@@ -20,9 +19,10 @@ import java.util.function.Supplier;
  * what the others got done during each stall.
  *
  * <p>A held worker sleeps, so it keeps its worker and its mob busy but not a core. Workers call it. The server thread
- * begins and stops it, and reads the results once {@link #isStopped} says so.
+ * begins and stops it, and reads the results once {@link #isStopped} says so. Only v3 has such turns, which
+ * {@link TurnObserver} hands on.
  */
-final class MobStalls implements TurnGate {
+final class MobStalls {
     /** In place of the time of the next stall. */
     private static final long NEVER = Long.MAX_VALUE;
     private static final long HELD = Long.MAX_VALUE - 1;
@@ -151,8 +151,8 @@ final class MobStalls implements TurnGate {
         return this.workers;
     }
 
-    @Override
-    public void drafted(UUID mob, Vec3 published, Vec3 planned) {
+    /** A turn has worked out the mob's next state. On its worker, which this may hold. */
+    void drafted(UUID mob, Vec3 published, Vec3 planned) {
         WorkerTurns own = this.ownTurns.get();
         own.drafts.setRelease(own.drafts.getPlain() + 1);
         HubMob known = this.mobs.get(mob);
@@ -166,8 +166,8 @@ final class MobStalls implements TurnGate {
         this.hold(own, known, !published.equals(planned));
     }
 
-    @Override
-    public void published(UUID mob) {
+    /** A turn has published it. On the same worker. */
+    void published(UUID mob) {
         HubMob known = this.mobs.get(mob);
         if (known != null) {
             WorkerTurns own = this.ownTurns.get();

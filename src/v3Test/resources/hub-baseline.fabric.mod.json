@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "id": "vanadium_hub_baseline",
+  "version": "1.0.0",
+  "environment": "server",
+  "entrypoints": {
+    "server": ["com.synsenetwork.vanadium.hubbench.HubBaseline"]
+  },
+  "depends": {
+    "fabric-api": "*"
+  }
+}

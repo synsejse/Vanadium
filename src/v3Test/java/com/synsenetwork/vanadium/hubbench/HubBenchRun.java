@@ -2,14 +2,9 @@ package com.synsenetwork.vanadium.hubbench;
 
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonObject;
-import com.synsenetwork.vanadium.VanadiumMod;
-import com.synsenetwork.vanadium.VanadiumServer;
-import com.synsenetwork.vanadium.generation.GenerationTurns;
-import com.synsenetwork.vanadium.generation.GenerationTurns.Step;
-import com.synsenetwork.vanadium.hubbench.MobStalls.WorkerTurns;
 import com.synsenetwork.vanadium.live.LiveServer;
-import com.synsenetwork.vanadium.world.WorldSimulation;
 import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
+import net.fabricmc.fabric.api.event.Event;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerChunkEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
@@ -33,18 +28,18 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.atomic.LongAdder;
 
 import static com.synsenetwork.vanadium.live.Checks.check;
 
 /**
- * A run of {@link HubBench}: the square is built, everyone joins and takes their place, the animals come, and after a
- * warm-up follows the measured time. Each phase but the timed ones ends with its condition, which is asked at the end
- * of every tick. Server thread, except for {@link #progress}.
+ * A run of {@link HubBench} or {@link HubBaseline}: the square is built, everyone joins and takes their place, the
+ * animals come, and after a warm-up follows the measured time. Each phase but the timed ones ends with its condition,
+ * which is asked at the end of every tick. What depends on the server that is measured is its {@link HubObserver}'s.
+ * Server thread.
  */
 final class HubBenchRun {
     private static final Path RESULT = Path.of("hub.json");
@@ -79,39 +74,34 @@ final class HubBenchRun {
     /** In chunks. The explorer flies on only while this one is there. */
     private static final int CHUNKS_AHEAD = 2;
 
-    /** Before {@link VanadiumMod#STOP_TURNS}, which waits for the held turn. */
-    private static final Identifier RELEASE = Identifier.fromNamespaceAndPath("vanadium_hub_bench", "release");
+    /** When the server stops, before the mods do. */
+    static final Identifier RELEASE = Identifier.fromNamespaceAndPath("vanadium_hub_bench", "release");
 
     /** What has been done up to one moment. */
-    private record Totals(long nanos, long slot, int tick, long hits, long kills, long brokenGrass, long clockChanges,
-                          long installedTransfers, long refusedTransfers, GenerationTurns.Progress biomes,
-                          GenerationTurns.Progress terrain, long exploredChunks, long drafts,
-                          Map<WorkerTurns, Long> workerTurns,
-                          ProcessUsage usage) {
+    private record Totals(long nanos, int tick, long hits, long kills, long brokenGrass, long clockChanges,
+                          long exploredChunks, ProcessUsage usage) {
     }
 
     private final MinecraftServer server;
     private final HubSettings settings;
-    private final VanadiumServer vanadium;
-    private final WorldSimulation simulation;
     private final ServerLevel level;
     private final ServerLevel nether;
     private final Hub hub;
-    private final MobStalls stalls;
+    private final HubObserver observer;
+
+    /** The observer's, null where no turn can be held. */
+    private final @Nullable MobStalls stalls;
     private final HubPlayers players;
 
     private Phase phase = Phase.LOAD;
     private long phaseStart;
 
-    /** Only the server thread writes it. */
-    private volatile long ticks;
-
-    /** By players, since the start. */
-    private long hits;
-    private long kills;
+    /** By players, since the start. Entities are hurt on v2's workers, too. */
+    private final LongAdder hits = new LongAdder();
+    private final LongAdder kills = new LongAdder();
 
     /** New chunks of the Nether, since the start. */
-    private long exploredChunks;
+    private final LongAdder exploredChunks = new LongAdder();
 
     /** The measured time's. */
     private final Distribution tickTimes = new Distribution();
@@ -123,46 +113,54 @@ final class HubBenchRun {
     /** The result of everything but the clients and the stalls, which may not be over when the time is. */
     private @Nullable JsonObject measured;
 
-    HubBenchRun(MinecraftServer server, HubSettings settings) {
+    private HubBenchRun(MinecraftServer server, HubSettings settings, HubObserver.Factory observer) {
         this.server = server;
         this.settings = settings;
-        this.vanadium = Objects.requireNonNull(VanadiumServer.instance(), "Vanadium has no server");
         this.level = server.overworld();
-        this.simulation = Objects.requireNonNull(WorldSimulation.of(this.level), "Vanadium does not simulate the hub");
         this.nether = Objects.requireNonNull(server.getLevel(Level.NETHER), "the Nether");
         this.hub = new Hub(this.level, settings.mobs(), settings.hubPlayers());
-        this.stalls = new MobStalls(this.hub.mobs(), settings.stallMillis(), settings.stallEveryMillis(),
-                this::progress);
+        this.observer = observer.observe(this.level, this.hub, settings);
+        this.stalls = this.observer.stalls();
         this.players = new HubPlayers(server, this.stalls, this.hub.homes(), settings.explore());
     }
 
-    /** What a held turn compares. Any thread. */
-    private MobStalls.Progress progress() {
-        return new MobStalls.Progress(this.ticks, this.simulation.machines().installedTransfers(),
-                this.vanadium.generation().progress(Step.TERRAIN).finished());
+    /** Takes this process's turn, and runs the benchmark once the server has started. From the mod's entry point. */
+    static void launch(HubObserver.Factory observer) {
+        LiveServer.takeTurn();
+        if (Boolean.getBoolean("vanadium.live.jfr")) {
+            LiveServer.record();
+        }
+
+        ServerLifecycleEvents.SERVER_STARTED.register(server ->
+                new HubBenchRun(server, HubSettings.ofRun(), observer).start());
     }
 
-    void start() {
+    private void start() {
         GameRules rules = this.level.getGameRules();
         rules.set(GameRules.SPAWN_MOBS, false, this.server);
         rules.set(GameRules.ADVANCE_TIME, false, this.server);
         rules.set(GameRules.ADVANCE_WEATHER, false, this.server);
-        this.simulation.mobs().setGate(this.stalls);
         this.hub.load();
         if (this.settings.explore()) {
             this.nether.getChunkSource().updateChunkForced(explorerChunk(), true);
         }
 
-        ServerLivingEntityEvents.AFTER_DAMAGE.register((_, source, _, _, _) ->
-                this.hits += source.getEntity() instanceof ServerPlayer ? 1 : 0);
-        ServerLivingEntityEvents.AFTER_DEATH.register((_, source) ->
-                this.kills += source.getEntity() instanceof ServerPlayer ? 1 : 0);
-        ServerChunkEvents.CHUNK_LOAD.register((level, _, generated) -> {
-            if (generated && level == this.nether) {
-                this.exploredChunks++;
+        ServerLivingEntityEvents.AFTER_DAMAGE.register((_, source, _, _, _) -> {
+            if (source.getEntity() instanceof ServerPlayer) {
+                this.hits.increment();
             }
         });
-        ServerLifecycleEvents.SERVER_STOPPING.addPhaseOrdering(RELEASE, VanadiumMod.STOP_TURNS);
+        ServerLivingEntityEvents.AFTER_DEATH.register((_, source) -> {
+            if (source.getEntity() instanceof ServerPlayer) {
+                this.kills.increment();
+            }
+        });
+        ServerChunkEvents.CHUNK_LOAD.register((level, _, generated) -> {
+            if (generated && level == this.nether) {
+                this.exploredChunks.increment();
+            }
+        });
+        ServerLifecycleEvents.SERVER_STOPPING.addPhaseOrdering(RELEASE, Event.DEFAULT_PHASE);
         ServerLifecycleEvents.SERVER_STOPPING.register(RELEASE, _ -> this.release());
         ServerLifecycleEvents.SERVER_STOPPED.register(_ -> this.players.close());
 
@@ -172,7 +170,9 @@ final class HubBenchRun {
 
     /** Also when the run has failed. */
     private void release() {
-        this.stalls.release();
+        if (this.stalls != null) {
+            this.stalls.release();
+        }
         this.players.stop();
     }
 
@@ -182,7 +182,7 @@ final class HubBenchRun {
         }
 
         long now = System.nanoTime();
-        this.ticks = this.ticks + 1;
+        this.observer.endTick();
         this.players.checkRunning();
         boolean measuring = this.phase == Phase.MEASURE;
         if (measuring) {
@@ -309,8 +309,7 @@ final class HubBenchRun {
                 }
             }
             case DRAIN -> {
-                boolean settled = this.stalls.isStopped() && this.players.isDrained();
-                if (settled || elapsed >= DRAIN_TIME.toNanos()) {
+                if (this.holdsNoTurn() && this.players.isDrained() || elapsed >= DRAIN_TIME.toNanos()) {
                     this.finish();
                 }
             }
@@ -328,34 +327,32 @@ final class HubBenchRun {
     }
 
     private void beginMeasuring() {
-        for (HubMob mob : this.hub.mobs().values()) {
-            mob.turnsBefore = mob.turns.get();
-        }
+        this.observer.begin();
         this.before = this.totals();
         this.next(Phase.MEASURE);
         this.lastTickEnd = this.phaseStart;
         this.players.enter(HubPlayers.Stage.MEASURE);
-        this.stalls.begin();
+        if (this.stalls != null) {
+            this.stalls.begin();
+        }
+    }
+
+    /** Whether none is held, and none will be. */
+    private boolean holdsNoTurn() {
+        return this.stalls == null || this.stalls.isStopped();
     }
 
     private Totals totals() {
-        Map<WorkerTurns, Long> workerTurns = new HashMap<>();
-        long drafts = 0;
-        for (WorkerTurns worker : this.stalls.workers()) {
-            drafts += worker.drafts();
-            workerTurns.put(worker, worker.turns());
-        }
-        GenerationTurns generation = this.vanadium.generation();
-        return new Totals(System.nanoTime(), this.vanadium.clock().slot(), this.server.getTickCount(), this.hits,
-                this.kills, this.hub.brokenGrass(), this.hub.clockChanges(),
-                this.simulation.machines().installedTransfers(), this.simulation.machines().refusedTransfers(),
-                generation.progress(Step.BIOMES), generation.progress(Step.TERRAIN), this.exploredChunks, drafts,
-                workerTurns, ProcessUsage.now());
+        return new Totals(System.nanoTime(), this.server.getTickCount(), this.hits.sum(), this.kills.sum(),
+                this.hub.brokenGrass(), this.hub.clockChanges(), this.exploredChunks.sum(), ProcessUsage.now());
     }
 
     private void endMeasuring() {
+        this.observer.end();
         this.measured = this.report(Objects.requireNonNull(this.before), this.totals());
-        this.stalls.stop();
+        if (this.stalls != null) {
+            this.stalls.stop();
+        }
         this.players.enter(HubPlayers.Stage.DRAIN);
         this.next(Phase.DRAIN);
     }
@@ -370,7 +367,10 @@ final class HubBenchRun {
         host.add("tickEndToTickEnd", this.cadence.millis());
         host.add("fixtureAfterTick", this.fixtureTimes.millis());
         json.add("host", host);
-        json.add("mobs", this.reportMobs(from, to));
+
+        JsonObject mobs = new JsonObject();
+        mobs.addProperty("idleAtTheEnd", this.hub.idleAnimals());
+        json.add("mobs", mobs);
 
         JsonObject survival = new JsonObject();
         survival.addProperty("hits", to.hits - from.hits);
@@ -379,75 +379,36 @@ final class HubBenchRun {
         json.add("survival", survival);
 
         JsonObject machines = new JsonObject();
-        machines.addProperty("hoppers", this.hub.hoppers());
-        machines.addProperty("transfersByTurns", to.installedTransfers - from.installedTransfers);
-        machines.addProperty("refusedTransfers", to.refusedTransfers - from.refusedTransfers);
+        machines.addProperty("hoppers", this.hub.hoppers().size());
         machines.addProperty("redstoneClockChanges", to.clockChanges - from.clockChanges);
         json.add("machines", machines);
 
         JsonObject generation = new JsonObject();
-        generation.add("biomes", reportStep(from.biomes, to.biomes));
-        generation.add("terrain", reportStep(from.terrain, to.terrain));
         generation.addProperty("newNetherChunks", to.exploredChunks - from.exploredChunks);
         json.add("generation", generation);
+        this.observer.report(mobs, machines, generation);
         json.add("usage", to.usage.since(from.usage));
         return json;
     }
 
-    /** The coverage is the share of all turns that the animals could have had, one for each slot of the clock. */
-    private JsonObject reportMobs(Totals from, Totals to) {
-        JsonObject workers = new JsonObject();
-        long turns = 0;
-        for (Map.Entry<WorkerTurns, Long> worker : to.workerTurns.entrySet()) {
-            long done = worker.getValue() - from.workerTurns.getOrDefault(worker.getKey(), 0L);
-            workers.addProperty(worker.getKey().worker(), done);
-            turns += done;
-        }
-
-        Distribution perMob = new Distribution();
-        int without = 0;
-        for (HubMob mob : this.hub.mobs().values()) {
-            if (mob.turnsBefore >= 0) {
-                int done = mob.turns.get() - mob.turnsBefore;
-                perMob.add(done);
-                without += done == 0 ? 1 : 0;
-            }
-        }
-
-        long slots = to.slot - from.slot;
-        JsonObject json = new JsonObject();
-        json.addProperty("clockSlots", slots);
-        json.addProperty("drafts", to.drafts - from.drafts);
-        json.addProperty("turns", turns);
-        json.addProperty("turnCoverage", slots == 0 ? 0 : (double) turns / slots / this.settings.mobs());
-        json.add("turnsPerSurvivingMob", perMob.counts());
-        json.addProperty("survivingMobsWithoutTurns", without);
-        json.addProperty("idleAtTheEnd", this.hub.idleAnimals());
-        json.add("turnsByWorker", workers);
-        return json;
-    }
-
-    private static JsonObject reportStep(GenerationTurns.Progress from, GenerationTurns.Progress to) {
-        JsonObject json = new JsonObject();
-        json.addProperty("submitted", to.submitted() - from.submitted());
-        json.addProperty("finishedByTurns", to.finished() - from.finished());
-        json.addProperty("outstandingAtTheEnd", to.outstanding());
-        return json;
-    }
-
     private void finish() {
-        boolean settled = this.stalls.isStopped();
+        boolean settled = this.holdsNoTurn();
         this.release();
         this.players.checkRunning();
 
         JsonObject result = new JsonObject();
         result.addProperty("date", Instant.now().toString());
-        result.add("environment", ProcessUsage.environment());
+        result.addProperty("platform", this.observer.platform());
+        JsonObject environment = ProcessUsage.environment();
+        this.observer.describe(environment);
+        result.add("environment", environment);
         result.add("workload", this.reportWorkload());
         Objects.requireNonNull(this.measured).entrySet().forEach(entry -> result.add(entry.getKey(), entry.getValue()));
         // A turn that is still held writes its figures meanwhile.
         check(settled, "a stall did not end");
-        result.add("stalls", this.stalls.report());
+        if (this.stalls != null) {
+            result.add("stalls", this.stalls.report());
+        }
         result.add("clients", this.players.report());
         Explorer explorer = this.players.explorer();
         if (explorer != null) {
@@ -479,19 +440,17 @@ final class HubBenchRun {
         json.addProperty("warmupSeconds", this.settings.warmupSeconds());
         json.addProperty("seconds", this.settings.seconds());
         json.addProperty("stallMillis", this.settings.stallMillis());
-        json.addProperty("stallEveryMillis", this.settings.stallEveryMillis());
+        if (this.stalls != null) {
+            json.addProperty("stallEveryMillis", this.settings.stallEveryMillis());
+        }
         return json;
     }
 
     /** A run that didn't do the work has no result, however good its times are. Says nothing about how fast it was. */
     private void checkWorked(JsonObject result) {
-        JsonObject machines = result.getAsJsonObject("machines");
-        check(this.stalls.workers().stream().anyMatch(worker -> worker.turns() > 0), "no animal had a turn");
-        check(this.settings.stallMillis() == 0 || this.stalls.count() > 0, "no turn was held");
-        check(machines.get("transfersByTurns").getAsLong() > 0, "no hopper had a turn");
-        check(machines.get("redstoneClockChanges").getAsLong() > 0, "the redstone stood still");
+        this.observer.checkWorked(result);
+        check(result.getAsJsonObject("machines").get("redstoneClockChanges").getAsLong() > 0,
+                "the redstone stood still");
         check(result.getAsJsonObject("survival").get("grassBroken").getAsLong() > 0, "nobody broke any grass");
-        check(!this.settings.explore() || result.getAsJsonObject("generation").getAsJsonObject("terrain")
-                .get("finishedByTurns").getAsLong() > 0, "no turn generated terrain");
     }
 }

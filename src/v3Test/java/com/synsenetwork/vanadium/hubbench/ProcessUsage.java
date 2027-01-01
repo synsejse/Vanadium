@@ -3,7 +3,6 @@ package com.synsenetwork.vanadium.hubbench;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.sun.management.OperatingSystemMXBean;
-import com.synsenetwork.vanadium.runtime.CpuBudget;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.SharedConstants;
 
@@ -15,6 +14,7 @@ import java.lang.management.ThreadInfo;
 import java.lang.management.ThreadMXBean;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.stream.Stream;
@@ -32,6 +32,9 @@ record ProcessUsage(long cpu, Map<String, Long> threads, Map<String, Long> pause
     private static final Path CPU_INFO = Path.of("/proc/cpuinfo");
     private static final String MODEL = "model name";
     private static final long MEBIBYTE = 1 << 20;
+
+    /** Those that are loaded are in the result with their versions. */
+    private static final List<String> MODS = List.of("vanadium", "lithium", "c2me", "fabric-api", "fabricloader");
 
     static ProcessUsage now() {
         ThreadMXBean bean = ManagementFactory.getThreadMXBean();
@@ -58,6 +61,12 @@ record ProcessUsage(long cpu, Map<String, Long> threads, Map<String, Long> pause
     private static String role(String thread) {
         if (thread.startsWith("Vanadium-Turn-") && !thread.endsWith("Watchdog")) {
             return "turnWorkers";
+        }
+        if (thread.startsWith("Vanadium-Worker-")) {
+            return "waveWorkers";
+        }
+        if (thread.startsWith("c2me-")) {
+            return "c2me";
         }
         if (thread.equals("Server thread")) {
             return "serverThread";
@@ -110,15 +119,10 @@ record ProcessUsage(long cpu, Map<String, Long> threads, Map<String, Long> pause
         json.add("jvmFlags", flags);
 
         json.addProperty("minecraft", SharedConstants.getCurrentVersion().name());
-        for (String mod : new String[]{"vanadium", "fabric-api", "fabricloader"}) {
-            json.addProperty(mod, FabricLoader.getInstance().getModContainer(mod).orElseThrow().getMetadata()
-                    .getVersion().getFriendlyString());
+        for (String mod : MODS) {
+            FabricLoader.getInstance().getModContainer(mod).ifPresent(container ->
+                    json.addProperty(mod, container.getMetadata().getVersion().getFriendlyString()));
         }
-
-        CpuBudget budget = CpuBudget.detect();
-        json.addProperty("physicalCores", budget.cores());
-        json.addProperty("workers", budget.workers());
-        json.addProperty("backgroundWorkers", budget.backgroundWorkers());
         return json;
     }
 
