@@ -294,16 +294,23 @@ final class StationaryChecks {
      * client has to say about it.
      */
     private void scheduleHeldReturn(TickedChecks checks, String part) {
-        checks.await("stationary, " + part + ": the player has all chunks", LIMIT, () ->
-                this.isSettled() && Reflection.<Integer>get(UNACKNOWLEDGED, this.sender()) == 0
-                        && this.hasNoChunkPending());
-        checks.then("stationary, " + part + ": hold the player's chunks and go away", () -> {
+        checks.await("stationary, " + part + ": hold the next batch when all are acknowledged", LIMIT, () -> {
+            if (!this.isSettled() || Reflection.<Integer>get(UNACKNOWLEDGED, this.sender()) != 0
+                    || !this.hasNoChunkPending()) {
+                return false;
+            }
+            // A batch sent between the check and the hold would lift the hold when its acknowledgement comes in.
             Reflection.set(MAX_UNACKNOWLEDGED, this.sender(), 0);
-            this.teleport(this.level, this.place.add(0, 0, AWAY));
+            return true;
         });
+        checks.then("stationary, " + part + ": go away", () ->
+                this.teleport(this.level, this.place.add(0, 0, AWAY)));
         checks.await("stationary, " + part + ": the player has lost the cows", LIMIT, () ->
                 this.isSettledAt(this.place.add(0, 0, AWAY)) && this.hasNoCow());
-        checks.then("stationary, " + part + ": come back", () -> this.teleport(this.level, this.place));
+        checks.then("stationary, " + part + ": come back", () -> {
+            check(Reflection.<Integer>get(MAX_UNACKNOWLEDGED, this.sender()) == 0, "the hold was lifted");
+            this.teleport(this.level, this.place);
+        });
         checks.await("stationary, " + part + ": the player stands there and lacks the chunks", LIMIT, () ->
                 this.isSettledAt(this.place)
                         && this.chunks.stream().allMatch(chunk -> this.sender().isPending(chunk.pack())));
