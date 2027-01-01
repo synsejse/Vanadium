@@ -48,10 +48,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
-import java.util.UUID;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
 
 import static com.synsenetwork.vanadium.live.Checks.check;
@@ -62,8 +58,8 @@ import static com.synsenetwork.vanadium.live.Checks.check;
  * time all items are in exactly one place. At last one player's turn is held on its worker while the other's click
  * lands.
  *
- * <p>The test client has no menus. So the packets begin where its event loop would leave them, in the server's queue,
- * and go through the connection's own handler from there.
+ * <p>These checks put packets straight in the server's queue to control when the slots change.
+ * {@link MenuNetworkChecks} covers the same handler through the clients' sockets.
  *
  * <p>Packets are handled before the level's tick and clicks land during it, so what {@link #interference} does at the
  * start of the level's tick always comes between the two. Whether a worker answers in time is not for the checks to
@@ -111,9 +107,6 @@ final class MenuChecks {
     private static final int MAX_TRIES = 40;
     private static final Duration LIMIT = Duration.ofSeconds(60);
 
-    /** More than the steps take that run meanwhile. After it the turn fails, and with it the server. */
-    private static final long MAX_HOLD_SECONDS = 60;
-
     /** Before {@link VanadiumMod#STOP_TURNS}, which waits for the held turn. */
     private static final Identifier RELEASE = Identifier.fromNamespaceAndPath("vanadium_menu_checks", "release");
 
@@ -125,29 +118,6 @@ final class MenuChecks {
         CLICKING,
         /** They have been handled, and the level's tick has begun. */
         ARRIVED
-    }
-
-    /** Holds the first click that a turn works out for one viewer, and lets all others pass. */
-    private static final class HeldClick implements MenuGate {
-        private final UUID viewer;
-        private final AtomicReference<@Nullable Thread> held = new AtomicReference<>();
-        private final CountDownLatch released = new CountDownLatch(1);
-
-        private HeldClick(UUID viewer) {
-            this.viewer = viewer;
-        }
-
-        @Override
-        public void decided(UUID viewer) {
-            if (!viewer.equals(this.viewer) || !this.held.compareAndSet(null, Thread.currentThread())) {
-                return;
-            }
-            try {
-                check(this.released.await(MAX_HOLD_SECONDS, TimeUnit.SECONDS), "the held click was not released");
-            } catch (InterruptedException e) {
-                throw new AssertionError("the held click was interrupted", e);
-            }
-        }
     }
 
     /**

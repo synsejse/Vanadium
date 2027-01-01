@@ -1,5 +1,7 @@
 package com.synsenetwork.vanadium.live;
 
+import com.google.common.hash.HashCode;
+import com.mojang.serialization.DynamicOps;
 import com.synsenetwork.vanadium.live.ClientView.Status;
 import io.netty.bootstrap.Bootstrap;
 import io.netty.channel.ChannelFuture;
@@ -11,18 +13,27 @@ import io.netty.channel.MultiThreadIoEventLoopGroup;
 import io.netty.channel.nio.NioIoHandler;
 import io.netty.channel.socket.SocketChannel;
 import io.netty.channel.socket.nio.NioSocketChannel;
+import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
+import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.RegistryAccess;
+import net.minecraft.network.HashedPatchMap;
+import net.minecraft.network.HashedStack;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ServerboundAttackPacket;
 import net.minecraft.network.protocol.game.ServerboundClientTickEndPacket;
+import net.minecraft.network.protocol.game.ServerboundContainerClickPacket;
+import net.minecraft.network.protocol.game.ServerboundContainerClosePacket;
 import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
 import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket;
 import net.minecraft.network.protocol.game.ServerboundPunchPacket;
 import net.minecraft.network.protocol.game.ServerboundUseItemOnPacket;
+import net.minecraft.util.HashOps;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.PositionMoveRotation;
+import net.minecraft.world.inventory.ContainerInput;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 
@@ -45,6 +56,7 @@ public final class TestClient implements AutoCloseable {
     /** From a block's centre to its face. */
     private static final double HALF_BLOCK = 0.5;
 
+    private final RegistryAccess registries;
     private final ClientView view;
     private final ClientSession session;
     private final EventLoopGroup loop;
@@ -55,6 +67,7 @@ public final class TestClient implements AutoCloseable {
 
     private TestClient(String name, int port, RegistryAccess registries) {
         InetSocketAddress address = new InetSocketAddress(InetAddress.getLoopbackAddress(), port);
+        this.registries = registries;
         this.view = new ClientView(name);
         this.session = new ClientSession(name, address, registries, this.view);
         this.loop = new MultiThreadIoEventLoopGroup(1,
@@ -161,6 +174,69 @@ public final class TestClient implements AutoCloseable {
                 new ServerboundUseItemOnPacket(InteractionHand.MAIN_HAND, hit, ++this.sequence);
         this.run(() -> this.send(packet));
         return packet.sequence();
+    }
+
+    /**
+     * From now on the view has each menu that opens and what the server says about menus. Off at first, so that
+     * clients without a use for them, such as a benchmark's, don't even decode those packets.
+     */
+    public synchronized void watchMenus() {
+        this.checkReady();
+        this.run(this.session::watchMenus);
+    }
+
+    /** Ends {@link #watchMenus}. */
+    public synchronized void ignoreMenus() {
+        this.checkReady();
+        this.run(this.session::ignoreMenus);
+    }
+
+    /**
+     * Clicks in the open menu. The client has no rules for what follows from that, so the caller says what it expects.
+     * It is in the view at once, as in vanilla's client, and what is wrong about it is for the server to correct.
+     *
+     * @param state  the {@link ClientView.Menu#state} that the click is based on
+     * @param button 0 for the left one, 1 for the right one
+     * @param slots  what the client expects in the slots that change. Like the cursor's, nobody changes the stacks
+     *               any more
+     * @param cursor what it expects on the cursor afterwards
+     */
+    public synchronized void click(int state, int slot, int button, ContainerInput input,
+                                   Int2ObjectMap<ItemStack> slots, ItemStack cursor) {
+        this.checkReady();
+        int menu = this.openMenu().id();
+        DynamicOps<HashCode> hashes = this.registries.createSerializationContext(HashOps.CRC32C_INSTANCE);
+        HashedPatchMap.HashGenerator hasher =
+                component -> component.encodeValue(hashes).getOrThrow(IllegalArgumentException::new).asInt();
+        Int2ObjectMap<HashedStack> hashed = new Int2ObjectOpenHashMap<>();
+        for (Int2ObjectMap.Entry<ItemStack> changed : slots.int2ObjectEntrySet()) {
+            hashed.put(changed.getIntKey(), HashedStack.create(changed.getValue(), hasher));
+        }
+
+        ServerboundContainerClickPacket packet = new ServerboundContainerClickPacket(menu, state, (short) slot,
+                (byte) button, input, hashed, HashedStack.create(cursor, hasher));
+        this.run(() -> {
+            this.view.expectClick(menu, slots, cursor);
+            this.send(packet);
+        });
+    }
+
+    /** Closes the open menu. Like vanilla's server, ours doesn't answer that. */
+    public synchronized void closeMenu() {
+        this.checkReady();
+        int menu = this.openMenu().id();
+        this.run(() -> {
+            this.view.forgetMenu();
+            this.send(new ServerboundContainerClosePacket(menu));
+        });
+    }
+
+    private ClientView.Menu openMenu() {
+        ClientView.Menu menu = this.view.menu();
+        if (menu == null) {
+            throw new IllegalStateException("the client has no menu open, or doesn't watch them");
+        }
+        return menu;
     }
 
     private void checkReady() {

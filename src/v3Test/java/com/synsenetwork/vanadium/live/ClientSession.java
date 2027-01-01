@@ -120,6 +120,12 @@ final class ClientSession extends SimpleChannelInboundHandler<ByteBuf> {
             GamePacketTypes.CLIENTBOUND_BLOCK_UPDATE, GamePacketTypes.CLIENTBOUND_SECTION_BLOCKS_UPDATE,
             GamePacketTypes.CLIENTBOUND_BLOCK_CHANGED_ACK);
 
+    /** Decoded as well while the client {@linkplain #watchMenus watches} menus. */
+    private static final IntSet MENUS = ids(GameProtocols.CLIENTBOUND_TEMPLATE.details(),
+            GamePacketTypes.CLIENTBOUND_OPEN_SCREEN, GamePacketTypes.CLIENTBOUND_CONTAINER_SET_CONTENT,
+            GamePacketTypes.CLIENTBOUND_CONTAINER_SET_SLOT, GamePacketTypes.CLIENTBOUND_SET_CURSOR_ITEM,
+            GamePacketTypes.CLIENTBOUND_CONTAINER_CLOSE);
+
     private final String name;
     private final InetSocketAddress address;
     private final RegistryAccess registries;
@@ -296,6 +302,19 @@ final class ClientSession extends SimpleChannelInboundHandler<ByteBuf> {
         Vec3 at = placement.position();
         this.send(context, new ServerboundAcceptTeleportationPacket(teleport, at.x, at.y, at.z, placement.yRot(),
                 placement.xRot()));
+    }
+
+    /** From the next packet on. In the game. */
+    void watchMenus() {
+        IntSet both = new IntOpenHashSet(GAME);
+        both.addAll(MENUS);
+        this.wanted = both;
+    }
+
+    /** From the next packet on. In the game. */
+    void ignoreMenus() {
+        this.wanted = GAME;
+        this.view.forgetMenu();
     }
 
     /** Until the server hears this, it ignores what the player does. */

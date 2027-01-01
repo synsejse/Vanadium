@@ -3,9 +3,12 @@ package com.synsenetwork.vanadium.live;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.PositionMoveRotation;
+import net.minecraft.world.inventory.MenuType;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
 
+import java.util.List;
 import java.util.UUID;
 
 /**
@@ -63,5 +66,29 @@ public sealed interface Observation {
 
     /** The server placed the client's own player, on joining, on a teleport or to correct a move. */
     record PlayerPlaced(int teleport, PositionMoveRotation placement) implements Observation {
+    }
+
+    /** The server opened a menu. Like all about menus, only for who {@linkplain TestClient#watchMenus watches} them. */
+    record MenuOpened(int menu, MenuType<?> type) implements Observation {
+    }
+
+    /**
+     * All that is in a menu, as on its opening and after a click with an outdated state number.
+     *
+     * @param menu 0 for the player's own inventory
+     */
+    record MenuContents(int menu, int state, List<ItemStack> slots, ItemStack cursor) implements Observation {
+    }
+
+    /** @param menu 0 for the player's own inventory */
+    record MenuSlotChanged(int menu, int state, int slot, ItemStack stack) implements Observation {
+    }
+
+    /** The server corrected what is on the cursor. That has no state number. */
+    record CursorChanged(ItemStack stack) implements Observation {
+    }
+
+    /** The server closed the menu. */
+    record MenuClosed(int menu) implements Observation {
     }
 }

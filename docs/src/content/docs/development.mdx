@@ -248,6 +248,11 @@ changes slots between clicks and checks item totals. `MenuChecks` compares with 
 two players for a stack, breaks the chest and checks a held click, a teleport, departure from reach,
 closing and dropping. It puts the packets in the server queue directly.
 
+`MenuNetworkChecks` opens the same chest on two TCP clients. It checks slot, cursor and full menu
+updates against the state on the server after a wrong prediction, a stale state number, a race for a
+stack and a hopper taking an item. It closes the menu, breaks the chest and disconnects a third player
+with a click pending. The clients must agree with the server and account for each item.
+
 `ActionChecks` has two players break flowers and replace one with stone. It checks consecutive breaks,
 two players breaking the same block, a changed block, a teleport and a refusal out of reach. Each drop
 and mined block counts once. The check compares both clients' block updates with the acknowledgements.

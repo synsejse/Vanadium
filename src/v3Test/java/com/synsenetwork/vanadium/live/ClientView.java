@@ -2,32 +2,45 @@ package com.synsenetwork.vanadium.live;
 
 import com.synsenetwork.vanadium.live.Observation.ActionsAcknowledged;
 import com.synsenetwork.vanadium.live.Observation.BlockChanged;
+import com.synsenetwork.vanadium.live.Observation.CursorChanged;
 import com.synsenetwork.vanadium.live.Observation.EntityMotion;
 import com.synsenetwork.vanadium.live.Observation.EntityMoved;
 import com.synsenetwork.vanadium.live.Observation.EntityRemoved;
 import com.synsenetwork.vanadium.live.Observation.EntitySpawned;
 import com.synsenetwork.vanadium.live.Observation.EntityTeleported;
 import com.synsenetwork.vanadium.live.Observation.ItemTaken;
+import com.synsenetwork.vanadium.live.Observation.MenuClosed;
+import com.synsenetwork.vanadium.live.Observation.MenuContents;
+import com.synsenetwork.vanadium.live.Observation.MenuOpened;
+import com.synsenetwork.vanadium.live.Observation.MenuSlotChanged;
 import com.synsenetwork.vanadium.live.Observation.PlayerPlaced;
 import com.synsenetwork.vanadium.live.Observation.UnknownEntity;
+import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientboundAddEntityPacket;
 import net.minecraft.network.protocol.game.ClientboundBlockChangedAckPacket;
 import net.minecraft.network.protocol.game.ClientboundBlockUpdatePacket;
+import net.minecraft.network.protocol.game.ClientboundContainerClosePacket;
+import net.minecraft.network.protocol.game.ClientboundContainerSetContentPacket;
+import net.minecraft.network.protocol.game.ClientboundContainerSetSlotPacket;
 import net.minecraft.network.protocol.game.ClientboundEntityPositionSyncPacket;
 import net.minecraft.network.protocol.game.ClientboundLoginPacket;
 import net.minecraft.network.protocol.game.ClientboundMoveEntityPacket;
+import net.minecraft.network.protocol.game.ClientboundOpenScreenPacket;
 import net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket;
 import net.minecraft.network.protocol.game.ClientboundRemoveEntitiesPacket;
 import net.minecraft.network.protocol.game.ClientboundRespawnPacket;
 import net.minecraft.network.protocol.game.ClientboundSectionBlocksUpdatePacket;
+import net.minecraft.network.protocol.game.ClientboundSetCursorItemPacket;
 import net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket;
 import net.minecraft.network.protocol.game.ClientboundTakeItemEntityPacket;
 import net.minecraft.network.protocol.game.ClientboundTeleportEntityPacket;
 import net.minecraft.network.protocol.game.VecDeltaCodec;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.entity.PositionMoveRotation;
+import net.minecraft.world.inventory.MenuType;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
@@ -64,6 +77,25 @@ public final class ClientView {
         CLOSED
     }
 
+    /**
+     * The open menu as the player sees it: what the server has sent, with the client's own clicks on top. Nobody
+     * changes the stacks.
+     *
+     * @param state the number of the server's last change, which goes along with a click
+     * @param slots none until the contents are there
+     */
+    public record Menu(int id, MenuType<?> type, int state, List<ItemStack> slots, ItemStack cursor) {
+        private Menu withSlot(int state, int slot, ItemStack stack) {
+            List<ItemStack> changed = new ArrayList<>(this.slots);
+            changed.set(slot, stack);
+            return new Menu(this.id, this.type, state, List.copyOf(changed), this.cursor);
+        }
+
+        private Menu withCursor(ItemStack stack) {
+            return new Menu(this.id, this.type, this.state, this.slots, stack);
+        }
+    }
+
     /** The network ID in a relative move, which vanilla only gives to who has the level. */
     private static final Field MOVED_ENTITY;
 
@@ -94,6 +126,9 @@ public final class ClientView {
     private int player;
     private @Nullable ResourceKey<Level> dimension;
     private PositionMoveRotation placement = new PositionMoveRotation(Vec3.ZERO, Vec3.ZERO, 0, 0);
+
+    /** Null if none is open, or the client doesn't {@linkplain TestClient#watchMenus watch} them. */
+    private @Nullable Menu menu;
 
     ClientView(String name) {
         this.name = name;
@@ -132,6 +167,11 @@ public final class ClientView {
     /** The entity with this network ID, or null if it isn't in view. */
     public synchronized @Nullable KnownEntity entity(int id) {
         return this.entities.get(id);
+    }
+
+    /** The open menu, or null if there is none or the client doesn't {@linkplain TestClient#watchMenus watch} them. */
+    public synchronized @Nullable Menu menu() {
+        return this.menu;
     }
 
     /** The number of the next observation. What is found from here on came after this call. */
@@ -244,6 +284,22 @@ public final class ClientView {
         this.placement = placement;
     }
 
+    /** The own player clicked, and expects this of it. */
+    synchronized void expectClick(int id, Int2ObjectMap<ItemStack> slots, ItemStack cursor) {
+        if (this.menu == null || this.menu.id() != id) {
+            return;
+        }
+        for (Int2ObjectMap.Entry<ItemStack> slot : slots.int2ObjectEntrySet()) {
+            this.menu = this.menu.withSlot(this.menu.state(), slot.getIntKey(), slot.getValue());
+        }
+        this.menu = this.menu.withCursor(cursor);
+    }
+
+    /** The own player closed the menu, or doesn't watch it any more. */
+    synchronized void forgetMenu() {
+        this.menu = null;
+    }
+
     /** Takes in a packet about the world, as vanilla's client does. */
     synchronized void observe(Packet<?> packet) {
         switch (packet) {
@@ -252,6 +308,7 @@ public final class ClientView {
                 this.dimension = login.commonPlayerSpawnInfo().dimension();
             }
             case ClientboundRespawnPacket respawn -> {
+                this.menu = null;
                 // A new life in the same dimension keeps the entities.
                 if (respawn.commonPlayerSpawnInfo().dimension() != this.dimension) {
                     this.dimension = respawn.commonPlayerSpawnInfo().dimension();
@@ -301,6 +358,38 @@ public final class ClientView {
                     changes.runUpdates((block, state) -> this.record(new BlockChanged(block.immutable(), state)));
             case ClientboundBlockChangedAckPacket acknowledgement ->
                     this.record(new ActionsAcknowledged(acknowledgement.sequence()));
+            // Last, as they only come to who watches menus, and nobody else should pay for the comparisons.
+            case ClientboundOpenScreenPacket open -> {
+                this.menu = new Menu(open.getContainerId(), open.getType(), 0, List.of(), ItemStack.EMPTY);
+                this.record(new MenuOpened(open.getContainerId(), open.getType()));
+            }
+            case ClientboundContainerSetContentPacket contents -> {
+                List<ItemStack> slots = List.copyOf(contents.items());
+                if (this.menu != null && this.menu.id() == contents.containerId()) {
+                    this.menu = new Menu(this.menu.id(), this.menu.type(), contents.stateId(), slots,
+                            contents.carriedItem());
+                }
+                this.record(new MenuContents(contents.containerId(), contents.stateId(), slots,
+                        contents.carriedItem()));
+            }
+            case ClientboundContainerSetSlotPacket change -> {
+                if (this.menu != null && this.menu.id() == change.getContainerId()) {
+                    this.menu = this.menu.withSlot(change.getStateId(), change.getSlot(), change.getItem());
+                }
+                this.record(new MenuSlotChanged(change.getContainerId(), change.getStateId(), change.getSlot(),
+                        change.getItem()));
+            }
+            case ClientboundSetCursorItemPacket cursor -> {
+                if (this.menu != null) {
+                    this.menu = this.menu.withCursor(cursor.contents());
+                }
+                this.record(new CursorChanged(cursor.contents()));
+            }
+            case ClientboundContainerClosePacket close -> {
+                // Whichever it is about, as in vanilla's client.
+                this.menu = null;
+                this.record(new MenuClosed(close.getContainerId()));
+            }
             default -> throw new IllegalArgumentException("no packet about the world: " + packet.type());
         }
     }
