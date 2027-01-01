@@ -980,6 +980,7 @@ cover a subset of the target machine.
 | `session`     | Packet groups, flow control, play routes and ordered prediction receipts.                                                          |
 | `tracking`    | One motion publisher per adoption, with a single outstanding update per viewer.                                                    |
 | `structure`   | Per-start counts and choices for strongholds and Nether fortresses, and per-box block selectors.                                   |
+| `blast`       | Turns that trace the blocks reached by ordinary primed TNT, and the final check for changes to its path.                           |
 
 `Plan.require` pins a specific image. `Publisher.publish` tries the changed slots in key order and checks the
 remaining inputs against their exact heads. Readers can use the last committed value during a claim. A competing
@@ -1043,6 +1044,17 @@ non-ticking column stays in the tree. The host can order a batch itself if it re
 The host merges due batches, checks the tick limit and runs the callbacks. Overdue work takes precedence
 across columns, where vanilla can choose by priority. Ticks admitted but still waiting to run count in
 a save. On shutdown `DueTicks` hands the remaining ticks back in vanilla queues.
+
+When an ordinary TNT's fuse expires, it stops moving with a fuse of zero. It stays in the save until it
+explodes. `PendingBlasts` admits up to 128 independent traces per level. Each uses the level seed and the
+charge's UUID. A charge that moves, meets missing terrain or finds stronger shielding goes to the back
+of the queue. When the pool is full the pending charges wait. Repeated changes can delay a charge indefinitely.
+
+The host checks the resistance at every block the rays met. Blasts that overlap in the same tick can leave
+a shallower crater because the rays may have met blocks a previous blast removed. Minecraft applies the
+accepted blast, including damage, drops and packets. The host checks a 5 ms allowance between blasts in
+each level tick. A single explosion can exceed it. TNT with altered power, riders, a mount or portal history,
+and other kinds of explosion, still use Minecraft's search.
 
 `MobTurns` lets a suitable animal settle before taking over `ServerLevel.tickNonPassenger`. A worker runs
 `MobTurn` against terrain images, privately computes acceleration, gravity, step-up, friction and a next pose,

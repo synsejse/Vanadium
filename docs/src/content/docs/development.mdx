@@ -117,6 +117,10 @@ unloads. A frozen level has 16 repeaters and 16 water shafts. Workers have to or
 the save. Repeaters and water have to change at their due game times once the level runs. The unit tests
 hold the workers, enforce the tick limit and check that unloading releases far-future work.
 
+`BlastChecks` holds one TNT trace while a cow advances and another charge at the same spot explodes.
+It compares the crater with Minecraft's search, builds a wall after tracing, removes a waiting charge
+and checks that all 150 in a pile explode once. Unit tests cover missing terrain and a full worker pool.
+
 `SpatialChecks` compares small box queries with the live lists in the same sections. A player, animals,
 a boat and a happy ghast move near the corner of four chunks at negative coordinates. The comparisons
 cover size changes, crossings between sections and levels, unloading and reloading.

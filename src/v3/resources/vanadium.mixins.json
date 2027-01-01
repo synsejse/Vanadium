@@ -20,6 +20,8 @@
     "world.entity.EntitySupportMixin",
     "world.entity.PlayerCollisionMixin",
     "world.entity.item.ItemEntityMixin",
+    "world.entity.item.PrimedTntMixin",
+    "world.level.ServerExplosionMixin",
     "world.level.block.entity.HopperBlockEntityMixin",
     "world.level.chunk.ChunkGeneratorMixin",
     "world.level.chunk.LevelChunkMixin",
