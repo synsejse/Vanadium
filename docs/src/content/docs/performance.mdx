@@ -382,6 +382,75 @@ fewer attacks. The seeds match but each world generates separately. V2 and Fabri
 cooldown restarts. V3 counts installed transfers. Those counts cannot establish a relative transfer
 rate. The two runs per platform do not predict performance on the full dual-socket machine.
 
+### Batching the play packets
+
+[59be03a](https://github.com/synsejse/Vanadium/commit/59be03ab2f26986777b30d49f9181fb7b2d14365)
+batches movement. [77df819](https://github.com/synsejse/Vanadium/commit/77df81962af7e3402ed61494145b61f3d8961bb3)
+also batches ordinary play packets in the order each connection accepts them. These runs on
+1 January 2027 repeat the 1,024-animal v3 workload above, on the same eight cores with the
+same versions, flags, workers and distances. Every column uses a fresh server and seed 12345,
+10 s of warmup and 20 s of play. No turn is held.
+
+**With flight recording at the 100 µs monitor threshold**
+
+| In run order                       |      59be03a |      77df819 |      77df819 |      59be03a |
+| ---------------------------------- | -----------: | -----------: | -----------: | -----------: |
+| Host ticks                         |          411 |          401 |          401 |          420 |
+| Host tick mean                     |      34.4 ms |      23.8 ms |      24.5 ms |      35.3 ms |
+| Host tick p99                      |      54.5 ms |      44.0 ms |      43.5 ms |      53.5 ms |
+| Interval between tick ends p99     |      72.4 ms |      74.4 ms |      74.4 ms |      76.5 ms |
+| Client movement gap p99            |      49.3 ms |      49.3 ms |      49.3 ms |      50.3 ms |
+| Block acknowledgement p99          |      57.1 ms |      27.5 ms |      23.9 ms |      40.9 ms |
+| Block acknowledgements             |          299 |          299 |          300 |          300 |
+| Attacks sent                       |          300 |          300 |          300 |          300 |
+| Hits                               |          300 |          300 |          300 |          297 |
+| Changes to redstone clocks         |          685 |          670 |          670 |          700 |
+| Movement packets observed          |    5,422,659 |    5,363,220 |    5,412,974 |    5,428,559 |
+| Distance flown by explorer         | 191.0 blocks | 193.0 blocks | 192.5 blocks | 192.0 blocks |
+| New Nether chunks                  |          215 |          204 |          204 |          209 |
+| CPU time on server network threads |       49.1 s |       15.8 s |       17.0 s |       54.8 s |
+| CPU time on the host               |       14.8 s |       10.5 s |       10.7 s |       15.6 s |
+| CPU time on test clients           |       26.2 s |       27.9 s |       27.3 s |       26.4 s |
+| CPU time for the whole process     |      139.1 s |       94.3 s |       95.9 s |      141.9 s |
+
+**With flight recording off**
+
+| In run order                       |      59be03a |      77df819 |      77df819 |      59be03a |
+| ---------------------------------- | -----------: | -----------: | -----------: | -----------: |
+| Host ticks                         |          425 |          402 |          401 |          413 |
+| Host tick mean                     |      34.1 ms |      23.1 ms |      22.1 ms |      33.3 ms |
+| Host tick p99                      |      55.6 ms |      43.5 ms |      40.4 ms |      52.4 ms |
+| Interval between tick ends p99     |      71.3 ms |      77.6 ms |      70.3 ms |      75.5 ms |
+| Client movement gap p99            |      49.8 ms |      48.8 ms |      49.8 ms |      50.3 ms |
+| Block acknowledgement p99          |      36.2 ms |      22.0 ms |      38.3 ms |      33.3 ms |
+| Block acknowledgements             |          299 |          300 |          299 |          299 |
+| Attacks sent                       |          299 |          300 |          300 |          299 |
+| Hits                               |          300 |          300 |          300 |          300 |
+| Changes to redstone clocks         |          705 |          670 |          665 |          690 |
+| Movement packets observed          |    5,427,648 |    5,394,665 |    5,364,478 |    5,390,477 |
+| Distance flown by explorer         | 191.5 blocks | 194.5 blocks | 193.5 blocks | 192.0 blocks |
+| New Nether chunks                  |          228 |          204 |          205 |          205 |
+| CPU time on server network threads |       49.1 s |       12.8 s |       12.7 s |       46.6 s |
+| CPU time on the host               |       15.4 s |       10.3 s |        9.9 s |       14.6 s |
+| CPU time on test clients           |       25.3 s |       27.1 s |       27.4 s |       25.0 s |
+| CPU time for the whole process     |      138.8 s |       90.7 s |       86.5 s |      129.7 s |
+
+Each comparison averages the two runs of a revision, including the two separate p99 values.
+With recording, batching saves 68% of server network CPU time and 32% of process CPU time.
+Mean host tick time falls 31%. With recording off, the savings are 73%, 34% and 33% respectively.
+Client CPU rises 5% and 8%. The number of movement packets differs by less than 1% in each pair.
+In both comparisons the workers publish 96% to 97% of possible animal turns.
+
+Block reply p99 falls from 49 to 26 ms with recording, and from 35 to 30 ms without it.
+The two runs of the batcher without recording differ by 16 ms. There is too little evidence
+for a precise latency improvement. The p99 interval between tick ends stays close to 74 ms,
+even as the time spent in the tick falls. As above, the host can catch up on ticks owed
+before measurement.
+
+The clients receive all 2,395 block replies across these runs. No client reports a correction
+or skips an observation. Every surviving animal takes turns. An attack sent in warmup can land
+during measurement, so hits and attacks in the window need not match.
+
 ## JVM flags
 
 **Run Generational ZGC (`-XX:+UseZGC`) on every machine.** It is the only collector Vanadium supports: its parallel workers allocate heavily across cores, and a stop-the-world collector pauses every one of them at once. Vanadium prints a prominent startup warning when ZGC is not active.
