@@ -509,6 +509,12 @@ all eleven players at the hub saw other animals move during each of 60 holds. In
 seven other workers completed 2,047 animal turns between them and the host finished two ticks.
 In all, 66 block actions both started and got a reply within a hold.
 
+**The two v3 runs left much of the Nether lava unfinished.** In the 820 full chunks with
+`InhabitedTime` above zero in all four saves, v3 left 43 blocks of flowing or falling lava and
+v3 with the hold left 59. V2 left 7,288 and Fabric API left 1,738. Treat the timings as results
+for different amounts of fluid and lighting work. The [terrain capture comparison](#terrain-capture-and-nether-lava)
+examines this difference.
+
 V2 used less host time and had shorter gaps between tick ends at p99. The gap between movements seen
 by a client at p99 was shorter on v3. Both kept up with the block actions, with all replies received.
 The bottom percentile for steps per surviving animal was lower on v3. A step here is a published turn
@@ -581,6 +587,57 @@ In the two v3 recordings, `NaturalSpawner` was on the stack in 1,487 of 5,017 an
 host execution samples in the measured window. The count includes work called by the spawner.
 The three builds made different numbers of new chunks, spawns and hits. These runs do not measure
 scaling across both sockets.
+
+## Terrain capture and Nether lava
+
+Reading a section's packed indices directly leaves more time to supply the terrain that lava needs.
+In both orders the packed build left far more lava in motion and far fewer updates with a delay of zero or one.
+Lighting the changing blocks took a larger share of worker samples. Both runs also finished fewer host ticks
+and took longer to reply at p99. All 2,633 block actions got replies.
+
+On 1 January 2027, [154b55a9](https://github.com/synsejse/Vanadium/commit/154b55a9c5f42e968f8838a8d3127ec3f19fcdb6)
+and [ce64bf88](https://github.com/synsejse/Vanadium/commit/ce64bf882a38b4d079edf5b1ed0747f9112ef778)
+ran the [survival hub with four explorers](#survival-hub-with-four-explorers) in both orders.
+Each run used a fresh JVM and world, the same Minecraft 26.3, loader, Fabric API, v3 and ZGC settings above,
+and the same eight cores on one Xeon E5-2699 v3 socket. Eight workers, up to two on background work, no region
+isolation, no deliberate holds, 1,024 animals, 16 TCP clients, seed 12345, ten seconds of warmup and 60 seconds
+of measurement with JFR.
+
+| In run order                           |      Before |         Packed |         Packed |      Before |
+| -------------------------------------- | ----------: | -------------: | -------------: | ----------: |
+| Explorers’ blocks accepted             |       2,327 |          2,328 |          2,325 |       2,328 |
+| Nether chunks generated                |       2,839 |          2,859 |          2,846 |       2,866 |
+| Flowing or falling lava blocks         |          47 |          5,683 |          9,132 |          45 |
+| Lava ticks with delay 0 or 1           |      11,830 |             11 |              5 |      12,563 |
+| Lava ticks with negative delay         |       6,986 |          4,491 |          4,256 |       6,536 |
+| Host samples in `Mob.aiStep`           | 721 / 4,936 |  1,216 / 4,739 |  1,197 / 4,627 | 742 / 4,916 |
+| Host samples in `Zombie.tick`          |  34 / 4,936 |    389 / 4,739 |    419 / 4,627 |  30 / 4,916 |
+| Capture samples on host                | 255 / 4,936 |    103 / 4,739 |    103 / 4,627 | 236 / 4,916 |
+| Block and sky light samples on workers |  22 / 8,809 | 3,880 / 12,345 | 6,182 / 13,999 |   5 / 8,764 |
+| Worker CPU                             |     121.8 s |        189.8 s |        226.3 s |     121.7 s |
+| Process CPU                            |     403.0 s |        477.0 s |        503.6 s |     405.7 s |
+| Host ticks per second                  |        20.1 |           14.3 |           16.4 |        20.0 |
+| Host tick p99                          |     73.4 ms |       113.2 ms |        91.2 ms |     75.5 ms |
+| Block replies                          |   658 / 658 |      658 / 658 |      659 / 659 |   658 / 658 |
+| Block reply p99                        |     26.7 ms |        46.1 ms |        46.7 ms |     25.7 ms |
+
+The block and tick counts cover the same 2,624 Nether chunks, full with positive `InhabitedTime` in all four
+saves. The count of moving lava is the number of `minecraft:lava` blocks with `level` above zero in the
+saved section palettes and block data. The tick counts use the delays in `fluid_ticks` for both lava types.
+V3 packs unfinished flows with delay zero and asks for a retry one tick later on unload. Other ticks can have
+these delays too. A negative delay means the update was already due at the time of saving.
+These counts describe the state of the saves. They cannot tell how many updates ran or how many were still
+in flight when measurement ended.
+
+The host spends up to 2 ms per level on terrain requests per tick, checking the time between requests.
+A flow that needs terrain can occupy one of the 256 active places until it gets the sections it needs.
+In the approximate measured windows, `CaptureRequests.serve` accounted for 399 and 381 MiB of sampled
+allocation weight before packing and 38 and 134 MiB with packing. The execution sample rows count stacks
+through the named methods, with `LightSolver` for lighting. Host samples in vanilla mob AI also rose.
+`Zombie.tick` includes subclasses such as zombified piglins, and the same stack can contain `Mob.aiStep`.
+There were no recorded allocation stalls or chunk waits on the host or turn workers in those windows.
+The last two recordings include allocation stalls during shutdown. With different amounts of fluid
+and light work, the whole-server times do not isolate the cost of reading a section.
 
 ## Packing chunk sections in v3
 
