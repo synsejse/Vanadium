@@ -142,6 +142,7 @@
     "world.level.chunk.storage.IOWorkerMixin",
     "world.level.chunk.storage.PointSavesMixin",
     "world.level.chunk.storage.SectionStorageAccessor",
+    "world.level.dimension.end.DragonArenaMixin",
     "world.level.entity.EntityMoveInterestMixin",
     "world.level.entity.EntitySavesMixin",
     "world.level.entity.EntitySectionMixin",

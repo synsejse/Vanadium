@@ -1576,8 +1576,16 @@ traveller can enter a rebuilt portal. A failed load disconnects players. Other t
 Minecraft builds the platform. On the way back, a player who has seen the credits waits for a prepared
 respawn point. Other players see the credits first and respawn as usual.
 
-The initial scan for the dragon fight can still request missing chunks on the host. A falling block
-can land in the same tick in which it enters the portal. End gateways still use Minecraft's search.
+`DragonArena` checks the 17 × 17 chunks of the portal search and a ring for the blocks that a
+portal pattern can reach. The fight waits at the first missing chunk. Once the area is ready the
+host runs the scan in one tick. A crystal placement can request another dragon while the area is
+loading. The fight checks the crystals again before starting. The request can pause in an empty End
+and does not survive a restart. A dragon's death or an interrupted ritual waits for the arena too.
+A pending death keeps the End ticking even without a player there. A distant saved exit gets its own
+tickets. A clean stop loads the terrain for a pending death before saving. A crash can lose that death
+and let the dragon come back.
+
+A falling block can land in the same tick in which it enters the portal. End gateways still use Minecraft's search.
 
 For adopted mobs and boats, `MotionPublisher` offers an absolute pose to viewers after publication. Vanilla
 still determines who sees the entity and sends its spawn, metadata and removal. Each pairing keeps only its
