@@ -176,6 +176,7 @@ final class LiveLaunchTest {
         assertEquals(List.of(LiveFixture.INTEGRATION, LiveFixture.FEATURE_BENCH, LiveFixture.MIXED_BENCH,
                 LiveFixture.CROWD_BENCH), LiveFixture.of(ModBuild.V2));
         LiveLaunch launch = LiveLaunch.resolve(ModBuild.V3, LiveFixture.INTEGRATION, Map.of("live.jfr", "true")::get);
+        assertEquals(10, launch.settings().timeoutMinutes());
         assertEquals(Map.of("vanadium.live.mode", "integration", "vanadium.live.jfr", "true"),
                 launch.systemProperties());
         String player = "fba48dc1-dfde-373e-b13f-68043fb71fc0";

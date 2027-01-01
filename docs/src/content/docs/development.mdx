@@ -54,6 +54,7 @@ building either version. An incremental v2 build can otherwise keep the old clas
 The distribution tests open the release jar, check the dedicated entry point and mixins and reject v2's runtime
 and test fixtures. The v3 server runs without Lithium or C2ME. Its manifest rejects both. It has no nested jars.
 Use disposable worlds only. Interactive v3 runs default to `.vanadium/run-v3/`.
+V3's `runIntegration` has ten minutes for the whole suite. Each condition has its own shorter deadline.
 
 `TurnBoundaryTest` checks compiled turn methods and follows calls into the mod, Minecraft and selected libraries.
 It rejects monitors, known blocking calls, writes to static fields and access to live world types. A positive

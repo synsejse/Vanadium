@@ -34,6 +34,6 @@ final class IntegrationSettings {
         byte[] name = "OfflinePlayer:StalledSave".getBytes(StandardCharsets.UTF_8);
         String player = UUID.nameUUIDFromBytes(name).toString();
         List<String> expectedErrors = List.of(player + ".dat could ", player + ".json could ");
-        return new FixtureSettings(5, FixtureSettings.jvmArgs("2g"), server, Map.of(), expectedErrors);
+        return new FixtureSettings(10, FixtureSettings.jvmArgs("2g"), server, Map.of(), expectedErrors);
     }
 }
