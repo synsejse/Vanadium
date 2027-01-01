@@ -981,6 +981,7 @@ cover a subset of the target machine.
 | `tracking`    | One motion publisher per adoption, with a single outstanding update per viewer.                                                    |
 | `structure`   | Per-start counts and choices for strongholds and Nether fortresses, and per-box block selectors.                                   |
 | `blast`       | Turns that trace the blocks reached by ordinary primed TNT, and the final check for changes to its path.                           |
+| `projectile`  | Independent traces for arrows in flight and checks against their current motion and terrain.                                       |
 
 `Plan.require` pins a specific image. `Publisher.publish` tries the changed slots in key order and checks the
 remaining inputs against their exact heads. Readers can use the last committed value during a claim. A competing
@@ -1055,6 +1056,12 @@ a shallower crater because the rays may have met blocks a previous blast removed
 accepted blast, including damage, drops and packets. The host checks a 5 ms allowance between blasts in
 each level tick. A single explosion can exceed it. TNT with altered power, riders, a mount or portal history,
 and other kinds of explosion, still use Minecraft's search.
+
+`ArrowFlight` traces one step ahead for arrows and spectral arrows in flight at up to 16 blocks per tick.
+The first step runs in Minecraft. An arrow with an unfinished trace skips its tick. A different position,
+velocity, terrain revision or border crossing leaves the search to Minecraft, as do missing terrain and
+unsupported shapes. The host checks entities along the path and applies damage and other effects. A save
+uses the live arrow, with no pending step recorded.
 
 `MobTurns` lets a suitable animal settle before taking over `ServerLevel.tickNonPassenger`. A worker runs
 `MobTurn` against terrain images, privately computes acceleration, gravity, step-up, friction and a next pose,

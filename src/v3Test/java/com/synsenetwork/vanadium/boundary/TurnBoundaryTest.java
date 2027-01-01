@@ -169,6 +169,10 @@ final class TurnBoundaryTest {
         BoundaryScan blast = this.scan(this.classes.declared(ROOT + "blast/BlastTurn", "run"));
         assertReaches(blast, "blast/BlastRays", "trace");
         assertReaches(blast, "column/CaptureRequests", "request");
+
+        BoundaryScan arrow = this.scan(this.classes.declared(ROOT + "projectile/ArrowFlight", "run"));
+        assertReaches(arrow, "projectile/ArrowPaths", "trace");
+        assertReaches(arrow, "column/PublishedColumns", "read");
     }
 
     /** Also what no turn uses yet. */

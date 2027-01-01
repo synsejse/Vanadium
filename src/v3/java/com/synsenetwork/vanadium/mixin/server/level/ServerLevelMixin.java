@@ -60,6 +60,7 @@ public abstract class ServerLevelMixin implements WorldSimulationAccess {
         WorldSimulation simulation = this.vanadium$simulation;
         if (simulation != null) {
             simulation.mobs().remove(passenger);
+            simulation.arrows().remove(passenger);
         }
     }
 }

@@ -121,6 +121,10 @@ hold the workers, enforce the tick limit and check that unloading releases far-f
 It compares the crater with Minecraft's search, builds a wall after tracing, removes a waiting charge
 and checks that all 150 in a pile explode once. Unit tests cover missing terrain and a full worker pool.
 
+`ArrowPathsTest` compares paths through captured shapes with Minecraft's own clip. `ArrowChecks` holds one
+arrow while a second lands and a third hits a cow. A block placed across the held path must stop the arrow.
+A target killed before the worker returns must let the shot through to the wall behind it.
+
 `SpatialChecks` compares small box queries with the live lists in the same sections. A player, animals,
 a boat and a happy ghast move near the corner of four chunks at negative coordinates. The comparisons
 cover size changes, crossings between sections and levels, unloading and reloading.

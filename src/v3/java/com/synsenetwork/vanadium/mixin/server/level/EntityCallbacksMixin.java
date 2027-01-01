@@ -8,7 +8,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** A mob may leave ticking range and stay loaded. Stop its turns when the level drops it from the tick list. */
+/** A mob or arrow may stay loaded after leaving ticking range. Stop its turns when it leaves the tick list. */
 @Mixin(targets = "net.minecraft.server.level.ServerLevel$EntityCallbacks")
 public abstract class EntityCallbacksMixin {
     @Inject(method = "onTickingEnd(Lnet/minecraft/world/entity/Entity;)V", at = @At("HEAD"))
@@ -17,6 +17,7 @@ public abstract class EntityCallbacksMixin {
             WorldSimulation simulation = WorldSimulation.of(level);
             if (simulation != null) {
                 simulation.mobs().remove(entity);
+                simulation.arrows().remove(entity);
             }
         }
     }

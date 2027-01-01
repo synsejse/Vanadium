@@ -7,12 +7,13 @@ import com.synsenetwork.vanadium.due.DueTurns;
 import com.synsenetwork.vanadium.machine.MachineTurns;
 import com.synsenetwork.vanadium.mob.MobTurns;
 import com.synsenetwork.vanadium.pickup.PickupTurns;
+import com.synsenetwork.vanadium.projectile.ArrowTurns;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The terrain, mobs, pickups, machines, scheduled ticks and blasts that Vanadium owns in one level.
+ * The terrain, mobs, pickups, machines, scheduled ticks, blasts and arrows that Vanadium owns in one level.
  * {@link WorldSimulations} starts and closes it. A level without one is vanilla's alone.
  *
  * <p>The live level belongs to the server thread, and so do all methods here.
@@ -25,6 +26,7 @@ public final class WorldSimulation {
     private final MachineTurns machines;
     private final DueTurns due;
     private final BlastTurns blasts;
+    private final ArrowTurns arrows;
 
     /** Set before the mobs are settled for the last time. */
     private boolean closing;
@@ -38,6 +40,7 @@ public final class WorldSimulation {
         this.machines = new MachineTurns(server, level, dimension);
         this.due = new DueTurns(server, level);
         this.blasts = new BlastTurns(server, level, this.columns);
+        this.arrows = new ArrowTurns(server, this.columns);
     }
 
     /** The level's, or null before it starts and after it has closed. */
@@ -73,13 +76,17 @@ public final class WorldSimulation {
         return this.blasts;
     }
 
+    public ArrowTurns arrows() {
+        return this.arrows;
+    }
+
     /**
      * In place of vanilla's tick of an entity and its passengers, which the level only asks for while the entity is
      * neither removed nor frozen and its chunk ticks entities. False if vanilla has to do it.
      */
     public boolean tick(Entity entity) {
         this.checkHost();
-        return !this.closing && this.mobs.tick(entity);
+        return !this.closing && (this.mobs.tick(entity) || this.arrows.tick(entity));
     }
 
     /**
@@ -91,6 +98,7 @@ public final class WorldSimulation {
         // The last projection can move a mob out of the loaded chunks. Closing settles every mob by itself.
         if (!this.closing) {
             this.mobs.remove(entity);
+            this.arrows.remove(entity);
             this.pickups.remove(entity);
         }
     }
@@ -99,7 +107,7 @@ public final class WorldSimulation {
     void close() {
         this.checkHost();
         this.closing = true;
-        try (this.due; this.columns; this.blasts; this.mobs; this.machines) {
+        try (this.due; this.columns; this.blasts; this.arrows; this.mobs; this.machines) {
             this.pickups.close();
         }
     }
