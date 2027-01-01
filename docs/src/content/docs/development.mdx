@@ -241,6 +241,11 @@ teleport, two players targeting one flower, a replacement and a slower break. Bo
 the changes before the acknowledgement. The tests of `PredictedActions` cover a held connection,
 packet order, changes of level and a worker finishing while the host is busy.
 
+`FillRequestsTest` checks visit limits, overlap, queue saturation, missing terrain, errors, shutdown and
+crash handling. `FillChecks` runs player and console commands, compares fills against Minecraft, breaks a
+block during a fill and leaves a gap in the loaded chunks. It checks a function, command block and
+`execute store`. RCON, signs, stopping midway and a reload during a fill lack live checks.
+
 `MachineChecks` powers one hopper while another runs, changes a barrel after capture and races two hoppers
 for the last space. Every step checks the item totals. Successful transfers have to come from workers.
 

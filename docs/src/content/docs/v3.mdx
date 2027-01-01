@@ -999,6 +999,7 @@ In that test v2 uses less CPU and answers players sooner. The
 | `travel`      | Preparation for a Nether portal, destination tickets and the search for a place to build.                                          |
 | `redstone`    | Dust circuits, power along their wires and unfinished updates at the edge of loaded terrain.                                       |
 | `fluid`       | Due water and lava updates, grouped by section and solved against captured blocks.                                                 |
+| `fill`        | Large player and console fills, sliced between complete block edits and neighbour updates.                                         |
 
 `Plan.require` pins a specific image. `Publisher.publish` tries the changed slots in key order and checks the
 remaining inputs against their exact heads. Readers can use the last committed value during a claim. A competing
@@ -1435,6 +1436,18 @@ chunk work, tracking or saving can still delay a break.
 Acknowledgements go through `PacketOutput` behind the updates for the corresponding actions. A change of
 dimension invalidates the old predictions, including acknowledgements still waiting for a slow client.
 Vanilla still installs changes and determines drops and statistics on the host.
+
+A player or console `/fill` of more than 1,024 positions runs in visits on the host. A smaller fill that
+touches an unfinished one also queues. Each visit ends after 1,024 positions or about 1 ms, between
+complete edits. There is one visit before a tick and more while the server is idle. Independent fills
+take turns. A fill waits alone for the chunks around its next block. The server accepts up to 64 fills.
+It places the blocks in Minecraft's order before updating their neighbours and reports the result at
+the end. One long chain of neighbour updates can still delay a tick.
+
+Permissions are checked at submission. A disconnect does not cancel the command. Filters read the world
+as the visit reaches each position. Other commands can change the same area between visits. RCON,
+`/execute`, functions, signs and command blocks still run a whole fill on the host. Shutdown finishes
+accepted fills where the chunks are available and reports partial changes otherwise.
 
 The [live checks](development#the-v3-build) hold one pig inside its ordinary turn while a neighbour moves
 and two players observe the world. Hopper turns in two dimensions must finish before release. The test proves

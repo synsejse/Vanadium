@@ -138,6 +138,8 @@ V3 has its own entry point and resources in `src/v3/` and its tests in `src/v3Te
 - `action/` in `src/v3/java/`: `PredictedActions` owns a play connection's outstanding breaks and receipts.
   `BreakTurn` checks the captured block and reach. `LiveActions` applies or corrects the result.
   `ReadyActions` wakes the host for breaks and verdicts. `ArrivedPackets` follows the connection's packet order.
+- `fill/` in `src/v3/java/`: `FillRequests` orders overlapping commands. `FillRequest` visits each block
+  and `LiveFill` changes it on the host.
 - `live/` and `integration/` in `src/v3Test/java/`: `TestClient` logs in over TCP. `TickedChecks` runs the live
   checks as their conditions become true. `HeldMobTurn` gates a private move for the independence checks.
   `StrollTrace` sets a destination on one idle cow and records its route for `NavigationChecks`.
