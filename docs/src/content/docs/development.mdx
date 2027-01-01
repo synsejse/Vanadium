@@ -129,6 +129,11 @@ A target killed before the worker returns must let the shot through to the wall 
 one villager's answer while another claims a bed, then breaks or replaces beds and removes a villager.
 A stale answer must leave the ticket free.
 
+`LightInputsTest` checks how each state dims light and how pairs of faces close a path.
+`LightSolverTest` lights a small world with both `LightSolver` and Minecraft's light engine and
+compares every block in the inner sections. It includes a lamp removed at a corner, open and closed
+roofs, a tunnel blocked by two slabs, missing neighbours and mixtures of registered states.
+
 `SpatialChecks` compares small box queries with the live lists in the same sections. A player, animals,
 a boat and a happy ghast move near the corner of four chunks at negative coordinates. The comparisons
 cover size changes, crossings between sections and levels, unloading and reloading.

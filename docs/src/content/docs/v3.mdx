@@ -983,6 +983,7 @@ cover a subset of the target machine.
 | `blast`       | Turns that trace the blocks reached by ordinary primed TNT, and the final check for changes to its path.                           |
 | `projectile`  | Independent traces for arrows in flight and checks against their current motion and terrain.                                       |
 | `poi`         | Path probes for a villager's bed, job site or meeting place and the checks before claiming it.                                     |
+| `light`       | Block and sky light from private copies of the sections around one output section.                                                 |
 
 `Plan.require` pins a specific image. `Publisher.publish` tries the changed slots in key order and checks the
 remaining inputs against their exact heads. Readers can use the last committed value during a claim. A competing
@@ -1073,6 +1074,12 @@ The host checks that the same villager and brain still need the same record, the
 the world border and the ticket is still free. Only then does it take the ticket and write the memory.
 The search treats dynamic shapes conservatively and uses block tags from level startup. Walking the route,
 breeding and the other behaviours that look for points of interest still run in Minecraft.
+
+`LightSolver` computes block or sky light for one section. It reads up to 27 packed sections and, for
+sky light, nine columns of source heights. A missing input leaves the result undecided unless the solver
+can already prove the section is dark or open to the sky. Each worker spreads light from the strongest
+sources down, skipping paths too long to reach the output. `SectionLight` exports the levels in Minecraft's
+nibble layout. The live light engine still handles edits.
 
 `MobTurns` lets a suitable animal settle before taking over `ServerLevel.tickNonPassenger`. A worker runs
 `MobTurn` against terrain images, privately computes acceleration, gravity, step-up, friction and a next pose,
