@@ -502,6 +502,32 @@ position corrections or skipped observations. Each of the 15 hub clients sees an
 move during every hold. A hold need not contain a block action. The last run also spends
 about 30 seconds saving the Overworld at shutdown, outside the measurement window.
 
+## Packing chunk sections in v3
+
+On 1 January 2027, `runIntegration -Plive.jfr=true` runs on `eb2db2c` and `4705a89` with
+Minecraft 26.3, Fabric Loader 0.20.1, Fabric API 0.165.2+26.3 and Vanadium 3.0.0-alpha.1+26.3.
+The Xeon E5-2699 v3 VM exposes eight cores and 16 threads on one socket. OpenJDK 25.0.4.1
+uses ZGC and a fixed 2 GiB heap. The flat world uses seed 12345, view and simulation distances
+of four, eight turn workers and up to two background workers. JFR records monitor events at 100 µs.
+
+For `4705a89`, `PaletteChecks` packs the same 4,096 positions with both implementations.
+The table gives the least allocation on the server thread in 32 calls per case. The reference
+calls Minecraft's re-encoder by reflection and repeats the rest of the original packing code.
+Reflection can add to the count. The check compares the palette order, bit widths, packed
+words and values read back through the chunk codec.
+
+| Distinct block states | Minecraft reference | Vanadium |
+| --------------------: | ------------------: | -------: |
+|                     1 |            16,936 B |    584 B |
+|                    16 |            20,664 B |  4,360 B |
+|                   256 |            49,136 B | 33,848 B |
+
+Over the whole integration run, JFR allocation samples with `PalettedContainer.pack` on the
+stack account for about **10,227 MiB** on `eb2db2c` and **836 MiB** on `4705a89`.
+The sum covers the server thread, `Worker-Main-` threads and Vanadium's turn workers. It
+estimates bytes allocated, including temporary objects. The later run also includes the
+palette checks. Neither run measures a change in retained memory, save time or player latency.
+
 ## JVM flags
 
 **Run Generational ZGC (`-XX:+UseZGC`) on every machine.** It is the only collector Vanadium supports: its parallel workers allocate heavily across cores, and a stop-the-world collector pauses every one of them at once. Vanadium prints a prominent startup warning when ZGC is not active.
