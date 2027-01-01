@@ -98,9 +98,10 @@ final class MobMotionTest {
         assertTrue(body.pose().position().y > 0.9);
     }
 
+    /** It is as wide as the range, so there is no way around it. */
     @Test
     void aStrollerStopsBeforeWater() {
-        for (int z = -4; z <= 4; z++) {
+        for (int z = -16; z <= 16; z++) {
             this.terrain.put(3, -1, z, FlatTerrain.WATER);
         }
         MobBody body = walking(0.5, 8.5);
@@ -168,7 +169,7 @@ final class MobMotionTest {
 
     private static MobBody walking(double x, double targetX) {
         MobBody body = standing(x);
-        MobIntent intent = new MobIntent(1, 200, targetX, 0.5, 0, 0, false, 0.0F);
+        MobIntent intent = MobIntent.none(1).walkTo(targetX, 0.5, 200);
         return new MobBody(body.traits(), body.pose(), intent, body.impulse(), 0, 0.0, 0, false);
     }
 }

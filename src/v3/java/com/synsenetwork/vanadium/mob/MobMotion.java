@@ -4,14 +4,14 @@ import com.synsenetwork.vanadium.terrain.MotionResult;
 import com.synsenetwork.vanadium.terrain.MotionSolver;
 import com.synsenetwork.vanadium.terrain.ShapeDependence;
 import com.synsenetwork.vanadium.terrain.TerrainBlock;
-import com.synsenetwork.vanadium.terrain.TerrainSection;
 import com.synsenetwork.vanadium.terrain.TerrainView;
 import it.unimi.dsi.fastutil.HashCommon;
-import net.minecraft.core.SectionPos;
 import net.minecraft.util.Mth;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
+
+import static com.synsenetwork.vanadium.mob.GroundTable.TOUCH_TOLERANCE;
 
 /**
  * Works out a body's next turn from nothing but its state, what the server thread told it and the terrain: where it
@@ -25,15 +25,6 @@ final class MobMotion {
     private static final int STROLL_INTERVAL = 120;
     /** How far away a stroll ends at most, along each axis, in blocks. */
     private static final int STROLL_DISTANCE = 10;
-    /** A stroll that takes longer ends where the body is. */
-    private static final int MAX_STROLL_TURNS = 200;
-    /** The same for one that something blocks. Long enough for a jump onto a block. */
-    private static final int MAX_BLOCKED_TURNS = 30;
-    private static final double ARRIVAL_DISTANCE_SQUARED = 0.25;
-    /** How far before itself a walking body looks for ground, in blocks. */
-    private static final double LOOK_AHEAD = 0.5;
-    /** How far a walking body steps down at most, in blocks. */
-    private static final int MAX_STEP_DOWN = 1;
 
     /** Vanilla's probability of looking at a player or elsewhere, per turn. */
     private static final float LOOK_PROBABILITY = 0.02F;
@@ -61,21 +52,12 @@ final class MobMotion {
 
     /** How deep vanilla looks for the block whose friction counts, in blocks. */
     private static final float FRICTION_DEPTH = 0.500001F;
-    /** Overlaps with blocks up to this size don't count as touching them. */
-    private static final double TOUCH_TOLERANCE = 1.0E-5;
 
     /** SplitMix64's, which reaches every state. */
     private static final long RANDOM_STEP = 0x9E3779B97F4A7C15L;
 
-    /** What a box touches. */
-    private enum Touched {
-        SUPPORTED,
-        UNSUPPORTED,
-        /** Some of it is missing terrain. */
-        MISSING
-    }
-
     private final GroundTable ground;
+    private final MobNavigation navigation;
     private final MotionSolver solver = new MotionSolver();
 
     /** The body's random state during a call. */
@@ -83,6 +65,7 @@ final class MobMotion {
 
     MobMotion(GroundTable ground) {
         this.ground = ground;
+        this.navigation = new MobNavigation(ground);
     }
 
     /**
@@ -100,10 +83,10 @@ final class MobMotion {
         MobIntent intent = this.chooseLook(this.chooseWalk(body, input, terrain), input);
 
         float yRot = pose.yRot();
-        if (intent.isWalking()) {
+        Vec3 heading = this.navigation.heading();
+        if (heading != null) {
             yRot = Mth.wrapDegrees(Mth.approachDegrees(yRot,
-                    yRotTowards(intent.targetX() - pose.position().x, intent.targetZ() - pose.position().z),
-                    MAX_TURN_DEGREES));
+                    yRotTowards(heading.x - pose.position().x, heading.z - pose.position().z), MAX_TURN_DEGREES));
         }
 
         float friction = 1.0F;
@@ -120,8 +103,8 @@ final class MobMotion {
 
         Vec3 velocity = withoutSlowMotion(
                 pose.velocity().add(input.impulse().subtract(body.impulse())).add(push));
-        if (intent.isWalking()) {
-            if (pose.onGround() && pose.blocked()) {
+        if (heading != null) {
+            if (pose.onGround() && pose.blocked() && this.navigation.isClimbing()) {
                 velocity = new Vec3(velocity.x, Math.max(traits.jumpPower(), velocity.y), velocity.z);
             }
             velocity = velocity.add(walkingAcceleration(traits.movementSpeed(), friction, pose.onGround(), yRot));
@@ -150,11 +133,11 @@ final class MobMotion {
             return body.handBack();
         }
 
-        Touched touched = this.touched(terrain, traits.box(position), onGround);
-        if (touched == Touched.MISSING) {
+        GroundTable.Support support = this.ground.support(terrain, traits.box(position), onGround);
+        if (support == GroundTable.Support.MISSING) {
             return null;
         }
-        if (touched == Touched.UNSUPPORTED) {
+        if (support == GroundTable.Support.UNSUPPORTED) {
             return body.handBack();
         }
 
@@ -167,61 +150,34 @@ final class MobMotion {
         boolean landed = onGround && fallDistance > 0.0;
         MobPose next = turnHead(new MobPose(position, slowed, yRot, pose.xRot(), pose.headYRot(), onGround,
                 stoppedX || stoppedZ, onGround ? 0.0 : fallDistance), traits, intent, input);
-        return new MobBody(traits, next, this.withRandom(intent), input.impulse(),
+        return new MobBody(traits, next, intent.withRandom(this.random), input.impulse(),
                 landed ? body.landings() + 1 : body.landings(), landed ? fallDistance : body.landedFrom(), slot, false);
     }
 
-    /** Begins a stroll now and then, and ends it where it can't go on. */
+    /** Begins a stroll now and then, and goes on with one until it ends. */
     private MobIntent chooseWalk(MobBody body, HostInput input, TerrainView terrain) {
+        this.navigation.clear();
         MobIntent intent = body.intent();
         MobPose pose = body.pose();
-        int walkTurns = intent.walkTurns() - 1;
-        double targetX = intent.targetX();
-        double targetZ = intent.targetZ();
-        int blockedTurns = pose.blocked() ? intent.blockedTurns() + 1 : 0;
-        if (!intent.isWalking()) {
+        if (intent.isWalking()) {
+            intent = intent.withTurns(intent.walkTurns() - 1, pose.blocked() ? intent.blockedTurns() + 1 : 0);
+            if (!intent.isWalking()) {
+                return intent.stand();
+            }
+        } else {
             if (!pose.onGround() || input.idle() || this.nextInt(STROLL_INTERVAL) != 0) {
                 return intent;
             }
 
             // Well inside the range, so that the body also stops in it.
             double reach = HostInput.RANGE - 1.0;
-            walkTurns = MAX_STROLL_TURNS;
-            targetX = Math.clamp(pose.position().x + this.nextInt(2 * STROLL_DISTANCE + 1) - STROLL_DISTANCE,
+            double targetX = Math.clamp(pose.position().x + this.nextInt(2 * STROLL_DISTANCE + 1) - STROLL_DISTANCE,
                     input.centerX() - reach, input.centerX() + reach);
-            targetZ = Math.clamp(pose.position().z + this.nextInt(2 * STROLL_DISTANCE + 1) - STROLL_DISTANCE,
+            double targetZ = Math.clamp(pose.position().z + this.nextInt(2 * STROLL_DISTANCE + 1) - STROLL_DISTANCE,
                     input.centerZ() - reach, input.centerZ() + reach);
-            blockedTurns = 0;
+            intent = intent.walkTo(targetX, targetZ, MobNavigation.MAX_WALK_TURNS);
         }
-
-        double distanceX = targetX - pose.position().x;
-        double distanceZ = targetZ - pose.position().z;
-        boolean arrived = distanceX * distanceX + distanceZ * distanceZ < ARRIVAL_DISTANCE_SQUARED;
-        if (arrived || blockedTurns > MAX_BLOCKED_TURNS
-                || pose.onGround() && !this.hasGroundAhead(terrain, body, distanceX, distanceZ)) {
-            walkTurns = 0;
-        }
-        return new MobIntent(intent.random(), walkTurns, targetX, targetZ, blockedTurns, intent.lookTurns(),
-                intent.watching(), intent.lookYRot());
-    }
-
-    /** Whether the next blocks in that direction are safe, and there is ground no further down than a step. */
-    private boolean hasGroundAhead(TerrainView terrain, MobBody body, double directionX, double directionZ) {
-        Vec3 position = body.pose().position();
-        double scale = (body.traits().width() / 2.0 + LOOK_AHEAD) / Math.hypot(directionX, directionZ);
-        int blockX = Mth.floor(position.x + directionX * scale);
-        int blockZ = Mth.floor(position.z + directionZ * scale);
-        int feetY = Mth.floor(position.y + TOUCH_TOLERANCE);
-        for (int blockY = feetY + 1; blockY >= feetY - 1 - MAX_STEP_DOWN; blockY--) {
-            TerrainBlock block = block(terrain, blockX, blockY, blockZ);
-            if (block == null || !this.ground.isSupported(block.stateId())) {
-                return false;
-            }
-            if (blockY <= feetY && !block.shape().isEmpty()) {
-                return true;
-            }
-        }
-        return false;
+        return this.navigation.advance(intent, body, input, terrain);
     }
 
     /** Looks at a player or elsewhere now and then, as {@code LookAtPlayerGoal} and {@code RandomLookAroundGoal} do. */
@@ -241,8 +197,7 @@ final class MobMotion {
                 lookYRot = this.nextFloat() * 360.0F - 180.0F;
             }
         }
-        return new MobIntent(intent.random(), intent.walkTurns(), intent.targetX(), intent.targetZ(),
-                intent.blockedTurns(), lookTurns, watching, lookYRot);
+        return intent.withLook(lookTurns, watching, lookYRot);
     }
 
     private static MobPose turnHead(MobPose pose, MobTraits traits, MobIntent intent, HostInput input) {
@@ -279,7 +234,7 @@ final class MobMotion {
         double nearest = Double.MAX_VALUE;
         for (int x = Mth.floor(box.minX + TOUCH_TOLERANCE); x <= Mth.floor(box.maxX - TOUCH_TOLERANCE); x++) {
             for (int z = Mth.floor(box.minZ + TOUCH_TOLERANCE); z <= Mth.floor(box.maxZ - TOUCH_TOLERANCE); z++) {
-                TerrainBlock block = block(terrain, x, supportY, z);
+                TerrainBlock block = GroundTable.block(terrain, x, supportY, z);
                 if (block == null) {
                     return null;
                 }
@@ -292,34 +247,7 @@ final class MobMotion {
                 }
             }
         }
-        return block(terrain, nearestX, Mth.floor(position.y - FRICTION_DEPTH), nearestZ);
-    }
-
-    /** Whether the table supports all blocks that the box is in and, if it stands, on. */
-    private Touched touched(TerrainView terrain, AABB box, boolean onGround) {
-        int firstY = Mth.floor(box.minY + TOUCH_TOLERANCE);
-        int supportY = onGround ? Mth.floor(box.minY - TOUCH_TOLERANCE) : firstY;
-        for (int y = supportY; y <= Mth.floor(box.maxY - TOUCH_TOLERANCE); y++) {
-            for (int x = Mth.floor(box.minX + TOUCH_TOLERANCE); x <= Mth.floor(box.maxX - TOUCH_TOLERANCE); x++) {
-                for (int z = Mth.floor(box.minZ + TOUCH_TOLERANCE); z <= Mth.floor(box.maxZ - TOUCH_TOLERANCE); z++) {
-                    TerrainBlock block = block(terrain, x, y, z);
-                    if (block == null) {
-                        return Touched.MISSING;
-                    }
-                    // Beside the block that holds the body there may be water, which it doesn't touch.
-                    if ((y >= firstY || !block.shape().isEmpty()) && !this.ground.isSupported(block.stateId())) {
-                        return Touched.UNSUPPORTED;
-                    }
-                }
-            }
-        }
-        return Touched.SUPPORTED;
-    }
-
-    private static @Nullable TerrainBlock block(TerrainView terrain, int x, int y, int z) {
-        TerrainSection section = terrain.section(SectionPos.blockToSectionCoord(x), SectionPos.blockToSectionCoord(y),
-                SectionPos.blockToSectionCoord(z));
-        return section == null ? null : section.block(x, y, z);
+        return GroundTable.block(terrain, nearestX, Mth.floor(position.y - FRICTION_DEPTH), nearestZ);
     }
 
     private static Vec3 walkingAcceleration(float speed, float friction, boolean onGround, float yRot) {
@@ -346,11 +274,6 @@ final class MobMotion {
 
     private static float yRotTowards(double distanceX, double distanceZ) {
         return (float) Math.toDegrees(Mth.atan2(distanceZ, distanceX)) - 90.0F;
-    }
-
-    private MobIntent withRandom(MobIntent intent) {
-        return new MobIntent(this.random, intent.walkTurns(), intent.targetX(), intent.targetZ(),
-                intent.blockedTurns(), intent.lookTurns(), intent.watching(), intent.lookYRot());
     }
 
     /** From 0 to {@code bound} - 1. */

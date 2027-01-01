@@ -141,6 +141,8 @@ final class TurnBoundaryTest {
         assertReaches(mob, "mob/MobContacts", "pull");
         assertReaches(mob, "mob/MobCells", "stage");
         assertReaches(mob, "mob/MobCells", "forgetEmpty");
+        assertReaches(mob, "mob/PathSearch", "begin");
+        assertReaches(mob, "mob/PathSearch", "resume");
         assertReaches(mob, "publication/Publisher", "publish");
         assertReaches(mob, "turn/TurnHandle", "schedule");
 

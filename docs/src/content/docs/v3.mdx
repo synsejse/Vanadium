@@ -1015,6 +1015,13 @@ edits after writing and loading those chunks.
 and tries to publish it. A held turn occupies one worker. Neighbours may read the previous pose. Pushes
 accumulate separately. A teleport replaces the body and invalidates a turn drafted from the old pose.
 
+`MobNavigation` keeps a straight walk cheap. When the path drops away, becomes hazardous or stays blocked,
+`PathSearch` looks for a detour. The search visits up to 32 places per turn and 256 in total, over at most
+512 known places. These are work limits. A worker copies unfinished progress into the animal's next intent.
+An unsuccessful publication discards the draft. A missing section leaves the current expansion unfinished
+while pushes and gravity can still move the animal. Each grounded turn rechecks the next step. A blocked or
+stale route can start another search, up to three per stroll. A teleport clears the route.
+
 `MobCells` indexes adopted bodies in cells two blocks wide and four high. Each occupied cell has up to four
 independently claimed sets of members. A change of cell and the corresponding pose publish together. Moving
 within a cell only changes the pose. A lookup of an empty cell creates no slot.
