@@ -34,7 +34,7 @@ public final class TickLog {
      * @param durationNanos how long vanilla's {@code tickServer} took, which is what MSPT tools show
      * @param endNanos      when the tick was over, on the {@link UptimeClock}: at the fixture's END_SERVER_TICK event
      */
-    public void add(int id, long durationNanos, long endNanos) {
+    void add(int id, long durationNanos, long endNanos) {
         if (this.size == this.ids.length) {
             this.ids = Arrays.copyOf(this.ids, this.size * 2);
             this.durations = Arrays.copyOf(this.durations, this.size * 2);

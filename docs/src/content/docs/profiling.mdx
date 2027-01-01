@@ -2,7 +2,7 @@
 title: 'Profiling Vanadium'
 nav: 'Profiling'
 order: 5
-summary: 'Finding out where tick time goes: in-game captures, spark, Flight Recorder events, and the whole-server, crowd and cold-explosion benchmark fixtures.'
+summary: 'Finding out where tick time goes: in-game captures, spark, Flight Recorder events, and the whole-server and crowd benchmarks.'
 meta: ['JDK tools via nix develop', 'Inspect JFR in Mission Control or jfr']
 tocHeading: 'Sections'
 ---
@@ -91,7 +91,7 @@ Outputs in the run directory:
 
 A run passes only when every expected file exists with at least its expected rows, plus `gc.log` when requested and a non-empty `live.jfr` with `live.jfr=true`. `gc_count`/`gc_ms` sum every `GarbageCollectorMXBean`; ZGC's cycle and pause beans overlap, so compare GC pauses using `gc.log` or JFR GC pause events rather than those columns.
 
-A stalled tick or setup stops the run after five minutes (`max-tick-time`) with vanilla's crash report. A run that ends early keeps the ticks up to the last boundary and, unless the JVM is killed, its recording. Alternate fresh runs (`enabled, serial, serial, enabled`) and compare per-window distributions (p50/p95, CPU/tick, busy cores) across several runs per mode.
+A stalled tick or setup stops the run after five minutes (`max-tick-time`) with vanilla's crash report. A run that ends early keeps the ticks up to the last boundary and, unless the JVM is killed, its recording. Alternate fresh runs (`enabled, serial, serial, enabled`) and compare per-window distributions (p50/p95, CPU/tick, busy cores) across several runs per mode. Loom's run tasks launch with `fabric.development` and DEBUG logging to `logs/debug.log`; for production-like numbers, run the packaged release jar under Fabric's server launcher instead.
 
 ### Tick timing
 
@@ -105,7 +105,7 @@ Columns appended to `windows.csv` after the health columns, and the clocks behin
 - **`ticks_over_50ms` / `ticks_over_100ms`:** ticks whose `tickServer` duration strictly exceeds the threshold; `tick_max_id` names the longest.
 - **`rolling_tps_min_20t` / `rolling_tps_min_100t`:** lowest `k / (t(j) - t(j-k))` over every complete run of `k` consecutive completions inside the window.
 
-For attribution, `live.jfr` has `vanadium.ServerTick`, and `boundaries.csv` gives every boundary in uptime and in wall-clock time. Startup and first-use effects (class loading, mixin transforms) are not excluded; [Cold first-use explosion](#cold-first-use-explosion) isolates the first explosion.
+For attribution, `live.jfr` has `vanadium.ServerTick`, and `boundaries.csv` gives every boundary in uptime and in wall-clock time. Startup and first-use effects (class loading, mixin transforms) are not excluded.
 
 ## Crowd benchmark
 
@@ -180,44 +180,3 @@ Two runs differ by more than most options do: the machine's other load, the JIT,
 ```
 
 It takes a multiple of four windows. Each follows 20 ticks for settling, and the warm-up has already run both ways. The result (`comparison`) holds for tick time, CPU per tick by role and packets the mean of either side, and the changed side's difference in percent, with half the width of its 95 % confidence interval over the pairs: a difference smaller than that may be chance. Four windows are only two pairs, whose interval is very wide; take sixteen or more.
-
-## Cold first-use explosion
-
-`./gradlew runColdExplosion` reproduces the JVM's first `ServerExplosion` class load and Mixin/ASM transform inside a creeper's fuse tick in the flat entity wave against warmed blasts on the same path. It is manual only (accepted `.vanadium/eula.txt`, about a minute of ticks, never part of `build` or `runIntegration`).
-
-Twelve identical arenas sit on a ring 32 blocks from one creative observer player, each with a no-AI creeper and a no-AI pig five blocks outward, plus a fenced pen of `cold.filler` AI cows so the entity wave offers workers. Setup hurts a temporary pig with explosion and generic damage so damage paths are warm in every arm.
-
-|                Tick | `sham`                                | `warmup`                        | `load`                                            |
-| ------------------: | ------------------------------------- | ------------------------------- | ------------------------------------------------- |
-|                 100 | nothing                               | ignite arena 0's creeper        | `Class.forName(ServerExplosion)` on server thread |
-|                 130 | discard arena 0's creeper             | arena 0 explodes (warmup blast) | discard arena 0's creeper                         |
-| 300 + (k−1)×spacing | ignite arena k (k = 1..`cold.blasts`) | same                            | same                                              |
-|       ignition + 30 | arena k explodes                      | same                            | same                                              |
-
-A test-only mixin on `ServerLevel.explode` (`ExplosionObserver`) times every server explosion on its own thread without touching `ServerExplosion` ahead of time.
-
-| Property        | Default   | Meaning                                                                                           |
-| --------------- | --------- | ------------------------------------------------------------------------------------------------- |
-| `cold.arm`      | `sham`    | `sham`, `warmup` or `load`.                                                                       |
-| `cold.blasts`   | `8`       | Measured blasts, 2–11.                                                                            |
-| `cold.spacing`  | `100`     | Ticks between measured ignitions, at least 60.                                                    |
-| `cold.filler`   | `200`     | AI cows in the pen, 0–400.                                                                        |
-| `cold.mode`     | `enabled` | `serial` sets `enabled = false`.                                                                  |
-| `cold.workers`  | `0`       | `vanadium.toml` workers (0 = automatic); isolation 2, 2 GiB ZGC heap.                             |
-| `cold.classLog` | `false`   | `-Xlog:class+load=info:file=class-load.log:uptimenanos` in the run directory.                     |
-| `live.jfr`      | `false`   | `live.jfr` from readiness to end with `jdk.ClassLoad`/`ClassDefine` and `vanadium.ColdExplosion`. |
-
-Outputs in `.vanadium/runs/coldExplosion-UUID/`: `cold-explosion/blasts.csv`, `cold-explosion/ticks.csv`, `cold-explosion/blast-classes.csv` (with `cold.classLog`), and `vanadium/results/cold-explosion-*.json`.
-
-```sh title="Cold explosion commands (alternate fresh JVMs, ≥4 runs per arm)"
-./gradlew runColdExplosion --no-configuration-cache -Pcold.arm=sham
-./gradlew runColdExplosion --no-configuration-cache -Pcold.arm=warmup
-./gradlew runColdExplosion --no-configuration-cache -Pcold.arm=load                         # control, at least two runs
-./gradlew runColdExplosion --no-configuration-cache -Pcold.arm=sham -Pcold.classLog=true    # attribution, separate runs
-./gradlew runColdExplosion --no-configuration-cache -Pcold.arm=sham -Plive.jfr=true         # attribution, separate runs
-./gradlew runColdExplosion --no-configuration-cache -Pcold.arm=sham -Pcold.mode=serial      # same blasts off the entity wave
-```
-
-**Reading the arms:** The paired difference of blast 1 (`sham` minus `warmup`) gives the first-use cost; comparing `load` isolates loading/transforming `ServerExplosion` (`armActionMs`) from helper classes and first execution. `next1_ms`..`next5_ms` show whether any stall spans more than one tick.
-
-**Limitations:** Loom's run tasks launch with `fabric.development` and DEBUG logging to `logs/debug.log`; for production-like numbers, run the packaged release jar under Fabric's server launcher instead. `cold.classLog` and JFR add overhead to every class load, so keep timing runs separate from attribution runs.

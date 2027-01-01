@@ -14,9 +14,7 @@ public enum LiveFixture {
     MIXED_BENCH("mixedBench",
             "Manual realistic whole-server benchmark (one mode per run; see docs/src/content/docs/profiling.mdx)"),
     CROWD_BENCH("crowdBench", "Manual benchmark of many connected players and mobs in one small area "
-            + "(see docs/src/content/docs/profiling.mdx)"),
-    COLD_EXPLOSION("coldExplosion", "Manual first-explosion (cold first use) benchmark "
-            + "(one arm per run; see docs/src/content/docs/profiling.mdx)");
+            + "(see docs/src/content/docs/profiling.mdx)");
 
     private final String runName;
     private final @Nullable String description;

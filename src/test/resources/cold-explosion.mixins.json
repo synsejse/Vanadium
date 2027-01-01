@@ -1,7 +1,0 @@
-{
-  "required": true,
-  "package": "com.synsenetwork.vanadium.coldexplosion.mixin",
-  "compatibilityLevel": "JAVA_25",
-  "mixins": ["ExplosionObserver"],
-  "injectors": { "defaultRequire": 1 }
-}

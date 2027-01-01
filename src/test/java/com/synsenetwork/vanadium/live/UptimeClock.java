@@ -57,11 +57,6 @@ public record UptimeClock(long origin, long uncertainty) {
     }
 
     public long now() {
-        return this.at(System.nanoTime());
-    }
-
-    /** A reading of {@code System.nanoTime()} on this clock. */
-    public long at(long nanoTime) {
-        return nanoTime - this.origin;
+        return System.nanoTime() - this.origin;
     }
 }

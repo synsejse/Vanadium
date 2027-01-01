@@ -25,11 +25,11 @@ Do not upgrade Minecraft, mappings, Loom, Gradle, or runtime mods as incidental 
   - `./gradlew runIntegration` (`-Plive.jfr=true` adds a JFR capture with 100µs monitor thresholds):
     the live suite in a fresh `.vanadium/runs/` directory.
   - `./gradlew genSources`: Minecraft sources for reviewing injection targets.
-- Live runs (`runIntegration`, `runFeatureBench`, `runMixedBench`, `runCrowdBench`, `runColdExplosion`) need an
+- Live runs (`runIntegration`, `runFeatureBench`, `runMixedBench`, `runCrowdBench`) need an
   accepted `.vanadium/eula.txt`, never touch personal `run/`, and require configuration caching off (the
   repository default; `--no-configuration-cache` if overriding it). They wait for each other, across worktrees
   (`awaitLiveServerTurn`): only one live server ever runs. Don't start one any other way while they do.
-- Benchmarks (`bench*`, `runFeatureBench`, `runMixedBench`, `runCrowdBench`, `runColdExplosion`) are opt-in
+- Benchmarks (`bench*`, `runFeatureBench`, `runMixedBench`, `runCrowdBench`) are opt-in
   performance investigations, never part of routine validation. Routine correctness validation is
   `./gradlew build runIntegration`.
 - `nix flake check` checks Nix development files; it does **not** build Minecraft.
@@ -127,7 +127,7 @@ Paths below are relative to `com/synsenetwork/vanadium/` under `src/main/java/`.
   [development.mdx](docs/src/content/docs/development.mdx#documentation-site).
 - `src/test/java/`: JUnit 5 unit tests and benchmarks (`*Bench`) in the packages of what they test, and the live test
   mods: `integration/` (`ServerIntegrationChecks` runs a class of checks per feature), `featurebench/`, `mixedbench/`,
-  `crowdbench/`, `coldexplosion/`, and what they share in `live/`: the in-process `TestPlayer`, the TCP client
+  `crowdbench/`, and what they share in `live/`: the in-process `TestPlayer`, the TCP client
   `BotClient`, `LiveServer`, and `Checks`, `Threads` and `Reflection`, which unit tests use too.
 
 ## Concurrency rules

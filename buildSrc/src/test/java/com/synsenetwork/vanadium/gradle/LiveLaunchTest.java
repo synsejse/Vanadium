@@ -50,9 +50,9 @@ final class LiveLaunchTest {
 
     @Test
     void malformedBenchmarkPropertiesFailOnlyTheirOwnFixture() {
-        Map<String, String> malformed = Map.of("mixed.window", "0", "cold.arm", "tnt", "bench.rounds", "-1");
+        Map<String, String> malformed = Map.of("mixed.window", "0", "crowd.window", "0", "bench.rounds", "-1");
         assertThrows(IllegalArgumentException.class, () -> launch(LiveFixture.MIXED_BENCH, malformed));
-        assertThrows(IllegalArgumentException.class, () -> launch(LiveFixture.COLD_EXPLOSION, malformed));
+        assertThrows(IllegalArgumentException.class, () -> launch(LiveFixture.CROWD_BENCH, malformed));
         assertThrows(IllegalArgumentException.class, () -> launch(LiveFixture.FEATURE_BENCH, malformed));
         assertEquals(launch(LiveFixture.INTEGRATION, Map.of()), launch(LiveFixture.INTEGRATION, malformed));
     }

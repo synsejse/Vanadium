@@ -24,8 +24,8 @@ final class StrictPropertiesTest {
     @Test
     void unsetPropertiesTakeTheirDefaults() {
         StrictProperties properties = properties(Map.of());
-        assertEquals("sham", properties.choice("cold.arm", "sham", List.of("sham", "load")));
-        assertEquals(8, properties.integer("cold.blasts", 8, 2, 11));
+        assertEquals("enabled", properties.choice("mixed.mode", "enabled", List.of("enabled", "serial")));
+        assertEquals(24, properties.integer("crowd.radius", 24, 4, 128));
         assertNull(properties.optionalInteger("mixed.c2me", 1, 1_024));
         assertTrue(properties.flag("mixed.parallelSpawning", true));
         assertEquals("4g", properties.heap("mixed.heap", "4g"));
@@ -36,11 +36,11 @@ final class StrictPropertiesTest {
 
     @Test
     void setValuesAreParsedStrictly() {
-        StrictProperties properties = properties(Map.of("a", "11", "b", "false", "c", "load", "d", "1", "e", "0.02",
+        StrictProperties properties = properties(Map.of("a", "11", "b", "false", "c", "serial", "d", "1", "e", "0.02",
                 "f", "carryOver=false, idleWorkers=hot", "g", " -XX:+AlwaysPreTouch  -XX:ZUncommitDelay=60 "));
         assertEquals(11, properties.integer("a", 8, 2, 11));
         assertFalse(properties.flag("b", true));
-        assertEquals("load", properties.choice("c", "sham", List.of("sham", "load")));
+        assertEquals("serial", properties.choice("c", "enabled", List.of("enabled", "serial")));
         assertEquals(1, properties.optionalInteger("d", 1, 1_024));
         assertEquals(0.02, properties.factor("e", 1));
         assertEquals(Map.of("carryOver", "false", "idleWorkers", "hot"), properties.assignments("f"));
@@ -49,23 +49,23 @@ final class StrictPropertiesTest {
 
     @Test
     void keepsWhatItHasRead() {
-        StrictProperties properties = properties(Map.of("cold.blasts", "4", "cold.workers", "2"));
-        properties.integer("cold.blasts", 8, 2, 11);
-        properties.flag("cold.classLog", false);
+        StrictProperties properties = properties(Map.of("crowd.radius", "4", "crowd.mobs", "2"));
+        properties.integer("crowd.radius", 24, 4, 128);
+        properties.flag("mixed.gcLog", false);
         properties.optionalInteger("mixed.c2me", 1, 1_024);
-        assertEquals(Map.of("cold.blasts", "4", "cold.classLog", "false"), properties.values());
+        assertEquals(Map.of("crowd.radius", "4", "mixed.gcLog", "false"), properties.values());
     }
 
     @Test
     void invalidValuesAreRefused() {
-        assertRefused("cold.blasts must be an integer in 2..11, not '12'",
-                () -> properties(Map.of("cold.blasts", "12")).integer("cold.blasts", 8, 2, 11));
+        assertRefused("crowd.radius must be an integer in 4..128, not '129'",
+                () -> properties(Map.of("crowd.radius", "129")).integer("crowd.radius", 24, 4, 128));
         assertRefused("mixed.c2me must be an integer in 1..1024, not 'x'",
                 () -> properties(Map.of("mixed.c2me", "x")).optionalInteger("mixed.c2me", 1, 1_024));
         assertRefused("mixed.sprint must be true or false, not 'True'",
                 () -> properties(Map.of("mixed.sprint", "True")).flag("mixed.sprint", false));
-        assertRefused("cold.arm must be one of [sham, load], not 'tnt'",
-                () -> properties(Map.of("cold.arm", "tnt")).choice("cold.arm", "sham", List.of("sham", "load")));
+        assertRefused("mixed.mode must be one of [enabled, serial], not 'off'", () ->
+                properties(Map.of("mixed.mode", "off")).choice("mixed.mode", "enabled", List.of("enabled", "serial")));
         assertRefused("mixed.heap must look like 4g or 6144m, not '4'",
                 () -> properties(Map.of("mixed.heap", "4")).heap("mixed.heap", "4g"));
         assertRefused("bench.scale must be a number above 0, not '0'",
