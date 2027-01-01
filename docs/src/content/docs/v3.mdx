@@ -987,6 +987,7 @@ In that test v2 uses less CPU and answers players sooner. The
 | `poi`         | Path probes for a villager's bed, job site or meeting place and the checks before claiming it.                                     |
 | `light`       | Block and sky light from private copies of the sections around one output section.                                                 |
 | `storage`     | One queue per region file for chunk data, entities and points of interest, with a bound on simultaneous file operations.           |
+| `palette`     | Packing section blocks and biomes for vanilla chunk saves.                                                                         |
 | `blending`    | Old terrain searches and the biome and terrain steps waiting for them.                                                             |
 | `interest`    | Viewer counts by tracked chunk, with range checks for players and passengers.                                                      |
 | `decoration`  | Ordinary ore proposals and the layer of changes for one chunk's own terrain.                                                       |
@@ -1264,6 +1265,12 @@ unlocked fails. World conversion and the initial save before server startup use 
 A region file keeps failed writes available to readers. A later write can replace an older one. The
 queue retries after a minute or on flush or close. A retry in progress still counts as unwritten.
 An encoder failure leaves the previous chunk intact and reaches the next save or close.
+
+For sections with up to eight bits per entry, `UsedIds` scans the packed words and numbers the
+values in order of first use. A second pass writes the words for the save without allocating an
+integer for every block. A section with one value needs no words. Minecraft still chooses the
+stored width, packs wider sections and reads the files. Both passes run inside the same palette
+access as Minecraft's encoder, on the saved copy.
 
 `SaveLimits` requests an orderly stop if one storage holds more than 512 chunks with failed writes.
 The same threshold applies separately to failed copies of entities, failed copies of points of interest

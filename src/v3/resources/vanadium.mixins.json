@@ -111,6 +111,7 @@
     "world.level.chunk.LevelChunkMixin",
     "world.level.chunk.LightEditMixin",
     "world.level.chunk.NotedWiresMixin",
+    "world.level.chunk.PalettePackMixin",
     "world.level.chunk.RingPositionsMixin",
     "world.level.chunk.SkyLightEditMixin",
     "world.level.chunk.StreamingChunkMixin",

@@ -237,6 +237,11 @@ stale jobs and a mix of edits. `SkyLightChecks` opens and closes a roof over two
 the levels after saving, unloading and loading the chunks again. The unit tests reorder tasks
 from two chunks and close a level while one chunk still has a section change pending.
 
+`UsedIdsTest` compares packing at each local palette width with Minecraft, including unused values,
+equal values with different identities and nonzero padding. `PaletteChecks` repeats the comparison
+on blocks and biomes from all levels, checks the packed words, decoding and release of the container
+and compares allocated bytes with Minecraft's encoder on the same thread.
+
 `SpatialChecks` compares small box queries with the live lists in the same sections. A player, animals,
 a boat and a happy ghast move near the corner of four chunks at negative coordinates. The comparisons
 cover size changes, crossings between sections and levels, unloading and reloading.
