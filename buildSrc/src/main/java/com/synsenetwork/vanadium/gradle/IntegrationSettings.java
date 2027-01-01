@@ -38,6 +38,8 @@ final class IntegrationSettings {
                 "can't respawn, because the chunks there can't be loaded",
                 // EndPortalChecks removes the shared destination tickets of a traveller.
                 "Endfarer can't leave through the End portal at",
+                // GatewayChecks removes one exit ticket shared by a player and a pig.
+                "can't leave through the End gateway at",
                 // LevelFileChecks stops the write before it reaches the disk.
                 "level.dat could not be written. Its content is kept in memory until the next save",
                 // SaveFlushChecks puts a folder in the scoreboard's place, and fails a chunk as SaveClientsChecks does.

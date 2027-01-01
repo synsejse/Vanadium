@@ -2,17 +2,19 @@ package com.synsenetwork.vanadium.travel;
 
 import org.jspecify.annotations.Nullable;
 
+import java.util.HashMap;
+import java.util.Map;
 import java.util.concurrent.Future;
 import java.util.function.Function;
 import java.util.function.Supplier;
 
 /**
  * Loads the same chunks once for all who wait for them, and lets go of them after the last one. A farm can send
- * hundreds of items at a time through one End portal. Server thread.
+ * hundreds of items at a time through one End portal. Who waits for other chunks has a load apart. Server thread.
  *
  * @param <D> what decides which chunks are needed. Two that are equal need the same
  */
-final class SharedLoads<D> {
+public final class SharedLoads<D> {
     private static final class Loaded<D> {
         private final D destination;
         private final ChunkLoad load;
@@ -40,7 +42,7 @@ final class SharedLoads<D> {
                 Loaded<D> old = this.loaded;
                 this.loaded = SharedLoads.this.take(current);
                 if (old != null) {
-                    release(old);
+                    SharedLoads.this.release(old);
                 }
             }
             return this.loaded.load.state();
@@ -49,7 +51,7 @@ final class SharedLoads<D> {
         @Override
         public void close() {
             if (this.loaded != null) {
-                release(this.loaded);
+                SharedLoads.this.release(this.loaded);
                 this.loaded = null;
             }
         }
@@ -57,24 +59,24 @@ final class SharedLoads<D> {
 
     private final Function<D, ChunkLoad> open;
 
-    /** The one that new users get, or null before the first. It may have no users any more. */
-    private @Nullable Loaded<D> current;
+    /** Those that new users get. A failed one is replaced here, and the users it has still keep it. */
+    private final Map<D, Loaded<D>> current = new HashMap<>();
 
     /** @param open begins to load the chunks of a destination */
-    SharedLoads(Function<D, ChunkLoad> open) {
+    public SharedLoads(Function<D, ChunkLoad> open) {
         this.open = open;
     }
 
     /** Asks for nothing before its first {@link ChunkLoad#state}. */
-    ChunkLoad share(Supplier<D> destination) {
+    public ChunkLoad share(Supplier<D> destination) {
         return new Share(destination);
     }
 
     private Loaded<D> take(D destination) {
-        Loaded<D> taken = this.current;
-        if (taken == null || taken.users == 0 || !taken.destination.equals(destination) || hasFailed(taken.load)) {
+        Loaded<D> taken = this.current.get(destination);
+        if (taken == null || hasFailed(taken.load)) {
             taken = new Loaded<>(destination, this.open.apply(destination));
-            this.current = taken;
+            this.current.put(destination, taken);
         }
         taken.users++;
         return taken;
@@ -86,9 +88,10 @@ final class SharedLoads<D> {
         return state == Future.State.FAILED || state == Future.State.CANCELLED;
     }
 
-    private static void release(Loaded<?> loaded) {
+    private void release(Loaded<D> loaded) {
         loaded.users--;
         if (loaded.users == 0) {
+            this.current.remove(loaded.destination, loaded);
             loaded.load.close();
         }
     }

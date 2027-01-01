@@ -19,7 +19,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Future;
 
 /** Chunks of a live level, kept by one ticket in their middle. */
-final class LiveChunkLoad implements ChunkLoad {
+public final class LiveChunkLoad implements ChunkLoad {
     /**
      * An object of its own, because vanilla tells tickets apart by that: taking this one back leaves those of other
      * journeys to the same place. It loads chunks and lets nothing in them tick, and isn't saved.
@@ -39,7 +39,8 @@ final class LiveChunkLoad implements ChunkLoad {
      * @param radius in chunks around the center, in each direction
      * @param chunks those in this square that are needed. Without any nothing is loaded
      */
-    LiveChunkLoad(ServerChunkCache source, ChunkPos center, int radius, ChunkStatus status, List<ChunkPos> chunks) {
+    public LiveChunkLoad(ServerChunkCache source, ChunkPos center, int radius, ChunkStatus status,
+                         List<ChunkPos> chunks) {
         this.source = source;
         this.center = center;
         this.status = status;

@@ -1,7 +1,5 @@
 package com.synsenetwork.vanadium.travel;
 
-import com.synsenetwork.vanadium.travel.EndJourneys.Journey;
-import com.synsenetwork.vanadium.world.WorldSimulation;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
 import net.minecraft.network.chat.Component;
@@ -9,7 +7,6 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.PortalProcessor;
-import net.minecraft.world.entity.projectile.throwableitemprojectile.ThrownEnderpearl;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
@@ -47,13 +44,11 @@ final class EndTravel implements AutoCloseable {
 
     private final ServerLevel level;
     private final SharedLoads<Destination> loads = new SharedLoads<>(EndTravel::load);
-    private final EndJourneys<Entity> journeys;
+    private final HeldJourneys journeys;
 
     EndTravel(ServerLevel level) {
         this.level = level;
-        this.journeys = new EndJourneys<>(this::arrival, this::fail,
-                entity -> entity.isAlive() && entity.level() == level,
-                entity -> level.tickRateManager().isEntityFrozen(entity));
+        this.journeys = new HeldJourneys(level, this::arrival, this::fail);
     }
 
     private static ChunkLoad load(Destination destination) {
@@ -95,47 +90,7 @@ final class EndTravel implements AutoCloseable {
             return false;
         }
 
-        Journey journey = this.journeys.resume(entity);
-        if (journey.heldAt != null && !journey.heldAt.equals(entity.position())) {
-            // Somebody has moved it. Its next tick finds out whether it is still in the portal.
-            journey.heldAt = null;
-            process.setAsInsidePortalThisTick(false);
-            return false;
-        }
-        if (this.journeys.isReady(entity, journey)) {
-            return false;
-        }
-
-        if (journey.heldAt == null) {
-            this.endTurns(entity);
-            journey.heldAt = entity.position();
-        }
-        this.keepWaiting(entity);
-        return true;
-    }
-
-    /** Their turns would go on, and show it to players where it isn't. */
-    private void endTurns(Entity entity) {
-        WorldSimulation simulation = Objects.requireNonNull(WorldSimulation.of(this.level), "no simulation");
-        simulation.mobs().remove(entity);
-        simulation.vehicles().remove(entity);
-        simulation.arrows().remove(entity);
-        simulation.drops().remove(entity);
-    }
-
-    /** What would run out while the entity doesn't tick. */
-    private void keepWaiting(Entity entity) {
-        if (entity instanceof ServerPlayer player) {
-            player.connection.resetFlyingTicks();
-        }
-        for (Entity rider : entity.getIndirectPassengers()) {
-            if (rider instanceof ServerPlayer player) {
-                player.connection.resetFlyingTicks();
-            }
-        }
-        if (entity instanceof ThrownEnderpearl pearl && pearl.getOwner() instanceof ServerPlayer) {
-            ServerPlayer.placeEnderPearlTicket(this.level, pearl.chunkPosition());
-        }
+        return this.journeys.hold(entity, process);
     }
 
     /** Whether the portal is there and vanilla would let the entity through, as far as that is known before. */
@@ -174,15 +129,12 @@ final class EndTravel implements AutoCloseable {
             return null;
         }
 
-        Journey journey = this.journeys.resume(entity);
-        if (!this.journeys.isReady(entity, journey)) {
-            // Some move before they look at the portal. From the next tick on they are held.
-            entity.setPortalCooldown(0);
-            process.setAsInsidePortalThisTick(true);
+        ChunkLoad arrival = this.journeys.arrival(entity, process);
+        if (arrival == null) {
             return null;
         }
 
-        TeleportTransition transition = journey.arrival() instanceof PlayerReturn arrival ? arrival.transition()
+        TeleportTransition transition = arrival instanceof PlayerReturn back ? back.transition()
                 : process.getPortalDestination(this.level, entity);
         this.journeys.depart(entity);
         return transition;
@@ -190,8 +142,7 @@ final class EndTravel implements AutoCloseable {
 
     /** False as soon as somebody has moved it. */
     boolean isHeld(Entity entity) {
-        Journey journey = this.journeys.get(entity);
-        return journey != null && entity.position().equals(journey.heldAt);
+        return this.journeys.isHeld(entity);
     }
 
     /**

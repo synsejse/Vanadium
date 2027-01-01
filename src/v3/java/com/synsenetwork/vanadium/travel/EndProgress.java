@@ -1,7 +1,7 @@
 package com.synsenetwork.vanadium.travel;
 
 /**
- * The journeys through the End portals of one level since it started.
+ * The journeys through the End portals of one level since it started, or through its End gateways.
  *
  * @param waiting  those that haven't ended, with those that try again after a failure
  * @param departed those whose traveller was handed to Minecraft's teleport

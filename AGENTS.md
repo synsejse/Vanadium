@@ -179,6 +179,9 @@ V3 has its own entry point and resources in `src/v3/` and its tests in `src/v3Te
   `PlayerReturn` prepares a return to the player's own respawn point.
   `DragonArena` checks the chunks the dragon fight can read before it searches for or builds its portal.
   It finishes a pending death before the server saves.
+  `HeldJourneys` keeps travellers at the entrance of an End portal or gateway until their destination is ready.
+- `gateway/` in `src/v3/java/`: `GatewayTravel` shares one `GatewayPassage` per gateway. `ExitScan` walks
+  the line of chunks on which Minecraft looks for an exit.
 - `action/` in `src/v3/java/`: `PredictedActions` owns a play connection's outstanding breaks and receipts.
   `BreakTurn` checks the captured block and reach. `LiveActions` applies or corrects the result.
   `ReadyActions` wakes the host for moves, breaks and verdicts. `ArrivedPackets` follows the connection's order.

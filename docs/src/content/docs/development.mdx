@@ -381,6 +381,11 @@ ritual after a wait. With the middle unloaded it kills a dragon and checks the p
 once through normal ticking and once through the shutdown hook called directly. An actual stop during
 a pending death, the first visit with players and a complete dragon fight remain manual checks.
 
+`GatewayChecks` holds a player and a pig with a rider while another gateway works. It removes the
+entrance, fails a load and checks that both travellers can enter again without a personal cooldown.
+They use the same exit and the player comes back.
+`ExitScanTest` and `GatewayPassageTest` check the route, ticket release and failed attempts.
+
 `runTerrain` starts a normal Overworld with seed 12345 and no clients. It requests two pairs of distant chunks
 across the x = 0 border. At the terrain step it compares every biome and samples caves and fluids against a
 separate noise calculation. At full status it checks ore and sky light. It places blocks on both sides of each

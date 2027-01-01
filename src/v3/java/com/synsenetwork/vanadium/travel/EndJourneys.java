@@ -13,13 +13,13 @@ import java.util.function.Function;
 import java.util.function.Predicate;
 
 /**
- * Who waits in the End portals of one level, and for which chunks. A traveller that doesn't ask any more is forgotten
- * with everything that was done for it. After a failure it waits for a while and tries again. {@link EndTravel} owns
- * it. Knows the travellers only as keys, so that tests need no level. Server thread.
+ * Who waits in the End portals or End gateways of one level, and for which chunks. A traveller that doesn't ask any
+ * more is forgotten with everything that was done for it. After a failure it waits for a while and tries again.
+ * {@link HeldJourneys} owns it. Knows the travellers only as keys, so that tests need no level. Server thread.
  *
  * @param <T> the traveller, by identity
  */
-final class EndJourneys<T> implements AutoCloseable {
+public final class EndJourneys<T> implements AutoCloseable {
     /** So many ticks a traveller may not ask and go on with the same journey. Chosen, not measured. */
     static final int PATIENCE_TICKS = 5;
 
@@ -28,7 +28,7 @@ final class EndJourneys<T> implements AutoCloseable {
 
     /** Hears of each failure while the journey still holds what has failed. */
     @FunctionalInterface
-    interface FailureListener<T> {
+    public interface FailureListener<T> {
         /** @param cause what {@code arrival} threw, or null if it only said that it has failed */
         void failed(T traveller, ChunkLoad arrival, @Nullable RuntimeException cause);
     }

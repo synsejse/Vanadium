@@ -121,6 +121,7 @@
     "world.level.block.RedstoneWireBlockMixin",
     "world.level.block.entity.FurnaceTurnsMixin",
     "world.level.block.entity.HopperBlockEntityMixin",
+    "world.level.block.entity.TheEndGatewayAccessor",
     "world.level.chunk.BlockEntityTickersInvoker",
     "world.level.chunk.CarverSettingsMixin",
     "world.level.chunk.ChunkFluidTurnsMixin",

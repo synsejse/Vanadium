@@ -15,8 +15,8 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
- * A player's client moves the player and what they ride, and falls through an End portal. While {@link PortalTravel}
- * holds either there, the client's moves don't count.
+ * A client moves its player and their vehicle. Ignore those moves while {@link PortalTravel} holds either
+ * at a portal or gateway.
  */
 @Mixin(ServerGamePacketListenerImpl.class)
 public abstract class HeldTravellerMixin {

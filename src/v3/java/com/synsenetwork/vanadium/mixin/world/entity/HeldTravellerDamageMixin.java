@@ -9,7 +9,7 @@ import net.minecraft.world.entity.Entity;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 
-/** In vanilla nobody is in an End portal long enough to be hurt there. Who {@link PortalTravel} holds can't flee. */
+/** A traveller held at an End portal or gateway cannot flee while {@link PortalTravel} prepares the exit. */
 @Mixin(Entity.class)
 public abstract class HeldTravellerDamageMixin {
     @ModifyReturnValue(method = "isInvulnerableToBase", at = @At("RETURN"))
@@ -20,6 +20,6 @@ public abstract class HeldTravellerDamageMixin {
             return isInvulnerable;
         }
         PortalTravel travel = PortalTravel.of(level);
-        return travel != null && travel.isHeldInEndPortal(self);
+        return travel != null && travel.isHeld(self);
     }
 }

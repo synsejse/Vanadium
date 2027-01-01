@@ -93,6 +93,25 @@ final class SharedLoadsTest {
     }
 
     @Test
+    void differentDestinationsAreSharedApart() {
+        ChunkLoad spawn = this.loads.share(() -> "spawn");
+        ChunkLoad gateway = this.loads.share(() -> "gateway");
+        spawn.state();
+        gateway.state();
+        ChunkLoad late = this.loads.share(() -> "spawn");
+        late.state();
+        assertEquals(2, this.opened.size());
+
+        spawn.close();
+        assertEquals(0, this.opened.getFirst().closed);
+        late.close();
+        assertEquals(1, this.opened.getFirst().closed);
+        assertEquals(0, this.opened.getLast().closed);
+        gateway.close();
+        assertEquals(1, this.opened.getLast().closed);
+    }
+
+    @Test
     void aNewTryDoesNotGetTheFailureOfAnOldOne() {
         ChunkLoad failed = this.share();
         this.opened.getFirst().state = Future.State.FAILED;

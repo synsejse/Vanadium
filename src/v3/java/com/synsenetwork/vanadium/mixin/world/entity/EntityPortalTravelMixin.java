@@ -12,8 +12,8 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 
 /**
- * Vanilla loads the other side of a Nether or End portal in the tick in which an entity leaves. {@link PortalTravel}
- * prepares it before, and lets the entity stay until then.
+ * Vanilla loads the other side of a portal or gateway in the tick in which an entity leaves.
+ * {@link PortalTravel} holds the traveller until the destination is ready.
  */
 @Mixin(Entity.class)
 public abstract class EntityPortalTravelMixin {

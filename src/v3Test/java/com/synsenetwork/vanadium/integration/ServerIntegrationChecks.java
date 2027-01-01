@@ -67,6 +67,7 @@ public final class ServerIntegrationChecks implements DedicatedServerModInitiali
             new RespawnChecks(server).schedule(checks);
             new EndPortalChecks(server).schedule(checks);
             new DragonArenaChecks(server).schedule(checks);
+            new GatewayChecks(server).schedule(checks);
             new GenerationChecks(server).schedule(checks);
             new DemandChecks(server).schedule(checks);
             new StreamingChecks(server).schedule(checks);

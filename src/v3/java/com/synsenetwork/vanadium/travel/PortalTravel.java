@@ -1,6 +1,7 @@
 package com.synsenetwork.vanadium.travel;
 
 import com.synsenetwork.vanadium.VanadiumServer;
+import com.synsenetwork.vanadium.gateway.GatewayTravel;
 import com.synsenetwork.vanadium.mixin.world.level.block.PortalTravelInvoker;
 import com.synsenetwork.vanadium.travel.Journey.Stage;
 import com.synsenetwork.vanadium.world.WorldSimulation;
@@ -30,10 +31,11 @@ import org.jspecify.annotations.Nullable;
 import java.util.Objects;
 
 /**
- * Travel through the Nether portals of one level. {@link EndTravel} has those to and from the End. Vanilla loads and
- * searches the other side within the tick in which somebody leaves, and everybody waits for it. Here each traveller
- * has a {@link Journey} that prepares the other side while the game goes on, and leaves once that is done. Minecraft
- * still teleports it, so there is one of it at any time, in one level, and in that one's saves.
+ * Travel through the Nether portals of one level. {@link EndTravel} has those to and from the End, and
+ * {@link GatewayTravel} those through End gateways. Vanilla loads and searches the other side within the tick in which
+ * somebody leaves, and everybody waits for it. Here each traveller has a {@link Journey} that prepares the other side
+ * while the game goes on, and leaves once that is done. Minecraft still teleports it, so there is one of it at any
+ * time, in one level, and in that one's saves.
  *
  * <p>A player walks about meanwhile, and the preparation begins while vanilla's delay in the portal still runs. Who has
  * no such delay stands still instead, because it might fall out of the portal before the other side is there.
@@ -51,6 +53,7 @@ public final class PortalTravel implements AutoCloseable {
     private final VanadiumServer server;
     private final ServerLevel level;
     private final EndTravel end;
+    private final GatewayTravel gateways;
 
     /** Null until somebody travels. */
     private @Nullable Route route;
@@ -61,6 +64,7 @@ public final class PortalTravel implements AutoCloseable {
         this.server = server;
         this.level = level;
         this.end = new EndTravel(level);
+        this.gateways = new GatewayTravel(level);
     }
 
     /** The level's, or null before it starts and after it has closed. */
@@ -71,7 +75,7 @@ public final class PortalTravel implements AutoCloseable {
 
     /** Whether vanilla must ask {@link #depart} for the other side. Other portals are vanilla's alone. */
     public static boolean isPrepared(PortalProcessor process) {
-        return isNether(process) || isEnd(process);
+        return isNether(process) || isEnd(process) || isGateway(process);
     }
 
     public static boolean isNether(PortalProcessor process) {
@@ -80,6 +84,10 @@ public final class PortalTravel implements AutoCloseable {
 
     private static boolean isEnd(PortalProcessor process) {
         return process.isSamePortal((Portal) Blocks.END_PORTAL);
+    }
+
+    private static boolean isGateway(PortalProcessor process) {
+        return process.isSamePortal((Portal) Blocks.END_GATEWAY);
     }
 
     /** For searches that begin from now on. Only for tests. */
@@ -96,6 +104,11 @@ public final class PortalTravel implements AutoCloseable {
         return this.end.progress();
     }
 
+    /** Of the journeys through End gateways. */
+    public EndProgress gatewayProgress() {
+        return this.gateways.progress();
+    }
+
     /**
      * In place of an entity's tick, and that of its passengers. True if it stands in a portal whose other side isn't
      * ready, and so must not tick. Players are asked for in {@link #holdPlayer}.
@@ -104,6 +117,9 @@ public final class PortalTravel implements AutoCloseable {
         PortalProcessor process = entity.portalProcess;
         if (process != null && isEnd(process)) {
             return !(entity instanceof Player) && this.end.hold(entity, process);
+        }
+        if (process != null && isGateway(process)) {
+            return !(entity instanceof Player) && this.gateways.hold(entity, process);
         }
         if (process == null || !process.isInsidePortalThisTick() || !isNether(process)
                 || !entity.canUsePortal(false) || !canStandStill(entity)) {
@@ -133,11 +149,16 @@ public final class PortalTravel implements AutoCloseable {
 
     /**
      * In place of the part of a player's tick that belongs to their connection, which is the one that looks at portals.
-     * True if the player stands in an End portal whose other side isn't ready. In a Nether portal players go on.
+     * True if the player stands in an End portal or gateway whose other side isn't ready. In a Nether portal players go
+     * on.
      */
     public boolean holdPlayer(ServerPlayer player) {
         PortalProcessor process = player.portalProcess;
-        return process != null && isEnd(process) && this.end.hold(player, process);
+        if (process == null) {
+            return false;
+        }
+        return isEnd(process) ? this.end.hold(player, process)
+                : isGateway(process) && this.gateways.hold(player, process);
     }
 
     /** Whether the entity, or what it rides, stands still in an End portal. */
@@ -146,12 +167,18 @@ public final class PortalTravel implements AutoCloseable {
         return vehicle.portalProcess != null && this.end.isHeld(vehicle);
     }
 
+    /** Whether the entity, or what it rides, stands still in an End portal or an End gateway. */
+    public boolean isHeld(Entity entity) {
+        Entity vehicle = entity.getRootVehicle();
+        return vehicle.portalProcess != null && (this.end.isHeld(vehicle) || this.gateways.isHeld(vehicle));
+    }
+
     /**
      * In place of a move that a player's client has sent. True if the player is held, who can only look around then.
      * Their client learns where they are if it has them elsewhere.
      */
     public boolean refuseMove(ServerPlayer player, Vec3 to, float yRot, float xRot) {
-        if (player.isPassenger() || !this.isHeldInEndPortal(player)) {
+        if (player.isPassenger() || !this.isHeld(player)) {
             return false;
         }
         player.absSnapRotationTo(Mth.wrapDegrees(yRot), Mth.wrapDegrees(xRot));
@@ -165,7 +192,7 @@ public final class PortalTravel implements AutoCloseable {
     /** As {@link #refuseMove}, for what the player rides. */
     public boolean refuseVehicleMove(ServerPlayer player, Vec3 to) {
         Entity vehicle = player.getRootVehicle();
-        if (vehicle == player || !this.isHeldInEndPortal(vehicle)) {
+        if (vehicle == player || !this.isHeld(vehicle)) {
             return false;
         }
         // The client answers each correction with the place it was given, which must not lead to the next one.
@@ -199,6 +226,9 @@ public final class PortalTravel implements AutoCloseable {
     public @Nullable TeleportTransition depart(Entity entity, PortalProcessor process) {
         if (isEnd(process)) {
             return this.end.depart(entity, process);
+        }
+        if (isGateway(process)) {
+            return this.gateways.depart(entity, process);
         }
         Route route = this.openRoute();
         if (route == null) {
@@ -234,6 +264,7 @@ public final class PortalTravel implements AutoCloseable {
     /** After the level's entities have ticked. */
     public void endTick() {
         this.end.endTick();
+        this.gateways.endTick();
         if (this.route != null) {
             this.route.journeys().endTick();
         }
@@ -309,6 +340,7 @@ public final class PortalTravel implements AutoCloseable {
     public void close() {
         this.closed = true;
         this.end.close();
+        this.gateways.close();
         if (this.route != null) {
             this.route.journeys().close();
         }
