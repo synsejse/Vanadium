@@ -10,6 +10,8 @@ import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.network.config.PrepareSpawnTask;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.Blocks;
 
 import java.util.List;
@@ -62,6 +64,7 @@ public final class ServerIntegrationChecks implements DedicatedServerModInitiali
             new OrderedMoveChecks(server).schedule(checks);
             new PortalChecks(server).schedule(checks);
             new RespawnChecks(server).schedule(checks);
+            new EndPortalChecks(server).schedule(checks);
             new GenerationChecks(server).schedule(checks);
             new DemandChecks(server).schedule(checks);
             new StreamingChecks(server).schedule(checks);
@@ -111,6 +114,12 @@ public final class ServerIntegrationChecks implements DedicatedServerModInitiali
         for (String mod : List.of("c2me", "lithium", "mixinsquared")) {
             check(!loader.isModLoaded(mod), mod + " is loaded");
         }
+    }
+
+    /** A player who reconnects during a generation hold needs every chunk in the login square. */
+    static boolean isLoginAreaLoaded(ServerLevel level, BlockPos home) {
+        return ChunkPos.rangeClosed(ChunkPos.containing(home), PrepareSpawnTask.PREPARE_CHUNK_RADIUS)
+                .allMatch(pos -> level.getChunkSource().getChunkNow(pos.x(), pos.z()) != null);
     }
 
     /** The flat world of the fixture is there, and is changed before its first tick. */

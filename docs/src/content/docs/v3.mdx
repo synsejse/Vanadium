@@ -1541,7 +1541,7 @@ place again, builds at most one portal for travellers who can share it, and perf
 Each source level starts up to 64 journeys at once. More wait in order. The host spends about 1 ms
 per level tick copying terrain, with a minimum of one section. Looking for a portal can still scan
 289 chunks on the host. A waiting non-player stops ticking, including its timers and passengers.
-Player vehicles keep moving and can drive through too soon. End portals and gateways still belong to Minecraft.
+Player vehicles keep moving and can drive through a Nether portal too soon.
 
 A moving border leaves a valid destination alone. A traveller can arrive near an earlier border
 as the world expands. A rapidly shrinking border can force repeated searches. When a portal has
@@ -1558,6 +1558,16 @@ each candidate's chunks loaded through the collision check. If the result is obs
 the search gets up to three attempts in all. The final attempt can move the player vertically in the
 same column, even outside a very small border. A failed load or a blocked final position disconnects
 that player with a reason. The player can rejoin to try again.
+
+`EndTravel` holds a traveller on an End portal until the nine chunks around the platform are ready.
+It corrects moves and prevents ordinary damage while the traveller cannot move. A shared load ends when
+its last user leaves. Removing the portal cancels the trip without starting a cooldown, so the same
+traveller can enter a rebuilt portal. A failed load disconnects players. Other travellers retry after 300 game ticks.
+Minecraft builds the platform. On the way back, a player who has seen the credits waits for a prepared
+respawn point. Other players see the credits first and respawn as usual.
+
+The initial scan for the dragon fight can still request missing chunks on the host. A falling block
+can land in the same tick in which it enters the portal. End gateways still use Minecraft's search.
 
 For adopted mobs and boats, `MotionPublisher` offers an absolute pose to viewers after publication. Vanilla
 still determines who sees the entity and sends its spawn, metadata and removal. Each pairing keeps only its

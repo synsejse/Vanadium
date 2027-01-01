@@ -12,8 +12,8 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 
 /**
- * Vanilla loads the other side of a Nether portal in the tick in which an entity leaves. {@link PortalTravel} prepares
- * it before, and lets the entity stay until then.
+ * Vanilla loads the other side of a Nether or End portal in the tick in which an entity leaves. {@link PortalTravel}
+ * prepares it before, and lets the entity stay until then.
  */
 @Mixin(Entity.class)
 public abstract class EntityPortalTravelMixin {
@@ -35,7 +35,7 @@ public abstract class EntityPortalTravelMixin {
                     + "Lnet/minecraft/world/level/portal/TeleportTransition;"))
     private @Nullable TeleportTransition vanadium$depart(PortalProcessor process, ServerLevel level, Entity entity,
                                                          Operation<TeleportTransition> original) {
-        PortalTravel travel = PortalTravel.isNether(process) ? PortalTravel.of(level) : null;
+        PortalTravel travel = PortalTravel.isPrepared(process) ? PortalTravel.of(level) : null;
         return travel == null ? original.call(process, level, entity) : travel.depart(entity, process);
     }
 }

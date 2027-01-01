@@ -169,6 +169,8 @@ V3 has its own entry point and resources in `src/v3/` and its tests in `src/v3Te
   `Journey` holds its destination tickets while `SiteTurn` looks for a place on captured terrain.
   `PlayerRespawn` holds one request per connection. `RespawnWait` prepares the place and `SpawnSearch`
   keeps the chunks that Minecraft's spawn search needs until it checks them.
+  `EndTravel` holds travellers on the portal. `SharedLoads` owns the destination tickets and
+  `PlayerReturn` prepares a return to the player's own respawn point.
 - `action/` in `src/v3/java/`: `PredictedActions` owns a play connection's outstanding breaks and receipts.
   `BreakTurn` checks the captured block and reach. `LiveActions` applies or corrects the result.
   `ReadyActions` wakes the host for moves, breaks and verdicts. `ArrivedPackets` follows the connection's order.

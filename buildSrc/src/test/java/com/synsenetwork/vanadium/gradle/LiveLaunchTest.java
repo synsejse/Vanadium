@@ -182,6 +182,7 @@ final class LiveLaunchTest {
         String player = "fba48dc1-dfde-373e-b13f-68043fb71fc0";
         assertEquals(List.of(player + ".dat could ", player + ".json could ",
                 "can't respawn, because the chunks there can't be loaded",
+                "Endfarer can't leave through the End portal at",
                 "level.dat could not be written. Its content is kept in memory until the next save",
                 "Could not save data to scoreboard.dat",
                 "The flushed save could not write everything to the disk: the data of the server",
