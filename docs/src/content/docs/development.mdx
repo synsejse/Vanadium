@@ -175,6 +175,11 @@ unloads. A frozen level has 16 repeaters and 16 water shafts. Workers have to or
 the save. Repeaters and water have to change at their due game times once the level runs. The unit tests
 hold the workers, enforce the tick limit and check that unloading releases far-future work.
 
+`RedstoneTurnsTest` compares randomized circuits and checks edits, missing chunks, saves and shutdown
+while a turn is busy. `RedstoneChecks` switches a line and a loop beside a repeater, lamp and observer.
+It checks a frozen game, a cut line and a chunk with missing neighbours, unloads and reloads the chunk
+and checks that a saved update disappears after the wire settles.
+
 `BlastChecks` holds one TNT trace while a cow advances and another charge at the same spot explodes.
 It compares the crater with Minecraft's search, builds a wall after tracing, removes a waiting charge
 and checks that all 150 in a pile explode once. Unit tests cover missing terrain and a full worker pool.

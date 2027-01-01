@@ -997,6 +997,7 @@ In that test v2 uses less CPU and answers players sooner. The
 | `spawning`    | Natural mob totals by column, local caps and the cost of spawning near other mobs.                                                 |
 | `playerfile`  | A player's data, statistics and advancements during login, save and recovery.                                                      |
 | `travel`      | Preparation for a Nether portal, destination tickets and the search for a place to build.                                          |
+| `redstone`    | Dust circuits, power along their wires and unfinished updates at the edge of loaded terrain.                                       |
 
 `Plan.require` pins a specific image. `Publisher.publish` tries the changed slots in key order and checks the
 remaining inputs against their exact heads. Readers can use the last committed value during a claim. A competing
@@ -1120,6 +1121,23 @@ non-ticking column stays in the tree. The host can order a batch itself if it re
 The host merges due batches, checks the tick limit and runs the callbacks. Overdue work takes precedence
 across columns, where vanilla can choose by priority. Ticks admitted but still waiting to run count in
 a save. On shutdown `DueTicks` hands the remaining ticks back in vanilla queues.
+
+`RedstoneTurns` collects dust updates. The host captures the nearby wires and external sources,
+up to 1,024 wires per circuit. A worker computes the power with the weakest and the strongest possible
+missing inputs. Only wires where both answers agree can change. The host checks for newer updates and
+changes to the blocks, installs the powers together and notifies the neighbours. A changed circuit gets
+another turn. After four refusals or if there is no room for a turn, the host solves the circuit.
+Short pulses can disappear before capture. Dust keeps running while the game is frozen.
+
+Chunks take turns submitting wires. Up to 256 circuits can be in flight per level. Each visit checks
+up to 64 chunks waiting for terrain. Checking, installing and capturing each get about 1 ms, with a
+whole circuit or chunk allowed to finish. Saves look up only their own chunk's unfinished updates.
+
+A wire at the edge waits for its chunk and the eight around it. A temporary loading ticket can cause
+generation. A save records unfinished updates as ordinary dust ticks. V3 resumes them on load and
+saves the settled chunk without them. Shutdown finishes remaining updates and can wait for chunks.
+After a crash, plain Minecraft ignores a pending dust tick and can leave stale power until another
+neighbour update. Experimental redstone uses Minecraft's solver.
 
 When an ordinary TNT's fuse expires, it stops moving with a fuse of zero. It stays in the save until it
 explodes. `PendingBlasts` admits up to 128 independent traces per level. Each uses the level seed and the
