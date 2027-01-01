@@ -44,6 +44,7 @@
     "world.level.ReceiptPointsMixin",
     "world.level.ServerExplosionMixin",
     "world.level.block.entity.HopperBlockEntityMixin",
+    "world.level.chunk.CarverSettingsMixin",
     "world.level.chunk.ChunkGeneratorMixin",
     "world.level.chunk.LevelChunkMixin",
     "world.level.chunk.LightEditMixin",

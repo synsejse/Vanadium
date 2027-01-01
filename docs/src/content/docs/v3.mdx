@@ -1028,6 +1028,10 @@ and carving, `TerrainWrites` takes each section's threading detector once for th
 worker building that chunk can skip the repeated calls on individual blocks. Other threads still
 reach the detector. This ownership ends before decoration can write into neighbouring chunks.
 
+The chunks around a cave share the source chunk's carver settings. Each caller reads one volatile
+reference. Two callers that miss together can both look up the biome and publish its registry entry.
+The source seeds, traversal order and carving mask are Minecraft's.
+
 `FirstPublished` shares the noises, positional random factories and density samplers of each `RandomState`.
 Each lookup reads one bucket. Threads missing the same key can build equivalent results in parallel and
 keep the first one published. These tables grow with the world settings and data packs, independently of

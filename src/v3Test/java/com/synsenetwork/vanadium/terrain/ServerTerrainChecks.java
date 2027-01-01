@@ -21,13 +21,16 @@ public final class ServerTerrainChecks implements DedicatedServerModInitializer 
             OverworldChecks overworld = new OverworldChecks(server.overworld());
             StorageChecks storage = new StorageChecks(server.overworld());
             BlendingChecks blending = new BlendingChecks(server.overworld());
+            CarverChecks carvers = new CarverChecks(server.overworld());
             TickedChecks checks = new TickedChecks(server, () -> {
+                carvers.removeTickets();
                 blending.release();
                 storage.release();
                 overworld.removeTickets();
             });
             new WorkerBoundaryChecks(server).schedule(checks);
             new TerrainWriteChecks(server).schedule(checks);
+            carvers.schedule(checks);
             overworld.schedule(checks);
             new StructureChecks(server).schedule(checks);
             storage.schedule(checks);

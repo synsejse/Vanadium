@@ -62,6 +62,7 @@ V3 has its own entry point and resources in `src/v3/` and its tests in `src/v3Te
 - `generation/` in `src/v3/java/`: `GenerationTurns` schedules Minecraft's biome and terrain jobs on the
   background workers. Hand waiting and later jobs to Minecraft before closing the pool.
   `TerrainWrites` holds the exclusive sections of one chunk while a worker builds its surface or carves caves.
+  `CarverSettingsMixin` publishes each source chunk's biome settings to the workers carving nearby chunks.
   `FirstPublished` shares immutable noises, random factories and samplers. `DensityCompiler` assigns one
   cache number per input across all the samplers of a random state.
   `DensityPools` lends the state's scratch buffers to one generator at a time per pool.
