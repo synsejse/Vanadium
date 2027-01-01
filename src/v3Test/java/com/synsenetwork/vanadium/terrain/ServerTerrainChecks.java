@@ -1,0 +1,24 @@
+package com.synsenetwork.vanadium.terrain;
+
+import com.synsenetwork.vanadium.live.LiveServer;
+import com.synsenetwork.vanadium.live.TickedChecks;
+import net.fabricmc.api.DedicatedServerModInitializer;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
+
+/** Live checks of v3 in a world with vanilla's terrain, without clients; packaged only by {@code terrainJar}. */
+public final class ServerTerrainChecks implements DedicatedServerModInitializer {
+    @Override
+    public void onInitializeServer() {
+        LiveServer.takeTurn();
+        if (Boolean.getBoolean("vanadium.live.jfr")) {
+            LiveServer.record();
+        }
+
+        ServerLifecycleEvents.SERVER_STARTED.register(server -> {
+            OverworldChecks overworld = new OverworldChecks(server.overworld());
+            TickedChecks checks = new TickedChecks(server, overworld::removeTickets);
+            overworld.schedule(checks);
+            checks.start(() -> LiveServer.finish(overworld::checkSettled));
+        });
+    }
+}

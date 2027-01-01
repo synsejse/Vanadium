@@ -171,8 +171,10 @@ final class LiveLaunchTest {
 
     @Test
     void v3RunsOnlyItsOwnSuiteWithoutSettingsForTheModsOfV2() throws IOException {
-        assertEquals(List.of(LiveFixture.INTEGRATION), LiveFixture.of(ModBuild.V3));
-        assertEquals(List.of(LiveFixture.values()), LiveFixture.of(ModBuild.V2));
+        assertEquals(List.of(LiveFixture.INTEGRATION, LiveFixture.TERRAIN),
+                LiveFixture.of(ModBuild.V3));
+        assertEquals(List.of(LiveFixture.INTEGRATION, LiveFixture.FEATURE_BENCH, LiveFixture.MIXED_BENCH,
+                LiveFixture.CROWD_BENCH), LiveFixture.of(ModBuild.V2));
         LiveLaunch launch = LiveLaunch.resolve(ModBuild.V3, LiveFixture.INTEGRATION, Map.of("live.jfr", "true")::get);
         assertEquals(Map.of("vanadium.live.mode", "integration", "vanadium.live.jfr", "true"),
                 launch.systemProperties());
@@ -184,6 +186,36 @@ final class LiveLaunchTest {
         List<String> properties = Files.readAllLines(run.resolve("server.properties"));
         assertTrue(properties.containsAll(List.of("server-ip=127.0.0.1", "online-mode=false",
                 "white-list=false", "max-players=2")));
+        assertFalse(Files.exists(run.resolve("config/vanadium.toml")));
+        assertFalse(Files.exists(run.resolve("config/c2me.toml")));
+    }
+
+    @Test
+    void v3sOptInFixturesHaveTheirOwnTasksAndMods() {
+        assertEquals("runTerrain", LiveFixture.TERRAIN.runTask());
+        assertEquals("terrain", LiveFixture.TERRAIN.packageDirectory());
+        assertEquals("terrain", LiveFixture.TERRAIN.modName());
+        assertEquals("verification", LiveFixture.TERRAIN.group());
+    }
+
+    @Test
+    void terrainRunsOnVanillasNoiseWithAFixedSeed() throws IOException {
+        // A malformed property of another fixture is none of its business.
+        LiveLaunch launch = LiveLaunch.resolve(ModBuild.V3, LiveFixture.TERRAIN,
+                Map.of("live.jfr", "true", "crowd.players", "none")::get);
+        assertTrue(launch.jfr());
+        assertEquals(Map.of("vanadium.live.mode", "terrain", "vanadium.live.jfr", "true"),
+                launch.systemProperties());
+        assertEquals(List.of("-Xms2g", "-Xmx2g", "-XX:+UseZGC"), launch.settings().jvmArgs());
+        assertEquals(10, launch.settings().timeoutMinutes());
+        assertEquals(Map.of(), launch.settings().outputs());
+
+        Path run = this.directory.resolve("run");
+        Task task = this.task();
+        this.prepare(run, task.getProject(), launch).execute(task);
+        List<String> properties = Files.readAllLines(run.resolve("server.properties"));
+        assertTrue(properties.containsAll(List.of("server-ip=127.0.0.1", "level-seed=12345",
+                "level-type=minecraft:normal")));
         assertFalse(Files.exists(run.resolve("config/vanadium.toml")));
         assertFalse(Files.exists(run.resolve("config/c2me.toml")));
     }

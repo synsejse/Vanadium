@@ -15,7 +15,8 @@ public enum LiveFixture {
     MIXED_BENCH("mixedBench",
             "Manual realistic whole-server benchmark (one mode per run; see docs/src/content/docs/profiling.mdx)"),
     CROWD_BENCH("crowdBench", "Manual benchmark of many connected players and mobs in one small area "
-            + "(see docs/src/content/docs/profiling.mdx)");
+            + "(see docs/src/content/docs/profiling.mdx)"),
+    TERRAIN("terrain", "Check generation, light and reloads in a normal Overworld without clients");
 
     private final String runName;
     private final @Nullable String description;
@@ -25,11 +26,11 @@ public enum LiveFixture {
         this.description = description;
     }
 
-    /** Those of one mod; the benchmarks measure v2. */
+    /** Those of one mod, which share only the integration suite's name. */
     public static List<LiveFixture> of(ModBuild build) {
         return switch (build) {
-            case V2 -> List.of(values());
-            case V3 -> List.of(INTEGRATION);
+            case V2 -> List.of(INTEGRATION, FEATURE_BENCH, MIXED_BENCH, CROWD_BENCH);
+            case V3 -> List.of(INTEGRATION, TERRAIN);
         };
     }
 
@@ -56,9 +57,12 @@ public enum LiveFixture {
         return this.name().toLowerCase(Locale.ROOT).replace('_', '-');
     }
 
-    /** Only the integration suite is routine verification; the others are opt-in benchmarks. */
+    /** Only the integration suite is routine verification; the terrain checks and the benchmarks are opt-in. */
     public String group() {
-        return this == INTEGRATION ? "verification" : "benchmark";
+        return switch (this) {
+            case INTEGRATION, TERRAIN -> "verification";
+            case FEATURE_BENCH, MIXED_BENCH, CROWD_BENCH -> "benchmark";
+        };
     }
 
     /** Overrides Loom's generic description of the run task; null keeps it. */

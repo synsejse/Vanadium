@@ -37,8 +37,8 @@ public final class VanadiumMod implements DedicatedServerModInitializer {
 
     @Override
     public void onInitializeServer() {
-        LOGGER.warn("This is a development alpha of Vanadium 3. Use it only with flat worlds that you can throw away: "
-                + "it can lose or damage what is in them");
+        LOGGER.warn("This development alpha of Vanadium 3 can lose or damage world data. "
+                + "Use it only with disposable worlds");
 
         ServerLifecycleEvents.SERVER_STARTING.register(VanadiumServer::start);
         ServerLevelEvents.LOAD.register((_, level) -> withServer(vanadium -> vanadium.worlds().start(level)));
@@ -62,7 +62,7 @@ public final class VanadiumMod implements DedicatedServerModInitializer {
         ServerLifecycleEvents.SERVER_STOPPED.register(_ -> VanadiumServer.stop());
     }
 
-    /** A server that was refused has none, and still says that it stops. */
+    /** A server that fails to start can still send shutdown events. */
     private static void withServer(Consumer<VanadiumServer> action) {
         VanadiumServer vanadium = VanadiumServer.instance();
         if (vanadium != null) {

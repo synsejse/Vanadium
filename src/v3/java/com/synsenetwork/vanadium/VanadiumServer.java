@@ -90,11 +90,6 @@ public final class VanadiumServer {
     static void start(MinecraftServer server) {
         // One is left when a server failed while it stopped.
         stop();
-        if (!server.getWorldData().isFlatWorld()) {
-            throw new IllegalStateException("This development alpha of Vanadium 3 only opens flat worlds. Set "
-                    + "level-type=minecraft:flat and another level-name in server.properties, or remove the mod");
-        }
-
         VanadiumServer created = new VanadiumServer(server);
         instance = created;
         created.watchdog.start();

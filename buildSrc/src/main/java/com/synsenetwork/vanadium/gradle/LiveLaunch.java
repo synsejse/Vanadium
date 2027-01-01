@@ -41,6 +41,7 @@ public record LiveLaunch(String mode, boolean jfr, Map<String, String> systemPro
             case FEATURE_BENCH -> FeatureBenchSettings.of(properties);
             case MIXED_BENCH -> MixedBenchSettings.of(properties);
             case CROWD_BENCH -> CrowdBenchSettings.of(properties);
+            case TERRAIN -> TerrainSettings.of();
         };
 
         Map<String, String> systemProperties = new LinkedHashMap<>();

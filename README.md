@@ -15,7 +15,7 @@
 </p>
 
 **The v3 branch is experimental.** [Build and test v3](docs/src/content/docs/development.mdx#the-v3-build)
-with `./gradlew -Pvanadium.v3=true build runIntegration`. Use a disposable flat world. The
+with `./gradlew -Pvanadium.v3=true build runIntegration`. Use disposable worlds only. The
 [v3 design](docs/src/content/docs/v3.mdx) tracks the implementation and the remaining work.
 The default build, installation instructions and measurements below describe v2.
 

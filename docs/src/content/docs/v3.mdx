@@ -952,7 +952,8 @@ save only after every required write succeeds. Test the actual files with an unm
 
 ### Implementation status
 
-Use the [v3 build](development#the-v3-build) on a disposable flat world. It refuses to open other world types.
+Use the [v3 build](development#the-v3-build) only with disposable worlds. The live checks exercise a flat
+survival world and a separate normal Overworld. No test establishes that an existing world is safe.
 The dedicated entry point in `src/v3/` loads without v2's mixins, Lithium or C2ME. **Adult pigs and cows on
 ordinary dry ground** can run movement and simple behaviour independently. Players, combat and most other
 gameplay still run on the Minecraft server thread. There is no v3 performance result.
@@ -1006,6 +1007,8 @@ waiting and later jobs to Minecraft before closing the pool.
 Minecraft still owns the generation functions, their continuations, chunk tickets, status dependencies,
 features, lighting and chunk I/O. Those functions operate on chunks under construction and may acquire vanilla
 locks. The simulation's bytecode check stops at the call into the future task.
+`runTerrain` checks generation and light across a column border on each side of the origin, then checks the
+edits after writing and loading those chunks.
 
 `MobTurns` lets a suitable animal settle before taking over `ServerLevel.tickNonPassenger`. A worker runs
 `MobTurn` against terrain images, privately computes acceleration, gravity, step-up, friction and a next pose,
