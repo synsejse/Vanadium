@@ -60,6 +60,11 @@ final class ConnectionTransportTest {
         }
 
         @Override
+        public @Nullable PacketOutput vanadium$output() {
+            return null;
+        }
+
+        @Override
         public void vanadium$write(Packet<?> packet) {
             try {
                 Method write = Connection.class.getDeclaredMethod("doSendPacket", Packet.class,
@@ -266,5 +271,26 @@ final class ConnectionTransportTest {
         Connection other = new PlayConnection();
         assertThrows(IllegalArgumentException.class,
                 () -> ConnectionTransport.open(other, this.channel, OutputLimits.DEFAULT));
+    }
+
+    /** Vanilla's encoder knows nothing of an acknowledgement that waits. */
+    @Test
+    void onlyAcknowledgementsOfTheClientsLevelReachTheEncoder() {
+        PacketOutput output = this.open(Long.MAX_VALUE);
+        SessionRoute before = new SessionRoute(1, 1, 1);
+        SessionRoute after = new SessionRoute(1, 2, 2);
+        PredictionReceipts receipts = new PredictionReceipts(output, before, 4, () -> { });
+        this.setWritable(false);
+        PredictedAction old = new PredictedAction(before, 50, List.of());
+        receipts.receive(old);
+        receipts.complete(old, PacketGroup.EMPTY);
+
+        receipts.forgetBefore(after);
+        receipts.resetRoute(after, acks(0));
+        PredictedAction current = new PredictedAction(after, 1, List.of());
+        receipts.receive(current);
+        receipts.complete(current, PacketGroup.EMPTY);
+        this.setWritable(true);
+        assertEquals(List.<Object>copyOf(acks(0, 1).packets()), this.received());
     }
 }

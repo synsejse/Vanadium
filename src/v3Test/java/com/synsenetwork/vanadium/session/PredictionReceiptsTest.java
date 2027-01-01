@@ -307,4 +307,20 @@ final class PredictionReceiptsTest {
         client.runTurns();
         assertEquals(expected, client.written);
     }
+
+    /** The new level goes past the output, in which acknowledgements from two views of the old one wait. */
+    @Test
+    void forgettingDropsWhatWaitsInTheOutputFromEveryEarlierView() {
+        this.transport.room = 0;
+        this.receipts.complete(this.receive(FIRST, 1), PacketGroup.EMPTY);
+        assertTrue(this.receipts.changeRoute(SECOND, PacketGroup.EMPTY));
+        this.receipts.complete(this.receive(SECOND, 2), PacketGroup.EMPTY);
+
+        SessionRoute third = new SessionRoute(1, 2, 3);
+        this.receipts.forgetBefore(third);
+        assertTrue(this.receipts.resetRoute(third, TestPacket.group(60)));
+        this.receipts.complete(this.receive(third, 1), PacketGroup.EMPTY);
+        this.transport.read(100);
+        this.assertWritten(change(60), ack(1));
+    }
 }

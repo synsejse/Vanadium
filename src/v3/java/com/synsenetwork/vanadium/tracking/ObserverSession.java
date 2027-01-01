@@ -33,6 +33,10 @@ public final class ObserverSession implements AutoCloseable {
         output.onSpace(this::retry);
     }
 
+    public PacketOutput output() {
+        return this.output;
+    }
+
     /**
      * What to write in place of a packet whose turn has come, or null for nothing. The connection's event loop, for
      * every packet and directly before it is written.
@@ -43,6 +47,10 @@ public final class ObserverSession implements AutoCloseable {
         }
         if (packet instanceof ClientboundRespawnPacket) {
             this.world++;
+        }
+        if (packet.isTerminal()) {
+            // The server thread ends the play phase a moment later. Nothing of it can be encoded from here on.
+            this.output.close();
         }
         return packet;
     }

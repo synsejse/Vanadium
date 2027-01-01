@@ -108,6 +108,11 @@ the comparison for jobs requested during the freeze and removes the tickets.
 changes a slot before installation and lets both players race for one drop. It checks worker and host counts,
 each live inventory, the remainder and the pickup and removal packets at both clients.
 
+`ActionChecks` has two players break flowers and replace one with stone. It checks consecutive breaks,
+two players breaking the same block, a changed block, a teleport and a refusal out of reach. Each drop
+and mined block counts once. The check compares both clients' block updates with the acknowledgements.
+The unit tests also stall the output through successive changes of dimension and the end of play.
+
 `MachineChecks` powers one hopper while another runs, changes a barrel after capture and races two hoppers
 for the last space. Every step checks the item totals. Successful transfers have to come from workers.
 

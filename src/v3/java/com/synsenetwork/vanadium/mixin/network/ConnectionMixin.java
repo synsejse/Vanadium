@@ -5,6 +5,7 @@ import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.synsenetwork.vanadium.session.ConnectionAccess;
 import com.synsenetwork.vanadium.session.ConnectionTransport;
 import com.synsenetwork.vanadium.session.OutputLimits;
+import com.synsenetwork.vanadium.session.PacketOutput;
 import com.synsenetwork.vanadium.tracking.ObserverSession;
 import com.synsenetwork.vanadium.tracking.StreamMarker;
 import io.netty.channel.Channel;
@@ -52,6 +53,12 @@ public abstract class ConnectionMixin implements ConnectionAccess {
 
     @Shadow
     protected abstract void doSendPacket(Packet<?> packet, @Nullable ChannelFutureListener listener, boolean flush);
+
+    @Override
+    public @Nullable PacketOutput vanadium$output() {
+        ObserverSession observer = this.vanadium$observer;
+        return observer == null ? null : observer.output();
+    }
 
     @Override
     public void vanadium$write(Packet<?> packet) {

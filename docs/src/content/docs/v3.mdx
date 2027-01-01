@@ -974,6 +974,7 @@ cover a subset of the target machine.
 | `pickup`      | One turn owner per player for item touches, ordered results and live inventory checks.                                             |
 | `machine`     | Eligible hoppers, shared container images, cooldowns and host installation.                                                        |
 | `player`      | One bounded movement inbox per session, collision answers and host revalidation.                                                   |
+| `action`      | Checking simple plant breaks and acknowledging a connection's actions in order.                                                    |
 | `session`     | Packet groups, flow control, play routes and ordered prediction receipts.                                                          |
 | `tracking`    | One motion publisher per adoption, with a single outstanding update per viewer.                                                    |
 
@@ -1084,8 +1085,17 @@ latest pose and at most one queued update. Netty checks the pairing and play pha
 removal invalidates older updates. Handing control back to vanilla resets the base for relative moves.
 
 `PacketOutput` limits the queued packet count, retained bytes and work per event loop turn. Space wakes a
-sender that was refused. A stalled client has its own disconnect timer. The output also supports action receipts
-in input order. Vanilla still sends the block acknowledgements in the live test.
+sender that was refused. A stalled client has its own disconnect timer.
+
+`PredictedActions` orders a connection's block acknowledgements. A break of an ordinary flower or dry plant
+with an unenchanted hand can start a `BreakTurn`. The worker checks the captured block and reach. The host
+checks the live block again before running the normal handler, which checks permissions, tools and reach.
+The host can settle an outstanding break itself when the next action needs it or after two ticks. A changed
+block gets a correction. Unloaded targets are refused without loading a chunk.
+
+Acknowledgements go through `PacketOutput` behind the updates for the corresponding actions. A change of
+dimension invalidates the old predictions, including acknowledgements still waiting for a slow client.
+Vanilla still installs changes and determines drops and statistics on the host.
 
 The [live checks](development#the-v3-build) hold one pig inside its ordinary turn while a neighbour moves
 and two players observe the world. Hopper turns in two dimensions must finish before release. The test proves

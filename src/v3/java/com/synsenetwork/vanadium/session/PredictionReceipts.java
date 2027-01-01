@@ -40,10 +40,11 @@ public final class PredictionReceipts {
     /**
      * Ends the route of all actions before it.
      *
+     * @param next the route that follows
      * @param packets what follows the results they have
      * @param resets whether that makes the client forget its predictions, and count from the start
      */
-    private record RouteChange(PacketGroup packets, boolean resets) {
+    private record RouteChange(SessionRoute next, PacketGroup packets, boolean resets) {
     }
 
     private final PacketOutput output;
@@ -75,6 +76,9 @@ public final class PredictionReceipts {
     private int acknowledged;
     private int highestBeforeChange;
 
+    /** The oldest {@link SessionRoute#viewLife} whose predictions the client still has. Only the event loop uses it. */
+    private long oldestView;
+
     /**
      * @param capacity how many actions can be unsettled
      * @param onRoom runs after an action or route change was turned away, once it can come again or the output is
@@ -86,6 +90,7 @@ public final class PredictionReceipts {
         }
         this.output = output;
         this.route = route;
+        this.oldestView = route.viewLife();
         this.capacity = capacity;
         this.onRoom = onRoom;
         output.onSpace(this::settle);
@@ -127,7 +132,7 @@ public final class PredictionReceipts {
      * @param effects the changes it made, or the blocks as they are if it was turned down; can be empty
      */
     public Completion complete(PredictedAction action, PacketGroup effects) {
-        this.output.checkAppendable(acknowledge(effects, action.sequence()));
+        this.output.checkAppendable(this.acknowledge(effects, action.route(), action.sequence()));
         if (this.output.isClosed() || !action.route().equals(this.route)) {
             return Completion.STALE;
         }
@@ -159,14 +164,16 @@ public final class PredictionReceipts {
      * @return false if the last change still waits for the client; nothing has happened then
      */
     public boolean changeRoute(SessionRoute next, PacketGroup corrections) {
-        this.output.checkAppendable(acknowledge(corrections, 0));
-        return this.change(next, new RouteChange(corrections, false));
+        this.output.checkAppendable(this.acknowledge(corrections, next, 0));
+        return this.change(next, new RouteChange(next, corrections, false));
     }
 
     /**
      * Changes the route with packets that give the client a new level, such as a respawn. Results that are there are
      * sent before them. Nothing of the old route is acknowledged after them, as the client counts from the start. The
      * session's input.
+     *
+     * <p>If the packet with the new level doesn't go through the output, {@link #forgetBefore} has to go with it.
      *
      * @return false if the last change still waits for the client; nothing has happened then
      */
@@ -175,7 +182,21 @@ public final class PredictionReceipts {
             throw new IllegalArgumentException("Nothing makes the client forget its predictions");
         }
         this.output.checkAppendable(reset);
-        return this.change(next, new RouteChange(reset, true));
+        return this.change(next, new RouteChange(next, reset, true));
+    }
+
+    /**
+     * Drops the acknowledgements from before {@code next} that still wait in the output, as the client is about to
+     * forget those predictions. Effects are not dropped. The event loop, directly before it writes the packet with the
+     * new level, and also if {@link #resetRoute} has to wait.
+     */
+    public void forgetBefore(SessionRoute next) {
+        this.oldestView = next.viewLife();
+    }
+
+    /** The event loop. */
+    boolean isForgotten(long view) {
+        return view < this.oldestView;
     }
 
     private boolean change(SessionRoute next, RouteChange change) {
@@ -267,7 +288,7 @@ public final class PredictionReceipts {
 
         // A number that isn't higher, such as 0 for an unpredicted action, has nothing left to end.
         boolean acknowledges = action.sequence() > this.acknowledged;
-        if (!this.send(acknowledges ? acknowledge(effects, action.sequence()) : effects)) {
+        if (!this.send(acknowledges ? this.acknowledge(effects, action.route(), action.sequence()) : effects)) {
             return false;
         }
         if (acknowledges) {
@@ -287,7 +308,8 @@ public final class PredictionReceipts {
 
     private boolean sendChange(RouteChange change) {
         boolean acknowledges = !change.resets && this.highestBeforeChange > this.acknowledged;
-        if (!this.send(acknowledges ? acknowledge(change.packets, this.highestBeforeChange) : change.packets)) {
+        if (!this.send(acknowledges
+                ? this.acknowledge(change.packets, change.next, this.highestBeforeChange) : change.packets)) {
             return false;
         }
 
@@ -304,7 +326,8 @@ public final class PredictionReceipts {
         return group.isEmpty() || this.output.tryAppend(group) == PacketOutput.Admission.ACCEPTED;
     }
 
-    private static PacketGroup acknowledge(PacketGroup effects, int sequence) {
-        return effects.withSmall(new ClientboundBlockChangedAckPacket(sequence));
+    private PacketGroup acknowledge(PacketGroup effects, SessionRoute route, int sequence) {
+        return effects.withSmall(new Acknowledgement(this, route.viewLife(),
+                new ClientboundBlockChangedAckPacket(sequence)));
     }
 }

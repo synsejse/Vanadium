@@ -5,6 +5,7 @@ import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientboundEntityPositionSyncPacket;
 import net.minecraft.network.protocol.game.ClientboundMoveEntityPacket;
 import net.minecraft.network.protocol.game.ClientboundRespawnPacket;
+import net.minecraft.network.protocol.game.ClientboundStartConfigurationPacket;
 import net.minecraft.network.protocol.game.VecDelta;
 import net.minecraft.network.protocol.game.VecDeltaCodec;
 import net.minecraft.server.Bootstrap;
@@ -190,6 +191,21 @@ final class EntityMotionTest {
         this.observer.add(this.motion, MOB, NO_RESYNC);
         this.observer.runLoop();
         assertEquals(List.of("add 7", "remove 7", "add 7", "move 7 to 1.0"), this.observer.story());
+    }
+
+    /** The server thread closes the session only after the packet that ends the protocol is written. */
+    @Test
+    void writesNothingBehindTheEndOfThePlayPhase() {
+        this.observer.add(this.motion, MOB, NO_RESYNC);
+        MotionPublisher publisher = this.motion.begin(MOB);
+        this.observer.runLoop();
+        this.observer.room = 0;
+        move(publisher, 1.0);
+        this.observer.runLoop();
+
+        this.observer.send(ClientboundStartConfigurationPacket.INSTANCE);
+        this.observer.read();
+        assertEquals(List.of("add 7", "ClientboundStartConfigurationPacket"), this.observer.story());
     }
 
     /** A client that missed motion and one that had it all end up where vanilla's next relative move counts from. */

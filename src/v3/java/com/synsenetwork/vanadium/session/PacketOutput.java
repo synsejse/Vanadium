@@ -326,7 +326,10 @@ public final class PacketOutput implements Runnable, AutoCloseable {
         boolean written = false;
         try {
             for (Packet<?> packet : group.packets()) {
-                this.transport.write(packet);
+                Packet<?> current = packet instanceof Acknowledgement waiting ? waiting.atWrite() : packet;
+                if (current != null) {
+                    this.transport.write(current);
+                }
             }
             written = true;
         } finally {
