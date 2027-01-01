@@ -65,6 +65,9 @@ reports and collector detection. A live launch exercises the actual Fabric event
 The `terrain` and `column` tests cover negative boundaries, step heights, collision rounding, missing sections
 and invalidation. The live `ColumnChecks` compare a directory of their own with real chunks, including a moving
 piston. They explicitly signal edits and unloads to that directory.
+The `generation` tests hold a job while other chunks finish, fill the background workers while an ordinary
+owner runs, fail jobs and race submissions with shutdown. The worker scan stops at the call into Minecraft's
+future task. A separate bytecode check limits that exception to the one call.
 The `inventory` tests race a player and a hopper for one stack, submit a pickup twice and count the items in
 each in-memory save cut during concurrent transfers. The tests include partial stacks, named items and tools.
 
@@ -78,6 +81,11 @@ The suite checks the final positions and UUIDs in the saved vanilla entity regio
 `HostPauseChecks` holds the server thread while an observer releases one cow's turns. Both clients must see two
 successive committed positions before the host resumes. The test also checks the first relative move after a
 handback to vanilla and releases a stale turn after removal.
+
+`GenerationChecks` holds all the background workers, asks for distant chunks in the Nether and the End and
+checks that another owner and the server tick keep moving. It freezes the simulation, releases the jobs and
+compares the biomes and samples of the terrain with vanilla's biome source and noise columns. It repeats
+the comparison for jobs requested during the freeze and removes the tickets.
 
 `PickupChecks` gives one player space for one of five items. It moves, removes and shrinks drops after a touch,
 changes a slot before installation and lets both players race for one drop. It checks worker and host counts,

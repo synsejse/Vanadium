@@ -6,6 +6,8 @@ import org.junit.jupiter.api.Test;
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.tree.AbstractInsnNode;
 import org.objectweb.asm.tree.ClassNode;
+import org.objectweb.asm.tree.FieldInsnNode;
+import org.objectweb.asm.tree.MethodInsnNode;
 import org.objectweb.asm.tree.MethodNode;
 
 import java.io.IOException;
@@ -44,7 +46,11 @@ final class TurnBoundaryTest {
     }
 
     private BoundaryScan scan(List<MethodId> roots) {
-        return this.scan(roots, Set.of());
+        return this.scan(roots, Set.of(this.kernel()));
+    }
+
+    private MethodId kernel() {
+        return this.classes.declared(ROOT + "generation/GenerationTurns$Job", "runKernel").getFirst();
     }
 
     private BoundaryScan scan(List<MethodId> roots, Set<MethodId> stops) {
@@ -82,6 +88,35 @@ final class TurnBoundaryTest {
     @Test
     void noTurnWaitsOrTouchesTheLiveWorld() {
         assertKeepsRules(this.scan(this.turns()));
+    }
+
+    /**
+     * The two generator mixins pass on Minecraft's future task. Following Runnable here would also enter the
+     * watchdog, the whole worker loop and the network event loop. Only the call to that task may be opaque.
+     */
+    @Test
+    void generationOnlyHandsOffToTheVanillaTask() {
+        BoundaryScan generation = this.scan(this.classes.declared(ROOT + "generation/GenerationTurns$Lane", "run"));
+        assertEquals(Set.of(this.kernel()), generation.stoppedAt());
+        assertReaches(generation, "generation/GenerationTurns", "handOverWaiting");
+        assertKeepsRules(generation);
+
+        List<Integer> instructions = new ArrayList<>();
+        for (AbstractInsnNode instruction : this.classes.method(this.kernel()).instructions) {
+            if (instruction.getOpcode() >= 0) {
+                instructions.add(instruction.getOpcode());
+            }
+            if (instruction instanceof FieldInsnNode field) {
+                assertEquals(this.kernel().owner(), field.owner);
+                assertEquals("command", field.name);
+            }
+            if (instruction instanceof MethodInsnNode call) {
+                assertEquals("java/lang/Runnable", call.owner);
+                assertEquals("run", call.name);
+                assertEquals("()V", call.desc);
+            }
+        }
+        assertEquals(List.of(Opcodes.ALOAD, Opcodes.GETFIELD, Opcodes.INVOKEINTERFACE, Opcodes.RETURN), instructions);
     }
 
     /**

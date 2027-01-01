@@ -1,5 +1,6 @@
 package com.synsenetwork.vanadium;
 
+import com.synsenetwork.vanadium.generation.GenerationTurns;
 import com.synsenetwork.vanadium.publication.Plan;
 import com.synsenetwork.vanadium.publication.Publications;
 import com.synsenetwork.vanadium.publication.Publisher;
@@ -46,6 +47,7 @@ public final class VanadiumServer {
     private final TurnClock clock;
     private final RunPolicy policy;
     private final TurnPool turns;
+    private final GenerationTurns generation;
     private final TurnWatchdog watchdog;
     private final WorldSimulations worlds = new WorldSimulations(this);
 
@@ -68,9 +70,15 @@ public final class VanadiumServer {
         this.clock = new TurnClock(0, server.tickRateManager().nanosecondsPerTick());
         this.policy = new RunPolicy(this.publications, this.hostPublisher, this.clock);
 
-        // Last of what can fail: until this object is the instance, nobody would end the pool's threads.
         this.turns = new TurnPool(budget.workers(), OWNER_CAPACITY, budget.backgroundWorkers(), this::fail);
-        this.watchdog = new TurnWatchdog(this.turns::runningTurns, VanadiumMod.LOGGER::warn);
+        try {
+            this.generation = new GenerationTurns(this.turns, budget.backgroundWorkers());
+            this.watchdog = new TurnWatchdog(this.turns::runningTurns, VanadiumMod.LOGGER::warn);
+        } catch (Throwable failure) {
+            // Until this object is the instance, nobody else can end the pool's threads.
+            this.turns.close();
+            throw failure;
+        }
     }
 
     /** The running server's, or null while none runs. Any thread. */
@@ -131,6 +139,10 @@ public final class VanadiumServer {
         return this.turns;
     }
 
+    public GenerationTurns generation() {
+        return this.generation;
+    }
+
     public TurnClock clock() {
         return this.clock;
     }
@@ -186,8 +198,13 @@ public final class VanadiumServer {
             // After a publication that failed halfway. The end of the pool keeps the turns from publishing as well.
             VanadiumMod.LOGGER.error("The turns could not be told that the server stops", e);
         } finally {
-            this.turns.close();
-            this.watchdog.close();
+            try (this.watchdog; this.turns) {
+                this.generation.close();
+                long handedOver = this.generation.progress(GenerationTurns.Step.BIOMES).handedOver()
+                        + this.generation.progress(GenerationTurns.Step.TERRAIN).handedOver();
+                VanadiumMod.LOGGER.info("Minecraft finishes chunk generation during shutdown. "
+                        + "{} waiting jobs have been handed over", handedOver);
+            }
         }
         this.reportFailure();
     }

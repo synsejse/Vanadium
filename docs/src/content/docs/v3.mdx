@@ -964,6 +964,7 @@ gameplay still run on the Minecraft server thread. There is no v3 performance re
 | `runtime`     | A server's worker budget, clock policy, watchdog and failure reports.                                                              |
 | `terrain`     | Immutable sections, palettes of 4 × 4 × 4 blocks, captured collision shapes and a motion solver per worker.                        |
 | `column`      | Loaded column lives, section requests and host publication of terrain edits.                                                       |
+| `generation`  | Background turns for the vanilla biome and terrain steps, including requests while simulation is frozen.                           |
 | `world`       | One simulation per level and hooks for loading, ticking, block changes and unloading.                                              |
 | `mob`         | Autonomous movement, looking and strolling, and the handoff between published state and the live animal.                           |
 | `inventory`   | Immutable stacks, pickup receipts and two-sided transfers for players and hoppers.                                                 |
@@ -986,7 +987,7 @@ A section request collects its waiting owners once each, even if several turns a
 the same shard and service its timers while a turn is still running. The scheduler uses worker numbers for locality.
 It does not detect socket boundaries or move an owner's home in response to load. Pool shutdown waits for active turns.
 
-`VanadiumServer` starts one pool before the levels load. The first server tick releases the owners. Each worker
+`VanadiumServer` starts one pool before the levels load. The first server tick releases simulation owners. Each worker
 publishes through its own `Publisher`. The host has one more for lifecycle changes. `RunPolicy` gives plans a
 strict input for rate changes and freezes. On shutdown it closes admission to simulation, then the pool finishes
 running turns before vanilla saves. A failed turn stops the server and records the owner in a crash report.
@@ -995,7 +996,16 @@ running turns before vanilla saves. A failed turn stops the server and records t
 one capture for all interested owners. Only the host reads a live chunk, and only if it is already loaded.
 `MotionSolver` checks the swept box against immutable shapes, tries stepping and reports missing sections,
 entity-dependent shapes and oversized sweeps to its caller. The caller handles other entities and the world border.
-Generation, lighting and chunk I/O still belong to Minecraft.
+
+`GenerationTurns` takes the jobs that `ChunkGenerator.createBiomes` and
+`NoiseBasedChunkGenerator.buildTerrain` submit to `CompletableFuture.supplyAsync`. One job runs per background
+turn. Generation can run during startup and `/tick freeze`. The number of active jobs is bounded by the
+background worker budget. Minecraft's outstanding chunk requests determine the queue size. Shutdown hands
+waiting and later jobs to Minecraft before closing the pool.
+
+Minecraft still owns the generation functions, their continuations, chunk tickets, status dependencies,
+features, lighting and chunk I/O. Those functions operate on chunks under construction and may acquire vanilla
+locks. The simulation's bytecode check stops at the call into the future task.
 
 `MobTurns` lets a suitable animal settle before taking over `ServerLevel.tickNonPassenger`. A worker runs
 `MobTurn` against terrain images, privately computes acceleration, gravity, step-up, friction and a next pose,

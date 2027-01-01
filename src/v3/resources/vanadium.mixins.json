@@ -12,7 +12,9 @@
     "world.entity.EntityMixin",
     "world.entity.item.ItemEntityMixin",
     "world.level.block.entity.HopperBlockEntityMixin",
-    "world.level.chunk.LevelChunkMixin"
+    "world.level.chunk.ChunkGeneratorMixin",
+    "world.level.chunk.LevelChunkMixin",
+    "world.level.levelgen.NoiseBasedChunkGeneratorMixin"
   ],
   "injectors": {
     "defaultRequire": 1

@@ -18,9 +18,9 @@ import java.util.function.Consumer;
  *
  * <p>What the turns work on hooks into the same events, on the server thread:
  * <ol>
- * <li>{@code SERVER_STARTING}: the {@link VanadiumServer} is there, before any level. Its turns are held.
+ * <li>{@code SERVER_STARTING}: the {@link VanadiumServer} is there, before any level. Generation can run.
  * <li>{@code SERVER_STARTED}: systems admit their owners. {@link VanadiumServer#requireRunning} still refuses.
- * <li>The first {@code START_SERVER_TICK}: the turns are let go, and every owner gets a signal.
+ * <li>The first {@code START_SERVER_TICK}: the simulation starts, and every owner gets a signal.
  * <li>{@code SERVER_STOPPING}, phase {@link #STOP_TURNS}: no turn runs after it. What needs turns to finish its work
  * registers in a phase that it orders before this one.
  * <li>{@code SERVER_STOPPING}, default phase: the published state is final, and can be handed to vanilla.

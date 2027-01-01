@@ -36,6 +36,7 @@ public final class ServerIntegrationChecks implements DedicatedServerModInitiali
             new HostPauseChecks(server, independence).schedule(checks);
             new PickupChecks(server, independence).schedule(checks);
             new MachineChecks(server, independence).schedule(checks);
+            new GenerationChecks(server).schedule(checks);
             checks.start(() -> LiveServer.finish(() -> {
                 checkPlacedBlock(server.overworld());
                 independence.checkSettled();

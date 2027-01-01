@@ -58,6 +58,8 @@ V3 has its own entry point and resources in `src/v3/` and its tests in `src/v3Te
   the clock, `CpuBudget` sizes the pool and `TurnWatchdog` reports turns that do not return.
 - `terrain/` and `column/` in `src/v3/java/`: `TerrainSection` and `CollisionShape` are immutable. Each worker
   has its own `MotionSolver`. Only the host captures and updates loaded chunks in a level's `ColumnDirectory`.
+- `generation/` in `src/v3/java/`: `GenerationTurns` schedules Minecraft's biome and terrain jobs on the
+  background workers. Hand waiting and later jobs to Minecraft before closing the pool.
 - `world/` and `mob/` in `src/v3/java/`: `WorldSimulation` belongs to one level. `MobTurns` adopts eligible
   animals and projects their poses. `MobTurn` computes its next body from immutable inputs on any turn worker.
 - `inventory/` in `src/v3/java/`: `ItemIdentities` captures the item and components at the host. `Pickup`
