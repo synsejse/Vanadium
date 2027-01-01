@@ -416,6 +416,10 @@ queue retirement. They check the same file never opens twice and failures surviv
 region files. `FailedSavesTest` checks the limit on retained copies. No live check fills a disk or
 stops a server by exceeding one of these limits.
 
+`UserCacheTest` checks Minecraft's reader, the most recent names, symbolic links, retries and concurrent
+updates. `UserCacheChecks` holds a write to `usercache.json` while a player joins and a name changes.
+It checks the file after the release and after shutdown.
+
 `SaveChecks` holds one player's writes and checks that another player's files reach disk. Both rejoin
 before the held writes finish. A forced error on `StalledSave` must fail a flush without losing the
 old files. The next flush must succeed and the last save must include an edit made during shutdown.

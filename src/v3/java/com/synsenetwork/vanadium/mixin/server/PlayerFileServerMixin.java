@@ -4,7 +4,9 @@ import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.synsenetwork.vanadium.playerfile.PlayerFiles;
 import com.synsenetwork.vanadium.playerfile.PlayerFilesAccess;
+import com.synsenetwork.vanadium.playerfile.UserCacheAccess;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.Services;
 import net.minecraft.world.level.storage.PlayerDataStorage;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
@@ -24,12 +26,20 @@ public abstract class PlayerFileServerMixin implements PlayerFilesAccess {
     @Final
     protected PlayerDataStorage playerDataStorage;
 
+    @Shadow
+    @Final
+    protected Services services;
+
     @Unique
     private PlayerFiles vanadium$playerFiles;
 
     @Inject(method = "<init>", at = @At("RETURN"))
     private void vanadium$createPlayerFiles(CallbackInfo ci) {
         this.vanadium$playerFiles = new PlayerFiles((MinecraftServer) (Object) this, this.playerDataStorage);
+        // Minecraft's test server has another kind, without a file.
+        if (this.services.nameToIdCache() instanceof UserCacheAccess userCache) {
+            userCache.vanadium$saveTo(this.vanadium$playerFiles);
+        }
     }
 
     @Override

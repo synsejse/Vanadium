@@ -1309,8 +1309,12 @@ formats and names. A process crash can still separate updates to different files
 A failed write stays in memory. A later save, flush or retry can write it again. The retry delay
 starts at five seconds and doubles to five minutes. A backlog of about 256 departed players can
 refuse new logins. [A flushed save](configuration#configuration) reports failed writes. Shutdown retries
-unwritten files and reports any it loses. The host can still wait for the user cache and for
-advancement files during a reload.
+unwritten files and reports any it loses. The host can still wait for advancement files during a reload.
+
+The same writers handle `usercache.json`. A join requests a save without copying or sorting the
+names. The writer copies each profile and its access time before selecting the 1,000 most recent
+names. A login during the write can start another save and several changes can share that write.
+The cache keeps Minecraft's JSON format and a failed cache write alone does not refuse new logins.
 
 `LevelFile` writes `level.dat` and checks for low disk space on the IO pool. The host makes the
 copy and shows warnings. Each server can have one copy being written and one waiting. Later saves

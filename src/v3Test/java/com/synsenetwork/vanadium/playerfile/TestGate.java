@@ -10,30 +10,31 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
-/** Holds or fails the writes of one player, and notes those of everybody. Any thread. */
+/** Holds or fails the writes of one player or file, and notes all of them. Any thread. */
 final class TestGate implements PlayerFileGate {
     /** More than the checks take that run meanwhile. */
     private static final long MAX_HOLD_SECONDS = 60;
 
-    /** @param player whose writes are held until {@link #release}, or null for everybody's */
-    private record Hold(@Nullable UUID player, CountDownLatch entered, CountDownLatch released) {
+    /** @param prefix of the files whose writes are held until {@link #release}. Empty for all files */
+    private record Hold(String prefix, CountDownLatch entered, CountDownLatch released) {
     }
 
     private final Queue<Path> writes = new ConcurrentLinkedQueue<>();
     private volatile @Nullable Hold hold;
-    private volatile @Nullable UUID failing;
+    private volatile @Nullable String failingPrefix;
 
     @Override
     public void beforeWrite(Path file) throws IOException {
         this.writes.add(file);
+        String name = file.getFileName().toString();
         Hold current = this.hold;
-        if (current != null && (current.player == null || isOf(file, current.player))) {
+        if (current != null && name.startsWith(current.prefix)) {
             current.entered.countDown();
             awaitRelease(current.released);
         }
 
-        UUID failed = this.failing;
-        if (failed != null && isOf(file, failed)) {
+        String failing = this.failingPrefix;
+        if (failing != null && name.startsWith(failing)) {
             throw new IOException("the test fails this write");
         }
     }
@@ -48,18 +49,19 @@ final class TestGate implements PlayerFileGate {
         }
     }
 
-    private static boolean isOf(Path file, UUID player) {
-        return file.getFileName().toString().startsWith(player.toString());
-    }
-
     /** Holds the writes of one player that begin from now on. */
     void hold(UUID player) {
-        this.hold = new Hold(player, new CountDownLatch(1), new CountDownLatch(1));
+        this.holdFiles(player.toString());
+    }
+
+    /** Holds the writes that begin from now on of files whose names begin like this. */
+    void holdFiles(String prefix) {
+        this.hold = new Hold(prefix, new CountDownLatch(1), new CountDownLatch(1));
     }
 
     /** Holds all writes that begin from now on. */
     void holdAll() {
-        this.hold = new Hold(null, new CountDownLatch(1), new CountDownLatch(1));
+        this.holdFiles("");
     }
 
     /** Whether a write that is to be held has begun. */
@@ -79,7 +81,12 @@ final class TestGate implements PlayerFileGate {
 
     /** @param player whose writes fail from now on, or null if nobody's do */
     void fail(@Nullable UUID player) {
-        this.failing = player;
+        this.failingPrefix = player == null ? null : player.toString();
+    }
+
+    /** Fails the writes from now on of files whose names begin like this. */
+    void failFiles(String prefix) {
+        this.failingPrefix = prefix;
     }
 
     /** How many writes of a file have begun. */

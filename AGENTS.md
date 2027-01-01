@@ -113,6 +113,7 @@ V3 has its own entry point and resources in `src/v3/` and its tests in `src/v3Te
   and reporting its failures.
 - `playerfile/` in `src/v3/java/`: `PlayerFiles` reads a player's files during login. `PendingFiles` keeps
   the newest content and retries a failed write. `PlayerFileFormat` writes Minecraft's files.
+  `UserCacheFormat` writes the most recently used names from copies of the profile cache.
 - `save/` in `src/v3/java/`: `WorldSaves` starts a forced save. `WorldFlush` follows the copies and file writes.
   `KeptChunks` keeps unloading chunks until encoding ends. `SaveFailures` records which part failed.
   `LevelFile` writes `level.dat` in order. `LevelFileChecks` holds and fails its writes.

@@ -23,6 +23,7 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executor;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -32,7 +33,8 @@ import java.util.function.Supplier;
 /**
  * The players' data, statistics and advancements of one server. A save hands over a copy and returns, and a login has
  * its files read before the server thread asks for them. What is saved and not written yet is what every later reader
- * gets. Each file is on its own ({@link PendingFiles}), so a slow one delays neither others nor its own player.
+ * gets. Each file is on its own ({@link PendingFiles}), so a slow one delays neither others nor its own player. The
+ * server's user cache is written in the same way.
  *
  * <p>The server owns it. Any thread, but the saves of one player come from one at a time. Only {@link #flush} and
  * {@link #close} wait for the disk, and a load does for a file that no login has asked for.
@@ -64,6 +66,12 @@ public final class PlayerFiles implements AutoCloseable {
 
     /** Statistics and advancements. */
     private final PendingFiles<JsonElement> texts;
+
+    /**
+     * The user cache. Its content is what copies the profiles, which the write does when it begins. Any thread changes
+     * them, and copies from several threads could arrive in the wrong order.
+     */
+    private final PendingFiles<Supplier<List<CachedProfile>>> userCache;
 
     private volatile PlayerFileGate gate = PlayerFileGate.OPEN;
 
@@ -100,6 +108,10 @@ public final class PlayerFiles implements AutoCloseable {
             this.gate.beforeWrite(file);
             PlayerFileFormat.writeJson(file, content);
         }, writes, firstRetryNanos);
+        this.userCache = new PendingFiles<>((file, profiles) -> {
+            this.gate.beforeWrite(file);
+            UserCacheFormat.write(file, profiles.get());
+        }, writes, firstRetryNanos);
     }
 
     /** For tests, which hold or fail writes with it. */
@@ -123,6 +135,21 @@ public final class PlayerFiles implements AutoCloseable {
      */
     public void saveText(Path file, JsonElement content) {
         this.texts.save(normalize(file), content);
+    }
+
+    /**
+     * Has the user cache written after a change to it. Never waits, and may come from several threads at a time. What
+     * changes after {@link #close} is still written while the threads for it run.
+     *
+     * @param profiles copies all of them, on a thread that writes. Has every change made before this call
+     */
+    public void saveUserCache(Path file, Supplier<List<CachedProfile>> profiles) {
+        try {
+            this.userCache.save(normalize(file), profiles);
+        } catch (RejectedExecutionException e) {
+            // The management server can still look players up then.
+            LOGGER.warn("The server has stopped, and the last changes to {} are not written", file, e);
+        }
     }
 
     /** After a save that failed before there was anything to hand over. The next flush has failed, then. */
@@ -234,7 +261,8 @@ public final class PlayerFiles implements AutoCloseable {
      * @param online how many players there are, whose files don't count
      */
     public boolean hasRoom(int online) {
-        return this.unwritten().size() < FILES_PER_PLAYER * (online + MAX_DEPARTED);
+        int waiting = this.data.unwritten().size() + this.texts.unwritten().size();
+        return waiting < FILES_PER_PLAYER * (online + MAX_DEPARTED);
     }
 
     /**
@@ -273,6 +301,7 @@ public final class PlayerFiles implements AutoCloseable {
         this.closed = true;
         this.data.endRetries();
         this.texts.endRetries();
+        this.userCache.endRetries();
 
         // What fails gets one more try, because nobody else tries it later.
         if (!this.writeAll() && !this.writeAll()) {
@@ -288,13 +317,14 @@ public final class PlayerFiles implements AutoCloseable {
 
     /** Whether nothing is in memory, for tests. */
     boolean isEmpty() {
-        return this.data.isEmpty() && this.texts.isEmpty();
+        return this.data.isEmpty() && this.texts.isEmpty() && this.userCache.isEmpty();
     }
 
     private CompletableFuture<Void> startWrites() {
         List<CompletableFuture<Void>> results = new ArrayList<>();
         this.data.writeAll(results);
         this.texts.writeAll(results);
+        this.userCache.writeAll(results);
         return CompletableFuture.allOf(results.toArray(CompletableFuture<?>[]::new));
     }
 
@@ -318,6 +348,7 @@ public final class PlayerFiles implements AutoCloseable {
     private List<Path> unwritten() {
         List<Path> files = this.data.unwritten();
         files.addAll(this.texts.unwritten());
+        files.addAll(this.userCache.unwritten());
         return files;
     }
 

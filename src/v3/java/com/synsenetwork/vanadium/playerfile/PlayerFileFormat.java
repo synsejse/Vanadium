@@ -63,6 +63,11 @@ final class PlayerFileFormat {
      * original permissions or, for a first save, ordinary file permissions subject to the server's umask.
      */
     static void writeJson(Path file, JsonElement json) throws IOException {
+        replaceJson(file, json, GSON);
+    }
+
+    /** {@link #writeJson} for a file that Minecraft formats in another way. */
+    static void replaceJson(Path file, JsonElement json, Gson gson) throws IOException {
         Path folder = folder(file);
         FileUtil.createDirectoriesSafe(folder);
         String prefix = file.getFileName() + "-";
@@ -76,7 +81,7 @@ final class PlayerFileFormat {
         }
         try {
             try (Writer writer = Files.newBufferedWriter(written, StandardCharsets.UTF_8)) {
-                GSON.toJson(json, GSON.newJsonWriter(writer));
+                gson.toJson(json, gson.newJsonWriter(writer));
             }
             try (FileChannel channel = FileChannel.open(written, StandardOpenOption.WRITE)) {
                 channel.force(true);
