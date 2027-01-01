@@ -73,6 +73,7 @@ public final class MobTurns implements AutoCloseable {
     private final ColumnDirectory columns;
     private final TurnPool pool;
     private final GroundTable ground = GroundTable.ofRegisteredBlocks();
+    private final MobProjection projection;
     private final MobSimulation simulation;
     private final PublishedMobs published;
 
@@ -89,6 +90,7 @@ public final class MobTurns implements AutoCloseable {
     public MobTurns(VanadiumServer server, ServerLevel level, ColumnDirectory columns) {
         this.level = level;
         this.columns = columns;
+        this.projection = new MobProjection(level);
         this.pool = server.turns();
         MobCells cells = new MobCells(server.publications().slots(), columns.dimension());
         this.simulation = new MobSimulation(server.publications(), this.pool.workerCount(), server.clock(),
@@ -323,7 +325,7 @@ public final class MobTurns implements AutoCloseable {
             mob.getCombatTracker().recheckStatus();
         }
         mob.setNoActionTime(mob.getNoActionTime() + 1);
-        mob.applyEffectsFromBlocks(from, to);
+        this.projection.applyEffectsFromBlocks(mob, from, to);
         if (!this.isGone(mob)) {
             this.pushNeighbours(mob);
         }
@@ -383,7 +385,7 @@ public final class MobTurns implements AutoCloseable {
         mob.setYBodyRot(pose.yRot());
         mob.verticalCollision = pose.onGround();
         mob.verticalCollisionBelow = pose.onGround();
-        mob.setOnGroundWithMovement(pose.onGround(), pose.blocked(), displacement);
+        this.projection.setOnGround(mob, pose.onGround(), pose.blocked(), displacement);
         mob.fallDistance = pose.fallDistance();
         known.noteGiven();
     }

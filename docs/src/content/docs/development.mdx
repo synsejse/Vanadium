@@ -99,6 +99,10 @@ and a wall placed across an active path. They repeat a turn on a worker that han
 find and walk a detour. Both clients have to see the detour and the end of the walk. The check compares
 each movement they see with the positions the workers published.
 
+`DryLandTest` compares support and the blocks touched during movement with Minecraft's own searches.
+`ProjectionChecks` changes the floor under an adopted cow. It checks where the animal stands and how
+redstone ore, a pressure plate, water and fire react to it.
+
 `GenerationChecks` holds all the background workers, asks for distant chunks in the Nether and the End and
 checks that another owner and the server tick keep moving. It freezes the simulation, releases the jobs and
 compares the biomes and samples of the terrain with vanilla's biome source and noise columns. It repeats

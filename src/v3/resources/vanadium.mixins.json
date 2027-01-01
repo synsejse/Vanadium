@@ -17,6 +17,7 @@
     "server.network.RespawnPacketMixin",
     "world.entity.EntityCrowdMixin",
     "world.entity.EntityMixin",
+    "world.entity.EntitySupportMixin",
     "world.entity.PlayerCollisionMixin",
     "world.entity.item.ItemEntityMixin",
     "world.level.block.entity.HopperBlockEntityMixin",

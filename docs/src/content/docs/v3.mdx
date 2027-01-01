@@ -1064,6 +1064,11 @@ and long falls. Bodies wider than one block or taller than 1.5 blocks and teams 
 rules stay with vanilla. Other species stay with vanilla. Unloading uses the last projected pose. At shutdown the host
 applies the final published pose unless an external move or a change of ownership supersedes it.
 
+`MobProjection` checks the floor below a body's centre before looking for support across its entire box.
+It can skip block effects when the blocks along the move and under the feet have no effects. The host
+reads only loaded chunks for these checks. Uncertain shapes, fluids, active blocks and debugging of
+block intersections keep Minecraft's corresponding searches.
+
 The host filters small box queries in a crowded `EntitySection` with `CrowdGrid`. The grid appears at 32
 members. A bit per member in each cell preserves list order. A box change updates all the cells it covers,
 even without a move. The query checks each candidate's live box and type. Sparse sections, large queries
