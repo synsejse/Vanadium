@@ -10,8 +10,9 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 
 /**
- * A projectile that touches a portal on its way to what it is about to hit has left when it would hit it. It still waits here, and
- * an ender pearl that hit the bedrock behind a gateway would leave its owner hanging in the air in front of it.
+ * A projectile that touches a portal on its way to what it is about to hit has left when it would hit it. It still
+ * waits here, and an ender pearl that hit the bedrock behind a gateway would leave its owner hanging in the air in
+ * front of it.
  */
 @Mixin({AbstractHurtingProjectile.class, FireworkRocketEntity.class, ShulkerBullet.class, ThrowableProjectile.class})
 public abstract class ProjectileTravelMixin {

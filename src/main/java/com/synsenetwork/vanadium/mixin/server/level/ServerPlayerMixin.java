@@ -4,10 +4,9 @@ import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.synsenetwork.vanadium.Vanadium;
-import com.synsenetwork.vanadium.chunk.Arrivals;
-import com.synsenetwork.vanadium.concurrent.Interactions;
+import com.synsenetwork.vanadium.VanadiumServer;
 import com.synsenetwork.vanadium.io.MapFiles;
-import com.synsenetwork.vanadium.tick.WorkerPool;
+import com.synsenetwork.vanadium.tick.CurrentWave;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerChunkCache;
 import net.minecraft.server.level.ServerLevel;
@@ -26,31 +25,48 @@ import org.spongepowered.asm.mixin.injection.At;
 /** A player's tick runs in the entity wave. What it changes beyond the player, and rarely, waits for the wave's end. */
 @Mixin(ServerPlayer.class)
 public abstract class ServerPlayerMixin {
-
     /** A player's maps are looked at in every tick. Their files must not hold up the wave when the player joins. */
     @WrapOperation(method = "synchronizeSpecialItemUpdates", at = @At(value = "INVOKE",
-            target = "Lnet/minecraft/world/item/MapItem;getSavedData(Lnet/minecraft/world/level/saveddata/maps/MapId;Lnet/minecraft/world/level/Level;)Lnet/minecraft/world/level/saveddata/maps/MapItemSavedData;"))
-    private @Nullable MapItemSavedData vanadium$readMapInBackground(@Nullable MapId id, Level level, Operation<MapItemSavedData> original) {
-        return Vanadium.config.enabled ? MapFiles.getOrRead(id, ((ServerPlayer) (Object) this).level()) : original.call(id, level);
+            target = "Lnet/minecraft/world/item/MapItem;getSavedData(Lnet/minecraft/world/level/saveddata/maps/MapId;"
+                    + "Lnet/minecraft/world/level/Level;)Lnet/minecraft/world/level/saveddata/maps/MapItemSavedData;"))
+    private @Nullable MapItemSavedData vanadium$readMapInBackground(@Nullable MapId id, Level level,
+                                                                    Operation<MapItemSavedData> original) {
+        return Vanadium.config().enabled
+                ? MapFiles.getOrRead(id, ((ServerPlayer) (Object) this).level()) : original.call(id, level);
     }
 
     @WrapMethod(method = "die")
-    private synchronized void onDead(DamageSource damageSource, Operation<Void> original) {
+    private synchronized void vanadium$die(DamageSource damageSource, Operation<Void> original) {
         original.call(damageSource);
+        VanadiumServer vanadium = VanadiumServer.instance();
+        if (vanadium == null) {
+            return;
+        }
+
         // The client shows its respawn button after a second. By then the place is loaded.
         ServerPlayer self = (ServerPlayer) (Object) this;
-        WorkerPool.runAfterParallelWave(() -> Arrivals.prepare(self.level().getServer(),
+        CurrentWave.runAfterParallelWave(() -> vanadium.arrivals().prepare(
                 () -> self.findRespawnPositionAndUseSpawnBlock(false, TeleportTransition.DO_NOTHING)));
     }
 
     /** Closing a menu counts a viewer off its container, frees its villager, and may drop items. */
     @WrapOperation(method = {"tick", "doTick"}, at = @At(value = "INVOKE",
-            target = "Lnet/minecraft/world/inventory/AbstractContainerMenu;stillValid(Lnet/minecraft/world/entity/player/Player;)Z"))
+            target = "Lnet/minecraft/world/inventory/AbstractContainerMenu;stillValid("
+                    + "Lnet/minecraft/world/entity/player/Player;)Z"))
     private boolean vanadium$closeAfterWave(AbstractContainerMenu menu, Player player, Operation<Boolean> original) {
-        if (original.call(menu, player)) return true;
-        if (!Interactions.active) return false;
-        WorkerPool.runAfterParallelWave(() -> {
-            if (player.containerMenu == menu && !menu.stillValid(player)) ((ServerPlayer) player).closeContainer();
+        if (original.call(menu, player)) {
+            return true;
+        }
+
+        VanadiumServer vanadium = VanadiumServer.instance();
+        if (vanadium == null || !vanadium.interactions().isActive()) {
+            return false;
+        }
+
+        CurrentWave.runAfterParallelWave(() -> {
+            if (player.containerMenu == menu && !menu.stillValid(player)) {
+                ((ServerPlayer) player).closeContainer();
+            }
         });
         return true;
     }
@@ -59,26 +75,29 @@ public abstract class ServerPlayerMixin {
     @WrapOperation(method = {"tick", "setCamera"}, at = @At(value = "INVOKE",
             target = "Lnet/minecraft/server/level/ServerChunkCache;move(Lnet/minecraft/server/level/ServerPlayer;)V"))
     private void vanadium$moveAfterWave(ServerChunkCache chunks, ServerPlayer player, Operation<Void> original) {
-        WorkerPool.runAfterParallelWave(() -> original.call(chunks, player));
+        CurrentWave.runAfterParallelWave(() -> original.call(chunks, player));
     }
 
     /** Frees the bed and counts the level's sleeping players. */
     @WrapMethod(method = "stopSleepInBed")
     private void vanadium$wakeAfterWave(boolean forcefulWakeUp, boolean updateLevelList, Operation<Void> original) {
-        WorkerPool.runAfterParallelWave(() -> original.call(forcefulWakeUp, updateLevelList));
+        CurrentWave.runAfterParallelWave(() -> original.call(forcefulWakeUp, updateLevelList));
     }
 
     /** Takes the player out of the level. */
     @WrapMethod(method = "showEndCredits")
     private void vanadium$showCreditsAfterWave(Operation<Void> original) {
-        WorkerPool.runAfterParallelWave(() -> {
-            if (!((ServerPlayer) (Object) this).isRemoved()) original.call();
+        CurrentWave.runAfterParallelWave(() -> {
+            if (!((ServerPlayer) (Object) this).isRemoved()) {
+                original.call();
+            }
         });
     }
 
     @WrapMethod(method = "adjustSpawnLocation")
     private BlockPos vanadium$findSpawnPlace(ServerLevel level, BlockPos suggestion, Operation<BlockPos> original) {
-        BlockPos place = Arrivals.spawnPlace(level, suggestion);
+        VanadiumServer vanadium = VanadiumServer.instance();
+        BlockPos place = vanadium == null ? null : vanadium.arrivals().spawnPlace(level, suggestion);
         return place != null ? place : original.call(level, suggestion);
     }
 }

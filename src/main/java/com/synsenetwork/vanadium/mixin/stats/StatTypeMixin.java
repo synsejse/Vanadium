@@ -2,8 +2,6 @@ package com.synsenetwork.vanadium.mixin.stats;
 
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
-import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 import net.minecraft.stats.Stat;
 import net.minecraft.stats.StatFormatter;
 import net.minecraft.stats.StatType;
@@ -14,6 +12,9 @@ import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 /** The statistics of a type are made when first asked for, which any player's tick may do. */
 @Mixin(StatType.class)

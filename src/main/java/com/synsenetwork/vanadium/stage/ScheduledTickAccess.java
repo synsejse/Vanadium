@@ -1,7 +1,8 @@
 package com.synsenetwork.vanadium.stage;
 
-import java.util.List;
 import net.minecraft.world.ticks.ScheduledTick;
+
+import java.util.List;
 
 /**
  * Bridge between {@link ScheduledTickStage} and {@code LevelTicks}. Collection and cleanup run under the

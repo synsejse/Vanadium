@@ -1,6 +1,5 @@
 package com.synsenetwork.vanadium.mixin.world.entity.ai.attributes;
 
-import java.util.function.Consumer;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
@@ -10,10 +9,12 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
+import java.util.function.Consumer;
+
 /**
- * Computes the value when it changes, on the thread that changes it. Vanilla computes it for the first reader, which may be
- * another entity's tick: that one can store an outdated value over the owner's change, and nothing corrects it until the
- * next change.
+ * Computes the value when it changes, on the thread that changes it. Vanilla computes it for the first reader, which
+ * may be another entity's tick: that one can store an outdated value over the owner's change, and nothing corrects it
+ * until the next change.
  */
 @Mixin(AttributeInstance.class)
 public abstract class AttributeInstanceMixin {

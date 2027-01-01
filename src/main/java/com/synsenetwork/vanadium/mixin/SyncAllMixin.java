@@ -27,9 +27,9 @@ import org.spongepowered.asm.mixin.Mixin;
  * {@code BinaryHeap} is not listed: {@code PathFinder.openSet} is private to {@code PathFinder} (already
  * synchronized by {@code PathFinderMixin}) and {@code EnderDragon} ticks serially.
  */
-@Mixin(value = {LevelChunkTicks.class, DynamicGraphMinFixedPoint.class,
-        EuclideanGameEventListenerRegistry.class, AngerManagement.class, PlayerAdvancements.class,
-        PoiSection.class, StatsCounter.class, ServerStatsCounter.class, RandomSequences.class, MapIndex.class, Raid.class,
-        MapItemSavedData.class, TicketStorage.class, LithiumInterner.class, WorldBorderPositionListenerMulti.class})
-public class SyncAllMixin {
+@Mixin(value = {LevelChunkTicks.class, DynamicGraphMinFixedPoint.class, EuclideanGameEventListenerRegistry.class,
+        AngerManagement.class, PlayerAdvancements.class, PoiSection.class, StatsCounter.class,
+        ServerStatsCounter.class, RandomSequences.class, MapIndex.class, Raid.class, MapItemSavedData.class,
+        TicketStorage.class, LithiumInterner.class, WorldBorderPositionListenerMulti.class})
+public abstract class SyncAllMixin {
 }

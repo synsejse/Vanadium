@@ -5,10 +5,11 @@ import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import net.minecraft.server.level.ChunkGenerationTask;
 import org.spongepowered.asm.mixin.Mixin;
 
+/** A chunk's generation task gives its chunks back one thread at a time. */
 @Mixin(ChunkGenerationTask.class)
-public class ChunkGenerationTaskMixin {
+public abstract class ChunkGenerationTaskMixin {
     @WrapMethod(method = "releaseClaim")
-    private synchronized void syncDispose(Operation<Void> original) {
+    private synchronized void vanadium$releaseOneAtATime(Operation<Void> original) {
         original.call();
     }
 }

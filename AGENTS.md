@@ -1,11 +1,11 @@
 # Working on Vanadium
 
-Vanadium is a Kotlin Fabric mod (Java 25 bytecode) targeting **Minecraft 26.3 with official unobfuscated
-names**. Mixins stay in Java; everything else is Kotlin, loaded through Fabric Language Kotlin.
+Vanadium is a Fabric mod for Java 25, targeting **Minecraft 26.3 with official unobfuscated names**. The mod, its tests
+and its build logic are written in Java.
 Read `README.md`, `docs/src/content/docs/development.mdx`, and `docs/src/content/docs/architecture.mdx` before changing tick paths.
 Version sources are `gradle.properties`, `build.gradle.kts`, and `gradle/wrapper/gradle-wrapper.properties`.
 Verification conventions and typed tasks live in `buildSrc/`; Loom's pinned version comes from `gradle.properties`.
-Do not upgrade Minecraft, mappings, Loom, Gradle, Kotlin, or runtime mods as incidental cleanup.
+Do not upgrade Minecraft, mappings, Loom, Gradle, or runtime mods as incidental cleanup.
 
 ## Environment and commands
 
@@ -13,7 +13,7 @@ Do not upgrade Minecraft, mappings, Loom, Gradle, Kotlin, or runtime mods as inc
   Both use `nix/shell.nix` and the nixpkgs pin in `flake.lock`.
   The shell supplies Java 25, nixfmt, common CLI tools, and Linux client runtime libraries.
   `nix-shell --run './gradlew runClient'` launches the interactive client.
-- Always use `./gradlew`, not a system Gradle. Kotlin and Java compile with a Java 25 toolchain.
+- Always use `./gradlew`, not a system Gradle. It compiles with a Java 25 toolchain.
   The first build needs network access for Gradle, Minecraft, and Maven artifacts.
 - Every task, what it checks and its `-P` properties are in [development.mdx](docs/src/content/docs/development.mdx#tasks)
   (live fixtures' properties and outputs in [profiling.mdx](docs/src/content/docs/profiling.mdx)). The ones you need most:
@@ -42,16 +42,13 @@ ZGC is the only supported collector: runs, fixtures and docs use it, and nothing
 
 ## Source map
 
-Paths below are relative to `com/synsenetwork/vanadium/` under `src/main/kotlin/` (logic) or
-`src/main/java/` (mixins, duck interfaces and the bootstrap-time classes listed below).
+Paths below are relative to `com/synsenetwork/vanadium/` under `src/main/java/`.
 [architecture.mdx](docs/src/content/docs/architecture.mdx) explains how the parts work; the rules below are the invariants.
 
-- **Kotlin vs. Java:** Mixin classes must be Java. So are the duck interfaces they implement
-  (`vanadium$`-prefixed methods; each `*Access.java` lies in the package of the logic that calls it) and code that runs during Mixin bootstrap (`mixin/VanadiumMixinPlugin.java`,
-  `compat/C2ME.java`, `compat/Lithium.java`). Everything else is Kotlin.
-  Kotlin APIs called from mixins are static on the JVM: `@JvmField`/`@JvmStatic`, or a `lateinit`
-  property of an `object` (`Vanadium.config`, `Vanadium.scheduler`); call `vanadium$` methods from
-  Kotlin with backticks.
+- **Duck interfaces:** what a mixin adds to a vanilla class for our own code. Their methods are prefixed `vanadium$`,
+  and each `*Access.java` lies in the package of the logic that calls it.
+- **Mixin bootstrap:** `mixin/VanadiumMixinPlugin.java`, `compat/C2ME.java` and `compat/Lithium.java` run before the
+  game's classes may load, so they load none of them.
 - **Collection adapters:** an adapter for a field typed by a fastutil interface extends fastutil's
   `Abstract*` base. A field typed by a concrete fastutil class needs a subclass of that class
   (`ConcurrentLongSet` for vanilla's `LongLinkedOpenHashSet` fields, `SynchronizedLongReferenceOpenHashMap` for
@@ -59,21 +56,26 @@ Paths below are relative to `com/synsenetwork/vanadium/` under `src/main/kotlin/
   maps): override every method that would read the unused superclass
   storage, or, where the superclass storage is kept, guard every access to it. Where a mixin can replace every
   method that touches a field, give the class a structure that fits instead of an adapter (`SectionColumns`).
-- `Vanadium.kt`: config, server lifecycle ownership of the shared scheduler/pool, the frame and the work between
-  ticks, command registration.
+- At the root: `VanadiumMod` (entry point: loads the settings, registers the command and the lifecycle events),
+  `VanadiumServer` (owns everything that lives as long as one server; `instance()` is the mixins' way in), `Vanadium`
+  (the JVM's settings and log) and `ZgcCheck`.
 - `tick/`: wave machinery only: adaptive region planning (`RegionGrid`), claim and dataflow waves, stage
-  scheduler, caller-participating spin-then-park worker pool; the time budget's arithmetic (`Pace`, `Turns`),
-  the queue of work between ticks (`SpareTime`), and work that ends at a missing chunk instead of waiting (`Attempt`).
+  scheduler, caller-participating spin-then-park worker pool (`WorkerPool`, `WorkBatch`), whether the calling thread is
+  in a wave (`CurrentWave`); the time budget's arithmetic (`Pace`, `Turns`), the queue of work between ticks
+  (`SpareTime`), and work that ends at a missing chunk instead of waiting (`Attempt`).
 - `stage/`: `Frame` replaces vanilla's loop over the levels: each step once, for all of them, within the frame's
   time. What each stage queues: `EntityStage`/`PersistentTickTasks` (entity wave) and `ScheduledTickStage`, one per
   frame; `ChunkStage` (spawning and chunk ticks) and `BlockEntityStage`, one per level, created at their vanilla
-  owner's `<init>` RETURN. Stage mixins are thin hooks that forward to them.
+  owner's `<init>` RETURN. Stage mixins are thin hooks that forward to them. `LevelCrash` is the crash report of what
+  fails in a level.
 - `entity/`: lock-free entity section index; `CrowdGrid` cell grids prefilter box queries in crowded
   sections (every write to an entity's box or section must keep them in step: see its invariant); adding, moving
   and removing an entity hold its section's lock (`EntitySectionIndex.LOCKS`);
   `PlayerPositions`, the players a frame's steps ask about.
 - `chunk/`: chunk cache (`ParallelChunkCache`), server-thread load routing, travel and respawning (`Arrivals`),
   players' distances to chunks (`PlayerDistances`), chunk packet preparation.
+- `locate/`: searches for structures, biomes and points of interest in the background (`AsyncLocate`), and what comes
+  of them (`ExplorerMap`, `EyesOfEnder`).
 - `network/`: what players send, handled as it arrives (`PlayerInput`) or held while their surroundings load
   (`HeldInput`), and what they are sent, batched and encoded once (`Outbox`, `FrameEncoder`).
 - `collections/`: fastutil-compatible adapters over JDK/JCTools collections, including the concrete
@@ -86,7 +88,8 @@ Paths below are relative to `com/synsenetwork/vanadium/` under `src/main/kotlin/
   thread), and the locator bar (`LocatorBar`).
 - `navigation/`: block changes for walking mobs (`BlockChanges`), path-type cache, exact walk/finder fast paths.
 - `io/`: player files, the user cache and maps, read and written in the background.
-- `spawning/`: spawn counting and lazy count state.
+- `spawning/`: spawn counting (`SpawnPreparation`), lazy count state (`SpawnCounts`) and the mob caps per player
+  (`SnapshotMobCaps`).
 - `diagnostics/`: tick profiles, JFR events, wave watchdog, crash-report section, benchmark capture, summaries, and result files.
 - `mixin/`: each mixin and accessor sits in its target class's package relative to `net.minecraft`
   (`ServerLevel` → `mixin/server/level/ServerLevelMixin`); a nested class's mixin uses the outer class's
@@ -100,8 +103,9 @@ Paths below are relative to `com/synsenetwork/vanadium/` under `src/main/kotlin/
     replacements) sits with its vanilla target.
 - `mixin/VanadiumMixinPlugin.java`: the Mixin config plugin: ASM synchronization of `SyncAllMixin` targets, the
   per-thread `randValue` rewrite (`RandValueMixin`) and the optional POI hook checks; it matches mixins by name.
-- `compat/C2ME.java`: MixinSquared cancellation of two C2ME thread-detection mixins.
-- `compat/LithiumCompat.kt` (what the mixins of Lithium's classes share), `compat/Lithium.java` (MixinSquared
+- `compat/C2ME.java`: MixinSquared cancellation of two C2ME thread-detection mixins; `compat/C2MEFilter.java`: its
+  filter around the entities that count for spawning.
+- `compat/LithiumCompat.java` (what the mixins of Lithium's classes share), `compat/Lithium.java` (MixinSquared
   canceller), `mixin/compat/lithium/` (mixins of Lithium classes): Lithium support (required,
   compiled against the pinned jar); `lithium:options` in `fabric.mod.json` disables the Lithium options whose
   job Vanadium does itself. Compatibility mixins of vanilla classes follow the vanilla package:
@@ -115,9 +119,11 @@ Paths below are relative to `com/synsenetwork/vanadium/` under `src/main/kotlin/
 - `docs/`: the documentation site (Astro, TypeScript only, Tailwind; pages are MDX in `docs/src/content/docs/`).
   `cd docs && npm run format && npm run check && npm run build` after changing it (Prettier, 120 columns); see the documentation-site section of
   [development.mdx](docs/src/content/docs/development.mdx#documentation-site).
-- `src/test/kotlin/`: JUnit 5 unit tests (`kotlin.test`), benchmarks, and the live test mods
-  (`integration/`, `featurebench/`, `mixedbench/`, `crowdbench/`, `coldexplosion/`, shared `live/` with the in-process
-  `TestPlayer` and the TCP client `BotClient`); `src/test/java/` holds only the cold-explosion observer's test mixin.
+- `src/test/java/`: JUnit 5 unit tests in the packages of what they test, benchmarks (`bench/`, and next to what needs
+  package-private access), and the live test mods: `integration/` (`ServerIntegrationChecks` runs a class of checks per
+  feature), `featurebench/`, `mixedbench/`, `crowdbench/`, `coldexplosion/`, and what they share in `live/`: the
+  in-process `TestPlayer`, the TCP client `BotClient`, `LiveServer`, and `Checks`, `Threads` and `Reflection`, which unit
+  tests use too.
 
 ## Concurrency rules
 
@@ -163,7 +169,7 @@ Paths below are relative to `com/synsenetwork/vanadium/` under `src/main/kotlin/
   loaded runs as an `Attempt`: it ends there and starts over later, so it must bear being run twice up to any
   read of a block. In a wave, asking for a missing chunk outside an attempt is an error. What only the server thread may
   do (commands, teams, what changes a level's players, mods' callbacks) is queued with
-  `WorkerPool.runAfterParallelWave`, from any thread of the wave; it runs once all tasks are done.
+  `CurrentWave.runAfterParallelWave`, from any thread of the wave; it runs once all tasks are done.
 - Do not wait at a worker barrier while holding a monitor needed by those workers.
   Scheduled ticks are collected under vanilla scheduling and dispatched after its monitor releases.
 - Keep lock ordering deterministic.
@@ -190,7 +196,7 @@ Paths below are relative to `com/synsenetwork/vanadium/` under `src/main/kotlin/
   and code may rely on that: don't load a chunk from a wave, not on the server thread either.
 - Replace a vanilla method with `@WrapMethod` and call `original` wherever vanilla's body is still valid: the
   fallback cases, and for an exact rewrite of vanilla logic (pathfinding, line of sight, `isInWall`, inside-block
-  checks) also `Vanadium.config.fastPaths == false`, which the parity checks use as their reference
+  checks) also `Vanadium.config().fastPaths == false`, which the parity checks use as their reference
   (`withVanillaPaths`). Keep a hot handler small, with a long body in its own `@Unique` method, so the JIT inlines
   it and never allocates the `Operation`. `@Overwrite` only where vanilla's body can never run on a worker (a
   replaced data structure, a check-then-act that became atomic).
@@ -202,13 +208,79 @@ Paths below are relative to `com/synsenetwork/vanadium/` under `src/main/kotlin/
 - What a player is sent goes through their `Outbox`, from any thread and in order. Don't write to a connection's
   channel past it.
 
+## Documentation
+
+The pages in `docs/src/content/docs/` are part of a change: keep them current whenever behaviour, structure, an option
+or a known gap changes.
+
+- `overview.mdx`: what Vanadium does differently from vanilla, with demos and short pieces of code.
+- `architecture.mdx`: how the parts work, who owns what, the lock hierarchies, the boundaries to C2ME and Lithium.
+- `configuration.mdx`: every option, property and command, each once.
+- `development.mdx`: the tasks, what each checks, and what no test covers.
+- `performance.mdx`: what was measured. `profiling.mdx`: how to measure it.
+
+How to write them:
+
+- **Put text where its topic already is**: What is said about a stage goes next to its neighbours, in the order of the
+  frame, never to the top or the end of a page because it is the newest. An addition also belongs in the lists that
+  exist: the source map above, the package table of `architecture.mdx`, the tasks of `development.mdx`, the options of
+  `configuration.mdx`.
+- **Write an entry like the ones around it**: In the source map and the tables that is a name, what it is and what it
+  owns, with one entry for the classes of one feature (`PlayerInput`, `HeldInput`), not a paragraph per class.
+- **Say what is, in the present tense**: No "now", "new" or "was changed"; the history is in `git log`. Plain sentences
+  in the words the code uses.
+- **Only numbers that were measured**, with the machine, the workload, the commit and the date. For anything else write
+  that it hasn't been measured or hasn't run.
+
+## How to work
+
+- **Read the neighbours first**: Before adding a class, a mixin, a check or a fixture, read the nearest existing one and
+  build the new one the same way: the same words (`frame`, `stage`, `wave`, `region`, `turn`, `owner`, `claim`), the
+  same lifecycle (`begin`, `run`, `end`, `close`), the same kind of Javadoc, and the machinery it already uses (`Turns`,
+  `SpareTime`, `Attempt`, `Interactions`, `Outbox`). The code is valued for being consistent, more than for any single
+  rule below.
+- **Add to what is there, in its shape**: The diff of a change shows the change. Put the new steps into the existing
+  method and keep its loops, names and comments, rather than rebuilding the method around them. When a class gets a new
+  duty, add a sentence to its Javadoc: don't replace the one that says why with one that says what.
+- **One thing at a time, one commit each**: Commit cohesive units that build and pass their tests, with a subject that
+  says what the commit does and a body of plain sentences on what the code does and why. Moves and renames get a commit
+  of their own. Do not commit unless explicitly asked (or pre-approved for a long, unattended job), and never push
+  unless explicitly asked. So when a feature is finished and verified, say so and ask whether to commit it before
+  starting the next: several features in one uncommitted tree share files and have to be pulled apart by hand
+  afterwards.
+- **Find the cause before working around it**: When something fails next to your change, reproduce it without the change
+  before blaming the change.
+- **No silent fallbacks**: What can't run says why where the admin reads it, in the log or in `/vanadium status`, as an
+  option with a wrong value, another collector than ZGC and an interaction lock that timed out do. Never swap in another
+  mode or value quietly. Those texts are for admins: they name an option or a flag, never a class of this repository.
+- **Design for the largest server, not for the development machine**: The target is two Xeon E5-2699 v3 (36 cores, 72
+  threads, two NUMA nodes) with many players and mobs close together. Count every lock, wait, shared counter and
+  allocation per mob, per player and per pair of them again at that size, and write in `performance.mdx` what hasn't
+  been measured there.
+- **Check that a new dependency can reach players**: Before building on another library or mod, find its licence and how
+  it would ship: nested in the jar, as night-config and JCTools are, or as a mod that every server has to install. Ask
+  the user before adding one of those.
+- **Leave nothing behind**: Remove the first attempt when a second replaces it, and with it its files, fields,
+  parameters, imports, options and system properties. Take temporary measuring code out again. Nothing is kept "for
+  later".
+- **A cleaner design is reason enough**: "No faster" does not decline a change that makes the code or the structure
+  simpler. Decline for a real cost: slower, riskier, changed behaviour, untestable, or worse code.
+- **The machine does other work too**: Never touch a process you didn't start. Check `free -m` before a live run: the
+  live suite needs about 4.5 GB, the crowd benchmark about 3 GB on top of its heap.
+- **Review your own diff before you call it done**: Read every changed file as a reviewer would, rule by rule against
+  this file, and fix what you find. Most of what a review of agent work turns up is a rule written here.
+- **Measure the final code, not the prototype**: Say whether an optimization saves time, memory or both, from a run of
+  the code that will be committed. Count what is left before proposing the next step, with temporary code that is
+  removed again.
+- **Report what was run**: Which tasks and benchmarks, with which settings, what they showed, and what was not run.
+
 ## Change and validation discipline
 
 - Follow the surrounding style (four spaces, existing package layout). Avoid broad formatting.
-- Kotlin hot paths: a boxed value (`Long?`, collection element) assigned to a non-null local is unboxed
-  and re-boxed on the next nullable write; keep it in a nullable local instead. Avoid capturing
-  lambdas in per-item paths (enqueue, lookups). Check suspicious hot classes with
-  `javap -c` for `valueOf`/`invokedynamic`, and compare JFR allocation samples against a baseline.
+- Hot paths: a primitive that goes through a generic type or a `java.util` collection is boxed every time; use the
+  primitive interfaces of the JDK and fastutil. Avoid capturing lambdas in per-item paths (enqueue, lookups). Check
+  suspicious hot classes with `javap -c` for `valueOf`/`invokedynamic`, and compare JFR allocation samples against a
+  baseline.
 - Use deterministic gates/latches and bounded waits in new concurrency regression tests;
   do not use throughput thresholds as correctness assertions.
 - Run focused tests during implementation, then `./gradlew build`. For mixin/world/tracking
@@ -221,30 +293,108 @@ Paths below are relative to `com/synsenetwork/vanadium/` under `src/main/kotlin/
   Automated runs use fresh `.vanadium/runs/` directories and retain evidence on failure.
 - Check `git diff --check` and report actual validation results and any blockers.
 
-## Code style
+### Live checks
 
-Behaviour and performance are settled; new and changed code must also read well. In priority order:
+- **A feature gets a class of its own** (`ArrivalChecks`, `CarryOverChecks`), rather than more steps in another
+  feature's.
+- **A comment says what a step is there to prove**, and a method is named for that.
+- **Never wait for a number of ticks**: chunks generate in the background, and ticks run faster than that while the
+  suite sprints. Wait for the condition, and for a time only where time itself is what is tested.
+- **One source for each switch**: a Gradle property that the build hands on as `-Dvanadium.*`, not a second variable for
+  the same fact.
 
-- **No unnecessary abstractions (the first rule).** Don't wrap a call or an obvious operation in its own function,
-  and don't add interfaces, classes or holders with one user or for hypothetical needs. Keep one concern's logic
-  in one place, even if a function grows. Extract only for real complexity, reuse or a distinct responsibility; a
-  seam that lets logic be unit-tested without Minecraft counts, and its KDoc says so.
-- **Explicit control flow.** Guard clauses and early returns, `when` for several cases of one value, shallow
-  nesting. Don't compress a decision into one expression: no `?.let { return it }`, chained Elvis fallbacks, or
-  `let`/`run`/`also`/`apply`/`takeIf` chains where plain statements read better.
-- **Names** are conventional and descriptive, not long. No variable that is only returned on the next line.
-- **Kotlin features when they help:** collection operations off tick paths, `data class` for real data, `sealed`
-  types for genuinely distinct states.
-- **Types.** Nullable only where absence is a real outcome. Throw on violated rules. Avoid `!!`; prefer
-  `checkNotNull(x) { "why" }` or a restructure. Trust data that is already validated.
-- **Errors.** Let unexpected errors propagate; catch only where you recover, log or report. Never catch just to
-  rethrow or turn a failure into a silent `null`/`false`. Use `try`/`finally` for cleanup.
-- **Comments say why:** invariants, constraints, unusual decisions, and measurements with their build and date.
-  No narration, no KDoc that restates the signature, no description of a removed design.
-- `val` by default; mutable state only in the component that owns it. Named constants for thresholds.
-- Minimal, targeted changes that preserve behaviour; moves in their own commit. Test critical behaviour, not getters.
-- **Hot-path override.** On tick paths the concurrency and Kotlin hot-path rules above win: no capturing lambdas,
-  boxing or per-item allocation. Keep primitive and indexed loops, `!!` on dense arrays whose slots are known to be
-  filled, and JIT-motivated splits that a comment explains (`WorkerPool`'s single `runTask` call site, the
-  `phase`/`drain` methods). A readability change that alters tick-path bytecode needs a `javap -c` check and an
-  A/B benchmark ([profiling.mdx](docs/src/content/docs/profiling.mdx)); comments, renames and moving unchanged code do not.
+## Clean Java code rules
+
+Behaviour and performance are settled; code must also read well, from top to bottom and without ceremony. The first rule
+comes before all others, and on tick paths the last one does.
+
+- **No unnecessary abstractions (the first rule)**: Don't wrap a call or an obvious operation in its own method, and
+  don't add interfaces, classes or holders with one user or for hypothetical needs. Keep one concern's logic in one
+  place, even if a method grows. Extract only for real complexity, reuse or a distinct responsibility; a seam that lets
+  logic be unit-tested without Minecraft counts, and its Javadoc says so.
+- **Prefer early returns and guard clauses over nesting**: Return or `continue` early for empty, inactive and invalid
+  cases, so that the main path stays at low indentation. Use `switch` for several cases of one value. Don't compress a
+  decision into one expression: no nested ternaries, `Optional` chains or streams where plain statements read better.
+- **Separate logical clumps with blank lines**: Inside methods, group related statements into short, cohesive blocks
+  separated by a single blank line. Avoid both unbroken walls of code and blank lines between every line.
+- **Avoid micro-methods**: Splitting along real phases is fine, but do not fragment code into helpers of one or two
+  lines with a single use that force jumping around to read linear flow. Keep trivial steps inline.
+- **Split long methods at their phases**: A body that assembles a wave, runs it and learns from it is three methods
+  named for that, called in order from a short one (`PersistentTickTasks.dispatch`). A helper that needs eight
+  parameters to carry the locals of the loop it was cut from is no phase: leave the loop and move out the step with few
+  inputs.
+- **Lifecycle methods return nothing**: `begin`, `run`, `end` and `close` do the work of their step. A value that the
+  caller needs has a getter of its own (`Turns.waiting()`).
+- **A budget counts what its name says**: Its Javadoc names the unit, what is exempt and why (players tick after the
+  entities' part of the frame is over, too).
+- **One job per class, in the package of its topic**: `Outbox` orders and batches what a player is sent, and
+  `FrameEncoder` encodes it. A feature gets a package of its own (`tracking/`, `spawning/`) instead of growing a
+  neighbour's. Packages nest at most one level.
+- **Extend what exists instead of adding a twin**: A new kind of foreign write is a value of `Interactions.Write`, and
+  new work between ticks goes through `SpareTime`. No copy of a class or method with a suffix.
+- **A named method, factory or enum instead of a boolean parameter**: `enter`, `enterShared` and `enterPair`, not one
+  method with two flags. Likewise two methods for two steps, not one with a mode.
+- **Keep what concerns another mod in one named place**: `compat/` and `mixin/compat/`, with one check each, not
+  questions about C2ME or Lithium inside what has nothing to do with them.
+- **Keep the public surface small**: Don't open up a class's inner steps for one caller. If a caller has to finish
+  something for a class, that belongs inside the class. What is only there for tests says so.
+- **Use clear, concrete names**: Conventional and descriptive, not long, with the unit where ambiguity hurts
+  (`windowNanos`, `blockX`, `chunkX`). Replace magic numbers with named `private static final` constants. No variable
+  that is only returned on the next line, and no abbreviations beyond the ones the code already has.
+- **One name for a feature, everywhere**: The option, the package, the classes, the stage, the checks and the docs use
+  the same words (`fastPaths`, "Fast paths", `PathfindingFastPath`). The same goes for what a feature does: work is
+  "carried over" in the code, the profile and the docs, not "deferred" in half of them.
+- **Don't alias library or vanilla constants**: Use `ChunkStatus.FULL` and `Block.UPDATE_ALL` directly instead of
+  re-declaring them under a shorter name.
+- **Name methods for what they do**: `locatePlayers`, `resumeWaiting`, `noteWaiting`, not `process` or `handleData`.
+- **A limit or default lives once**: in the class that applies it (an option's in `VanadiumConfig`), and the command,
+  the warning and the docs take it from there or name it.
+- **Types say what can be missing**: `@Nullable` (JSpecify's, in front of the type) only where absence is a real
+  outcome. Throw on violated rules, with a message that says which: `IllegalArgumentException` for what the caller
+  passed, `IllegalStateException` for when they called. Trust data that is already validated.
+- **Errors**: Let unexpected errors propagate; catch only where you recover, log or report. Never catch just to rethrow
+  or turn a failure into a silent `null` or `false`. Use `try` with resources or `finally` for cleanup.
+- **Comments explain *why*, not *what***: invariants, constraints, unusual decisions, and measurements with their build
+  and date. Keep Javadoc brief. No narration, nothing that restates the signature or the next line, no description of a
+  removed design.
+- **Every class says what it is**: A class Javadoc of a few lines on what it is for and what it owns. A field, parameter
+  or return value whose meaning isn't in its name and type gets a line: the unit, the coordinates (block, chunk,
+  section, packed), what `null` or 0 means, who holds the lock.
+- **Say which thread**: The server thread's, a wave's, or "Any thread". What a worker touches is its own, a snapshot or
+  thread-safe (`LongAdder`), never a collection that another thread changes meanwhile.
+- **Numbers for people are rounded and carry a unit**: `41.7 ms`, not `41.701879`, formatted with `Locale.ROOT`. That
+  goes for logs, commands and reports.
+- **Format as the files are**: 4 spaces, no tabs, at most 120 columns, in annotations too (split a long target with
+  `+`). `this.` in front of a class's own fields and instance methods, braces around every branch and loop body. Import
+  a class instead of writing its qualified name inline: `java.*` in a block of its own after the others, static imports
+  last. In a class: constants, nested types, fields, constructors, methods.
+- **Avoid global `static` state**:
+  - Reserve `static` for constants (`private static final`), clear factory methods
+    (`SpawningPlayerSnapshot.capture(...)`), pure functions without an object to belong to (`LineOfSightFastPath`), and
+    the one entry point that mixins need: `VanadiumServer.instance()`, and `Vanadium.config()` for the settings, which
+    belong to the JVM.
+  - Mutable state belongs to an object with an owner and a lifecycle: a server, a level, an entity, a thread. An
+    integrated server opens several worlds in one JVM, and what is static leaks from one into the next. A `ThreadLocal`
+    in a constant belongs to its thread.
+  - Never mix static and instance APIs on the same class: if a class is instantiated, expose its behaviour as instance
+    methods on that object rather than static helpers or static facades.
+- **Default to immutability and modern Java 25**:
+  - Mark classes and fields `final` unless subclassing or mutation is required. Mutable state is only in the component
+    that owns it.
+  - Use `record` for small value carriers, and `sealed` types with a pattern `switch` for genuinely distinct states.
+  - State that comes and goes together is one object, there or `null` (`TickProfiler.Capture`), not several `@Nullable`
+    fields that `clear()` resets one by one.
+  - Never use `var`: write every local's type out, also where the line repeats it and in for-each loops. What a method
+    returns or a field holds isn't on the line, and diffs are read without an IDE.
+- **Keep lifecycles explicit**: What owns threads, files or queues for as long as a server runs is `AutoCloseable` or
+  has a `stop`, says who calls it, and guards against a second call.
+- **Mixins stay thin**: One lies in the package of the class it changes, its methods are `vanadium$` and a verb, and its
+  Javadoc says why vanilla's behaviour has to change there. It asks one of our objects and hands vanilla's values on;
+  conditions and state live in our classes. With Vanadium disabled, without a server or outside a wave, vanilla does
+  what it always did. Register it in `vanadium.mixins.json`.
+- **Hot-path override**: On tick paths the concurrency and hot-path rules above win: no capturing lambdas, boxing,
+  streams or per-item allocation, which includes function types that box (use the JDK's primitive ones). Keep primitive
+  and indexed loops, and JIT-motivated splits that a comment explains (`WorkBatch`'s single `runTask` call site, its
+  `runPhase` and `drain…` methods). State may stay static where an object costs measurable time, with a comment that
+  says what was measured. A readability change that alters tick-path bytecode needs a `javap -c` check and an A/B
+  benchmark ([profiling.mdx](docs/src/content/docs/profiling.mdx)); comments, renames and moving unchanged code do not.

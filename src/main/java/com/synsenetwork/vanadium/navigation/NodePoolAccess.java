@@ -1,12 +1,14 @@
 package com.synsenetwork.vanadium.navigation;
 
-import org.jetbrains.annotations.Nullable;
+import net.minecraft.world.level.pathfinder.NodeEvaluator;
+import org.jspecify.annotations.Nullable;
 
-/** Controls per-search pooled node allocation on a {@link net.minecraft.world.level.pathfinder.NodeEvaluator}. */
+/** A search in which a {@link NodeEvaluator} takes its nodes from a {@link WalkScratch}. */
 public interface NodePoolAccess {
     void vanadium$beginNodePool();
 
     void vanadium$endNodePool();
 
-    PathfindingFastPath.@Nullable WalkScratch vanadium$nodeScratch();
+    /** Null outside such a search. */
+    @Nullable WalkScratch vanadium$nodeScratch();
 }

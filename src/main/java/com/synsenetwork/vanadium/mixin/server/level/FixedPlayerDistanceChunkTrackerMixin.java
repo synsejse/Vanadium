@@ -22,10 +22,6 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  */
 @Mixin(DistanceManager.FixedPlayerDistanceChunkTracker.class)
 public abstract class FixedPlayerDistanceChunkTrackerMixin extends ChunkTracker implements PlayerDistancesAccess {
-    protected FixedPlayerDistanceChunkTrackerMixin(int levels, int expectedLevelSize, int expectedTotalSize) {
-        super(levels, expectedLevelSize, expectedTotalSize);
-    }
-
     @Shadow
     @Final
     @Mutable
@@ -38,23 +34,27 @@ public abstract class FixedPlayerDistanceChunkTrackerMixin extends ChunkTracker 
     @Unique
     private PlayerDistances vanadium$distances;
 
+    protected FixedPlayerDistanceChunkTrackerMixin(int levels, int expectedLevelSize, int expectedTotalSize) {
+        super(levels, expectedLevelSize, expectedTotalSize);
+    }
+
     /** Installed explicitly at constructor RETURN, copying vanilla's configured default level. */
     @Inject(method = "<init>", at = @At("RETURN"))
     private void vanadium$install(CallbackInfo ci) {
-        ConcurrentLongByteMap replacement = new ConcurrentLongByteMap(false);
-        replacement.defaultReturnValue(chunks.defaultReturnValue());
-        chunks = replacement;
-        vanadium$distances = new PlayerDistances(replacement, maxDistance, this::setLevel);
+        ConcurrentLongByteMap replacement = new ConcurrentLongByteMap();
+        replacement.defaultReturnValue(this.chunks.defaultReturnValue());
+        this.chunks = replacement;
+        this.vanadium$distances = new PlayerDistances(replacement, this.maxDistance, this::setLevel);
     }
 
     @Override
     public PlayerDistances vanadium$playerDistances() {
-        return vanadium$distances;
+        return this.vanadium$distances;
     }
 
     @Override
     public void update(long chunk, int level, boolean onlyDecreased) {
-        vanadium$distances.change(chunk);
+        this.vanadium$distances.change(chunk);
     }
 
     /**
@@ -63,6 +63,8 @@ public abstract class FixedPlayerDistanceChunkTrackerMixin extends ChunkTracker 
      */
     @Overwrite
     public void runAllUpdates() {
-        if (vanadium$distances.getHasChanges()) vanadium$distances.update(chunk -> getLevelFromSource(chunk) == 0);
+        if (this.vanadium$distances.hasChanges()) {
+            this.vanadium$distances.update(chunk -> this.getLevelFromSource(chunk) == 0);
+        }
     }
 }

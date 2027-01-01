@@ -19,16 +19,19 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
  */
 @Mixin(value = PathfindingContext.class, priority = 900)
 public abstract class PathfindingContextMixin {
-    @Shadow @Final private CollisionGetter level;
+    @Shadow
+    @Final
+    private CollisionGetter level;
 
     @Inject(method = "getPathTypeFromState", at = @At("HEAD"), cancellable = true)
-    private void fastGetPathTypeFromState(int x, int y, int z, CallbackInfoReturnable<PathType> cir) {
-        if (!Vanadium.config.fastPaths) {
+    private void vanadium$getPathTypeFromState(int x, int y, int z, CallbackInfoReturnable<PathType> cir) {
+        if (!Vanadium.config().fastPaths) {
             return;
         }
-        PathType fast = PathfindingFastPath.fastPathTypeFromState(this.level, x, y, z);
-        if (fast != null) {
-            cir.setReturnValue(fast);
+
+        PathType type = PathfindingFastPath.pathTypeFromState(this.level, x, y, z);
+        if (type != null) {
+            cir.setReturnValue(type);
         }
     }
 }

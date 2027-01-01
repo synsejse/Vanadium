@@ -1,6 +1,6 @@
 package com.synsenetwork.vanadium.mixin.world.entity;
 
-import com.synsenetwork.vanadium.Vanadium;
+import com.synsenetwork.vanadium.VanadiumServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.Level;
@@ -22,6 +22,9 @@ public abstract class EntityTickRuleMixin {
 
     @Inject(method = "addPassenger", at = @At("RETURN"))
     private void vanadium$reclassify(CallbackInfo ci) {
-        if (level() instanceof ServerLevel) Vanadium.frame.getEntities().getTasks().reclassify((Entity) (Object) this);
+        VanadiumServer vanadium = VanadiumServer.instance();
+        if (vanadium != null && this.level() instanceof ServerLevel) {
+            vanadium.frame().entities().tasks().reclassify((Entity) (Object) this);
+        }
     }
 }

@@ -12,7 +12,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 @Mixin(ServerWatchdog.class)
 public abstract class ServerWatchdogMixin {
     @Inject(method = "createWatchdogCrashReport", at = @At("RETURN"))
-    private static void addVanadiumSection(String message, long mainThreadId, CallbackInfoReturnable<CrashReport> cir) {
+    private static void vanadium$addSection(String message, long mainThreadId,
+                                            CallbackInfoReturnable<CrashReport> cir) {
         WatchdogReport.addTo(cir.getReturnValue());
     }
 }

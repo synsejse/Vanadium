@@ -5,10 +5,6 @@ import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.synsenetwork.vanadium.concurrent.PoiClaims;
 import com.synsenetwork.vanadium.concurrent.PoiDistanceAccess;
-import java.util.Optional;
-import java.util.function.BiPredicate;
-import java.util.function.Predicate;
-import java.util.stream.Stream;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
 import net.minecraft.core.SectionPos;
@@ -20,6 +16,12 @@ import org.spongepowered.asm.mixin.Overwrite;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 
+import java.util.Optional;
+import java.util.function.BiPredicate;
+import java.util.function.Predicate;
+import java.util.stream.Stream;
+
+/** Villagers' questions and claims without vanilla's races and idle passes. */
 @Mixin(PoiManager.class)
 public abstract class PoiManagerMixin {
     @Shadow
@@ -28,15 +30,15 @@ public abstract class PoiManagerMixin {
 
     @Shadow
     public abstract Stream<PoiRecord> getInRange(Predicate<Holder<PoiType>> predicate, BlockPos center, int radius,
-            PoiManager.Occupancy occupancy);
+                                                 PoiManager.Occupancy occupancy);
 
     /**
      * Mobs ask this every tick (village movement goals). Vanilla runs the tracker's pending updates
      * first, which is a synchronized pass; with no pending work only the concurrent level map is read.
      */
     @WrapMethod(method = "sectionsToVillage")
-    private int sectionsToVillageWithoutIdleUpdates(SectionPos sectionPos, Operation<Integer> original) {
-        PoiDistanceAccess tracker = (PoiDistanceAccess) (Object) distanceTracker;
+    private int vanadium$sectionsToVillage(SectionPos sectionPos, Operation<Integer> original) {
+        PoiDistanceAccess tracker = (PoiDistanceAccess) (Object) this.distanceTracker;
         if (!tracker.vanadium$hasPendingUpdates()) {
             return tracker.vanadium$storedLevel(sectionPos.asLong());
         }
@@ -52,10 +54,11 @@ public abstract class PoiManagerMixin {
      */
     @WrapOperation(method = {"setDirty", "onSectionLoad"}, at = @At(value = "INVOKE",
             target = "Lnet/minecraft/world/entity/ai/village/poi/PoiManager$DistanceTracker;update(JIZ)V"))
-    private void vanadium$publishLevelUnderGraphLock(PoiManager.DistanceTracker tracker, long sectionPos, int staleLevel,
-            boolean onlyDecreased, Operation<Void> original) {
+    private void vanadium$publishLevelUnderGraphLock(PoiManager.DistanceTracker tracker, long sectionPos,
+                                                     int staleLevel, boolean onlyDecreased, Operation<Void> original) {
         synchronized (tracker) {
-            original.call(tracker, sectionPos, ((PoiDistanceAccess) (Object) tracker).vanadium$levelFromSource(sectionPos), onlyDecreased);
+            original.call(tracker, sectionPos,
+                    ((PoiDistanceAccess) (Object) tracker).vanadium$levelFromSource(sectionPos), onlyDecreased);
         }
     }
 
@@ -71,9 +74,10 @@ public abstract class PoiManagerMixin {
      */
     @Overwrite
     public Optional<BlockPos> take(Predicate<Holder<PoiType>> predicate, BiPredicate<Holder<PoiType>, BlockPos> filter,
-            BlockPos center, int radius) {
+                                   BlockPos center, int radius) {
         return this.getInRange(predicate, center, radius, PoiManager.Occupancy.HAS_SPACE)
-                .filter(poi -> filter.test(poi.getPoiType(), poi.getPos()) && PoiClaims.claim((PoiManager) (Object) this, poi))
+                .filter(poi -> filter.test(poi.getPoiType(), poi.getPos())
+                        && PoiClaims.claim((PoiManager) (Object) this, poi))
                 .findFirst()
                 .map(PoiRecord::getPos);
     }

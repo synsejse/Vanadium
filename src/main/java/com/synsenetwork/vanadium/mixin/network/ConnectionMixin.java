@@ -10,7 +10,7 @@ import net.minecraft.network.ConnectionProtocol;
 import net.minecraft.network.ProtocolInfo;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.PacketFlow;
-import org.jetbrains.annotations.Nullable;
+import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
@@ -29,27 +29,27 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  */
 @Mixin(Connection.class)
 public abstract class ConnectionMixin implements ConnectionAccess {
-
     @Shadow
     private Channel channel;
 
     @Unique
-    private volatile boolean vanadium$closing = false;
+    private volatile boolean vanadium$closing;
 
     @Unique
-    @Nullable
-    private volatile Outbox vanadium$outbox;
+    private volatile @Nullable Outbox vanadium$outbox;
 
     @Override
-    @Nullable
-    public Outbox vanadium$outbox() {
+    public @Nullable Outbox vanadium$outbox() {
         return this.vanadium$outbox;
     }
 
     @Inject(method = "setupOutboundProtocol", at = @At("HEAD"))
     private void vanadium$finishOutbox(ProtocolInfo<?> protocol, CallbackInfo ci) {
         Outbox outbox = this.vanadium$outbox;
-        if (outbox == null) return;
+        if (outbox == null) {
+            return;
+        }
+
         this.vanadium$outbox = null;
         outbox.flush();
     }
@@ -63,19 +63,29 @@ public abstract class ConnectionMixin implements ConnectionAccess {
 
     /** After the packet count and Fabric's callback, in place of the packet's own event-loop task. */
     @Inject(method = "sendPacket", at = @At(value = "INVOKE", ordinal = 0,
-            target = "Lio/netty/channel/Channel;eventLoop()Lio/netty/channel/EventLoop;", remap = false), cancellable = true)
-    private void vanadium$sendThroughOutbox(Packet<?> packet, @Nullable ChannelFutureListener listener, boolean flush, CallbackInfo ci) {
+            target = "Lio/netty/channel/Channel;eventLoop()Lio/netty/channel/EventLoop;", remap = false),
+            cancellable = true)
+    private void vanadium$sendThroughOutbox(Packet<?> packet, @Nullable ChannelFutureListener listener, boolean flush,
+                                            CallbackInfo ci) {
         Outbox outbox = this.vanadium$outbox;
-        if (outbox == null) return;
+        if (outbox == null) {
+            return;
+        }
+
         outbox.send(packet, listener);
-        if (flush) outbox.flushSoon();
+        if (flush) {
+            outbox.flushSoon();
+        }
         ci.cancel();
     }
 
     @Inject(method = "flush", at = @At("HEAD"), cancellable = true)
     private void vanadium$flushOutbox(CallbackInfo ci) {
         Outbox outbox = this.vanadium$outbox;
-        if (outbox == null) return;
+        if (outbox == null) {
+            return;
+        }
+
         outbox.flushSoon();
         ci.cancel();
     }
@@ -88,7 +98,8 @@ public abstract class ConnectionMixin implements ConnectionAccess {
     }
 
     @Redirect(method = "disconnect(Lnet/minecraft/network/DisconnectionDetails;)V", at = @At(value = "INVOKE",
-            target = "Lio/netty/channel/ChannelFuture;awaitUninterruptibly()Lio/netty/channel/ChannelFuture;", remap = false))
+            target = "Lio/netty/channel/ChannelFuture;awaitUninterruptibly()Lio/netty/channel/ChannelFuture;",
+            remap = false))
     private ChannelFuture vanadium$dontBlockOnClose(ChannelFuture instance) {
         this.vanadium$closing = true;
         return instance;

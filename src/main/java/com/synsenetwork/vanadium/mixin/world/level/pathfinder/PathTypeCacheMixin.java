@@ -1,7 +1,6 @@
 package com.synsenetwork.vanadium.mixin.world.level.pathfinder;
 
 import com.synsenetwork.vanadium.navigation.PathTypeSlots;
-import java.util.concurrent.atomic.AtomicLongArray;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.pathfinder.PathType;
@@ -20,7 +19,8 @@ import org.spongepowered.asm.mixin.Unique;
  */
 @Mixin(PathTypeCache.class)
 public abstract class PathTypeCacheMixin {
-    @Unique private final AtomicLongArray vanadium$slots = PathTypeSlots.create();
+    @Unique
+    private final PathTypeSlots vanadium$slots = new PathTypeSlots();
 
     /**
      * @author Vanadium
@@ -29,12 +29,13 @@ public abstract class PathTypeCacheMixin {
     @Overwrite
     public PathType getOrCompute(BlockGetter level, BlockPos pos) {
         long key = pos.asLong();
-        PathType cached = PathTypeSlots.get(vanadium$slots, key);
+        PathType cached = this.vanadium$slots.get(key);
         if (cached != null) {
             return cached;
         }
+
         PathType type = WalkNodeEvaluator.getPathTypeFromState(level, pos);
-        PathTypeSlots.put(vanadium$slots, key, type);
+        this.vanadium$slots.put(key, type);
         return type;
     }
 
@@ -44,6 +45,6 @@ public abstract class PathTypeCacheMixin {
      */
     @Overwrite
     public void invalidate(BlockPos pos) {
-        PathTypeSlots.invalidate(vanadium$slots, pos.asLong());
+        this.vanadium$slots.invalidate(pos.asLong());
     }
 }

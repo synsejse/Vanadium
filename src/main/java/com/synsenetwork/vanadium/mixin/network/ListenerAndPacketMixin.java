@@ -14,8 +14,8 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 
 /**
- * Packets of a player whose chunks are still loading wait for them; see {@link HeldInput}. The last packet of a client's
- * configuration spawns the player, which waits for what it needs as well; see {@link JoiningConnectionAccess}.
+ * Packets of a player whose chunks are still loading wait for them; see {@link HeldInput}. The last packet of a
+ * client's configuration spawns the player, which waits for what it needs as well; see {@link JoiningConnectionAccess}.
  */
 @Mixin(targets = "net.minecraft.network.PacketProcessor$ListenerAndPacket")
 public abstract class ListenerAndPacketMixin {
@@ -36,11 +36,12 @@ public abstract class ListenerAndPacketMixin {
                 return;
             }
         }
-        if (this.packet instanceof ServerboundFinishConfigurationPacket && this.listener instanceof JoiningConnectionAccess joining
-                && Vanadium.config.enabled) {
+        if (this.packet instanceof ServerboundFinishConfigurationPacket
+                && this.listener instanceof JoiningConnectionAccess joining && Vanadium.config().enabled) {
             joining.vanadium$joinWhenReady(original::call);
             return;
         }
+
         original.call();
     }
 }

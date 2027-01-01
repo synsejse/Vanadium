@@ -9,5 +9,5 @@ import org.spongepowered.asm.mixin.Mixin;
  * random-tick code, to {@code PerThreadRandValue}. The rewrite runs after every mixin has been applied.
  */
 @Mixin(value = {Level.class, ServerLevel.class}, priority = 2000)
-public class RandValueMixin {
+public abstract class RandValueMixin {
 }

@@ -4,6 +4,7 @@ import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Cancellable;
 import com.llamalad7.mixinextras.sugar.Local;
+import com.synsenetwork.vanadium.VanadiumServer;
 import com.synsenetwork.vanadium.concurrent.Interactions;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.Level;
@@ -16,10 +17,13 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(targets = "net.minecraft.world.entity.animal.rabbit.Rabbit$RaidGardenGoal")
 public abstract class RaidGardenGoalMixin {
     @WrapOperation(method = "tick", at = @At(value = "INVOKE",
-            target = "Lnet/minecraft/world/level/Level;setBlock(Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;I)Z"))
-    private boolean vanadium$eatWhatIsThere(Level level, BlockPos pos, BlockState eaten, int flags, Operation<Boolean> original,
-            @Local BlockState found, @Cancellable CallbackInfo ci) {
-        boolean scoped = Interactions.active && Interactions.enterShared(Interactions.Write.BLOCK);
+            target = "Lnet/minecraft/world/level/Level;setBlock("
+                    + "Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;I)Z"))
+    private boolean vanadium$eatWhatIsThere(Level level, BlockPos pos, BlockState eaten, int flags,
+                                            Operation<Boolean> original, @Local BlockState found,
+                                            @Cancellable CallbackInfo ci) {
+        VanadiumServer vanadium = VanadiumServer.instance();
+        boolean scoped = vanadium != null && vanadium.interactions().enterShared(Interactions.Write.BLOCK);
         try {
             if (scoped && level.getBlockState(pos) != found) {
                 ci.cancel();
@@ -27,7 +31,9 @@ public abstract class RaidGardenGoalMixin {
             }
             return original.call(level, pos, eaten, flags);
         } finally {
-            if (scoped) Interactions.exit();
+            if (scoped) {
+                vanadium.interactions().exit();
+            }
         }
     }
 }

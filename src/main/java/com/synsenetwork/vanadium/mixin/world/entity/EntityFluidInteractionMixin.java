@@ -3,7 +3,6 @@ package com.synsenetwork.vanadium.mixin.world.entity;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.synsenetwork.vanadium.Vanadium;
-import java.util.List;
 import net.minecraft.tags.TagKey;
 import net.minecraft.world.entity.EntityFluidInteraction;
 import net.minecraft.world.level.material.Fluid;
@@ -11,6 +10,8 @@ import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
+
+import java.util.List;
 
 /**
  * Vanilla's {@code getFluidHeight} (every entity's fluid update calls it twice through {@code isInFluid}, and
@@ -22,11 +23,13 @@ import org.spongepowered.asm.mixin.Unique;
  */
 @Mixin(EntityFluidInteraction.class)
 public abstract class EntityFluidInteractionMixin {
-    @Shadow @Final private List<EntityFluidInteraction.Tracker> fluidTrackers;
+    @Shadow
+    @Final
+    private List<EntityFluidInteraction.Tracker> fluidTrackers;
 
     @WrapMethod(method = "getFluidHeight")
     private double vanadium$getFluidHeight(TagKey<Fluid> fluid, Operation<Double> original) {
-        if (!Vanadium.config.fastPaths) {
+        if (!Vanadium.config().fastPaths) {
             return original.call(fluid);
         }
         return this.vanadium$maxHeight(fluid);

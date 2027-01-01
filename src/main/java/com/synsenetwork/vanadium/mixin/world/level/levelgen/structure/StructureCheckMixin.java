@@ -6,8 +6,6 @@ import com.synsenetwork.vanadium.collections.ConcurrentLongSet;
 import it.unimi.dsi.fastutil.longs.Long2BooleanMaps;
 import it.unimi.dsi.fastutil.longs.Long2BooleanOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongSet;
-import java.util.Map;
-import java.util.function.Function;
 import net.minecraft.world.level.levelgen.structure.StructureCheck;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
@@ -16,6 +14,9 @@ import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+
+import java.util.Map;
+import java.util.function.Function;
 
 /**
  * C2ME synchronizes {@code loadedChunks} and the outer {@code featureChecks} map on {@link StructureCheck},
@@ -37,9 +38,11 @@ public abstract class StructureCheckMixin {
     }
 
     @WrapOperation(method = "checkStart", at = @At(value = "INVOKE",
-            target = "Ljava/util/Map;computeIfAbsent(Ljava/lang/Object;Ljava/util/function/Function;)Ljava/lang/Object;"))
+            target = "Ljava/util/Map;computeIfAbsent(Ljava/lang/Object;Ljava/util/function/Function;)"
+                    + "Ljava/lang/Object;"))
     private Object vanadium$synchronizeFeatureCheckMap(Map<?, ?> map, Object key, Function<?, ?> factory,
-            Operation<Object> original) {
-        return original.call(map, key, (Function<Object, Object>) ignored -> Long2BooleanMaps.synchronize(new Long2BooleanOpenHashMap()));
+                                                       Operation<Object> original) {
+        return original.call(map, key,
+                (Function<Object, Object>) _ -> Long2BooleanMaps.synchronize(new Long2BooleanOpenHashMap()));
     }
 }

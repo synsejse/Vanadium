@@ -2,10 +2,11 @@ package com.synsenetwork.vanadium.mixin.advancements.triggers;
 
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
-import java.util.function.Predicate;
 import net.minecraft.advancements.triggers.SimpleCriterionTrigger;
 import net.minecraft.server.level.ServerPlayer;
 import org.spongepowered.asm.mixin.Mixin;
+
+import java.util.function.Predicate;
 
 /**
  * In 26.3 {@code SimpleCriterionTrigger} holds no listener map of its own; every trigger reads and mutates

@@ -2,7 +2,7 @@ package com.synsenetwork.vanadium.mixin.world.level.chunk;
 
 import com.synsenetwork.vanadium.stage.BlockEntityStage;
 import com.synsenetwork.vanadium.stage.BlockEntityTaskAccess;
-import com.synsenetwork.vanadium.stage.Frame;
+import com.synsenetwork.vanadium.stage.LevelCrash;
 import com.synsenetwork.vanadium.tick.Attempt;
 import net.minecraft.world.level.block.entity.TickingBlockEntity;
 import net.minecraft.world.level.chunk.LevelChunk;
@@ -34,28 +34,28 @@ public abstract class RebindableTickingBlockEntityWrapperMixin implements BlockE
         try {
             Attempt.tick(BlockEntityStage.TICK, this.ticker);
         } catch (Throwable failure) {
-            throw Frame.failed(((LevelChunk.BoundTickingBlockEntity<?>) this.ticker).blockEntity.getLevel(), failure);
+            throw LevelCrash.of(((LevelChunk.BoundTickingBlockEntity<?>) this.ticker).blockEntity.getLevel(), failure);
         }
     }
 
     @Override
     public Object vanadium$serialRulesKey() {
-        return vanadium$serialRulesKey;
+        return this.vanadium$serialRulesKey;
     }
 
     @Override
     public boolean vanadium$isSerial() {
-        return vanadium$serial;
+        return this.vanadium$serial;
     }
 
     @Override
     public void vanadium$setSerial(Object rulesKey, boolean serial) {
-        vanadium$serialRulesKey = rulesKey;
-        vanadium$serial = serial;
+        this.vanadium$serialRulesKey = rulesKey;
+        this.vanadium$serial = serial;
     }
 
     @Inject(method = "rebind", at = @At("RETURN"))
     private void vanadium$clearSerialCache(TickingBlockEntity ticker, CallbackInfo ci) {
-        vanadium$serialRulesKey = null;
+        this.vanadium$serialRulesKey = null;
     }
 }

@@ -14,7 +14,8 @@ import org.spongepowered.asm.mixin.Overwrite;
 public abstract class ThreadingDetectorMixin {
     /**
      * @author Vanadium
-     * @reason Parallel workers legitimately access paletted containers concurrently; single-thread detection does not apply.
+     * @reason Parallel workers legitimately access paletted containers concurrently; single-thread detection does not
+     * apply.
      */
     @Overwrite
     public void checkAndLock() {

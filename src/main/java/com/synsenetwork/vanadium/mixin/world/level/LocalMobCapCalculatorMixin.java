@@ -5,13 +5,10 @@ import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.synsenetwork.vanadium.Vanadium;
 import com.synsenetwork.vanadium.collections.ConcurrentLongObjectMap;
 import com.synsenetwork.vanadium.spawning.LocalMobCapAccess;
+import com.synsenetwork.vanadium.spawning.SnapshotMobCaps;
 import com.synsenetwork.vanadium.spawning.SpawnPreparation;
 import com.synsenetwork.vanadium.spawning.SpawningPlayerSnapshot;
 import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
-import java.util.List;
-import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.AtomicReferenceArray;
 import net.minecraft.server.level.ChunkMap;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.MobCategory;
@@ -28,18 +25,18 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+
 /**
  * Makes {@link LocalMobCapCalculator}'s per-chunk player cache and per-player cap map lock-free for parallel
  * spawning, and replaces the per-chunk cache with a snapshot of the players while {@code fastPaths} is on.
  *
- * <p>Snapshot: with at most {@value SpawningPlayerSnapshot#MAX_PLAYERS} players, {@code addMob} and {@code canSpawn}
- * test vanilla's squared distance ({@code < 16384}, from the chunk's centre) against the positions captured with the
- * calculator, and keep each player's counts in a dense array beside {@code playerMobCounts}. Vanilla's lists also
- * require the natural-spawn counter to place a player within 8 chunks, which a player within 128 blocks of the
- * centre always is, so the answers are vanilla's (the live player checks compare them). Players do not move between
- * {@code createState} and the end of the spawning stage. This replaced an {@code ImmutableList} per chunk and the
- * 8,192-slot map per tick: +9.5% TPS in the mixed bench (ea52936, 4/4 blocks). Anything that writes
- * {@code playersNearChunk} directly (the spawn checks do) or {@code fastPaths} off falls back to the cache.
+ * <p>Snapshot: with at most {@value SpawningPlayerSnapshot#MAX_PLAYERS} players, {@link SnapshotMobCaps} answers from
+ * the positions captured with the calculator. This replaced an {@code ImmutableList} per chunk and the 8,192-slot map
+ * per tick: +9.5% TPS in the mixed bench (ea52936, 4/4 blocks). Anything that writes {@code playersNearChunk} directly
+ * (the spawn checks do) or {@code fastPaths} off falls back to the cache.
  *
  * <p>Cache: it holds one entry per chunk that a spawn check or a counted mob asks about: the spawning chunks, all
  * within the natural-spawn counter's 8 chunks of a player, and the chunks of counted mobs, which despawn beyond
@@ -55,50 +52,53 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  */
 @Mixin(LocalMobCapCalculator.class)
 public abstract class LocalMobCapCalculatorMixin implements LocalMobCapAccess {
-    @Shadow @Final @Mutable private Long2ObjectMap<List<ServerPlayer>> playersNearChunk;
-    @Shadow @Final @Mutable private Map<ServerPlayer, LocalMobCapCalculator.MobCounts> playerMobCounts;
-    @Shadow @Final private ChunkMap chunkMap;
+    @Shadow
+    @Final
+    @Mutable
+    private Long2ObjectMap<List<ServerPlayer>> playersNearChunk;
 
-    @Unique private @Nullable SpawningPlayerSnapshot vanadium$snapshot;
-    @Unique private @Nullable AtomicReferenceArray<LocalMobCapCalculator.MobCounts> vanadium$snapshotCounts;
+    @Shadow
+    @Final
+    @Mutable
+    private Map<ServerPlayer, LocalMobCapCalculator.MobCounts> playerMobCounts;
+
+    @Shadow
+    @Final
+    private ChunkMap chunkMap;
+
+    /** Null if only the cache is used. */
+    @Unique
+    private @Nullable SnapshotMobCaps vanadium$snapshotCaps;
 
     @Inject(method = "<init>", at = @At("RETURN"))
     private void vanadium$installConcurrentMaps(CallbackInfo ci) {
-        Long2ObjectMap<List<ServerPlayer>> shared = SpawnPreparation.sharedPlayersNear();
+        SpawningPlayerSnapshot snapshot;
+        LocalMobCapCalculator shared = SpawnPreparation.sharedCaps();
         if (shared != null) {
             // A counting job's calculator, made on a worker: reuse the caller's map and player snapshot.
-            this.playersNearChunk = shared;
-            this.vanadium$snapshot = SpawnPreparation.sharedPlayerSnapshot();
+            this.playersNearChunk = shared.playersNearChunk;
+            snapshot = ((LocalMobCapAccess) shared).vanadium$playerSnapshot();
         } else {
-            SpawningPlayerSnapshot captured = Vanadium.config.fastPaths && this.chunkMap != null
-                    ? SpawningPlayerSnapshot.capture(this.chunkMap)
-                    : null;
-            this.vanadium$snapshot = captured;
-            int expected = captured != null || this.chunkMap == null
-                    ? 0
-                    : this.chunkMap.getDistanceManager().getNaturalSpawnChunkCount();
-            this.playersNearChunk = new ConcurrentLongObjectMap<>(expected);
+            snapshot = Vanadium.config().fastPaths ? SpawningPlayerSnapshot.capture(this.chunkMap) : null;
+            this.playersNearChunk = new ConcurrentLongObjectMap<>(
+                    snapshot == null ? this.chunkMap.getDistanceManager().getNaturalSpawnChunkCount() : 0);
         }
-        if (this.vanadium$snapshot != null && this.vanadium$snapshot.count > 0) {
-            this.vanadium$snapshotCounts = new AtomicReferenceArray<>(this.vanadium$snapshot.count);
-        }
+
         this.playerMobCounts = new ConcurrentHashMap<>();
+        if (snapshot != null) {
+            this.vanadium$snapshotCaps = new SnapshotMobCaps(snapshot, this.playerMobCounts);
+        }
     }
 
     @Override
     public @Nullable SpawningPlayerSnapshot vanadium$playerSnapshot() {
-        return this.vanadium$snapshot;
+        return this.vanadium$snapshotCaps == null ? null : this.vanadium$snapshotCaps.snapshot();
     }
 
     @Override
     public void vanadium$syncSnapshotCounts() {
-        SpawningPlayerSnapshot snapshot = this.vanadium$snapshot;
-        AtomicReferenceArray<LocalMobCapCalculator.MobCounts> array = this.vanadium$snapshotCounts;
-        if (snapshot == null || array == null) return;
-        ServerPlayer[] players = snapshot.players;
-        for (int i = 0, count = snapshot.count; i < count; i++) {
-            LocalMobCapCalculator.MobCounts counts = this.playerMobCounts.get(players[i]);
-            if (counts != null) array.set(i, counts);
+        if (this.vanadium$snapshotCaps != null) {
+            this.vanadium$snapshotCaps.sync();
         }
     }
 
@@ -111,7 +111,10 @@ public abstract class LocalMobCapCalculatorMixin implements LocalMobCapAccess {
     private List<ServerPlayer> getPlayersNear(ChunkPos pos) {
         long key = pos.pack();
         List<ServerPlayer> cached = this.playersNearChunk.get(key);
-        if (cached != null) return cached;
+        if (cached != null) {
+            return cached;
+        }
+
         List<ServerPlayer> computed = this.chunkMap.getPlayersCloseForSpawning(pos);
         List<ServerPlayer> existing = this.playersNearChunk.putIfAbsent(key, computed);
         return existing != null ? existing : computed;
@@ -119,80 +122,30 @@ public abstract class LocalMobCapCalculatorMixin implements LocalMobCapAccess {
 
     @WrapMethod(method = "addMob")
     private void vanadium$addMob(ChunkPos pos, MobCategory category, Operation<Void> original) {
-        SpawningPlayerSnapshot snapshot = this.vanadium$snapshot;
-        if (snapshot != null && Vanadium.config.fastPaths && this.playersNearChunk.isEmpty()) {
-            this.vanadium$addMobSnapshot(snapshot, pos, category);
+        SnapshotMobCaps caps = this.vanadium$snapshotCaps;
+        if (caps != null && Vanadium.config().fastPaths && this.playersNearChunk.isEmpty()) {
+            caps.addMob(pos, category);
             return;
         }
+
         original.call(pos, category);
-    }
-
-    @Unique
-    private void vanadium$addMobSnapshot(SpawningPlayerSnapshot snapshot, ChunkPos pos, MobCategory category) {
-        int count = snapshot.count;
-        if (count == 0) return;
-        double cx = (double) ((pos.x() << 4) + 8);
-        double cz = (double) ((pos.z() << 4) + 8);
-        double[] xs = snapshot.xs;
-        double[] zs = snapshot.zs;
-        AtomicReferenceArray<LocalMobCapCalculator.MobCounts> array = this.vanadium$snapshotCounts;
-        for (int i = 0; i < count; i++) {
-            double dx = cx - xs[i];
-            double dz = cz - zs[i];
-            if (dx * dx + dz * dz < SpawningPlayerSnapshot.SPAWN_DISTANCE_SQR) {
-                LocalMobCapCalculator.MobCounts counts = array.get(i);
-                if (counts == null) {
-                    counts = this.vanadium$initSnapshotCounts(snapshot.players[i], array, i);
-                }
-                counts.add(category);
-            }
-        }
-    }
-
-    @Unique
-    private LocalMobCapCalculator.MobCounts vanadium$initSnapshotCounts(
-            ServerPlayer player, AtomicReferenceArray<LocalMobCapCalculator.MobCounts> array, int index) {
-        LocalMobCapCalculator.MobCounts counts = this.playerMobCounts.get(player);
-        if (counts == null) {
-            LocalMobCapCalculator.MobCounts created = new LocalMobCapCalculator.MobCounts();
-            LocalMobCapCalculator.MobCounts existing = this.playerMobCounts.putIfAbsent(player, created);
-            counts = existing != null ? existing : created;
-        }
-        array.set(index, counts);
-        return counts;
     }
 
     @WrapMethod(method = "canSpawn")
     private boolean vanadium$canSpawn(MobCategory category, ChunkPos pos, Operation<Boolean> original) {
-        if (!Vanadium.config.fastPaths) {
+        if (!Vanadium.config().fastPaths) {
             return original.call(category, pos);
+        }
+
+        SnapshotMobCaps caps = this.vanadium$snapshotCaps;
+        if (caps != null && this.playersNearChunk.isEmpty()) {
+            return caps.canSpawn(category, pos);
         }
         return this.vanadium$anyPlayerBelowCap(category, pos);
     }
 
     @Unique
     private boolean vanadium$anyPlayerBelowCap(MobCategory category, ChunkPos pos) {
-        SpawningPlayerSnapshot snapshot = this.vanadium$snapshot;
-        if (snapshot != null && this.playersNearChunk.isEmpty()) {
-            int count = snapshot.count;
-            if (count == 0) return false;
-            double cx = (double) ((pos.x() << 4) + 8);
-            double cz = (double) ((pos.z() << 4) + 8);
-            double[] xs = snapshot.xs;
-            double[] zs = snapshot.zs;
-            AtomicReferenceArray<LocalMobCapCalculator.MobCounts> array = this.vanadium$snapshotCounts;
-            for (int i = 0; i < count; i++) {
-                double dx = cx - xs[i];
-                double dz = cz - zs[i];
-                if (dx * dx + dz * dz < SpawningPlayerSnapshot.SPAWN_DISTANCE_SQR) {
-                    LocalMobCapCalculator.MobCounts counts = array.get(i);
-                    if (counts == null || counts.canSpawn(category)) {
-                        return true;
-                    }
-                }
-            }
-            return false;
-        }
         List<ServerPlayer> players = this.getPlayersNear(pos);
         for (int i = 0, size = players.size(); i < size; i++) {
             LocalMobCapCalculator.MobCounts counts = this.playerMobCounts.get(players.get(i));

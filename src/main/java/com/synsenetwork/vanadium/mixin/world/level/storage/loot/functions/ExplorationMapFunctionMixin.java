@@ -2,7 +2,8 @@ package com.synsenetwork.vanadium.mixin.world.level.storage.loot.functions;
 
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
-import com.synsenetwork.vanadium.chunk.AsyncTasks;
+import com.synsenetwork.vanadium.VanadiumServer;
+import com.synsenetwork.vanadium.locate.ExplorerMap;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
 import net.minecraft.core.HolderSet;
@@ -55,10 +56,19 @@ public abstract class ExplorationMapFunctionMixin {
 
     @WrapMethod(method = "run")
     private ItemStack vanadium$runAsync(ItemStack stack, LootContext context, Operation<ItemStack> original) {
-        if (!AsyncTasks.isLocateEnabled()) return original.call(stack, context);
-        if (stack.isEmpty()) return stack;
+        VanadiumServer vanadium = VanadiumServer.instance();
+        if (vanadium == null || !vanadium.asyncLocate().isEnabled()) {
+            return original.call(stack, context);
+        }
+        if (stack.isEmpty()) {
+            return stack;
+        }
+
         Vec3 origin = context.getOptional(LootContextParams.ORIGIN);
-        if (origin == null) return stack;
+        if (origin == null) {
+            return stack;
+        }
+
         ServerLevel level = context.getLevel();
         BlockPos originPos = BlockPos.containing(origin);
         if (this.skipKnownStructures) {
@@ -66,15 +76,24 @@ public abstract class ExplorationMapFunctionMixin {
         }
         MapItem.applyNewSavedData(level, stack, originPos.getX(), originPos.getZ(), this.zoom, true, true);
         MapId mapId = stack.get(DataComponents.MAP_ID);
-        if (mapId == null) return stack;
-        AsyncTasks.locate(
-                level.getServer(),
+        if (mapId == null) {
+            return stack;
+        }
+
+        vanadium.asyncLocate().locate(
                 "explorer map",
-                () -> AsyncTasks.prepareExplorationMap(
-                        level,
-                        level.findNearestMapStructure(this.destination, originPos, this.searchRadius, this.skipKnownStructures),
-                        this.zoom),
-                prepared -> AsyncTasks.completeExplorationMap(level, stack, mapId, prepared, this.mapDecoration));
+                () -> {
+                    BlockPos target = level.findNearestMapStructure(this.destination, originPos, this.searchRadius,
+                            this.skipKnownStructures);
+                    return target == null ? null : ExplorerMap.draw(level, target, this.zoom);
+                },
+                map -> {
+                    if (map == null) {
+                        ExplorerMap.discard(stack, mapId);
+                    } else {
+                        map.install(level, stack, mapId, this.mapDecoration);
+                    }
+                });
         return stack;
     }
 }

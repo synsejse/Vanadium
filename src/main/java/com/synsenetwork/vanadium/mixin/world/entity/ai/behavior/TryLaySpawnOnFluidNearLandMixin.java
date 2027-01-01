@@ -3,6 +3,7 @@ package com.synsenetwork.vanadium.mixin.world.entity.ai.behavior;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Cancellable;
+import com.synsenetwork.vanadium.VanadiumServer;
 import com.synsenetwork.vanadium.concurrent.Interactions;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
@@ -17,10 +18,13 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 public abstract class TryLaySpawnOnFluidNearLandMixin {
     /** It ends as if there were no place, and the frog keeps looking. */
     @WrapOperation(method = "lambda$create$2", at = @At(value = "INVOKE",
-            target = "Lnet/minecraft/server/level/ServerLevel;setBlockAndUpdate(Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;)Z"))
-    private static boolean vanadium$layInFreeSpot(ServerLevel level, BlockPos pos, BlockState spawn, Operation<Boolean> original,
-            @Cancellable CallbackInfoReturnable<Boolean> cir) {
-        boolean scoped = Interactions.active && Interactions.enterShared(Interactions.Write.BLOCK);
+            target = "Lnet/minecraft/server/level/ServerLevel;setBlockAndUpdate("
+                    + "Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;)Z"))
+    private static boolean vanadium$layInFreeSpot(ServerLevel level, BlockPos pos, BlockState spawn,
+                                                  Operation<Boolean> original,
+                                                  @Cancellable CallbackInfoReturnable<Boolean> cir) {
+        VanadiumServer vanadium = VanadiumServer.instance();
+        boolean scoped = vanadium != null && vanadium.interactions().enterShared(Interactions.Write.BLOCK);
         try {
             if (scoped && !level.isEmptyBlock(pos)) {
                 cir.setReturnValue(true);
@@ -28,7 +32,9 @@ public abstract class TryLaySpawnOnFluidNearLandMixin {
             }
             return original.call(level, pos, spawn);
         } finally {
-            if (scoped) Interactions.exit();
+            if (scoped) {
+                vanadium.interactions().exit();
+            }
         }
     }
 }

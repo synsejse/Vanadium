@@ -18,9 +18,15 @@ public abstract class ChunkGeneratorStructureStateMixin {
 
     @WrapMethod(method = "ensureStructuresGenerated")
     private void vanadium$ensureStructuresGeneratedOnce(Operation<Void> original) {
-        if (this.vanadium$generated) return;
+        if (this.vanadium$generated) {
+            return;
+        }
+
         synchronized (this) {
-            if (this.vanadium$generated) return;
+            if (this.vanadium$generated) {
+                return;
+            }
+
             original.call();
             this.vanadium$generated = true;
         }

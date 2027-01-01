@@ -5,7 +5,6 @@ import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.synsenetwork.vanadium.Vanadium;
 import com.synsenetwork.vanadium.entity.InsideBlockFastPath;
 import it.unimi.dsi.fastutil.longs.LongSet;
-import java.util.List;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.debug.DebugSubscriptions;
 import net.minecraft.world.entity.Entity;
@@ -18,6 +17,8 @@ import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+
+import java.util.List;
 
 /**
  * Replaces the per-tick allocations in {@code Entity.checkInsideBlocks} ({@code LongOpenHashSet},
@@ -37,7 +38,7 @@ public abstract class EntityInsideBlocksMixin {
                 try {
                     current.getDeclaredMethod("makeBoundingBox", Vec3.class);
                     return false;
-                } catch (NoSuchMethodException ignored) {
+                } catch (NoSuchMethodException _) {
                     current = current.getSuperclass();
                 }
             }
@@ -51,35 +52,39 @@ public abstract class EntityInsideBlocksMixin {
     @Shadow
     private Level level;
 
-    @Shadow
-    protected abstract boolean isAffectedByBlocks();
-
     @Unique
     private boolean vanadium$defaultMakeBB;
+
+    @Shadow
+    protected abstract boolean isAffectedByBlocks();
 
     @Inject(method = "<init>", at = @At("RETURN"))
     private void vanadium$initMakeBBFlag(CallbackInfo ci) {
         this.vanadium$defaultMakeBB = VANADIUM$DEFAULT_MAKE_BB.get(this.getClass());
     }
 
-    @WrapMethod(method = "checkInsideBlocks(Ljava/util/List;Lnet/minecraft/world/entity/InsideBlockEffectApplier$StepBasedCollector;)V")
+    @WrapMethod(method = "checkInsideBlocks("
+            + "Ljava/util/List;Lnet/minecraft/world/entity/InsideBlockEffectApplier$StepBasedCollector;)V")
     private void vanadium$checkInsideBlocks(
             List<Entity.Movement> movements,
             InsideBlockEffectApplier.StepBasedCollector collector,
             Operation<Void> original) {
-        if (!Vanadium.config.fastPaths) {
+        if (!Vanadium.config().fastPaths) {
             original.call(movements, collector);
             return;
         }
         if (!this.isAffectedByBlocks()) {
             return;
         }
+
         Level level = this.level;
         if (level instanceof ServerLevel serverLevel
-                && serverLevel.getServer().debugSubscribers().hasAnySubscriberFor(DebugSubscriptions.ENTITY_BLOCK_INTERSECTIONS)) {
+                && serverLevel.getServer().debugSubscribers()
+                        .hasAnySubscriberFor(DebugSubscriptions.ENTITY_BLOCK_INTERSECTIONS)) {
             original.call(movements, collector);
             return;
         }
+
         InsideBlockFastPath.checkInsideBlocks(
                 (Entity) (Object) this,
                 level,

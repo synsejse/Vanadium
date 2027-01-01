@@ -42,7 +42,7 @@ tocHeading: 'Subsystems'
 
 </Compare>
 
-<CodeCompare title="The tick loop" files={[{"name": "Frame.kt", "href": "https://github.com/synsejse/Vanadium/blob/dev/src/main/kotlin/com/synsenetwork/vanadium/stage/Frame.kt"}, {"name": "Arrivals.kt", "href": "https://github.com/synsejse/Vanadium/blob/dev/src/main/kotlin/com/synsenetwork/vanadium/chunk/Arrivals.kt"}]}>
+<CodeCompare title="The tick loop" files={[{"name": "Frame.java", "href": "https://github.com/synsejse/Vanadium/blob/dev/src/main/java/com/synsenetwork/vanadium/stage/Frame.java"}, {"name": "Arrivals.java", "href": "https://github.com/synsejse/Vanadium/blob/dev/src/main/java/com/synsenetwork/vanadium/chunk/Arrivals.java"}]}>
 
 ```java title="Vanilla"
 // Each level to its end, then the next one
@@ -53,14 +53,20 @@ for (ServerLevel level : getAllLevels()) {
 waitUntilNextTick();
 ```
 
-```kotlin title="Vanadium"
+```java title="Vanadium"
 // Each step for all levels; what does not fit is carried over
-scheduledTicks.run(levels, timeFor(SCHEDULED))
-for (level in levels) tickChunks(level)
-entities.run(timeFor(ENTITIES))
-blockEntities.run(timeFor(BLOCK_ENTITIES))
+scheduledTicks.run(levels, timeFor(SCHEDULED_TICKS));
+for (ServerLevel level : levels) {
+    tickChunks(level);
+}
+entities.run(timeFor(ENTITIES));
+blockEntities.run(timeFor(BLOCK_ENTITIES));
 // Between ticks: input first, then what had less time so far
-while (!nextTickIsDue()) input.handle() || share(chunks, arrivals) || saveOne()
+while (!isNextTickDue()) {
+    if (!input.handle() && !share(chunks, arrivals)) {
+        saveOne();
+    }
+}
 ```
 
 </CodeCompare>
@@ -95,7 +101,7 @@ One thread walks all six stages in order. C2ME parallelizes chunk I/O and genera
 
 </Compare>
 
-<CodeCompare title="Wave dispatch and participant sizing" files={[{"name": "TickScheduler.kt", "href": "https://github.com/synsejse/Vanadium/blob/dev/src/main/kotlin/com/synsenetwork/vanadium/tick/TickScheduler.kt"}, {"name": "WorkerPool.kt", "href": "https://github.com/synsejse/Vanadium/blob/dev/src/main/kotlin/com/synsenetwork/vanadium/tick/WorkerPool.kt"}]}>
+<CodeCompare title="Wave dispatch and participant sizing" files={[{"name": "TickScheduler.java", "href": "https://github.com/synsejse/Vanadium/blob/dev/src/main/java/com/synsenetwork/vanadium/tick/TickScheduler.java"}, {"name": "WorkerPool.java", "href": "https://github.com/synsejse/Vanadium/blob/dev/src/main/java/com/synsenetwork/vanadium/tick/WorkerPool.java"}]}>
 
 ```java title="Vanilla"
 // ServerLevel.tick() runs every stage serially
@@ -106,13 +112,13 @@ for (TickingBlockEntity be : blockEntities) { be.tick(); }
 tickEntityTracking();
 ```
 
-```kotlin title="Vanadium"
+```java title="Vanadium"
 // Publish one immutable WorkBatch per stage
-val participants = sizeParticipants(estimatedNanos, longestTaskNanos)
+int participants = participants(tasks.size(), estimatedNanos, longestNanos);
 if (participants <= 1) {
-    runInline(tasks)
+    runInline(tasks);
 } else {
-    workerPool.runWave(tasks, participants)
+    pool.runWave(tasks, participants);
 }
 ```
 
@@ -152,9 +158,9 @@ Every entity freely reads and mutates neighboring entities (push velocity, comba
 
 <EntityLab />
 
-<CodeCompare title="Zero-allocation push inbox and ID-ordered pairwise merge" files={[{"name": "ImpulseSlot.kt", "href": "https://github.com/synsejse/Vanadium/blob/dev/src/main/kotlin/com/synsenetwork/vanadium/concurrent/ImpulseSlot.kt"}, {"name": "Interactions.kt", "href": "https://github.com/synsejse/Vanadium/blob/dev/src/main/kotlin/com/synsenetwork/vanadium/concurrent/Interactions.kt"}, {"name": "WaveHomes.kt", "href": "https://github.com/synsejse/Vanadium/blob/dev/src/main/kotlin/com/synsenetwork/vanadium/tick/WaveHomes.kt"}]}>
+<CodeCompare title="Zero-allocation push inbox and ID-ordered pairwise merge" files={[{"name": "ImpulseSlot.java", "href": "https://github.com/synsejse/Vanadium/blob/dev/src/main/java/com/synsenetwork/vanadium/concurrent/ImpulseSlot.java"}, {"name": "Interactions.java", "href": "https://github.com/synsejse/Vanadium/blob/dev/src/main/java/com/synsenetwork/vanadium/concurrent/Interactions.java"}, {"name": "WaveHomes.java", "href": "https://github.com/synsejse/Vanadium/blob/dev/src/main/java/com/synsenetwork/vanadium/tick/WaveHomes.java"}]}>
 
-```kotlin title="Vanilla"
+```java title="Vanilla"
 // Allocates a new Vec3 and mutates target directly
 void push(Entity other, double dx, double dz) {
     other.setDeltaMovement(other.getDeltaMovement().add(dx, 0, dz));
@@ -165,15 +171,19 @@ void tryMerge(ItemEntity a, ItemEntity b) {
 }
 ```
 
-```kotlin title="Vanadium"
+```java title="Vanadium"
 // Accumulates (dx, dy, dz) in place: 0 allocations, never waits
-other.impulseSlot.add(dx, 0.0, dz)
+other.impulseSlot().add(dx, 0, dz);
 
-// Locks min(id) then max(id), rechecks liveness inside
-val token = Interactions.enterPair(a, b, Write.MERGE)
+// Locks min(id) then max(id), rechecks both inside
+interactions.enterPair(other, Write.PAIR);
 try {
-    if (a.isAlive && b.isAlive && a.canMerge(b)) a.mergeWith(b)
-} finally { Interactions.exit(token) }
+    if (this.isMergable() && other.isMergable()) {
+        this.mergeWith(other);
+    }
+} finally {
+    interactions.exitPair();
+}
 ```
 
 </CodeCompare>
@@ -210,25 +220,26 @@ Every hopper, piston, crop tick, and spawn attempt executes sequentially, even w
 
 <RegionLab />
 
-<CodeCompare title="ClaimWave selective neighbor unparking" files={[{"name": "RegionGrid.kt", "href": "https://github.com/synsejse/Vanadium/blob/dev/src/main/kotlin/com/synsenetwork/vanadium/tick/RegionGrid.kt"}, {"name": "RegionWaves.kt", "href": "https://github.com/synsejse/Vanadium/blob/dev/src/main/kotlin/com/synsenetwork/vanadium/tick/RegionWaves.kt"}]}>
+<CodeCompare title="ClaimWave selective neighbor unparking" files={[{"name": "RegionGrid.java", "href": "https://github.com/synsejse/Vanadium/blob/dev/src/main/java/com/synsenetwork/vanadium/tick/RegionGrid.java"}, {"name": "ClaimWave.java", "href": "https://github.com/synsejse/Vanadium/blob/dev/src/main/java/com/synsenetwork/vanadium/tick/ClaimWave.java"}, {"name": "DataflowWave.java", "href": "https://github.com/synsejse/Vanadium/blob/dev/src/main/java/com/synsenetwork/vanadium/tick/DataflowWave.java"}]}>
 
-```kotlin title="Vanilla"
+```java title="Vanilla"
 // Serial loop across all active block entities
 for (TickingBlockEntity ticker : blockEntityTickers) {
     ticker.tick();
 }
 ```
 
-```kotlin title="Vanadium"
+```java title="Vanadium"
 while (true) {
-    val r = tryClaim()
-    if (r == NO_PENDING) break
-    if (r >= 0) {
-        runRegion(r)
-        val freed = finishAndCountFreedNeighbors(r)
-        unparkWaiters(freed)
+    int region = tryClaim();
+    if (region == NO_PENDING) {
+        break;
+    }
+    if (region >= 0) {
+        run(region);
+        unparkWaiters(finishAndCountFreedNeighbors(region));
     } else {
-        spin30MicrosThenPark()
+        spin30MicrosThenPark();
     }
 }
 ```
@@ -267,9 +278,9 @@ Every box query iterates the entire section storage and allocates a per-query se
 
 <CrowdGridLab />
 
-<CodeCompare title="Wait-free single-cell lookup vs. full section iteration" files={[{"name": "CrowdGrid.kt", "href": "https://github.com/synsejse/Vanadium/blob/dev/src/main/kotlin/com/synsenetwork/vanadium/entity/CrowdGrid.kt"}, {"name": "EntitySectionIndex.kt", "href": "https://github.com/synsejse/Vanadium/blob/dev/src/main/kotlin/com/synsenetwork/vanadium/entity/EntitySectionIndex.kt"}]}>
+<CodeCompare title="Wait-free single-cell lookup vs. full section iteration" files={[{"name": "CrowdGrid.java", "href": "https://github.com/synsejse/Vanadium/blob/dev/src/main/java/com/synsenetwork/vanadium/entity/CrowdGrid.java"}, {"name": "EntitySectionIndex.java", "href": "https://github.com/synsejse/Vanadium/blob/dev/src/main/java/com/synsenetwork/vanadium/entity/EntitySectionIndex.java"}]}>
 
-```kotlin title="Vanilla"
+```java title="Vanilla"
 // Reads every entity's bounding box in the 16x16x16 section
 for (Entity e : sectionStorage) {
     if (e.getBoundingBox().intersects(queryBox)) {
@@ -278,12 +289,12 @@ for (Entity e : sectionStorage) {
 }
 ```
 
-```kotlin title="Vanadium"
+```java title="Vanadium"
 // Single-cell query: 1 volatile load, wait-free, 0 allocations
-val cell = cells.get(cellIdx) // immutable sorted Member[]
-for (m in cell) {
-    if (m.entity.boundingBox.intersects(queryBox)) {
-        consumer.accept(m.entity)
+Member<T>[] members = cells.get(cell); // immutable and sorted
+for (Member<T> member : members) {
+    if (member.entity.getBoundingBox().intersects(queryBox)) {
+        consumer.accept(member.entity);
     }
 }
 ```
@@ -322,7 +333,7 @@ for (m in cell) {
 
 <LineOfSightLab />
 
-<CodeCompare title="Primitive DDA with lazy partial-shape fallback" files={[{"name": "LineOfSightFastPath.kt", "href": "https://github.com/synsejse/Vanadium/blob/dev/src/main/kotlin/com/synsenetwork/vanadium/entity/LineOfSightFastPath.kt"}, {"name": "InsideBlockFastPath.kt", "href": "https://github.com/synsejse/Vanadium/blob/dev/src/main/kotlin/com/synsenetwork/vanadium/entity/InsideBlockFastPath.kt"}]}>
+<CodeCompare title="Primitive DDA with lazy partial-shape fallback" files={[{"name": "LineOfSightFastPath.java", "href": "https://github.com/synsejse/Vanadium/blob/dev/src/main/java/com/synsenetwork/vanadium/entity/LineOfSightFastPath.java"}, {"name": "InsideBlockFastPath.java", "href": "https://github.com/synsejse/Vanadium/blob/dev/src/main/java/com/synsenetwork/vanadium/entity/InsideBlockFastPath.java"}]}>
 
 ```java title="Vanilla"
 Vec3 from = new Vec3(getX(), getEyeY(), getZ());
@@ -331,20 +342,22 @@ ClipContext ctx = new ClipContext(from, to, block, fluid, this);
 return level.clip(ctx).getType() == HitResult.Type.MISS;
 ```
 
-```kotlin title="Vanadium"
+```java title="Vanadium"
 // Skips air sections; falls back to vanilla if Level overrides clip()
-while (t <= 1.0) {
-    val state = getCachedSectionState(bx, by, bz)
-    if (!state.isAir) {
-        if (isFullBlock(state)) {
-            if (clipsFullCube(bx, by, bz, x0, y0, z0, dx, dy, dz)) return false
-        } else if (clipsPartialLazy(state, bx, by, bz)) {
-            return false
+while (true) {
+    BlockState state = cachedSectionState(x, y, z);
+    if (isFullBlock(state)) {
+        if (clipsFullCube(x, y, z, fromX, fromY, fromZ, dx, dy, dz)) {
+            return false;
         }
+    } else if (!state.isAir() && clipsPartialLazily(state, x, y, z)) {
+        return false;
     }
-    advanceDdaRegisters()
+    if (tMaxX > 1 && tMaxY > 1 && tMaxZ > 1) {
+        return true;
+    }
+    stepToNextBlock();
 }
-return true
 ```
 
 </CodeCompare>
@@ -384,9 +397,9 @@ return true
 
 <PathfindingLab />
 
-<CodeCompare title="Pooled node lookup with safe winner path cloning" files={[{"name": "PathfindingFastPath.kt", "href": "https://github.com/synsejse/Vanadium/blob/dev/src/main/kotlin/com/synsenetwork/vanadium/navigation/PathfindingFastPath.kt"}, {"name": "PathFinderMixin.java", "href": "https://github.com/synsejse/Vanadium/blob/dev/src/main/java/com/synsenetwork/vanadium/mixin/world/level/pathfinder/PathFinderMixin.java"}, {"name": "NodeMixin.java", "href": "https://github.com/synsejse/Vanadium/blob/dev/src/main/java/com/synsenetwork/vanadium/mixin/world/level/pathfinder/NodeMixin.java"}]}>
+<CodeCompare title="Pooled node lookup with safe winner path cloning" files={[{"name": "PathfindingFastPath.java", "href": "https://github.com/synsejse/Vanadium/blob/dev/src/main/java/com/synsenetwork/vanadium/navigation/PathfindingFastPath.java"}, {"name": "PathFinderMixin.java", "href": "https://github.com/synsejse/Vanadium/blob/dev/src/main/java/com/synsenetwork/vanadium/mixin/world/level/pathfinder/PathFinderMixin.java"}, {"name": "NodeMixin.java", "href": "https://github.com/synsejse/Vanadium/blob/dev/src/main/java/com/synsenetwork/vanadium/mixin/world/level/pathfinder/NodeMixin.java"}]}>
 
-```kotlin title="Vanilla"
+```java title="Vanilla"
 // Allocates a new Node for every visited coordinate
 return nodes.computeIfAbsent(
     Node.createHash(x, y, z),
@@ -394,11 +407,11 @@ return nodes.computeIfAbsent(
 );
 ```
 
-```kotlin title="Vanadium"
+```java title="Vanadium"
 // Generation bump resets table in O(1) without zeroing arrays
-val node = scratch.getOrCreateNode(x, y, z)
+Node node = scratch.node(x, y, z);
 // Before done() releases the pool, copy only the final path:
-return reconstructClonedPath(bestTarget)
+return reconstructClonedPath(bestTarget);
 ```
 
 </CodeCompare>
@@ -427,7 +440,7 @@ return reconstructClonedPath(bestTarget)
 
 - **`ParallelChunkCache`:** Published full chunks in `NonBlockingHashMapLong` satisfy every `ChunkStatus` lock-free; border proto-chunks outside loaded chunks cache per spawning wave (`beginStructureWave` / `endStructureWave`).
 - **No waiting for a chunk:** A task that needs one that is not loaded ends (`Attempt`); the chunk loads in the background, and the task starts over once it is there. No chunk work runs during a wave, so no worker waits for the server thread.
-- **Lock-free spawning &amp; world state:** `ConcurrentMobCategoryCounts`, lazy mob counting when `spawn_mobs` is false, per-thread `PerThreadRandom` / `randValue` / `CollectingNeighborUpdater`, scratch-sorted `StableDistance` sensors, and players' positions noted once per frame for every mob that asks who is nearest (`PlayerPositions`).
+- **Lock-free spawning &amp; world state:** `ConcurrentMobCategoryCounts`, lazy mob counting when `spawn_mobs` is false, per-thread `PerThreadRandomSource` / `randValue` / `CollectingNeighborUpdater`, scratch-sorted `StableDistance` sensors, and players' positions noted once per frame for every mob that asks who is nearest (`PlayerPositions`).
 
 </Side>
 
@@ -435,23 +448,27 @@ return reconstructClonedPath(bestTarget)
 
 <ContentionLab />
 
-<CodeCompare title="Lock-free status satisfaction and wave-scoped border proto cache" files={[{"name": "ParallelChunkCache.kt", "href": "https://github.com/synsejse/Vanadium/blob/dev/src/main/kotlin/com/synsenetwork/vanadium/chunk/ParallelChunkCache.kt"}, {"name": "ConcurrentMobCategoryCounts.kt", "href": "https://github.com/synsejse/Vanadium/blob/dev/src/main/kotlin/com/synsenetwork/vanadium/spawning/ConcurrentMobCategoryCounts.kt"}, {"name": "PerThreadRandom.kt", "href": "https://github.com/synsejse/Vanadium/blob/dev/src/main/kotlin/com/synsenetwork/vanadium/concurrent/PerThreadRandom.kt"}]}>
+<CodeCompare title="Lock-free status satisfaction and wave-scoped border proto cache" files={[{"name": "ParallelChunkCache.java", "href": "https://github.com/synsejse/Vanadium/blob/dev/src/main/java/com/synsenetwork/vanadium/chunk/ParallelChunkCache.java"}, {"name": "ConcurrentMobCategoryCounts.java", "href": "https://github.com/synsejse/Vanadium/blob/dev/src/main/java/com/synsenetwork/vanadium/spawning/ConcurrentMobCategoryCounts.java"}, {"name": "PerThreadRandomSource.java", "href": "https://github.com/synsejse/Vanadium/blob/dev/src/main/java/com/synsenetwork/vanadium/concurrent/PerThreadRandomSource.java"}]}>
 
-```kotlin title="Before"
+```java title="Before"
 // Non-FULL status requests bypassed the concurrent map
-if (status == ChunkStatus.FULL) {
-    loadedChunks.get(pos)?.let { return it }
+LevelChunk full = status == ChunkStatus.FULL ? loadedChunks.get(pos) : null;
+if (full != null) {
+    return full;
 }
-return lookupViaC2meItemHolder(x, z, status)
+return lookupViaC2meItemHolder(x, z, status);
 ```
 
-```kotlin title="Vanadium"
+```java title="Vanadium"
 // A published FULL LevelChunk satisfies every ChunkStatus
-loadedChunks.get(pos)?.let { return it }
+LevelChunk full = loadedChunks.get(pos);
+if (full != null) {
+    return full;
+}
 
 // Border proto-chunks cached for the active spawning wave only
-waveStructureChunks?.get(pos)?.let { return it }
-return lookupAndCacheBorderChunk(x, z, status)
+ChunkAccess border = waveStructureChunks.get(pos);
+return border != null ? border : lookupAndCacheBorderChunk(x, z, status);
 ```
 
 </CodeCompare>

@@ -1,6 +1,6 @@
 package com.synsenetwork.vanadium.mixin.world.item.component;
 
-import com.synsenetwork.vanadium.entity.PlayerPositions;
+import com.synsenetwork.vanadium.entity.ConspicuousItems;
 import net.minecraft.core.HolderSet;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.item.component.MobVisibility;
@@ -13,7 +13,10 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(MobVisibility.class)
 public abstract class MobVisibilityMixin {
     @Inject(method = "<init>", at = @At("RETURN"))
-    private void vanadium$noteLongerRange(HolderSet<EntityType<?>> targetingEntityTypes, float visibility, CallbackInfo ci) {
-        if (visibility > 1) PlayerPositions.rangesVary = true;
+    private void vanadium$noteLongerRange(HolderSet<EntityType<?>> targetingEntityTypes, float visibility,
+                                          CallbackInfo ci) {
+        if (visibility > 1) {
+            ConspicuousItems.setExist(true);
+        }
     }
 }

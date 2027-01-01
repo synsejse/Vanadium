@@ -2,6 +2,7 @@ package com.synsenetwork.vanadium.mixin.network.syncher;
 
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.synsenetwork.vanadium.VanadiumServer;
 import com.synsenetwork.vanadium.concurrent.Interactions;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.SyncedDataHolder;
@@ -23,11 +24,15 @@ public abstract class SynchedEntityDataMixin {
 
     @WrapMethod(method = "set(Lnet/minecraft/network/syncher/EntityDataAccessor;Ljava/lang/Object;Z)V")
     private <T> void vanadium$set(EntityDataAccessor<T> accessor, T value, boolean force, Operation<Void> original) {
-        boolean scoped = Interactions.active && entity instanceof Entity owner && Interactions.enter(owner, Interactions.Write.DATA);
+        VanadiumServer vanadium = VanadiumServer.instance();
+        boolean scoped = vanadium != null && this.entity instanceof Entity owner
+                && vanadium.interactions().enter(owner, Interactions.Write.DATA);
         try {
             original.call(accessor, value, force);
         } finally {
-            if (scoped) Interactions.exit();
+            if (scoped) {
+                vanadium.interactions().exit();
+            }
         }
     }
 }

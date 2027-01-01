@@ -16,10 +16,7 @@
   "environment": "*",
   "entrypoints": {
     "main": [
-      {
-        "adapter": "kotlin",
-        "value": "com.synsenetwork.vanadium.Vanadium"
-      }
+      "com.synsenetwork.vanadium.VanadiumMod"
     ],
     "mixinsquared": [
       "com.synsenetwork.vanadium.compat.C2ME",
@@ -32,7 +29,6 @@
   ],
   "depends": {
     "fabricloader": ">=0.20.1",
-    "fabric-language-kotlin": ">=1.14.2+kotlin.2.4.21",
     "fabric-api": ">=0.165.2",
     "minecraft": "26.3",
     "java": ">=25",

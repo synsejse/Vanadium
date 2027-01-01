@@ -33,7 +33,6 @@ val checkModDependencies = tasks.register<CheckModDependencies>("checkModDepende
     manifest.set(layout.projectDirectory.file("src/main/resources/fabric.mod.json"))
     fun pin(name: String) = providers.gradleProperty(name).map { ">=$it" }
     expected.put("fabricloader", pin("loader_version"))
-    expected.put("fabric-language-kotlin", pin("fabric_kotlin_version"))
     // The Fabric API version's `+26.3` is build metadata, which version ranges ignore.
     expected.put("fabric-api", providers.gradleProperty("fabric_version").map { ">=${it.substringBefore('+')}" })
     expected.put("minecraft", providers.gradleProperty("minecraft_version"))
@@ -50,38 +49,38 @@ val testOutput = sourceSets.named("test").map { it.output }
 class LiveRun(val directory: Directory, val launch: Provider<LiveLaunch>)
 val liveRuns = LiveFixture.entries.associateWith { fixture ->
     val launch = lazy { LiveLaunch.resolve(fixture) { providers.gradleProperty(it).orNull } }
-    LiveRun(layout.projectDirectory.dir(".vanadium/runs/${fixture.runName}-${UUID.randomUUID()}"), providers.provider { launch.value })
+    LiveRun(layout.projectDirectory.dir(".vanadium/runs/${fixture.runName()}-${UUID.randomUUID()}"), providers.provider { launch.value })
 }
 
 val liveServerLock = gradle.gradleUserHomeDir.resolve("vanadium-live-server.lock")
 
 loom.runs {
     liveRuns.forEach { (fixture, run) ->
-        create(fixture.runName) {
+        create(fixture.runName()) {
             server()
             runDirectory.set(run.directory)
             generateRunConfig.set(false)
-            systemProperties.putAll(run.launch.map { it.systemProperties })
+            systemProperties.putAll(run.launch.map { it.systemProperties() })
             systemProperties.put("vanadium.live.lock", liveServerLock.path)
-            jvmArguments.addAll(run.launch.map { it.jvmArgs })
+            jvmArguments.addAll(run.launch.map { it.jvmArgs() })
         }
     }
 }
 
 liveRuns.keys.forEach { fixture ->
-    tasks.register<Jar>(fixture.jarTask) {
+    tasks.register<Jar>(fixture.jarTask()) {
         group = "verification"
-        description = "Packages the ${fixture.runName} live fixture"
+        description = "Packages the ${fixture.runName()} live fixture"
         dependsOn("testClasses")
-        archiveFileName = fixture.jarName
+        archiveFileName = fixture.jarName()
         destinationDirectory = layout.buildDirectory.dir("test-mods")
         from(testOutput) {
-            include("com/synsenetwork/vanadium/${fixture.packageDirectory}/**", "com/synsenetwork/vanadium/live/**")
+            include("com/synsenetwork/vanadium/${fixture.packageDirectory()}/**", "com/synsenetwork/vanadium/live/**")
             // Unit tests of fixture helpers stay in the test task.
             exclude("**/*Test.class", "**/*Test$*.class")
         }
-        from("src/test/resources/${fixture.descriptor}") { rename { "fabric.mod.json" } }
-        fixture.resources.forEach { from("src/test/resources/$it") }
+        from("src/test/resources/${fixture.descriptor()}") { rename { "fabric.mod.json" } }
+        fixture.resources().forEach { from("src/test/resources/$it") }
     }
 }
 
@@ -133,23 +132,23 @@ val liveServerTurn = gradle.sharedServices.registerIfAbsent("liveServerTurn", Li
 }
 // A task of its own, and the last before the server starts: a run's timeout must not count the wait, and nobody waits for a compiler.
 val awaitLiveServerTurn = tasks.register("awaitLiveServerTurn") {
-    mustRunAfter(runtimeMods, liveRuns.keys.map { it.jarTask })
+    mustRunAfter(runtimeMods, liveRuns.keys.map { it.jarTask() })
     usesService(liveServerTurn)
     doLast { liveServerTurn.get().await() }
 }
 
 val configurationCache = objects.newInstance(BuildFeaturesAccess::class.java).features.configurationCache.requested.getOrElse(false)
 liveRuns.forEach { (fixture, run) ->
-    tasks.named<JavaExec>(fixture.runTask) {
-        group = fixture.group
-        fixture.description?.let { description = it }
-        dependsOn(runtimeMods, fixture.jarTask, awaitLiveServerTurn)
+    tasks.named<JavaExec>(fixture.runTask()) {
+        group = fixture.group()
+        fixture.description()?.let { description = it }
+        dependsOn(runtimeMods, fixture.jarTask(), awaitLiveServerTurn)
         usesService(liveServerTurn)
-        timeout.set(run.launch.map { Duration.ofMinutes(it.timeoutMinutes) })
+        timeout.set(run.launch.map { Duration.ofMinutes(it.timeoutMinutes()) })
         args("nogui")
         doFirst(PrepareLiveRun(run.directory.asFile, configurationCache, layout.projectDirectory.file(".vanadium/eula.txt").asFile,
-            runtimeMods.map { it.get().destination.get().asFile }, layout.buildDirectory.file("test-mods/${fixture.jarName}").get().asFile,
-            run.launch.map { it.settings }))
+            runtimeMods.map { it.get().destination.get().asFile }, layout.buildDirectory.file("test-mods/${fixture.jarName()}").get().asFile,
+            run.launch.map { it.settings() }))
         doLast(VerifyLiveRun(run.launch))
     }
 }
@@ -159,11 +158,11 @@ fun registerBench(name: String, summary: String, mainClass: String) = tasks.regi
     description = summary
     dependsOn("testClasses")
     classpath = sourceSets.getByName("test").runtimeClasspath
-    this.mainClass = "com.synsenetwork.vanadium.bench.$mainClass"
+    this.mainClass = "com.synsenetwork.vanadium.$mainClass"
     jvmArgs("-XX:+UseZGC")
 }
 
-registerBench("benchScheduler", "Runs the scheduler micro-benchmark", "SchedulerBench")
-registerBench("benchWorkerPool", "Compares small, large, balanced and uneven worker waves", "WorkerPoolBench")
-registerBench("benchSectionIndex", "Compares entity section box queries on the column index and the previous two-map layout", "SectionIndexBench")
-registerBench("benchCrowdQueries", "Compares push-sized queries in crowded entity sections: full scan against cells, with moving entities", "CrowdQueryBench")
+registerBench("benchScheduler", "Runs the scheduler micro-benchmark", "bench.SchedulerBench")
+registerBench("benchWorkerPool", "Compares small, large, balanced and uneven worker waves", "tick.WorkerPoolBench")
+registerBench("benchSectionIndex", "Compares entity section box queries on the column index and the previous two-map layout", "bench.SectionIndexBench")
+registerBench("benchCrowdQueries", "Compares push-sized queries in crowded entity sections: full scan against cells, with moving entities", "entity.CrowdQueryBench")

@@ -3,6 +3,7 @@ package com.synsenetwork.vanadium.mixin.world.entity.animal.golem;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Cancellable;
+import com.synsenetwork.vanadium.VanadiumServer;
 import com.synsenetwork.vanadium.concurrent.Interactions;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.animal.golem.SnowGolem;
@@ -16,10 +17,12 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(SnowGolem.class)
 public abstract class SnowGolemMixin {
     @WrapOperation(method = "aiStep", at = @At(value = "INVOKE",
-            target = "Lnet/minecraft/world/level/Level;setBlockAndUpdate(Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;)Z"))
+            target = "Lnet/minecraft/world/level/Level;setBlockAndUpdate("
+                    + "Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;)Z"))
     private boolean vanadium$snowOnFreeSpot(Level level, BlockPos pos, BlockState snow, Operation<Boolean> original,
-            @Cancellable CallbackInfo ci) {
-        boolean scoped = Interactions.active && Interactions.enterShared(Interactions.Write.BLOCK);
+                                            @Cancellable CallbackInfo ci) {
+        VanadiumServer vanadium = VanadiumServer.instance();
+        boolean scoped = vanadium != null && vanadium.interactions().enterShared(Interactions.Write.BLOCK);
         try {
             if (scoped && !level.isEmptyBlock(pos)) {
                 ci.cancel();
@@ -27,7 +30,9 @@ public abstract class SnowGolemMixin {
             }
             return original.call(level, pos, snow);
         } finally {
-            if (scoped) Interactions.exit();
+            if (scoped) {
+                vanadium.interactions().exit();
+            }
         }
     }
 }

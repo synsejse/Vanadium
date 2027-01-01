@@ -2,7 +2,7 @@ package com.synsenetwork.vanadium.mixin.world.level.chunk.storage;
 
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
-import com.synsenetwork.vanadium.chunk.Arrivals;
+import com.synsenetwork.vanadium.VanadiumServer;
 import com.synsenetwork.vanadium.collections.ConcurrentLongSet;
 import com.synsenetwork.vanadium.collections.SectionColumns;
 import com.synsenetwork.vanadium.concurrent.SectionStorageAccess;
@@ -10,10 +10,6 @@ import com.synsenetwork.vanadium.tick.Attempt;
 import it.unimi.dsi.fastutil.HashCommon;
 import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
 import it.unimi.dsi.fastutil.longs.LongLinkedOpenHashSet;
-import java.util.BitSet;
-import java.util.Optional;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.locks.LockSupport;
 import net.minecraft.core.SectionPos;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.LevelHeightAccessor;
@@ -28,9 +24,25 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
+import java.util.BitSet;
+import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.locks.LockSupport;
+
 /** Priority above Lithium's default so its constructor hook runs after Lithium's {@code ai.poi} replaces storage. */
 @Mixin(value = SectionStorage.class, priority = 1100)
 public abstract class SectionStorageMixin<R, P> implements SectionStorageAccess {
+    /** A power of two. */
+    @Unique
+    private static final int VANADIUM$UNPACK_LOCKS = 32;
+
+    /** How often a search loads a column that is unloaded meanwhile, and how long it waits in between. */
+    @Unique
+    private static final int VANADIUM$MOST_LOADS = 1000;
+
+    @Unique
+    private static final long VANADIUM$PAUSE_NANOS = 100_000;
+
     @Shadow
     @Final
     @Mutable
@@ -62,8 +74,10 @@ public abstract class SectionStorageMixin<R, P> implements SectionStorageAccess 
 
     @Unique
     private static Object[] vanadium$locks() {
-        Object[] locks = new Object[32];
-        for (int i = 0; i < locks.length; i++) locks[i] = new Object();
+        Object[] locks = new Object[VANADIUM$UNPACK_LOCKS];
+        for (int i = 0; i < locks.length; i++) {
+            locks[i] = new Object();
+        }
         return locks;
     }
 
@@ -73,7 +87,8 @@ public abstract class SectionStorageMixin<R, P> implements SectionStorageAccess 
      */
     @Inject(method = "<init>", at = @At("RETURN"))
     private void vanadium$installConcurrentStorage(CallbackInfo ci) {
-        this.vanadium$columns = new SectionColumns<>(this.levelHeightAccessor.getMinSectionY(), this.levelHeightAccessor.getSectionsCount());
+        this.vanadium$columns = new SectionColumns<>(this.levelHeightAccessor.getMinSectionY(),
+                this.levelHeightAccessor.getSectionsCount());
         this.storage = this.vanadium$columns;
         ConcurrentLongSet dirty = new ConcurrentLongSet();
         dirty.addAll(this.dirtyChunks);
@@ -82,19 +97,21 @@ public abstract class SectionStorageMixin<R, P> implements SectionStorageAccess 
 
     /**
      * Vanilla marks a column loaded before storing its sections, so a second caller could return early and
-     * read a missing section (`getOrLoad` then throws). Callers for one column wait for the first to finish.
+     * read a missing section ({@code getOrLoad} then throws). Callers for one column wait for the first to finish.
      * The wait covers only that column's disk read and unpacking, never the server thread.
      */
     @WrapMethod(method = "unpackChunk(Lnet/minecraft/world/level/ChunkPos;)V")
     private void vanadium$unpackOnce(ChunkPos pos, Operation<Void> original) {
-        synchronized (vanadium$unpackLock(pos.pack())) {
+        synchronized (this.vanadium$unpackLock(pos.pack())) {
             original.call(pos);
         }
     }
 
     /** Most columns hold nothing: those are stored with one write. */
-    @WrapMethod(method = "unpackChunk(Lnet/minecraft/world/level/ChunkPos;Lnet/minecraft/world/level/chunk/storage/SectionStorage$PackedChunk;)V")
-    private void vanadium$unpackColumn(ChunkPos pos, SectionStorage.@Nullable PackedChunk<P> column, Operation<Void> original) {
+    @WrapMethod(method = "unpackChunk(Lnet/minecraft/world/level/ChunkPos;"
+            + "Lnet/minecraft/world/level/chunk/storage/SectionStorage$PackedChunk;)V")
+    private void vanadium$unpackColumn(ChunkPos pos, SectionStorage.@Nullable PackedChunk<P> column,
+                                       Operation<Void> original) {
         if (column == null || column.sectionsByY().isEmpty()) {
             this.vanadium$columns.addEmpty(pos.pack());
         } else {
@@ -106,22 +123,34 @@ public abstract class SectionStorageMixin<R, P> implements SectionStorageAccess 
      * Lithium's {@code ai.poi} looks the sections of a column that hold something up in an index of its own, which it
      * keeps from inside the map that {@link #storage} replaces. All its searches come here.
      *
-     * <p>The search of a mob, or of lightning for a rod, does not wait for the disk: far from what is loaded it finds nothing
-     * the first time. One for a portal needs every column.
+     * <p>The search of a mob, or of lightning for a rod, does not wait for the disk: far from what is loaded it finds
+     * nothing the first time. One for a portal needs every column.
      */
     @WrapMethod(method = "lithium$getNonEmptyPOISections", require = 0)
     private BitSet vanadium$occupiedSections(int chunkX, int chunkZ, Operation<BitSet> original) {
         long chunk = ChunkPos.pack(chunkX, chunkZ);
         BitSet occupied = this.vanadium$columns.occupied(chunk);
-        if (occupied != null) return occupied;
+        if (occupied != null) {
+            return occupied;
+        }
+
         ChunkPos pos = ChunkPos.unpack(chunk);
-        if (Attempt.isRunning() && !Arrivals.isSearching() && !this.prefetch(pos).isDone()) return new BitSet();
-        // C2ME may be unloading the column on the server thread while /locate asks from another: it can be loaded again after that.
-        for (int tries = 0; tries < 1000; tries++) {
+        VanadiumServer vanadium = VanadiumServer.instance();
+        boolean waits = vanadium == null || !Attempt.isRunning() || vanadium.arrivals().isSearching();
+        if (!waits && !this.prefetch(pos).isDone()) {
+            return new BitSet();
+        }
+
+        // C2ME may be unloading the column on the server thread while /locate asks from another: it can be loaded again
+        // after that.
+        for (int loads = 0; loads < VANADIUM$MOST_LOADS; loads++) {
             this.unpackChunk(pos);
             occupied = this.vanadium$columns.occupied(chunk);
-            if (occupied != null) return occupied;
-            LockSupport.parkNanos(100_000);
+            if (occupied != null) {
+                return occupied;
+            }
+
+            LockSupport.parkNanos(VANADIUM$PAUSE_NANOS);
         }
         throw new IllegalStateException("POI column " + pos + " was not loaded");
     }
@@ -135,14 +164,14 @@ public abstract class SectionStorageMixin<R, P> implements SectionStorageAccess 
      */
     @WrapMethod(method = "getOrCreate(J)Ljava/lang/Object;")
     private R vanadium$createOnce(long sectionPos, Operation<R> original) {
-        synchronized (vanadium$unpackLock(ChunkPos.pack(SectionPos.x(sectionPos), SectionPos.z(sectionPos)))) {
+        synchronized (this.vanadium$unpackLock(ChunkPos.pack(SectionPos.x(sectionPos), SectionPos.z(sectionPos)))) {
             return original.call(sectionPos);
         }
     }
 
     @Unique
     private Object vanadium$unpackLock(long chunkPos) {
-        return vanadium$unpackLocks[(int) HashCommon.mix(chunkPos) & (vanadium$unpackLocks.length - 1)];
+        return this.vanadium$unpackLocks[(int) HashCommon.mix(chunkPos) & (this.vanadium$unpackLocks.length - 1)];
     }
 
     @Override

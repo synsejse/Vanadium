@@ -4,12 +4,12 @@ import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.synsenetwork.vanadium.Vanadium;
+import com.synsenetwork.vanadium.VanadiumServer;
 import com.synsenetwork.vanadium.chunk.Arrivals;
 import com.synsenetwork.vanadium.tick.Attempt;
+import com.synsenetwork.vanadium.tick.CurrentWave;
 import com.synsenetwork.vanadium.tick.NotThere;
 import com.synsenetwork.vanadium.tick.TickThread;
-import com.synsenetwork.vanadium.tick.WorkerPool;
-import java.util.function.Consumer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.Level;
@@ -23,25 +23,29 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
+import java.util.function.Consumer;
+
 /**
  * Each thread runs its own neighbor-update cascade buffer instead of serializing the whole level on one
  * monitor. Vanilla clears {@code stack}, {@code addedThisLayer}, and {@code count} in {@code finally} at the
  * end of {@code runUpdates()}, so no state carries across cascades; parallel region stages isolate block
  * mutations spatially, and flat-wave {@code setBlock} calls serialize through {@code Interactions}.
  *
- * <p>No update waits for a chunk: one that reaches over the edge of what is loaded happens once that chunk has come, while the
- * rest of its cascade goes on.
+ * <p>No update waits for a chunk: one that reaches over the edge of what is loaded happens once that chunk has come,
+ * while the rest of its cascade goes on.
  */
 @Mixin(CollectingNeighborUpdater.class)
 public abstract class CollectingNeighborUpdaterMixin {
-    @Shadow @Final private Level level;
-    @Shadow @Final private int maxChainedNeighborUpdates;
-    @Shadow private @Nullable Consumer<BlockPos> debugListener;
+    @Shadow
+    @Final
+    private Level level;
 
     @Shadow
-    private void addAndRun(BlockPos pos, CollectingNeighborUpdater.NeighborUpdates entry) {
-        throw new AssertionError();
-    }
+    @Final
+    private int maxChainedNeighborUpdates;
+
+    @Shadow
+    private @Nullable Consumer<BlockPos> debugListener;
 
     @Unique
     private Thread vanadium$ownerThread;
@@ -62,6 +66,11 @@ public abstract class CollectingNeighborUpdaterMixin {
     @Unique
     private boolean vanadium$more;
 
+    @Shadow
+    private void addAndRun(BlockPos pos, CollectingNeighborUpdater.NeighborUpdates entry) {
+        throw new AssertionError();
+    }
+
     @Inject(method = "<init>", at = @At("RETURN"))
     private void vanadium$initialize(Level level, int maxChainedNeighborUpdates, CallbackInfo ci) {
         this.vanadium$ownerThread = Thread.currentThread();
@@ -69,21 +78,33 @@ public abstract class CollectingNeighborUpdaterMixin {
     }
 
     @WrapOperation(method = "runUpdates", at = @At(value = "INVOKE",
-            target = "Lnet/minecraft/world/level/redstone/CollectingNeighborUpdater$NeighborUpdates;runNext(Lnet/minecraft/world/level/Level;)Z"))
-    private boolean vanadium$runNextUpdate(CollectingNeighborUpdater.NeighborUpdates updates, Level level, Operation<Boolean> original) {
-        if (!Vanadium.config.enabled || !(level instanceof ServerLevel server)) return original.call(updates, level);
+            target = "Lnet/minecraft/world/level/redstone/CollectingNeighborUpdater$NeighborUpdates;runNext("
+                    + "Lnet/minecraft/world/level/Level;)Z"))
+    private boolean vanadium$runNextUpdate(CollectingNeighborUpdater.NeighborUpdates updates, Level level,
+                                           Operation<Boolean> original) {
+        VanadiumServer vanadium = VanadiumServer.instance();
+        if (vanadium == null || !Vanadium.config().enabled || !(level instanceof ServerLevel server)) {
+            return original.call(updates, level);
+        }
+
         NotThere missing = Attempt.run(this.vanadium$runNext, updates);
-        if (missing == null) return this.vanadium$more;
-        vanadium$postpone(server, updates, missing);
+        if (missing == null) {
+            return this.vanadium$more;
+        }
+
+        vanadium$postpone(vanadium.arrivals(), server, updates, missing);
         return false;
     }
 
     /** On the server thread, so through the level's own updater: this one may be a worker's. */
     @Unique
-    private static void vanadium$postpone(ServerLevel level, CollectingNeighborUpdater.NeighborUpdates updates, NotThere missing) {
+    private static void vanadium$postpone(Arrivals arrivals, ServerLevel level,
+                                          CollectingNeighborUpdater.NeighborUpdates updates, NotThere missing) {
         CollectingNeighborUpdaterMixin updater = (CollectingNeighborUpdaterMixin) (Object) level.neighborUpdater;
-        WorkerPool.runAfterParallelWave(() -> Arrivals.load(level.getServer(), missing, failure -> {
-            if (failure == null) updater.addAndRun(BlockPos.ZERO, updates);
+        CurrentWave.runAfterParallelWave(() -> arrivals.load(missing, failure -> {
+            if (failure == null) {
+                updater.addAndRun(BlockPos.ZERO, updates);
+            }
         }));
     }
 
@@ -94,28 +115,26 @@ public abstract class CollectingNeighborUpdaterMixin {
     }
 
     @WrapMethod(method = "addAndRun")
-    private void vanadium$perThreadAddAndRun(BlockPos pos, CollectingNeighborUpdater.NeighborUpdates entry, Operation<Void> original) {
+    private void vanadium$perThreadAddAndRun(BlockPos pos, CollectingNeighborUpdater.NeighborUpdates entry,
+                                             Operation<Void> original) {
         if (this.vanadium$isDelegate) {
             original.call(pos, entry);
             return;
         }
+
         Thread current = Thread.currentThread();
         if (current == this.vanadium$ownerThread) {
             original.call(pos, entry);
             return;
         }
-        CollectingNeighborUpdater delegate = vanadium$delegateFor(current);
+
+        CollectingNeighborUpdater delegate = this.vanadium$delegateFor(current);
         CollectingNeighborUpdaterMixin mixin = (CollectingNeighborUpdaterMixin) (Object) delegate;
         Consumer<BlockPos> listener = this.vanadium$sharedDebugListener;
         if (mixin.debugListener != listener) {
             delegate.setDebugListener(listener);
         }
-        mixin.vanadium$invokeAddAndRun(pos, entry);
-    }
-
-    @Unique
-    private void vanadium$invokeAddAndRun(BlockPos pos, CollectingNeighborUpdater.NeighborUpdates entry) {
-        this.addAndRun(pos, entry);
+        mixin.addAndRun(pos, entry);
     }
 
     @Unique
@@ -124,18 +143,22 @@ public abstract class CollectingNeighborUpdaterMixin {
             if (tickThread.neighborUpdaterOwner == this) {
                 return (CollectingNeighborUpdater) tickThread.neighborUpdater;
             }
-            CollectingNeighborUpdater delegate = vanadium$threadLocal().get();
+
+            CollectingNeighborUpdater delegate = this.vanadium$threadLocal().get();
             tickThread.neighborUpdaterOwner = this;
             tickThread.neighborUpdater = delegate;
             return delegate;
         }
-        return vanadium$threadLocal().get();
+        return this.vanadium$threadLocal().get();
     }
 
     @Unique
     private ThreadLocal<CollectingNeighborUpdater> vanadium$threadLocal() {
         ThreadLocal<CollectingNeighborUpdater> local = this.vanadium$delegates;
-        if (local != null) return local;
+        if (local != null) {
+            return local;
+        }
+
         synchronized (this) {
             local = this.vanadium$delegates;
             if (local == null) {

@@ -1,8 +1,5 @@
-import org.jetbrains.kotlin.gradle.dsl.JvmTarget
-
 plugins {
     id("net.fabricmc.fabric-loom")
-    kotlin("jvm") version "2.4.21"
 }
 
 version = property("mod_version") as String
@@ -21,7 +18,6 @@ dependencies {
     minecraft("com.mojang:minecraft:${property("minecraft_version")}")
     implementation("net.fabricmc:fabric-loader:${property("loader_version")}")
     implementation("net.fabricmc.fabric-api:fabric-api:${property("fabric_version")}")
-    implementation("net.fabricmc:fabric-language-kotlin:${property("fabric_kotlin_version")}")
 
     // TOML for config/vanadium.toml; core and format are plain jars, nested in the release jar.
     include(implementation("com.electronwill.night-config:core:${property("night_config_version")}")!!)
@@ -36,7 +32,6 @@ dependencies {
     // plain jars above have no version the loader can see, so Gradle runs load the same nested mods.
     localRuntime(files(tasks.named("processIncludeJars").map { it.outputs.files.asFileTree }))
 
-    testImplementation(kotlin("test-junit5"))
     testImplementation("org.junit.jupiter:junit-jupiter:5.10.2")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
@@ -47,17 +42,11 @@ java {
     withSourcesJar()
 }
 
-kotlin {
-    jvmToolchain(25)
-    compilerOptions {
-        jvmTarget = JvmTarget.JVM_25
-        allWarningsAsErrors = true
-    }
-}
-
 tasks.withType<JavaCompile>().configureEach {
     options.release = 25
-    options.compilerArgs.addAll(listOf("-Xlint:all", "-Werror"))
+    // serial: fastutil's collections could be serialized; nothing here ever is.
+    // classfile: Guava's classes carry annotations of Error Prone, which isn't on the class path.
+    options.compilerArgs.addAll(listOf("-Xlint:all,-serial,-classfile", "-Werror"))
 }
 
 tasks.processResources {
