@@ -293,6 +293,41 @@ final class TurnPoolTest {
         }
     }
 
+    /** As many places as a server has, and few owners, which come and go: signals and timers find each of them. */
+    @Test
+    void aFewOwnersOfALargePoolGetTheirTurns() {
+        int owners = 16;
+        TurnPriority[] priorities = TurnPriority.values();
+        try (TurnPool pool = new TurnPool(4, 1 << 16, 1, (handle, thrown) -> this.failure.set(thrown))) {
+            for (int round = 0; round < 200; round++) {
+                CountDownLatch ran = new CountDownLatch(owners);
+                TurnHandle[] handles = new TurnHandle[owners];
+                for (int i = 0; i < owners; i++) {
+                    AtomicBoolean first = new AtomicBoolean(true);
+                    handles[i] = admit(pool, priorities[i % priorities.length], i / priorities.length,
+                            (handle, worker) -> {
+                                if (first.getAndSet(false)) {
+                                    ran.countDown();
+                                }
+                            });
+                }
+
+                for (int i = 0; i < owners; i++) {
+                    if ((i + round) % 3 == 0) {
+                        handles[i].schedule(System.nanoTime() + TimerWheel.TICK_NANOS);
+                    } else {
+                        handles[i].signal();
+                    }
+                }
+                await(ran, "an owner got no turn");
+                for (TurnHandle handle : handles) {
+                    handle.retire();
+                }
+            }
+        }
+        assertNull(this.failure.get());
+    }
+
     @Test
     void anOwnerThatRetiresInItsTurnHasNoOther() {
         try (TurnPool pool = this.pool(2); Stall stall = new Stall()) {

@@ -20,7 +20,7 @@ final class TurnShard {
     private volatile int freeCursor;
 
     /** By priority, the slots of owners that wait for a worker. */
-    private final AtomicBits[] ready = new AtomicBits[PRIORITIES];
+    private final ReadySlots[] ready = new ReadySlots[PRIORITIES];
     /**
      * By priority, where the next search begins, so that owners take turns. Whoever takes one moves it, the home or
      * not: with a stalled home, a busy owner would otherwise keep the others from being found.
@@ -41,7 +41,7 @@ final class TurnShard {
             this.free.set(slot);
         }
         for (int priority = 0; priority < PRIORITIES; priority++) {
-            this.ready[priority] = new AtomicBits(slots);
+            this.ready[priority] = new ReadySlots(slots);
         }
     }
 
@@ -76,7 +76,7 @@ final class TurnShard {
     /** Takes a ready owner, which the caller then has to run; null if there is none. */
     @Nullable TurnHandle take(TurnPriority priority) {
         int index = priority.ordinal();
-        AtomicBits slots = this.ready[index];
+        ReadySlots slots = this.ready[index];
         int slot = slots.take(this.cursors.getOpaque(index));
         if (slot < 0) {
             return null;

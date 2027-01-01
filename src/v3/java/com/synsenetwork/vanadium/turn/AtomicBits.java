@@ -76,7 +76,8 @@ final class AtomicBits {
         return this.next(0, this.size) < 0;
     }
 
-    private long word(int bit) {
+    /** The 64 bits that this one is among. */
+    long word(int bit) {
         return (long) WORD.getVolatile(this.words, PADDING + (bit >>> 6));
     }
 }

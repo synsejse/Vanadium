@@ -1001,6 +1001,11 @@ A section request collects its waiting owners once each, even if several turns a
 the same shard and service its timers while a turn is still running. The scheduler uses worker numbers for locality.
 It does not detect socket boundaries or move an owner's home in response to load. Pool shutdown waits for active turns.
 
+Each priority in a shard has a summary bit per 64 slots. A producer sets its slot and announces the word
+even if it found other slots there. A worker that sees an empty word can remove the hint only after
+checking it again and proving there has been no intervening announcement. A delayed worker can leave
+extra hints. It cannot hide another owner's work. A full check counter leaves that group of words visible.
+
 `VanadiumServer` starts one pool before the levels load. The first server tick releases simulation owners. Each worker
 publishes through its own `Publisher`. The host has one more for lifecycle changes. `RunPolicy` gives plans a
 strict input for rate changes and freezes. On shutdown it closes admission to simulation, then the pool finishes
