@@ -7,6 +7,7 @@ import com.synsenetwork.vanadium.publication.Slot;
 import com.synsenetwork.vanadium.tracking.MotionPublisher;
 import com.synsenetwork.vanadium.turn.Turn;
 import com.synsenetwork.vanadium.turn.TurnHandle;
+import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
 
 import java.util.UUID;
@@ -14,8 +15,9 @@ import java.util.concurrent.TimeUnit;
 
 /**
  * The turns of one mob: one per slot, and only the newest if it missed some. Each works out the next {@link MobBody} in
- * private and publishes it if the body, the terrain and the clock's policy are still what it began with. It asks for
- * its next turn itself and never for the server thread.
+ * private and publishes it if the body, the terrain and the clock's policy are still what it began with. What the
+ * bodies around it do meanwhile makes it begin again only where both enter or leave the same cell ({@link MobCells}).
+ * It asks for its next turn itself and never for the server thread.
  */
 final class MobTurn implements Turn {
     /** Before it tries again after somebody else's change. */
@@ -70,16 +72,25 @@ final class MobTurn implements Turn {
             return;
         }
 
-        MobBody next = worker.motion().advance(current, input, this.simulation.terrain(plan, handle), slot);
+        Vec3 push = worker.contacts().pull(this.body, current, slot);
+        MobBody next = worker.motion().advance(current, input, this.simulation.terrain(plan, handle), slot, push);
         if (next == null) {
             handle.scheduleSlot(this.simulation.clock(), slot + 1);
             return;
         }
         plan.update(image, next);
         TurnGate gate = this.simulation.gate();
-        gate.drafted(this.mob, current.pose().position(), next.pose().position());
 
-        if (worker.publisher().publish(plan) == PublishResult.RETRY) {
+        PublishResult result;
+        try {
+            this.simulation.cells().stage(plan, image, next);
+            gate.drafted(this.mob, current.pose().position(), next.pose().position());
+            result = worker.publisher().publish(plan);
+        } finally {
+            this.simulation.cells().forgetEmpty(image, next);
+        }
+
+        if (result == PublishResult.RETRY) {
             handle.schedule(System.nanoTime() + RETRY_NANOS);
         } else if (!next.handedBack()) {
             gate.published(this.mob);

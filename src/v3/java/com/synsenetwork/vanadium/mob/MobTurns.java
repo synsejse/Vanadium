@@ -32,7 +32,8 @@ import java.util.UUID;
 /**
  * The mobs of one level that have turns of their own ({@link OrdinaryMobs}). Their behaviour and motion run on workers,
  * whether or not the server thread gets anywhere. In each of its ticks the vanilla mob is given the newest published
- * pose, and the server thread does what needs the world: damage, effects of blocks, pushes, sounds and game events.
+ * pose, and the server thread does what needs the world: damage, effects of blocks, sounds, game events, and pushes
+ * between the mob and whatever has no turns.
  *
  * <p>What the world does to the vanilla mob goes the other way. A push is added to its turns, and a teleport replaces
  * its pose, which makes a turn under way begin again. A mob whose state its turns don't know goes back to vanilla in
@@ -89,9 +90,11 @@ public final class MobTurns implements AutoCloseable {
         this.level = level;
         this.columns = columns;
         this.pool = server.turns();
+        MobCells cells = new MobCells(server.publications().slots(), columns.dimension());
         this.simulation = new MobSimulation(server.publications(), this.pool.workerCount(), server.clock(),
-                server::requireRunning, columns::view, this.ground);
-        this.published = new PublishedMobs(server.publications(), server.hostPublisher(), columns.dimension());
+                server::requireRunning, columns::view, this.ground, cells);
+        this.published = new PublishedMobs(server.publications(), server.hostPublisher(), columns.dimension(),
+                cells);
     }
 
     /**
@@ -394,7 +397,10 @@ public final class MobTurns implements AutoCloseable {
         return Objects.requireNonNull(mob.get(DataComponents.COW_SOUND_VARIANT)).value().stepSound().value();
     }
 
-    /** Vanilla's {@code LivingEntity.pushEntities}, which mods' entities and players take part in. */
+    /**
+     * Vanilla's {@code LivingEntity.pushEntities}, which mods' entities and players take part in. Mobs with turns count
+     * for cramming, but push each other in their turns ({@link MobContacts}).
+     */
     private void pushNeighbours(Animal mob) {
         List<Entity> neighbours = this.level.getPushableEntities(mob, mob.getBoundingBox());
         if (neighbours.isEmpty()) {
@@ -415,7 +421,9 @@ public final class MobTurns implements AutoCloseable {
         }
 
         for (Entity neighbour : neighbours) {
-            neighbour.push(mob);
+            if (!this.adopted.containsKey(neighbour.getId())) {
+                neighbour.push(mob);
+            }
         }
     }
 

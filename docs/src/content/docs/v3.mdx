@@ -1015,9 +1015,19 @@ edits after writing and loading those chunks.
 and tries to publish it. A held turn occupies one worker. Neighbours may read the previous pose. Pushes
 accumulate separately. A teleport replaces the body and invalidates a turn drafted from the old pose.
 
-The host still ticks base effects, applies pushes, handles cramming and projects the latest pose for live
+`MobCells` indexes adopted bodies in cells two blocks wide and four high. Each occupied cell has up to four
+independently claimed sets of members. A change of cell and the corresponding pose publish together. Moving
+within a cell only changes the pose. A lookup of an empty cell creates no slot.
+
+`MobContacts` reads the cells around the animal, samples at most 32 bodies including itself and adds the
+resulting push to its own velocity. These reads do not invalidate a move if a neighbour moves too. The starting
+point varies with the animal and clock slot. In a crowd this can skip a contact. If the nearby cells keep
+changing across the bounded rereads, a body can be missed or counted twice for one turn.
+
+The host still ticks base effects, handles pushes involving other entities, checks cramming and projects the latest pose for live
 interactions and saves. It returns control to vanilla for breeding, panic, vehicles, leashes, equipment, fluids, special blocks
-and long falls. Other species stay with vanilla. Unloading uses the last projected pose. At shutdown the host
+and long falls. Bodies wider than one block or taller than 1.5 blocks and teams with restricted collision
+rules stay with vanilla. Other species stay with vanilla. Unloading uses the last projected pose. At shutdown the host
 applies the final published pose unless an external move or a change of ownership supersedes it.
 
 `Pickup` stages the slots that can accept an item, the remainder on the ground and a receipt for the input

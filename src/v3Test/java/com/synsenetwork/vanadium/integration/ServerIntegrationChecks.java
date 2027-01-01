@@ -34,6 +34,7 @@ public final class ServerIntegrationChecks implements DedicatedServerModInitiali
             TickedChecks checks = new TickedChecks(server, independence::release);
             independence.schedule(checks);
             new HostPauseChecks(server, independence).schedule(checks);
+            new ContactChecks(server, independence).schedule(checks);
             new PickupChecks(server, independence).schedule(checks);
             new MachineChecks(server, independence).schedule(checks);
             new GenerationChecks(server).schedule(checks);

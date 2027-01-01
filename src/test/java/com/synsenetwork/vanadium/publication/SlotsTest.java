@@ -75,6 +75,25 @@ final class SlotsTest {
         }
     }
 
+    /** A first lookup that made a slot would be seen by the second one. */
+    @Test
+    void findingMakesNoSlot() {
+        for (SlotKey<Integer> key : mixedKeys()) {
+            assertNull(this.slots.find(key.dimension(), key.kind(), key.high(), key.low()));
+            assertNull(this.slots.find(key.dimension(), key.kind(), key.high(), key.low()));
+        }
+        for (SlotKey<Integer> key : mixedKeys()) {
+            Slot<Integer> created = this.slots.slot(key);
+            assertSame(created, this.slots.find(key.dimension(), key.kind(), key.high(), key.low()));
+        }
+
+        Slot<Integer> stalled = this.slots.slot(key(0));
+        Image<Integer> nothing = stalled.observe();
+        assertTrue(stalled.replaceHead(nothing, new Slot.Forgotten<>(nothing)));
+        assertNull(this.slots.find(0, COUNT, 0, 0));
+        assertNotSame(stalled, this.slots.slot(key(0)));
+    }
+
     /** Whoever forgets a slot may be held up before taking it out, while others already need the next one. */
     @Test
     void aStalledForgetNeitherKeepsTheKeyNorRemovesTheNextSlot() {

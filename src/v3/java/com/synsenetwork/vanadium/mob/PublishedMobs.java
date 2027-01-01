@@ -16,16 +16,20 @@ import java.util.UUID;
 
 /**
  * The server thread's side of the published mobs of one level: it puts them there, moves them when something else has,
- * and takes them away. It never waits for a turn: after a few attempts it returns false, and its caller tries again in
- * the next tick.
+ * and takes them away, each time together with the cells that they are in. It never waits for a turn: after a few
+ * attempts it returns false, and its caller tries again in the next tick.
  */
 final class PublishedMobs {
-    /** A turn publishes at most once per slot, so a second attempt rarely meets another. */
+    /**
+     * A turn publishes at most once per slot, so a second attempt rarely meets another. Where many enter and leave the
+     * same cell, each attempt can meet somebody else's.
+     */
     private static final int ATTEMPTS = 4;
 
     private final Publications publications;
     private final Publisher publisher;
     private final int dimension;
+    private final MobCells cells;
     private final Plan plan;
 
     /** Mobs without turns whose state could not be taken away yet. */
@@ -34,11 +38,13 @@ final class PublishedMobs {
     /**
      * @param publisher the server thread's
      * @param dimension the server's number for the level's dimension
+     * @param cells     the level's, which its turns change, too
      */
-    PublishedMobs(Publications publications, Publisher publisher, int dimension) {
+    PublishedMobs(Publications publications, Publisher publisher, int dimension, MobCells cells) {
         this.publications = publications;
         this.publisher = publisher;
         this.dimension = dimension;
+        this.cells = cells;
         this.plan = publications.newPlan();
     }
 
@@ -54,11 +60,17 @@ final class PublishedMobs {
                     new SlotKey<>(this.dimension, HostInput.KIND, high, low));
             this.plan.clear();
             // In place of what an earlier life may have left: its last turn can't be published over this one.
-            this.plan.create(this.plan.require(bodySlot), body);
+            Image<MobBody> image = this.plan.require(bodySlot);
+            this.plan.create(image, body);
             this.plan.create(this.plan.require(inputSlot), input);
-            if (this.publish()) {
+            if (this.publishWithCells(image, body)) {
                 return new MobTurn(simulation, mob, bodySlot, inputSlot, bodySlot.observe().life(),
                         motion.begin(entityId));
+            }
+            if (attempt + 1 == ATTEMPTS) {
+                // A contested cell can keep a first adoption from publishing either slot.
+                this.publications.slots().forget(bodySlot);
+                this.publications.slots().forget(inputSlot);
             }
         }
         return null;
@@ -73,8 +85,9 @@ final class PublishedMobs {
             if (body == null || image.life() != mob.life()) {
                 return false;
             }
-            this.plan.update(image, body.movedTo(pose, impulse));
-            if (this.publish()) {
+            MobBody moved = body.movedTo(pose, impulse);
+            this.plan.update(image, moved);
+            if (this.publishWithCells(image, moved)) {
                 return true;
             }
         }
@@ -122,13 +135,27 @@ final class PublishedMobs {
             }
             this.plan.retire(body);
             this.plan.retire(this.plan.require(mob.inputSlot()));
-            if (this.publish()) {
+            if (this.publishWithCells(body, null)) {
                 this.publications.slots().forget(mob.bodySlot());
                 this.publications.slots().forget(mob.inputSlot());
                 return true;
             }
         }
         return false;
+    }
+
+    /**
+     * Publishes the plan, which changes this body, with the cells that the body enters and leaves.
+     *
+     * @param after what the plan puts there, or null if it takes the body away
+     */
+    private boolean publishWithCells(Image<MobBody> before, @Nullable MobBody after) {
+        try {
+            this.cells.stage(this.plan, before, after);
+            return this.publish();
+        } finally {
+            this.cells.forgetEmpty(before, after);
+        }
     }
 
     private boolean publish() {

@@ -56,9 +56,11 @@ final class MobTurnTest {
     private final FlatTerrain terrain = new FlatTerrain();
     private final TurnClock clock = new TurnClock(1, SLOT_NANOS);
     private final TurnPool pool = new TurnPool(WORKERS, 64, 1, (_, thrown) -> this.failure.set(thrown));
+    private final MobCells cells = new MobCells(this.publications.slots(), 0);
     private final MobSimulation simulation = new MobSimulation(this.publications, WORKERS, this.clock, _ -> true,
-            (_, _) -> this.terrain, FlatTerrain.GROUND);
-    private final PublishedMobs mobs = new PublishedMobs(this.publications, this.publications.publisher(WORKERS), 0);
+            (_, _) -> this.terrain, FlatTerrain.GROUND, this.cells);
+    private final PublishedMobs mobs = new PublishedMobs(this.publications, this.publications.publisher(WORKERS), 0,
+            this.cells);
 
     private final UUID uuid = new UUID(1, 1);
     private final Hold hold = new Hold(this.uuid);
@@ -156,7 +158,7 @@ final class MobTurnTest {
     @Test
     void aStoppedPolicyKeepsTurnsFromAdvancing() {
         MobSimulation stopped = new MobSimulation(this.publications, WORKERS, this.clock, _ -> false,
-                (_, _) -> this.terrain, FlatTerrain.GROUND);
+                (_, _) -> this.terrain, FlatTerrain.GROUND, this.cells);
         MobTurn mob = this.mobs.create(stopped, this.uuid, start(), FlatTerrain.idle(Vec3.ZERO),
                 new EntityMotion(), 1);
         assertNotNull(mob);
@@ -168,10 +170,112 @@ final class MobTurnTest {
         assertEquals(start(), body(mob));
     }
 
+    /**
+     * The held one sees the pose that its neighbour had first, and still publishes what it makes of that after the
+     * neighbour has gone. Had it begun again, it would touch nobody and stay where it is.
+     */
+    @Test
+    void touchingMobsSeparateInTheirOwnTurns() {
+        this.simulation.setGate(this.hold);
+        MobTurn left = this.create(this.uuid);
+        MobTurn right = this.create(new UUID(1, 2), new Vec3(1.0, 0.0, 0.5));
+        MobBody before = body(left);
+        this.admit(left, 0);
+        await(this.hold.entered, "the turn did not come");
+
+        this.admit(right, 1);
+        double apart = before.pose().position().x + before.traits().width();
+        await(() -> body(right).pose().position().x >= apart, "the neighbour did not make way");
+        assertEquals(before, body(left));
+
+        this.hold.released.countDown();
+        await(() -> body(left).pose().position().x < before.pose().position().x, "the held mob was not pushed");
+    }
+
+    @Test
+    void aMobThatWalksOnIsInItsNextCellOnly() {
+        Vec3 start = new Vec3(1.9, 0.0, 0.5);
+        MobTurn mob = this.create(this.uuid, start);
+        assertEquals(1, this.entries(mob, start));
+        assertTrue(this.mobs.tell(mob, FlatTerrain.idle(PUSH)));
+        TurnHandle handle = this.admit(mob, 0);
+
+        // It comes to rest long before that.
+        awaitTurns(mob, 40);
+        Vec3 end = body(mob).pose().position();
+        assertTrue(end.x > 2.0);
+        assertEquals(0, this.cellSlots(start));
+        assertEquals(1, this.entries(mob, end));
+
+        handle.retire();
+        await(() -> this.pool.runningTurns().isEmpty(), "the last turn did not end");
+        this.mobs.retire(mob);
+        assertNull(mob.body());
+        assertEquals(0, this.cellSlots(end));
+    }
+
+    /** Neither the cell that it left nor the one that it was about to enter keeps anything of it. */
+    @Test
+    void aTeleportDuringACrossingLeavesTheMobInOneCell() {
+        this.simulation.setGate(this.hold);
+        Vec3 start = new Vec3(1.9, 0.0, 0.5);
+        Vec3 crossed = start.add(PUSH);
+        MobTurn mob = this.create(this.uuid, start);
+        assertTrue(this.mobs.tell(mob, FlatTerrain.idle(PUSH)));
+        this.admit(mob, 0);
+        await(this.hold.entered, "the turn did not come");
+        assertEquals(1, this.cellSlots(crossed));
+        assertEquals(0, this.entries(mob, crossed));
+
+        Vec3 elsewhere = new Vec3(8.5, 0.0, -7.5);
+        assertTrue(this.mobs.move(mob, FlatTerrain.body(elsewhere, Vec3.ZERO, true).pose(), PUSH));
+        assertEquals(0, this.cellSlots(start));
+        assertEquals(1, this.entries(mob, elsewhere));
+
+        this.hold.released.countDown();
+        awaitTurns(mob, 5);
+        assertEquals(0, this.cellSlots(start));
+        assertEquals(0, this.cellSlots(crossed));
+        assertEquals(1, this.entries(mob, elsewhere));
+    }
+
     private MobTurn create(UUID uuid) {
-        MobTurn mob = this.mobs.create(this.simulation, uuid, start(), FlatTerrain.idle(Vec3.ZERO),
-                new EntityMotion(), 1);
+        return this.create(uuid, start().pose().position());
+    }
+
+    private MobTurn create(UUID uuid, Vec3 position) {
+        MobTurn mob = this.mobs.create(this.simulation, uuid, FlatTerrain.body(position, Vec3.ZERO, true),
+                FlatTerrain.idle(Vec3.ZERO), new EntityMotion(), 1);
         return Objects.requireNonNull(mob);
+    }
+
+    /** How often the mob is in the cell that has this position. */
+    private int entries(MobTurn mob, Vec3 where) {
+        int entries = 0;
+        for (int shard = 0; shard < MobCells.SHARDS; shard++) {
+            CellMembers members = this.cells.members(cellOf(where), shard);
+            for (int i = 0; members != null && i < members.size(); i++) {
+                if (members.body(i) == mob.bodySlot()) {
+                    entries++;
+                }
+            }
+        }
+        return entries;
+    }
+
+    /** How many slots that cell has, whether or not anything is in them. */
+    private int cellSlots(Vec3 where) {
+        int slots = 0;
+        for (int shard = 0; shard < MobCells.SHARDS; shard++) {
+            if (this.publications.slots().find(0, CellMembers.KIND, shard, cellOf(where)) != null) {
+                slots++;
+            }
+        }
+        return slots;
+    }
+
+    private static long cellOf(Vec3 position) {
+        return MobCells.cellOf(FlatTerrain.body(position, Vec3.ZERO, true));
     }
 
     private TurnHandle admit(MobTurn mob, int home) {

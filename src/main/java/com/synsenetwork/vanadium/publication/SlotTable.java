@@ -22,15 +22,21 @@ final class SlotTable {
     }
 
     @Nullable Slot<?> get(SlotKey<?> key) {
-        return find(this.buckets.get(this.indexOf(key)), key);
+        return this.get(key.dimension(), key.kind(), key.high(), key.low());
+    }
+
+    /** The same by the parts of the key, for a lookup that makes no key. */
+    @Nullable Slot<?> get(int dimension, Kind<?> kind, long high, long low) {
+        return find(this.buckets.get(this.indexOf(dimension, kind, high, low)), dimension, kind, high, low);
     }
 
     /** Adds the slot at its key. Returns the one that is there already and stays, or null if there was none. */
     @Nullable Slot<?> putIfAbsent(Slot<?> slot) {
-        int index = this.indexOf(slot.key());
+        SlotKey<?> key = slot.key();
+        int index = this.indexOf(key);
         while (true) {
             Node head = this.buckets.get(index);
-            Slot<?> present = find(head, slot.key());
+            Slot<?> present = find(head, key.dimension(), key.kind(), key.high(), key.low());
             if (present != null) {
                 return present;
             }
@@ -54,9 +60,10 @@ final class SlotTable {
         }
     }
 
-    private static @Nullable Slot<?> find(@Nullable Node head, SlotKey<?> key) {
+    private static @Nullable Slot<?> find(@Nullable Node head, int dimension, Kind<?> kind, long high, long low) {
         for (Node node = head; node != null; node = node.next) {
-            if (node.slot.key().equals(key)) {
+            SlotKey<?> key = node.slot.key();
+            if (key.low() == low && key.high() == high && key.kind() == kind && key.dimension() == dimension) {
                 return node.slot;
             }
         }
@@ -80,13 +87,17 @@ final class SlotTable {
         return rest;
     }
 
+    private int indexOf(SlotKey<?> key) {
+        return this.indexOf(key.dimension(), key.kind(), key.high(), key.low());
+    }
+
     /**
      * Mixes each part of the key: the record's own hash puts all chunks with the same {@code x ^ z} in one place, whose
      * packed positions have a coordinate in each half.
      */
-    private int indexOf(SlotKey<?> key) {
-        long owner = (long) key.dimension() << Integer.SIZE | Integer.toUnsignedLong(key.kind().order());
-        long hash = HashCommon.mix(HashCommon.mix(HashCommon.mix(owner) ^ key.high()) ^ key.low());
+    private int indexOf(int dimension, Kind<?> kind, long high, long low) {
+        long owner = (long) dimension << Integer.SIZE | Integer.toUnsignedLong(kind.order());
+        long hash = HashCommon.mix(HashCommon.mix(HashCommon.mix(owner) ^ high) ^ low);
         return (int) hash & this.buckets.length() - 1;
     }
 }

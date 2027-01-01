@@ -9,12 +9,13 @@ import net.minecraft.world.entity.animal.Animal;
 import net.minecraft.world.entity.animal.cow.Cow;
 import net.minecraft.world.entity.animal.pig.Pig;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.scores.Team;
 import org.jspecify.annotations.Nullable;
 
 /**
  * Which mobs can have turns of their own, and when: grown pigs and cows without equipment on dry ground, as long as
  * they have nothing to do but stroll and look around. Everything else about them, such as panic, breeding, riding,
- * leashes, effects and dying, is vanilla's. Server thread.
+ * leashes, effects, teams that don't push everybody and dying, is vanilla's. Server thread.
  */
 final class OrdinaryMobs {
     /** How far from the world border, in blocks. Its turns keep within {@link HostInput#RANGE} of a place near it. */
@@ -48,12 +49,23 @@ final class OrdinaryMobs {
             return false;
         }
 
+        // A giant would be missed by the searches of those around it, and contacts know no teams.
+        if (!MobCells.fits(mob.getBbWidth(), mob.getBbHeight()) || !isPushedByAll(mob)) {
+            return false;
+        }
+
         for (EquipmentSlot slot : EquipmentSlot.VALUES) {
             if (mob.hasItemInSlot(slot)) {
                 return false;
             }
         }
         return level.getWorldBorder().getDistanceToBorder(mob) > BORDER_DISTANCE;
+    }
+
+    /** Whether no team keeps the mob from pushing others and from being pushed. */
+    private static boolean isPushedByAll(Animal mob) {
+        Team team = mob.getTeam();
+        return team == null || team.getCollisionRule() == Team.CollisionRule.ALWAYS;
     }
 
     /** Whether nothing near the mob asks for what its turns can't do. Looks at players and entities. */

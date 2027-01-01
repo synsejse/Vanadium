@@ -16,10 +16,11 @@ import java.util.function.Predicate;
  */
 final class MobSimulation {
     /** What belongs to one worker: no two turns use it at the same time. */
-    record Worker(Publisher publisher, Plan plan, MobMotion motion) {
+    record Worker(Publisher publisher, Plan plan, MobMotion motion, MobContacts contacts) {
     }
 
     private final Worker[] workers;
+    private final MobCells cells;
     private final TurnClock clock;
     private final Predicate<Plan> running;
     private final BiFunction<Plan, TurnHandle, TerrainView> terrain;
@@ -29,13 +30,16 @@ final class MobSimulation {
      * @param workers how many threads run turns; their publishers are the first ones
      * @param running makes a plan depend on the turns being let go, and says whether they are
      * @param terrain what a plan reads, for an owner that gets a signal once something missing is there
+     * @param cells   the level's, which its {@link PublishedMobs} change, too
      */
     MobSimulation(Publications publications, int workers, TurnClock clock, Predicate<Plan> running,
-                  BiFunction<Plan, TurnHandle, TerrainView> terrain, GroundTable ground) {
+                  BiFunction<Plan, TurnHandle, TerrainView> terrain, GroundTable ground, MobCells cells) {
         this.workers = new Worker[workers];
         for (int i = 0; i < workers; i++) {
-            this.workers[i] = new Worker(publications.publisher(i), publications.newPlan(), new MobMotion(ground));
+            this.workers[i] = new Worker(publications.publisher(i), publications.newPlan(), new MobMotion(ground),
+                    new MobContacts(cells));
         }
+        this.cells = cells;
         this.clock = clock;
         this.running = running;
         this.terrain = terrain;
@@ -43,6 +47,10 @@ final class MobSimulation {
 
     Worker worker(int index) {
         return this.workers[index];
+    }
+
+    MobCells cells() {
+        return this.cells;
     }
 
     TurnClock clock() {

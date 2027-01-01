@@ -91,8 +91,9 @@ final class MobMotion {
      * further.
      *
      * @param slot the turn's, which is later than the body's last
+     * @param push what the bodies around it add to its velocity in this turn ({@link MobContacts})
      */
-    @Nullable MobBody advance(MobBody body, HostInput input, TerrainView terrain, long slot) {
+    @Nullable MobBody advance(MobBody body, HostInput input, TerrainView terrain, long slot, Vec3 push) {
         MobTraits traits = body.traits();
         MobPose pose = body.pose();
         this.random = body.intent().random();
@@ -117,7 +118,8 @@ final class MobMotion {
             friction = modifiedFriction(this.ground.friction(below.stateId()), traits.frictionModifier());
         }
 
-        Vec3 velocity = withoutSlowMotion(pose.velocity().add(input.impulse().subtract(body.impulse())));
+        Vec3 velocity = withoutSlowMotion(
+                pose.velocity().add(input.impulse().subtract(body.impulse())).add(push));
         if (intent.isWalking()) {
             if (pose.onGround() && pose.blocked()) {
                 velocity = new Vec3(velocity.x, Math.max(traits.jumpPower(), velocity.y), velocity.z);

@@ -138,6 +138,9 @@ final class TurnBoundaryTest {
         assertReaches(mob, "column/PublishedColumns", "read");
         assertReaches(mob, "column/CaptureRequests", "request");
         assertReaches(mob, "terrain/MotionSolver", "solve");
+        assertReaches(mob, "mob/MobContacts", "pull");
+        assertReaches(mob, "mob/MobCells", "stage");
+        assertReaches(mob, "mob/MobCells", "forgetEmpty");
         assertReaches(mob, "publication/Publisher", "publish");
         assertReaches(mob, "turn/TurnHandle", "schedule");
 
@@ -158,7 +161,7 @@ final class TurnBoundaryTest {
         roots.addAll(this.classes.declared(ROOT + "publication/Plan", "require", "draft", "update", "create", "retire",
                 "isCurrent", "conflict", "clear"));
         roots.addAll(this.classes.declared(ROOT + "publication/Publisher", "publish"));
-        roots.addAll(this.classes.declared(ROOT + "publication/Slots", "slot", "forget"));
+        roots.addAll(this.classes.declared(ROOT + "publication/Slots", "slot", "forget", "find"));
         roots.addAll(this.classes.declared(ROOT + "publication/Slot", "observe"));
 
         BoundaryScan scan = this.scan(roots);

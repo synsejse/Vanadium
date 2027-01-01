@@ -1,5 +1,7 @@
 package com.synsenetwork.vanadium.publication;
 
+import org.jspecify.annotations.Nullable;
+
 /** The slots of one server by key: at most one at a time for each. Any thread. */
 public final class Slots {
     /** For a few hundred thousand slots at two or three per bucket; 1 MiB of references. */
@@ -36,6 +38,15 @@ public final class Slots {
 
             this.slots.remove(found);
         }
+    }
+
+    /**
+     * The slot at the key with these parts, or null if there is none, which means that nothing is at the key. Creates
+     * and allocates nothing, for those who look at many keys that are mostly empty.
+     */
+    public <T> @Nullable Slot<T> find(int dimension, Kind<T> kind, long high, long low) {
+        Slot<?> found = this.slots.get(dimension, kind, high, low);
+        return found == null || found.isForgotten() ? null : typed(found);
     }
 
     /**

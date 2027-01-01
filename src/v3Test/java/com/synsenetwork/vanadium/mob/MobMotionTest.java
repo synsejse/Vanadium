@@ -127,10 +127,11 @@ final class MobMotionTest {
     @Test
     void missingTerrainAndTheEndOfTheRangePutTheTurnOff() {
         TerrainView nothing = (_, _, _) -> null;
-        assertNull(this.motion.advance(standing(0.5), FlatTerrain.idle(Vec3.ZERO), nothing, 1));
+        assertNull(this.motion.advance(standing(0.5), FlatTerrain.idle(Vec3.ZERO), nothing, 1, Vec3.ZERO));
 
         MobBody atTheEnd = standing(HostInput.RANGE - 0.1);
-        assertNull(this.motion.advance(atTheEnd, FlatTerrain.idle(new Vec3(0.3, 0.0, 0.0)), this.terrain, 1));
+        HostInput pushed = FlatTerrain.idle(new Vec3(0.3, 0.0, 0.0));
+        assertNull(this.motion.advance(atTheEnd, pushed, this.terrain, 1, Vec3.ZERO));
     }
 
     /** Also over a worker that other bodies have used in between. */
@@ -142,10 +143,10 @@ final class MobMotionTest {
         MobBody second = first;
         boolean strolled = false;
         for (int slot = 1; slot <= 2000; slot++) {
-            first = this.motion.advance(first, input, this.terrain, slot);
-            second = other.advance(second, input, this.terrain, slot);
+            first = this.motion.advance(first, input, this.terrain, slot, Vec3.ZERO);
+            second = other.advance(second, input, this.terrain, slot, Vec3.ZERO);
             assertNotNull(second);
-            other.advance(standing(3.5), input, this.terrain, slot);
+            other.advance(standing(3.5), input, this.terrain, slot, Vec3.ZERO);
             assertEquals(first, second);
             strolled |= first.intent().isWalking();
         }
@@ -155,7 +156,8 @@ final class MobMotionTest {
     }
 
     private MobBody advance(MobBody body, Vec3 impulse) {
-        MobBody next = this.motion.advance(body, FlatTerrain.idle(impulse), this.terrain, body.lastTurn() + 1);
+        MobBody next = this.motion.advance(body, FlatTerrain.idle(impulse), this.terrain, body.lastTurn() + 1,
+                Vec3.ZERO);
         assertNotNull(next);
         return next;
     }

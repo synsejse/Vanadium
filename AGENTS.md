@@ -62,6 +62,7 @@ V3 has its own entry point and resources in `src/v3/` and its tests in `src/v3Te
   background workers. Hand waiting and later jobs to Minecraft before closing the pool.
 - `world/` and `mob/` in `src/v3/java/`: `WorldSimulation` belongs to one level. `MobTurns` adopts eligible
   animals and projects their poses. `MobTurn` computes its next body from immutable inputs on any turn worker.
+  `MobCells` changes membership in the body's plan. `MobContacts` reads nearby bodies and pushes only its own.
 - `inventory/` in `src/v3/java/`: `ItemIdentities` captures the item and components at the host. `Pickup`
   and `HopperTransfer` stage both sides of each transfer in the same plan.
 - `pickup/` in `src/v3/java/`: `PickupTurns` hands live touches to `PlayerPickups`. `PublishedPickups` installs
