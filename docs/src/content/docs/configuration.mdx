@@ -101,22 +101,17 @@ Both are validated: a malformed or out-of-range value logs `Ignoring -D…; usin
 | `/vanadium` or `/vanadium status` | everyone   | Version, enabled state, workers (with restart-pending detection), isolation, all stage flags.                                                           |
 | `/vanadium set <option> <value>`  | op (2)     | Change a boolean (`on`/`off` or `true`/`false`), integer or `idleWorkers` option live (not `workers`); not saved, `/vanadium reload` restores the file. |
 | `/vanadium reload`                | op (2)     | Re-read `vanadium.toml` and apply live.                                                                                                                 |
-| `/vanadium benchmark [seconds]`   | op (2)     | Unlock TPS (via vanilla tick-sprint; default 30s, range 5–300s), then summarize ticks run, average TPS and best window and save the result.             |
 | `/vanadium profile [seconds]`     | op (2)     | Capture tick/stage timings at the current tick rate (default 30s, range 1–300s), then summarize them and save the result.                               |
 | `/vanadium profile stop`          | op (2)     | Finish the current capture early.                                                                                                                       |
 | `/vanadium profile report`        | op (2)     | Repeat the last profile's summary and result path for this server.                                                                                      |
-| `/vanadium benchmark report`      | op (2)     | Repeat the last benchmark's summary and result path for this server.                                                                                    |
 
-`/vanadium set` is meant for A/B runs in one JVM: for example `/vanadium set parallelTracking off`, `/vanadium benchmark`, then `/vanadium reload`. Keep configuration and workload fixed when comparing captures.
+`/vanadium set` is meant for A/B runs in one JVM: for example `/vanadium set parallelTracking off`, `/tick sprint 60s`, then `/vanadium reload`. Keep configuration and workload fixed when comparing captures.
+
+Vanilla's `/tick sprint 60s` (op level 3) runs the ticks of a minute as fast as the server can, then reports TPS and the time per tick: its processing capacity, not the gameplay tick rate.
 
 ### Reports
 
-A finished capture sends a short summary to whoever started it, and logs it:
-
-- **Profile:** ticks captured, average and p95 tick work, and the three slowest queued stages in **ms per server tick** across all dimensions.
-- **Benchmark:** average TPS, ticks run and the best window, a count of ticks in about one second (not normalized TPS). Benchmark TPS is uncapped processing capacity, not the gameplay tick rate.
-
-Its last line is the result file's server-relative path; in game, click it to copy. Everything else is in that file. `/vanadium profile report` and `/vanadium benchmark report` repeat the latest summary of their kind; each capture replaces the previous one, and both reset when the server stops.
+A finished profile sends a short summary to whoever started it, and logs it: ticks captured, average and p95 tick work, and the three slowest queued stages in **ms per server tick** across all dimensions. Its last line is the result file's server-relative path; in game, click it to copy. Everything else is in that file. `/vanadium profile report` repeats the latest summary, until the server stops.
 
 Every result is published as JSON: one `VANADIUM_RESULT {...}` log line, for scripts that read the console, and a file under `vanadium/results/` in the server directory. Each result records the active configuration, worker count, isolation, CPU count, heap and mod versions it was measured with.
 

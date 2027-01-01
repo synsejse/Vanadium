@@ -94,7 +94,7 @@ Paths below are relative to `com/synsenetwork/vanadium/` under `src/main/java/`.
 - `io/`: player files, the user cache and maps, read and written in the background.
 - `spawning/`: spawn counting (`ParallelSpawnCount`), lazy count state (`LevelSpawnCount`) and the mob caps per player
   (`PlayerMobCaps`).
-- `diagnostics/`: tick profiles, JFR events, wave watchdog, crash-report section, benchmark capture, summaries, and result files.
+- `diagnostics/`: tick profiles, JFR events, wave watchdog, crash-report section, summaries, and result files.
 - `mixin/`: each mixin sits in its target class's package relative to `net.minecraft`
   (`ServerLevel` → `mixin/server/level/ServerLevelMixin`); a nested class's mixin uses the outer class's
   package, and a multi-target mixin uses its targets' deepest common package, or the `mixin/` root when they

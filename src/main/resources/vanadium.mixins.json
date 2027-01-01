@@ -20,7 +20,6 @@
     "server.PlayerAdvancementsMixin",
     "server.ServerFunctionManagerMixin",
     "server.ServerScoreboardMixin",
-    "server.ServerTickRateManagerMixin",
     "server.commands.LocateCommandMixin",
     "server.dedicated.ServerWatchdogMixin",
     "server.level.ChunkHolderMixin",

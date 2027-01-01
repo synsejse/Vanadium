@@ -5,7 +5,6 @@ import com.synsenetwork.vanadium.concurrent.EntityOwnership;
 import com.synsenetwork.vanadium.config.VanadiumConfig;
 import com.synsenetwork.vanadium.config.WorkerCount;
 import com.synsenetwork.vanadium.diagnostics.ServerTickEvent;
-import com.synsenetwork.vanadium.diagnostics.TickBenchmark;
 import com.synsenetwork.vanadium.diagnostics.TickProfiler;
 import com.synsenetwork.vanadium.diagnostics.WaveWatchdog;
 import com.synsenetwork.vanadium.io.AsyncPlayerIo;
@@ -45,7 +44,6 @@ public final class VanadiumServer {
     private final AsyncLocate asyncLocate;
     private final AsyncPlayerIo asyncPlayerIo;
     private final TickProfiler profiler;
-    private final TickBenchmark benchmark;
 
     /** The running tick's, null between ticks. */
     private @Nullable ServerTickEvent tickEvent;
@@ -72,7 +70,6 @@ public final class VanadiumServer {
         this.asyncLocate = new AsyncLocate(server, server::isStopped, workers);
         this.asyncPlayerIo = new AsyncPlayerIo(server);
         this.profiler = new TickProfiler(this.scheduler);
-        this.benchmark = new TickBenchmark(server, this.scheduler);
     }
 
     /** The running server's, or null while none runs. Any thread. */
@@ -146,10 +143,6 @@ public final class VanadiumServer {
         return this.profiler;
     }
 
-    public TickBenchmark benchmark() {
-        return this.benchmark;
-    }
-
     void beginTick() {
         this.tickEvent = new ServerTickEvent();
         this.tickEvent.begin();
@@ -176,7 +169,6 @@ public final class VanadiumServer {
             this.tickEvent.commit();
             this.tickEvent = null;
         }
-        this.benchmark.endTick();
         this.profiler.endTick();
     }
 

@@ -11,11 +11,11 @@ tocHeading: 'Sections'
 
 Use the JDK tools supplied by `nix develop`, or open recordings in JDK Mission Control. Performance measurements must hold worker count, isolation, C2ME budget, heap, flags, mods and workload fixed. `enabled=false` keeps structural mixins and loaded-chunk lookups; it is not a no-Vanadium control.
 
-- `/vanadium benchmark 30` measures uncapped whole-server throughput using tick sprint.
+- Vanilla's `/tick sprint 60s` measures uncapped whole-server throughput: the ticks of a minute, as fast as they go.
 - `/vanadium profile 30` captures tick/stage distributions at the current tick rate.
 - `/vanadium profile report` repeats the last profile's summary.
 
-Each prints a short summary and the path of its JSON result file. What the results contain, how their measurements overlap and where the `VANADIUM_RESULT` JSON goes are in [Configuration and commands](configuration#reports). A hung tick's crash report carries Vanadium's wave state ([watchdog crash reports](configuration#watchdog-crash-reports)).
+A profile ends with a short summary and the path of its JSON result file. What the file contains, how its measurements overlap and where the `VANADIUM_RESULT` JSON goes are in [Configuration and commands](configuration#reports). A hung tick's crash report carries Vanadium's wave state ([watchdog crash reports](configuration#watchdog-crash-reports)).
 
 ## spark
 

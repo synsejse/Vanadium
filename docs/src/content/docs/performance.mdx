@@ -32,7 +32,7 @@ Uncapped TPS by `workers`, against the same server with Lithium but without Vana
 - One worker per logical processor (72 here) leaves nothing for the server thread, C2ME and the garbage collector, and ran up to 43% below the best setting.
 - Combat keeps its throughput with more workers: its entity wave uses no more threads than its longest tick leaves work for (about 30 here), and the rest stay parked.
 
-The best count depends on the machine and the world: start from the default and compare a few values with `/vanadium benchmark`.
+The best count depends on the machine and the world: start from the default and compare a few values with `/tick sprint`.
 
 **Method.** Measured 2026-11-14 at `e29ec28`, `isolation = 2`, no extra JVM flags. One fresh server JVM per point and pass, running Lithium alone, an ascending pass over the worker counts, a descending pass, then Lithium alone again. Each JVM runs two `/tick sprint` windows of 2,000 ticks for the spread-out world, 15,000 for the crowded base and 2,500 for combat. The crowded base's second window is always 9–22% faster than its first, which is what widens its ranges. Compare numbers within this table, not with other measurements: Lithium alone also moves between sweeps.
 

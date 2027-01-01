@@ -30,14 +30,13 @@ import java.util.stream.Collectors;
 import static net.minecraft.commands.Commands.argument;
 import static net.minecraft.commands.Commands.literal;
 
-/** {@code /vanadium}: status, live options, config reload, profiling and benchmarking. */
+/** {@code /vanadium}: status, live options, config reload and profiling. */
 public final class VanadiumCommand {
     /** What a command returns that did nothing. */
     private static final int FAILURE = 0;
 
-    /** How long a profile or a benchmark takes. */
+    /** How long a profile takes. */
     private static final int DEFAULT_SECONDS = 30;
-    private static final int LEAST_BENCHMARK_SECONDS = 5;
     private static final int MOST_SECONDS = 300;
 
     private VanadiumCommand() {
@@ -64,15 +63,7 @@ public final class VanadiumCommand {
                                 .then(argument("value", StringArgumentType.word())
                                         .suggests(VanadiumCommand::suggestValues)
                                         .executes(VanadiumCommand::set))))
-                .then(literal("reload").requires(operator).executes(VanadiumCommand::reload))
-                .then(literal("benchmark").requires(operator)
-                        .executes(context -> benchmark(context, DEFAULT_SECONDS))
-                        .then(literal("report").executes(
-                                context -> show(context, server().benchmark().lastReport())))
-                        .then(argument("seconds",
-                                IntegerArgumentType.integer(LEAST_BENCHMARK_SECONDS, MOST_SECONDS))
-                                .executes(context -> benchmark(
-                                        context, IntegerArgumentType.getInteger(context, "seconds"))))));
+                .then(literal("reload").requires(operator).executes(VanadiumCommand::reload)));
     }
 
     private static VanadiumServer server() {
@@ -161,13 +152,6 @@ public final class VanadiumCommand {
         }
         return confirm(context, name + " = " + describe(option.get(config)).getString()
                 + " (not saved; /vanadium reload restores the config file)");
-    }
-
-    private static int benchmark(CommandContext<CommandSourceStack> context, int seconds) {
-        if (!server().benchmark().start(context.getSource(), seconds)) {
-            return fail(context, "a benchmark (or /tick sprint) is already running");
-        }
-        return confirm(context, "benchmark started — TPS unlocked for the next " + seconds + "s");
     }
 
     private static int profile(CommandContext<CommandSourceStack> context, int seconds) {
