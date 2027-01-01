@@ -5,8 +5,8 @@ import org.jspecify.annotations.Nullable;
 import java.util.function.Function;
 
 /**
- * Which of the two mods a Gradle invocation builds, chosen with {@code -Pvanadium.v3}. They share the repository and a
- * few packages, but no build output, so that either can be built without touching the other's jars.
+ * Which of the two mods a Gradle invocation builds, chosen with {@code -Pvanadium.v3}. The builds share three test
+ * helpers. Each has its own production sources and jars.
  */
 public enum ModBuild {
     V2("mod_version", "src/main", "src/test"),

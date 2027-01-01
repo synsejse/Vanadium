@@ -17,28 +17,21 @@ base {
 if (modBuild == ModBuild.V3) {
     layout.buildDirectory = layout.projectDirectory.dir("build/v3")
 
-    // Besides its own directories, v3 takes from v2's only the packages that know nothing of v2.
-    fun shared(directory: String, vararg files: String) = objects.sourceDirectorySet("shared", "files shared with v2").apply {
-        srcDir(directory)
-        include(*files)
-    }
-    val sharedPackages = arrayOf("com/synsenetwork/vanadium/publication/**", "com/synsenetwork/vanadium/turn/**")
     sourceSets {
         main {
             java.setSrcDirs(listOf("${modBuild.mainDirectory()}/java"))
-            java.source(shared("src/main/java", *sharedPackages))
             resources.setSrcDirs(listOf("${modBuild.mainDirectory()}/resources"))
         }
         test {
             java.setSrcDirs(listOf("${modBuild.testDirectory()}/java"))
-            java.source(
-                shared(
-                    "src/test/java", *sharedPackages,
+            java.source(objects.sourceDirectorySet("shared", "test helpers shared with v2").apply {
+                srcDir("src/test/java")
+                include(
                     "com/synsenetwork/vanadium/live/Checks.java",
                     "com/synsenetwork/vanadium/live/Reflection.java",
                     "com/synsenetwork/vanadium/live/Threads.java"
                 )
-            )
+            })
             resources.setSrcDirs(listOf("${modBuild.testDirectory()}/resources"))
         }
     }
