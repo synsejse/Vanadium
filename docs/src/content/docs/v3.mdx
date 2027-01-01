@@ -1012,6 +1012,11 @@ the number of chunks. `DensityCompiler` applies Minecraft's rewrite rules. Two s
 input share a number. The compiler assigns numbers by publishing a copy of the input map when it sees a
 new cache. Numbering can depend on the order of compilation. The samples must agree with vanilla.
 
+`DensityPools` holds up to 16 idle pools of scratch buffers per random state. A generator takes a pool
+out before use, creating one if all are busy. The thread that ages unused buffers takes a pool out in
+the same way. A pool can age an extra time if it changes places during a collection. That can discard
+an unused buffer sooner. A buffer in use always belongs to its borrower.
+
 Minecraft still owns the generation functions, their continuations, chunk tickets, status dependencies,
 features, lighting and chunk I/O. Those functions operate on chunks under construction and may acquire vanilla
 locks. The simulation's bytecode check stops at the call into the future task.
