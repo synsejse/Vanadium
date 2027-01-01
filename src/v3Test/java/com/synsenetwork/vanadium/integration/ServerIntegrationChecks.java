@@ -42,6 +42,7 @@ public final class ServerIntegrationChecks implements DedicatedServerModInitiali
             new PlayerMovementChecks(server, independence).schedule(checks);
             new GenerationChecks(server).schedule(checks);
             new ScheduledChecks(server).schedule(checks);
+            new SpatialChecks(server, independence).schedule(checks);
             checks.start(() -> LiveServer.finish(() -> {
                 checkPlacedBlock(server.overworld());
                 independence.checkSettled();

@@ -971,6 +971,7 @@ cover a subset of the target machine.
 | `due`         | Per-column block and fluid tick queues, ordering on workers and admission by game time.                                            |
 | `world`       | One simulation per level and hooks for loading, ticking, block changes and unloading.                                              |
 | `mob`         | Autonomous movement, looking and strolling, and the handoff between published state and the live animal.                           |
+| `spatial`     | Host-side box queries in crowded vanilla entity sections.                                                                          |
 | `inventory`   | Immutable stacks, pickup receipts and two-sided transfers for players and hoppers.                                                 |
 | `pickup`      | One turn owner per player for item touches, ordered results and live inventory checks.                                             |
 | `machine`     | Eligible hoppers, shared container images, cooldowns and host installation.                                                        |
@@ -1062,6 +1063,11 @@ interactions and saves. It returns control to vanilla for breeding, panic, vehic
 and long falls. Bodies wider than one block or taller than 1.5 blocks and teams with restricted collision
 rules stay with vanilla. Other species stay with vanilla. Unloading uses the last projected pose. At shutdown the host
 applies the final published pose unless an external move or a change of ownership supersedes it.
+
+The host filters small box queries in a crowded `EntitySection` with `CrowdGrid`. The grid appears at 32
+members. A bit per member in each cell preserves list order. A box change updates all the cells it covers,
+even without a move. The query checks each candidate's live box and type. Sparse sections, large queries
+and rare types use vanilla's lists. Workers use the separate `MobCells` index of published bodies.
 
 `Pickup` stages the slots that can accept an item, the remainder on the ground and a receipt for the input
 sequence. A second attempt can read the receipt without moving anything. `HopperTransfer` stages the source,

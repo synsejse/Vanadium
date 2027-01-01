@@ -109,6 +109,10 @@ unloads. A frozen level has 16 repeaters and 16 water shafts. Workers have to or
 the save. Repeaters and water have to change at their due game times once the level runs. The unit tests
 hold the workers, enforce the tick limit and check that unloading releases far-future work.
 
+`SpatialChecks` compares small box queries with the live lists in the same sections. A player, animals,
+a boat and a happy ghast move near the corner of four chunks at negative coordinates. The comparisons
+cover size changes, crossings between sections and levels, unloading and reloading.
+
 `PickupChecks` gives one player space for one of five items. It moves, removes and shrinks drops after a touch,
 changes a slot before installation and lets both players race for one drop. It checks worker and host counts,
 each live inventory, the remainder and the pickup and removal packets at both clients.
