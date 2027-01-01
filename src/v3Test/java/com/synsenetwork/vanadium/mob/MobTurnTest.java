@@ -58,7 +58,7 @@ final class MobTurnTest {
     private final TurnPool pool = new TurnPool(WORKERS, 64, 1, (_, thrown) -> this.failure.set(thrown));
     private final MobCells cells = new MobCells(this.publications.slots(), 0);
     private final MobSimulation simulation = new MobSimulation(this.publications, WORKERS, this.clock, _ -> true,
-            (_, _) -> this.terrain, FlatTerrain.GROUND, this.cells);
+            (_, _) -> this.terrain, FlatTerrain.GROUND, FlatTerrain.RESPONSES, this.cells);
     private final PublishedMobs mobs = new PublishedMobs(this.publications, this.publications.publisher(WORKERS), 0,
             this.cells);
 
@@ -118,6 +118,27 @@ final class MobTurnTest {
         assertEquals(elsewhere.z, body(mob).pose().position().z, 1.0E-9);
     }
 
+    /** What a turn has found out goes with its pose, and a teleport leaves neither. */
+    @Test
+    void aPoseComesWithItsEvidence() {
+        MobTurn mob = this.create(this.uuid);
+        assertNull(body(mob).evidence());
+        this.admit(mob, 0);
+        await(() -> body(mob).evidence() != null, "a standing mob has no evidence");
+
+        this.simulation.setGate(this.hold);
+        await(this.hold.entered, "the turn did not come");
+        Vec3 elsewhere = new Vec3(8.5, 0.0, -7.5);
+        assertTrue(this.mobs.move(mob, FlatTerrain.body(elsewhere, Vec3.ZERO, true).pose(), Vec3.ZERO));
+        assertNull(body(mob).evidence());
+
+        this.hold.released.countDown();
+        await(() -> body(mob).evidence() != null, "the mob has no evidence after a teleport");
+        MobBody body = body(mob);
+        assertEquals(body.pose().position(), Objects.requireNonNull(body.evidence()).position());
+        assertEquals(elsewhere.x, body.pose().position().x, 1.0E-9);
+    }
+
     @Test
     void aPushDuringATurnIsInTheNext() {
         this.simulation.setGate(this.hold);
@@ -158,7 +179,7 @@ final class MobTurnTest {
     @Test
     void aStoppedPolicyKeepsTurnsFromAdvancing() {
         MobSimulation stopped = new MobSimulation(this.publications, WORKERS, this.clock, _ -> false,
-                (_, _) -> this.terrain, FlatTerrain.GROUND, this.cells);
+                (_, _) -> this.terrain, FlatTerrain.GROUND, FlatTerrain.RESPONSES, this.cells);
         MobTurn mob = this.mobs.create(stopped, this.uuid, start(), FlatTerrain.idle(Vec3.ZERO),
                 new EntityMotion(), 1);
         assertNotNull(mob);

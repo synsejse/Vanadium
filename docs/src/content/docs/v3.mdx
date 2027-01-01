@@ -1280,10 +1280,15 @@ missed until that check or the next tick. The host checks a player's distance, l
 hand contents and stack counts on each look. `HeldFood` shares the food tags for one stack during the
 tick. A mob with no equipment skips the search for enchantments in its empty slots.
 
-`MobProjection` checks the floor below a body's centre before looking for support across its entire box.
-It can skip block effects when the blocks along the move and under the feet have no effects. The host
-reads only loaded chunks for these checks. Uncertain shapes, fluids, active blocks and debugging of
-block intersections keep Minecraft's corresponding searches.
+`ProjectionSurvey` checks the floor under a body's centre, its path and the blocks at its eyes. On ordinary
+ground the turn publishes its support and the sections it read with the pose. A stationary body can reuse
+that result. Before skipping a search for support, fluid, suffocation or block effects, `MobProjection`
+checks the exact position, dimensions, eye height and section identities. An edit anywhere in a section
+or an unload ends reuse. If the host missed a pose, the whole move must still fit in the checked blocks.
+
+On a miss the host checks support and block effects against captured terrain. Unknown shapes and missing
+sections keep Minecraft's searches. So do active blocks, fluid left from a previous tick and debugging
+of block intersections for the checks they affect.
 
 The host filters small box queries in a crowded `EntitySection` with `CrowdGrid`. The grid appears at 32
 members. A bit per member in each cell preserves list order. A box change updates all the cells it covers,

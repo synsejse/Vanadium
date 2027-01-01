@@ -96,7 +96,7 @@ public final class MobTurns implements AutoCloseable {
     private final NearbyPlayers<ServerPlayer> players;
 
     /** The mob with turns whose {@code baseTick} runs, or null. */
-    private @Nullable Mob ticking;
+    private @Nullable AdoptedMob ticking;
 
     /** The level's, from the first tick of a suitable mob on. */
     private WorldBorder border;
@@ -114,13 +114,13 @@ public final class MobTurns implements AutoCloseable {
     public MobTurns(VanadiumServer server, ServerLevel level, ColumnDirectory columns) {
         this.level = level;
         this.columns = columns;
-        this.projection = new MobProjection(level);
+        this.projection = new MobProjection(level, new CurrentTerrain(server.publications(), columns::view));
         this.chores = new AnimalChores(level);
         this.hostiles = new HostileMobs(level);
         this.pool = server.turns();
         MobCells cells = new MobCells(server.publications().slots(), columns.dimension());
         this.simulation = new MobSimulation(server.publications(), this.pool.workerCount(), server.clock(),
-                server::requireRunning, columns::view, this.ground, cells);
+                server::requireRunning, columns::view, this.ground, MobProjection.RESPONSES, cells);
         this.published = new PublishedMobs(server.publications(), server.hostPublisher(), columns.dimension(),
                 cells);
         this.neighbourhoods = new Neighbourhoods<>(box -> level.getEntities(null, box), this.adopted::containsKey);
@@ -166,6 +166,7 @@ public final class MobTurns implements AutoCloseable {
         this.tickTime = time;
         this.neighbourhoods.clear();
         this.players.clear();
+        this.projection.clear();
         this.border = this.level.getWorldBorder();
         this.maxCramming = this.level.getGameRules().get(GameRules.MAX_ENTITY_CRAMMING);
     }
@@ -208,6 +209,7 @@ public final class MobTurns implements AutoCloseable {
         this.settling.clear();
         this.neighbourhoods.clear();
         this.players.clear();
+        this.projection.clear();
     }
 
     /**
@@ -225,7 +227,20 @@ public final class MobTurns implements AutoCloseable {
 
     /** Whether this is the {@code baseTick} of a mob with turns, and not vanilla's tick of an entity. */
     public boolean isTicking(Entity entity) {
-        return entity == this.ticking;
+        return this.ticking != null && entity == this.ticking.mob;
+    }
+
+    /**
+     * Whether this is the {@code baseTick} of a mob that is still where its turn has found no fluid around it and no
+     * block at its eyes, and nothing has changed there, so that vanilla needn't look for them.
+     */
+    public boolean isOnProvenLand(Entity entity) {
+        return this.ticking != null && entity == this.ticking.mob && this.projection.isProven(this.ticking);
+    }
+
+    /** For tests: whether the server thread can do without vanilla's searches where the mob is now. */
+    boolean isProven(AdoptedMob known) {
+        return this.projection.isProven(known);
     }
 
     /** For tests: what the turns of a mob look like, or null if vanilla ticks it. */
@@ -413,7 +428,7 @@ public final class MobTurns implements AutoCloseable {
         }
 
         // After the pose: whatever these do to the mob is found in the next tick.
-        this.ticking = mob;
+        this.ticking = known;
         mob.baseTick();
         this.ticking = null;
         if (this.isGone(mob)) {
@@ -426,7 +441,7 @@ public final class MobTurns implements AutoCloseable {
         if (mob instanceof Zombie zombie) {
             this.hostiles.updateNoActionTime(zombie);
         }
-        this.projection.applyEffectsFromBlocks(mob, from, to);
+        this.projection.applyEffectsFromBlocks(known, from, to);
         if (!this.isGone(mob)) {
             this.pushNeighbours(mob);
         }
@@ -487,7 +502,8 @@ public final class MobTurns implements AutoCloseable {
         mob.setYBodyRot(pose.yRot());
         mob.verticalCollision = pose.onGround();
         mob.verticalCollisionBelow = pose.onGround();
-        this.projection.setOnGround(mob, pose.onGround(), pose.blocked(), displacement);
+        known.evidence = body.evidence();
+        this.projection.setOnGround(known, pose.onGround(), pose.blocked(), displacement);
         mob.fallDistance = pose.fallDistance();
         known.noteGiven();
     }

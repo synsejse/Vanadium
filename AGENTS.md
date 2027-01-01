@@ -105,7 +105,8 @@ V3 has its own entry point and resources in `src/v3/` and its tests in `src/v3Te
   unfinished searches in `MobIntent`.
   `HostileMobs` captures a zombie's prey and checks its attacks. `MobPursuit` chooses a route and when to strike.
   `MobChores` keeps a sheep's meals and a chicken's eggs. `AnimalChores` settles them against the live level.
-  `MobProjection` uses `DryLand` for support and block effects that can be decided on ordinary ground.
+  `ProjectionSurvey` checks ordinary ground on the worker. `MobProjection` uses the result while the mob and
+  the sections it crossed still match, then asks `DryLand` or vanilla again.
   `Neighbourhoods` shares the host's search for unowned neighbours across nearby animals in a tick.
   `NearbyPlayers` shares the players around a mob. `HeldFood` caches which species follow the item in one hand.
 - `spatial/` in `src/v3/java/`: `SectionCrowd` indexes a crowded vanilla entity section on the server thread.

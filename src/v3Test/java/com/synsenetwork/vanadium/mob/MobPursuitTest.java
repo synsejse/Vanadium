@@ -234,7 +234,7 @@ final class MobPursuitTest {
         MobCells cells = new MobCells(publications.slots(), 0);
         MobSimulation simulation = new MobSimulation(publications, workers,
                 new TurnClock(1, TimeUnit.MILLISECONDS.toNanos(5)), _ -> true, (_, _) -> this.terrain,
-                FlatTerrain.GROUND, cells);
+                FlatTerrain.GROUND, FlatTerrain.RESPONSES, cells);
         PublishedMobs mobs = new PublishedMobs(publications, publications.publisher(workers), 0, cells);
         simulation.setGate((mob, _, _) -> {
             if (mob.equals(heldId)) {

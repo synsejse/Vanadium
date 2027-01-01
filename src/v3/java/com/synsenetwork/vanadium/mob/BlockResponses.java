@@ -18,7 +18,7 @@ import java.util.List;
 /**
  * Which blocks hold an entity up in a simple way, and which do nothing to one that touches them or steps on them, by
  * block state id. It follows from the blocks' classes, not from tags, so that a mod's block that does something is
- * never taken for one that doesn't. Unchanging.
+ * never taken for one that doesn't. Unchanging. Any thread.
  */
 final class BlockResponses {
     /** In place of the top: only vanilla knows where such a block holds an entity. */
@@ -28,21 +28,23 @@ final class BlockResponses {
     private final boolean[] ignoresTouch;
     private final boolean[] ignoresStep;
 
-    private BlockResponses(int states) {
-        this.tops = new float[states];
-        this.ignoresTouch = new boolean[states];
-        this.ignoresStep = new boolean[states];
+    /** All by block state id. The table keeps the arrays. */
+    BlockResponses(float[] tops, boolean[] ignoresTouch, boolean[] ignoresStep) {
+        this.tops = tops;
+        this.ignoresTouch = ignoresTouch;
+        this.ignoresStep = ignoresStep;
     }
 
     /** Of all registered blocks. */
     static BlockResponses ofRegisteredBlocks() {
-        BlockResponses responses = new BlockResponses(Block.BLOCK_STATE_REGISTRY.size());
+        int states = Block.BLOCK_STATE_REGISTRY.size();
+        BlockResponses responses = new BlockResponses(new float[states], new boolean[states], new boolean[states]);
         // All the states of a single block have consecutive ids. Inspect its methods only once.
         Class<?> previous = null;
         boolean fixed = false;
         boolean ignoresTouch = false;
         boolean ignoresStep = false;
-        for (int id = 0; id < responses.tops.length; id++) {
+        for (int id = 0; id < states; id++) {
             BlockState state = Block.stateById(id);
             Class<?> block = state.getBlock().getClass();
             if (block != previous) {
@@ -55,7 +57,8 @@ final class BlockResponses {
                 previous = block;
             }
             responses.tops[id] = fixed && !state.getBlock().hasDynamicShape() ? top(state) : UNKNOWN_TOP;
-            responses.ignoresTouch[id] = state.getFluidState().isEmpty() && ignoresTouch;
+            // Vanilla doesn't ask air, whatever its class.
+            responses.ignoresTouch[id] = state.getFluidState().isEmpty() && (state.isAir() || ignoresTouch);
             responses.ignoresStep[id] = ignoresStep;
         }
         return responses;

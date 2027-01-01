@@ -4,6 +4,7 @@ import com.synsenetwork.vanadium.publication.Image;
 import com.synsenetwork.vanadium.publication.Plan;
 import com.synsenetwork.vanadium.publication.PublishResult;
 import com.synsenetwork.vanadium.publication.Slot;
+import com.synsenetwork.vanadium.terrain.TerrainView;
 import com.synsenetwork.vanadium.tracking.MotionPublisher;
 import com.synsenetwork.vanadium.turn.Turn;
 import com.synsenetwork.vanadium.turn.TurnHandle;
@@ -15,9 +16,10 @@ import java.util.concurrent.TimeUnit;
 
 /**
  * The turns of one mob: one per slot, and only the newest if it missed some. Each works out the next {@link MobBody} in
- * private and publishes it if the body, the terrain and the clock's policy are still what it began with. What the
- * bodies around it do meanwhile makes it begin again only where both enter or leave the same cell ({@link MobCells}).
- * It asks for its next turn itself and never for the server thread.
+ * private, with the {@link ProjectionEvidence} for the server thread, and publishes it if the body, the terrain and the
+ * clock's policy are still what it began with. What the bodies around it do meanwhile makes it begin again only where
+ * both enter or leave the same cell ({@link MobCells}). It asks for its next turn itself and never for the server
+ * thread.
  */
 final class MobTurn implements Turn {
     /** Before it tries again after somebody else's change. */
@@ -73,10 +75,15 @@ final class MobTurn implements Turn {
         }
 
         Vec3 push = worker.contacts().pull(this.body, current, slot);
-        MobBody next = worker.motion().advance(current, input, this.simulation.terrain(plan, handle), slot, push);
+        TerrainView terrain = this.simulation.terrain(plan, handle);
+        MobBody next = worker.motion().advance(current, input, terrain, slot, push);
         if (next == null) {
             handle.scheduleSlot(this.simulation.clock(), slot + 1);
             return;
+        }
+        ProjectionEvidence evidence = worker.survey().survey(current, next, terrain);
+        if (evidence != null) {
+            next = next.withEvidence(evidence);
         }
         plan.update(image, next);
         TurnGate gate = this.simulation.gate();

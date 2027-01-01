@@ -1,15 +1,15 @@
 package com.synsenetwork.vanadium.mob;
 
+import net.minecraft.core.BlockPos;
 import net.minecraft.util.Mth;
-import net.minecraft.world.level.block.Block;
-import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Answers for ordinary ground what vanilla finds out by comparing shapes: which block holds an entity, and whether any
- * that it touches does something to it. An answer is vanilla's, or there is none and vanilla has to be asked. It keeps
- * nothing between two questions, so a block that has changed counts at once. Server thread.
+ * Answers for ordinary ground what vanilla finds out by comparing shapes: which block holds an entity, whether any that
+ * it touches does something to it, and whether its eyes are in one. An answer is vanilla's, or there is none and
+ * vanilla has to be asked. It keeps nothing between two questions, so an answer is as current as the blocks that it was
+ * given. Used by the thread that may read those.
  */
 final class DryLand {
     /** How far below an entity {@code Entity.checkSupportingBlock} looks for what holds it, in blocks. */
@@ -33,17 +33,28 @@ final class DryLand {
      */
     private static final double TRAVEL_PADDING = 1.0E-4;
 
+    /** How far below an entity {@code Entity.getOnPosLegacy} looks for the block that it steps on, in blocks. */
+    private static final float STEP_DEPTH = 0.2F;
+
+    /** The part of an entity's width in which {@code Entity.isInWall} looks for blocks. */
+    private static final float EYES_WIDTH = 0.8F;
+    /** The height of the box in which it looks, in blocks. The eyes are in the middle. */
+    private static final double EYES_HEIGHT = 1.0E-6;
+
     /** How many blocks a movement may cross beyond the first, along an axis. Few do in one tick. */
     private static final int MAX_CROSSED = 3;
 
     /** In place of a block coordinate. */
     static final int UNKNOWN = Integer.MIN_VALUE;
 
-    /** The world's blocks as they are at this moment. */
+    /** In place of a block state id, where no block is known. */
+    static final int MISSING = -1;
+
+    /** The blocks that the answers are about. */
     @FunctionalInterface
     interface BlockSource {
-        /** The block at block coordinates, or null if its chunk isn't loaded. */
-        @Nullable BlockState block(int x, int y, int z);
+        /** Vanilla's id of the block state at block coordinates, or {@link #MISSING}. */
+        int stateId(int x, int y, int z);
     }
 
     private final BlockSource blocks;
@@ -88,26 +99,77 @@ final class DryLand {
 
     /** How much of what vanilla searches below {@code feet} is in the block, at most 0 if nothing, or NaN. */
     private double overlap(int x, int y, int z, double feet) {
-        BlockState state = this.blocks.block(x, y, z);
-        if (state == null) {
+        int stateId = this.blocks.stateId(x, y, z);
+        if (stateId == MISSING) {
             return Double.NaN;
         }
-        double top = y + (double) this.responses.top(Block.getId(state));
+        double top = y + (double) this.responses.top(stateId);
         return Math.min(top, feet) - Math.max(y, feet - SUPPORT_DEPTH);
     }
 
-    /** Whether the block does nothing to an entity that steps on it. False if its chunk isn't loaded. */
+    /**
+     * Whether the block that an entity steps on does nothing. False if it is missing.
+     *
+     * @param support the block that holds the entity
+     * @param feet    the entity's y coordinate
+     */
+    boolean ignoresStep(BlockPos support, double feet) {
+        // Vanilla takes the one that holds the entity if that is a fence, and else the one at this depth in its column.
+        int stepY = Mth.floor(feet - STEP_DEPTH);
+        return this.ignoresStep(support.getX(), support.getY(), support.getZ())
+                && (stepY == support.getY() || this.ignoresStep(support.getX(), stepY, support.getZ()));
+    }
+
+    /** Whether the block does nothing to an entity that steps on it. False if it is missing. */
     boolean ignoresStep(int x, int y, int z) {
-        BlockState state = this.blocks.block(x, y, z);
-        return state != null && this.responses.ignoresStep(Block.getId(state));
+        int stateId = this.blocks.stateId(x, y, z);
+        return stateId != MISSING && this.responses.ignoresStep(stateId);
+    }
+
+    /**
+     * Whether the eyes of an entity at this position are in no block, so that it can't suffocate. False if it can't
+     * tell.
+     */
+    boolean leavesEyesFree(Vec3 position, float width, float eyeHeight) {
+        double half = width * EYES_WIDTH / 2.0;
+        double eyeY = position.y + eyeHeight;
+        double minY = eyeY - EYES_HEIGHT / 2.0;
+        int lastX = Mth.floor(position.x + half);
+        int lastY = Mth.floor(eyeY + EYES_HEIGHT / 2.0);
+        int lastZ = Mth.floor(position.z + half);
+        for (int y = Mth.floor(minY); y <= lastY; y++) {
+            for (int z = Mth.floor(position.z - half); z <= lastZ; z++) {
+                for (int x = Mth.floor(position.x - half); x <= lastX; x++) {
+                    int stateId = this.blocks.stateId(x, y, z);
+                    if (stateId == MISSING) {
+                        return false;
+                    }
+                    // An unknown top is neither.
+                    float top = this.responses.top(stateId);
+                    if (top != 0.0F && !(y + (double) top <= minY)) {
+                        return false;
+                    }
+                }
+            }
+        }
+        return true;
     }
 
     /**
      * Whether no block or fluid does anything to an entity of this size that moves straight from one position to the
-     * other. It looks at every block that {@code Entity.checkInsideBlocks} would, and at some beside them if the
-     * entity comes into another block. False if it can't tell.
+     * other. False if it can't tell.
      */
     boolean ignoresMovement(Vec3 from, Vec3 to, float width, float height) {
+        BlockRange touched = touchedBlocks(from, to, width, height);
+        return touched != null && this.ignoresTouch(touched);
+    }
+
+    /**
+     * Every block that {@code Entity.checkInsideBlocks} looks at if an entity of this size moves straight from one
+     * position to the other, and some beside them if it comes into another block. The fluids that
+     * {@code EntityFluidInteraction.update} finds at the end are among them, too. Null if the way is too long.
+     */
+    static @Nullable BlockRange touchedBlocks(Vec3 from, Vec3 to, float width, float height) {
         // As EntityDimensions.makeBoundingBox has them.
         double half = width / 2.0F;
         double minX = Math.min(from.x, to.x) - half + DEFLATION;
@@ -128,14 +190,18 @@ final class DryLand {
         int lastY = Mth.floor(maxY + padding);
         int lastZ = Mth.floor(maxZ + padding);
         if (Math.max(lastX - firstX, Math.max(lastY - firstY, lastZ - firstZ)) > MAX_CROSSED) {
-            return false;
+            return null;
         }
+        return new BlockRange(firstX, firstY, firstZ, lastX, lastY, lastZ);
+    }
 
-        for (int x = firstX; x <= lastX; x++) {
-            for (int z = firstZ; z <= lastZ; z++) {
-                for (int y = firstY; y <= lastY; y++) {
-                    BlockState state = this.blocks.block(x, y, z);
-                    if (state == null || !state.isAir() && !this.responses.ignoresTouch(Block.getId(state))) {
+    /** Whether none of the blocks or their fluids does anything to an entity inside it. False if one is missing. */
+    boolean ignoresTouch(BlockRange range) {
+        for (int x = range.firstX(); x <= range.lastX(); x++) {
+            for (int z = range.firstZ(); z <= range.lastZ(); z++) {
+                for (int y = range.firstY(); y <= range.lastY(); y++) {
+                    int stateId = this.blocks.stateId(x, y, z);
+                    if (stateId == MISSING || !this.responses.ignoresTouch(stateId)) {
                         return false;
                     }
                 }

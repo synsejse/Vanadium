@@ -3,6 +3,7 @@ package com.synsenetwork.vanadium.mob;
 import net.minecraft.SharedConstants;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.Bootstrap;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityDimensions;
 import net.minecraft.world.level.BlockCollisions;
@@ -19,7 +20,9 @@ import net.minecraft.world.level.border.WorldBorder;
 import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.shapes.BooleanOp;
 import net.minecraft.world.phys.shapes.CollisionContext;
+import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
@@ -43,6 +46,7 @@ final class DryLandTest {
     /** A grown cow's, in blocks. */
     private static final float WIDTH = 0.9F;
     private static final float HEIGHT = 1.4F;
+    private static final float EYE_HEIGHT = 1.3F;
 
     private static final BlockResponses RESPONSES;
 
@@ -53,7 +57,7 @@ final class DryLandTest {
     }
 
     private final World world = new World();
-    private final DryLand land = new DryLand(this.world::block, RESPONSES);
+    private final DryLand land = new DryLand(this.world::stateId, RESPONSES);
 
     @Test
     void theSupportIsVanillas() {
@@ -152,6 +156,9 @@ final class DryLandTest {
                 assertTrue(this.world.asked.contains(pos), () -> pos + " between " + from + " and " + to);
                 return true;
             });
+            for (BlockPos pos : fluidsSearched(EntityDimensions.scalable(width, height).makeBoundingBox(to))) {
+                assertTrue(this.world.asked.contains(pos), () -> pos + " for fluids at " + to);
+            }
         }
         assertTrue(answered > CASES / 2, "only " + answered + " answers");
     }
@@ -204,6 +211,64 @@ final class DryLandTest {
         assertFalse(this.land.ignoresStep(-1, -1, -1));
     }
 
+    /** Stricter than vanilla, which also asks whether the block suffocates: nothing at all may be at the eyes. */
+    @Test
+    void freeEyesAreInNoBlock() {
+        List<BlockState> palette = List.of(state(Blocks.AIR), state(Blocks.AIR), state(Blocks.AIR),
+                state(Blocks.SHORT_GRASS), state(Blocks.STONE), state(Blocks.STONE_SLAB), state(Blocks.OAK_FENCE),
+                state(Blocks.STONE_SLAB).setValue(SlabBlock.TYPE, SlabType.TOP), state(Blocks.MOSS_CARPET),
+                state(Blocks.SHULKER_BOX), state(Blocks.MOVING_PISTON), state(Blocks.OAK_STAIRS));
+        // The last ones put the eyes or a side of their box exactly on the edge of a block, and on a slab and a carpet.
+        double eyeHeight = EYE_HEIGHT;
+        double half = WIDTH * 0.8F / 2.0;
+        double[] edges = {0.0, 1.0E-9, 0.45, 0.5, half, 1.0 - half, 1.0 - 1.0E-9};
+        double[] heights = {0.0, 0.0625, 0.5, 2.0 - eyeHeight, 2.0 - eyeHeight + 4.0E-7, 2.0 - eyeHeight - 4.0E-7,
+                1.5 - eyeHeight, 1.5 - eyeHeight + 1.0E-6, 1.0625 - eyeHeight + 1.0};
+        Random random = new Random(SEED);
+        int answered = 0;
+        for (int i = 0; i < CASES; i++) {
+            BlockPos block = randomBlock(random);
+            this.world.clear();
+            for (BlockPos pos : BlockPos.betweenClosed(block.offset(-1, 0, -1), block.offset(1, 3, 1))) {
+                this.world.set(pos, palette.get(random.nextInt(palette.size())));
+            }
+            Vec3 position = new Vec3(block.getX() + offset(random, edges),
+                    block.getY() + heights[random.nextInt(heights.length)], block.getZ() + offset(random, edges));
+            if (!this.land.leavesEyesFree(position, WIDTH, EYE_HEIGHT)) {
+                continue;
+            }
+
+            answered++;
+            // As Entity.isInWall has it.
+            float width = WIDTH * 0.8F;
+            AABB eyes = AABB.ofSize(new Vec3(position.x, position.y + EYE_HEIGHT, position.z), width, 1.0E-6, width);
+            BlockPos.betweenClosedStream(eyes).forEach(pos -> assertFalse(Shapes.joinIsNotEmpty(
+                    this.world.getBlockState(pos).getCollisionShape(this.world, pos).move(pos), Shapes.create(eyes),
+                    BooleanOp.AND), () -> "in " + this.world.getBlockState(pos) + " at " + position));
+        }
+        assertTrue(answered > CASES / 20, "only " + answered + " answers");
+    }
+
+    @Test
+    void aBlockAtTheEyesIsLeftToVanilla() {
+        Vec3 position = new Vec3(-0.5, 0.0, -0.5);
+        BlockPos eyes = new BlockPos(-1, 1, -1);
+        assertTrue(this.land.leavesEyesFree(position, WIDTH, EYE_HEIGHT));
+        this.world.set(eyes, state(Blocks.SHORT_GRASS));
+        assertTrue(this.land.leavesEyesFree(position, WIDTH, EYE_HEIGHT));
+        this.world.set(eyes, state(Blocks.MOSS_CARPET));
+        assertTrue(this.land.leavesEyesFree(position, WIDTH, EYE_HEIGHT), "over a carpet");
+
+        for (Block block : List.of(Blocks.STONE, Blocks.SAND, Blocks.GLASS, Blocks.STONE_SLAB, Blocks.SHULKER_BOX,
+                Blocks.MOVING_PISTON, Blocks.POWDER_SNOW)) {
+            this.world.set(eyes, state(block));
+            assertFalse(this.land.leavesEyesFree(position, WIDTH, EYE_HEIGHT), () -> "in " + block);
+        }
+        this.world.set(eyes, state(Blocks.AIR));
+        this.world.unload(eyes);
+        assertFalse(this.land.leavesEyesFree(position, WIDTH, EYE_HEIGHT), "in a chunk that isn't loaded");
+    }
+
     private static BlockState state(Block block) {
         return block.defaultBlockState();
     }
@@ -220,6 +285,13 @@ final class DryLandTest {
 
     private static double move(Random random, double[] moves) {
         return random.nextBoolean() ? random.nextDouble(-1.0, 1.0) : moves[random.nextInt(moves.length)];
+    }
+
+    /** The blocks of {@code EntityFluidInteraction.update} with {@code Entity.getFluidInteractionBox}. */
+    private static Iterable<BlockPos> fluidsSearched(AABB entity) {
+        AABB box = entity.deflate(0.001);
+        return BlockPos.betweenClosed(Mth.floor(box.minX), Mth.floor(box.minY), Mth.floor(box.minZ),
+                Mth.ceil(box.maxX) - 1, Mth.ceil(box.maxY) - 1, Mth.ceil(box.maxZ) - 1);
     }
 
     /** {@code CollisionGetter.findSupportingBlock} with the box of {@code Entity.checkSupportingBlock}. */
@@ -247,7 +319,7 @@ final class DryLandTest {
         private final Map<BlockPos, BlockState> blocks = new HashMap<>();
         private final Set<BlockPos> unloaded = new HashSet<>();
 
-        /** What {@link #block} was asked for. */
+        /** What {@link #stateId} was asked for. */
         private final Set<BlockPos> asked = new HashSet<>();
 
         private void set(BlockPos pos, BlockState state) {
@@ -262,10 +334,10 @@ final class DryLandTest {
             this.blocks.clear();
         }
 
-        private @Nullable BlockState block(int x, int y, int z) {
+        private int stateId(int x, int y, int z) {
             BlockPos pos = new BlockPos(x, y, z);
             this.asked.add(pos);
-            return this.unloaded.contains(pos) ? null : this.getBlockState(pos);
+            return this.unloaded.contains(pos) ? DryLand.MISSING : Block.getId(this.getBlockState(pos));
         }
 
         @Override

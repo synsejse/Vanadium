@@ -42,6 +42,9 @@ final class AdoptedMob {
     /** The slot of the last turn that got a hit, before which there was none. */
     long attackTurn = Long.MIN_VALUE;
 
+    /** About the blocks around the pose that the vanilla mob was given last, or null if there is none. */
+    @Nullable ProjectionEvidence evidence;
+
     /** The {@code moveDist} at which it makes its next step. */
     float nextStep;
 

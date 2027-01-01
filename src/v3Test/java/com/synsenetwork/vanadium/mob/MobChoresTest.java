@@ -166,7 +166,7 @@ final class MobChoresTest {
         MobCells cells = new MobCells(publications.slots(), 0);
         TurnClock clock = new TurnClock(1, TimeUnit.MILLISECONDS.toNanos(5));
         MobSimulation simulation = new MobSimulation(publications, 1, clock, _ -> true, (_, _) -> this.terrain,
-                FlatTerrain.GROUND, cells);
+                FlatTerrain.GROUND, FlatTerrain.RESPONSES, cells);
         PublishedMobs mobs = new PublishedMobs(publications, publications.publisher(1), 0, cells);
         CountDownLatch entered = new CountDownLatch(1);
         CountDownLatch released = new CountDownLatch(1);

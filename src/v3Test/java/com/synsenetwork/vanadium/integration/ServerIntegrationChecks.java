@@ -55,6 +55,7 @@ public final class ServerIntegrationChecks implements DedicatedServerModInitiali
             new StreamingChecks(server).schedule(checks);
             new ScheduledChecks(server).schedule(checks);
             new ProjectionChecks(server).schedule(checks);
+            new ProjectionEvidenceChecks(server).schedule(checks);
             new SpatialChecks(server, independence).schedule(checks);
             new LivestockChecks(server).schedule(checks);
             new MobHostChecks(server).schedule(checks);

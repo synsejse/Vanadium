@@ -19,6 +19,10 @@ final class FlatTerrain implements TerrainView {
     /** Of air, stone and water, by the ids above. */
     static final GroundTable GROUND = new GroundTable(new float[] {0.6F, 0.6F, 0.0F});
 
+    /** Of the same blocks. Water has no top, as only vanilla knows who stands on it. */
+    static final BlockResponses RESPONSES = new BlockResponses(new float[] {0.0F, 1.0F, BlockResponses.UNKNOWN_TOP},
+            new boolean[] {true, true, false}, new boolean[] {true, true, true});
+
     /** Close to a grown pig's. */
     static final MobTraits TRAITS = new MobTraits(0.9F, 0.9F, 0.765F, 0.25F, 0.08, 0.6F, 0.42F, 1.0F, 1.0F);
 
