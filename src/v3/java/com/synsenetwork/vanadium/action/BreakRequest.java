@@ -10,10 +10,15 @@ final class BreakRequest {
     enum Verdict {
         /** The block was within reach, and still the one of the input. */
         POSSIBLE,
+        /** Nobody has copied that terrain yet, so the host has to decide alone. The next break there has it. */
+        UNCHECKED,
         REFUSED
     }
 
     final BreakInput input;
+
+    /** Hears of the verdict. */
+    private final ReadySession session;
 
     /** The host's: the input that vanilla gets in the end, its place in the acknowledgements, and when it came. */
     final ServerboundPlayerActionPacket packet;
@@ -26,8 +31,10 @@ final class BreakRequest {
     /** The host has settled it and wants no answer. Written by the host. */
     private volatile boolean settled;
 
-    BreakRequest(BreakInput input, ServerboundPlayerActionPacket packet, PredictedAction receipt, long openedTick) {
+    BreakRequest(BreakInput input, ServerboundPlayerActionPacket packet, PredictedAction receipt, long openedTick,
+                 ReadySession session) {
         this.input = input;
+        this.session = session;
         this.packet = packet;
         this.receipt = receipt;
         this.openedTick = openedTick;
@@ -37,8 +44,10 @@ final class BreakRequest {
         return this.verdict;
     }
 
+    /** Turn. Wakes the host, which settles the request between two ticks if it can. */
     void answer(Verdict verdict) {
         this.verdict = verdict;
+        this.session.announce();
     }
 
     boolean isSettled() {

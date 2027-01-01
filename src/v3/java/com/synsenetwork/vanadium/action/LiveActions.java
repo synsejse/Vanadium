@@ -4,9 +4,15 @@ import com.synsenetwork.vanadium.world.WorldSimulation;
 import net.minecraft.ReportedException;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
+import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.PacketUtils;
 import net.minecraft.network.protocol.game.ClientboundBlockUpdatePacket;
+import net.minecraft.network.protocol.game.ServerGamePacketListener;
+import net.minecraft.network.protocol.game.ServerboundClientTickEndPacket;
+import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
 import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket;
+import net.minecraft.network.protocol.game.ServerboundPlayerInputPacket;
+import net.minecraft.network.protocol.game.ServerboundPunchPacket;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
@@ -66,20 +72,63 @@ record LiveActions(ServerGamePacketListenerImpl listener) implements ActionHost 
         return state != null && Block.getId(state) == input.stateId();
     }
 
+    /** What a client sends while it does nothing but walk, look around and dig. The rest waits for its tick. */
+    @Override
+    public boolean canHandleNow(Packet<?> packet) {
+        return switch (packet) {
+            case ServerboundMovePlayerPacket _, ServerboundClientTickEndPacket _, ServerboundPunchPacket _,
+                    ServerboundPlayerInputPacket _ -> true;
+            case ServerboundPlayerActionPacket action -> this.canActNow(action);
+            default -> false;
+        };
+    }
+
+    private boolean canActNow(ServerboundPlayerActionPacket packet) {
+        ServerPlayer player = this.listener.player;
+        if (player.getClass() != ServerPlayer.class || !player.gameMode.isSurvival()) {
+            return false;
+        }
+        return switch (packet.getAction()) {
+            case START_DESTROY_BLOCK, ABORT_DESTROY_BLOCK, CHANGE_DESTROY_DIRECTION -> true;
+            case STOP_DESTROY_BLOCK -> this.isLoaded(packet.getPos())
+                    && ((DiggingAccess) player.gameMode).vanadium$canFinish(packet.getPos());
+            default -> false;
+        };
+    }
+
     /** The way a queued packet takes, with its check for a connection that ends and its handling of errors. */
     @Override
-    public void replay(ServerboundPlayerActionPacket packet) {
+    @SuppressWarnings("unchecked")
+    public void handle(Packet<?> packet) {
         if (!this.listener.shouldHandleMessage(packet)) {
             return;
         }
+        // It came to this listener, or is one that it has queued.
+        Packet<ServerGamePacketListener> play = (Packet<ServerGamePacketListener>) packet;
         try {
-            packet.handle(this.listener);
+            play.handle(this.listener);
         } catch (Exception failure) {
             // The same failure boundary as PacketProcessor's private queued packet.
             if (failure instanceof ReportedException reported && reported.getCause() instanceof OutOfMemoryError) {
-                throw PacketUtils.makeReportedException(failure, packet, this.listener);
+                throw PacketUtils.makeReportedException(failure, play, this.listener);
             }
             this.listener.onPacketError(packet, failure);
+        }
+    }
+
+    /**
+     * Also the chunks beside one at whose edge the block was: its other half can be there, and the client has
+     * predicted that, too.
+     */
+    @Override
+    public void sendChanges(BlockPos pos) {
+        ChunkChangesAccess chunks = (ChunkChangesAccess) this.listener.player.level().getChunkSource();
+        int maxX = SectionPos.blockToSectionCoord(pos.getX() + 1);
+        int maxZ = SectionPos.blockToSectionCoord(pos.getZ() + 1);
+        for (int chunkX = SectionPos.blockToSectionCoord(pos.getX() - 1); chunkX <= maxX; chunkX++) {
+            for (int chunkZ = SectionPos.blockToSectionCoord(pos.getZ() - 1); chunkZ <= maxZ; chunkZ++) {
+                chunks.vanadium$sendChanges(chunkX, chunkZ);
+            }
         }
     }
 

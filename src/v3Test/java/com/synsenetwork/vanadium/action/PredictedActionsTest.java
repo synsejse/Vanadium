@@ -28,8 +28,10 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientboundBlockChangedAckPacket;
+import net.minecraft.network.protocol.game.ServerboundClientTickEndPacket;
 import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket;
 import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket.Action;
+import net.minecraft.network.protocol.game.ServerboundPunchPacket;
 import net.minecraft.network.protocol.game.ServerboundUseItemOnPacket;
 import net.minecraft.network.protocol.game.ServerboundUseItemPacket;
 import net.minecraft.resources.ResourceKey;
@@ -49,6 +51,8 @@ import java.util.List;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.locks.LockSupport;
+import java.util.function.Predicate;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -78,6 +82,9 @@ final class PredictedActionsTest {
     private final Publications publications = new Publications(WORKERS + 1, 8, 16);
     private final TurnPool pool = new TurnPool(WORKERS, 64, 1, (_, thrown) -> this.failure.set(thrown));
 
+    /** The server thread's, which looks at it between two things. */
+    private final ReadyActions ready = new ReadyActions(Thread.currentThread());
+
     /** Lets the workers go that {@link #holdWorkers} keeps. */
     private final CountDownLatch release = new CountDownLatch(1);
 
@@ -95,14 +102,21 @@ final class PredictedActionsTest {
         final ReadingClient client = new ReadingClient();
         final PacketOutput output;
         final PredictedActions actions;
+
+        /** Vanilla's, which the next tick empties. */
+        final List<Packet<?>> queue = new ArrayList<>();
+
+        /** What can't be handled before its tick. */
+        Predicate<Packet<?>> waitsForTick = packet -> packet instanceof ServerboundUseItemPacket;
         final List<String> done = new ArrayList<>();
         int inventoriesSent;
+        boolean teleporting;
         Runnable duringBreak = () -> { };
 
         Player(OutputLimits limits) {
             this.output = PacketOutput.open(this.client, limits);
             this.actions = new PredictedActions(this.output, this.client, Level.OVERWORLD, this,
-                    new BreakTurn(publications, pool, 0));
+                    new BreakTurn(publications, pool, 0), ready);
             players.add(this);
         }
 
@@ -112,7 +126,7 @@ final class PredictedActionsTest {
             if (this.actions.receive(packet, teleporting)) {
                 return false;
             }
-            this.handle(packet);
+            this.runVanilla(packet);
             return true;
         }
 
@@ -127,6 +141,26 @@ final class PredictedActionsTest {
             this.done.add("use " + sequence);
         }
 
+        /** On the event loop. */
+        void arrive(Packet<?> packet) {
+            this.actions.arrive(packet);
+            this.queue.add(packet);
+        }
+
+        void arriveBreak(int sequence, BlockPos pos) {
+            this.arrive(packet(Action.START_DESTROY_BLOCK, pos, sequence));
+        }
+
+        /** At the start of a tick. */
+        void handleQueue() {
+            for (Packet<?> packet : this.queue) {
+                if (this.actions.begin(packet)) {
+                    this.handle(packet);
+                }
+            }
+            this.queue.clear();
+        }
+
         /** Vanilla sends the packet past the output, whether the client reads or not. */
         void changeLevel(ResourceKey<Level> level) {
             this.actions.respawn(level, 0);
@@ -134,7 +168,7 @@ final class PredictedActionsTest {
         }
 
         /** Vanilla's handler. */
-        private void handle(ServerboundPlayerActionPacket packet) {
+        private void runVanilla(ServerboundPlayerActionPacket packet) {
             if (broken.add(packet.getPos())) {
                 breaks.add(packet.getPos());
                 unsent.add(packet.getPos());
@@ -163,9 +197,28 @@ final class PredictedActionsTest {
         }
 
         @Override
-        public void replay(ServerboundPlayerActionPacket packet) {
-            assertFalse(this.actions.receive(packet, false));
-            this.handle(packet);
+        public boolean canHandleNow(Packet<?> packet) {
+            return !this.waitsForTick.test(packet);
+        }
+
+        @Override
+        public void handle(Packet<?> packet) {
+            switch (packet) {
+                case ServerboundPlayerActionPacket action -> {
+                    if (!this.actions.receive(action, this.teleporting)) {
+                        this.runVanilla(action);
+                    }
+                }
+                case ServerboundUseItemPacket use -> this.useItem(use.sequence());
+                default -> this.done.add(packet.type().id().getPath());
+            }
+        }
+
+        @Override
+        public void sendChanges(BlockPos pos) {
+            if (unsent.remove(pos)) {
+                players.forEach(player -> player.client.sendVanilla(gone(pos)));
+            }
         }
 
         @Override
@@ -260,6 +313,15 @@ final class PredictedActionsTest {
             player.actions.endTick(false);
             player.client.runEventLoop();
         }
+    }
+
+    /** Lets the server thread come between two things, without a tick, until the client has been sent so much. */
+    private void awaitWritten(Player player, int count) {
+        Threads.await(() -> {
+            this.ready.runNext();
+            player.client.runEventLoop();
+            return player.client.written.size() >= count;
+        }, "nothing was sent before the tick");
     }
 
     /** Settles breaks by their verdicts alone until so many of the player's are done. */
@@ -681,37 +743,255 @@ final class PredictedActionsTest {
         assertFalse(player.actions.receive(use, true));
     }
 
+    @Test
+    void aBreakNeedsNoTick() {
+        this.captureTerrain();
+        Player player = this.join();
+        player.arriveBreak(1, plant(0));
+        this.awaitWritten(player, 2);
+        assertEquals(List.of(gone(plant(0)), ack(1)), player.client.written);
+
+        // Vanilla's queue still has the packet, and the level its list of changes.
+        player.handleQueue();
+        this.tick();
+        assertEquals(List.of(plant(0)), this.breaks);
+        assertEquals(List.of(gone(plant(0)), ack(1)), player.client.written);
+    }
+
+    /** What the first tick hands to a worker is not left for the end of that tick. */
+    @Test
+    void aBreakFromTheTicksOwnQueueIsAnsweredOnceItIsChecked() {
+        this.captureTerrain();
+        Player player = this.join();
+        this.ready.setHeld(true);
+        player.arriveBreak(1, plant(0));
+        this.ready.runNext();
+        assertEquals(List.of(), this.breaks);
+        player.handleQueue();
+
+        this.ready.setHeld(false);
+        this.awaitWritten(player, 2);
+        assertEquals(List.of(gone(plant(0)), ack(1)), player.client.written);
+    }
+
+    @Test
+    void terrainThatNobodyHasCopiedIsNotWaitedFor() {
+        Player player = this.join();
+        player.arriveBreak(1, plant(0));
+        this.awaitWritten(player, 2);
+        assertEquals(List.of(gone(plant(0)), ack(1)), player.client.written);
+    }
+
+    @Test
+    void whatCameBeforeABreakIsHandledBeforeItAndNobodyElsesPackets() {
+        this.captureTerrain();
+        Player player = this.join();
+        Player other = this.join();
+        other.arrive(ServerboundPunchPacket.INSTANCE);
+        player.arrive(ServerboundClientTickEndPacket.INSTANCE);
+        player.arriveBreak(1, plant(0));
+        player.arrive(ServerboundClientTickEndPacket.INSTANCE);
+        this.awaitWritten(player, 2);
+        assertEquals(List.of("client_tick_end", "break 1"), player.done);
+        assertEquals(List.of(), other.done);
+
+        player.handleQueue();
+        other.handleQueue();
+        assertEquals(List.of("client_tick_end", "break 1", "client_tick_end"), player.done);
+        assertEquals(1, other.done.size());
+    }
+
+    @Test
+    void aBreakDoesNotOvertakeWhatHasToWaitForTheTick() {
+        this.captureTerrain();
+        Player player = this.join();
+        player.arrive(new ServerboundUseItemPacket(InteractionHand.MAIN_HAND, 1, 0.0F, 0.0F));
+        player.arriveBreak(2, plant(0));
+        this.ready.runNext();
+        assertEquals(List.of(), player.done);
+
+        player.handleQueue();
+        this.awaitChecked(player, 2);
+        this.tick();
+        assertEquals(List.of("use 1", "break 2"), player.done);
+        assertEquals(List.of(gone(plant(0)), ack(2)), player.client.written);
+    }
+
+    /** The level has yet to send what the item did. An acknowledgement of the break would end that prediction, too. */
+    @Test
+    void anEarlyBreakDoesNotAcknowledgeAnItemUsedInTheSameTick() {
+        this.captureTerrain();
+        Player player = this.join();
+        player.useItem(1);
+        player.arriveBreak(2, plant(0));
+        this.awaitWritten(player, 1);
+        assertEquals(List.of(gone(plant(0))), player.client.written);
+
+        this.ready.runNext();
+        player.client.runEventLoop();
+        assertEquals(1, player.client.written.size());
+        this.tick();
+        assertEquals(ack(2), player.client.written.getLast());
+    }
+
+    /** A held break: its end waits until vanilla would take it, and is not lost. */
+    @Test
+    void theEndOfADigWaitsUntilItIsTimeAndIsAnsweredBehindItsChange() {
+        Player player = this.join();
+        player.waitsForTick = packet -> packet instanceof ServerboundPlayerActionPacket action
+                && action.getAction() == Action.STOP_DESTROY_BLOCK;
+        player.arrive(packet(Action.STOP_DESTROY_BLOCK, plant(0), 1));
+        this.ready.runNext();
+        assertEquals(List.of(), this.breaks);
+
+        player.waitsForTick = _ -> false;
+        player.arrive(packet(Action.STOP_DESTROY_BLOCK, plant(1), 2));
+        this.awaitWritten(player, 3);
+        assertEquals(List.of(gone(plant(0)), gone(plant(1)), ack(2)), player.client.written);
+    }
+
+    @Test
+    void ofTwoEarlyBreaksOfABlockOneHappensAndBothAreAnswered() {
+        this.captureTerrain();
+        Player first = this.join();
+        Player second = this.join();
+        first.arriveBreak(1, plant(0));
+        second.arriveBreak(1, plant(0));
+        Threads.await(() -> {
+            this.ready.runNext();
+            first.client.runEventLoop();
+            second.client.runEventLoop();
+            return first.client.written.contains(ack(1)) && second.client.written.contains(ack(1));
+        }, "a player was not answered");
+        assertEquals(List.of(plant(0)), this.breaks);
+        for (Player player : List.of(first, second)) {
+            assertEquals(gone(plant(0)), player.client.written.getFirst());
+        }
+    }
+
+    @Test
+    void anEarlyAcknowledgementWaitsForAClientThatDoesNotRead() {
+        this.captureTerrain();
+        Player player = this.join();
+        player.client.setReads(false);
+        player.arriveBreak(1, plant(0));
+        this.awaitWritten(player, 1);
+        this.ready.runNext();
+        player.client.runEventLoop();
+        assertEquals(List.of(gone(plant(0))), player.client.written);
+
+        player.client.setReads(true);
+        player.client.runEventLoop();
+        assertEquals(List.of(gone(plant(0)), ack(1)), player.client.written);
+    }
+
+    @Test
+    void aBreakFromTheLevelBeforeDoesNotHappenEarly() {
+        this.captureTerrain();
+        Player player = this.join();
+        player.teleporting = true;
+        player.arriveBreak(50, plant(0));
+        player.changeLevel(Level.NETHER);
+        this.ready.runNext();
+        player.handleQueue();
+        this.tick();
+        assertEquals(List.of(), this.breaks);
+        assertFalse(player.client.written.contains(ack(50)));
+    }
+
+    @Test
+    void nothingHappensEarlyOnceThePlayerHasLeftOrTheServerStops() {
+        this.captureTerrain();
+        Player left = this.join();
+        left.arriveBreak(1, plant(0));
+        left.actions.close();
+        this.ready.runNext();
+
+        Player last = this.join();
+        last.arriveBreak(1, plant(1));
+        this.ready.close();
+        this.ready.runNext();
+        assertEquals(List.of(), this.breaks);
+    }
+
+    /** A break can have vanilla run its tasks, and get to the same place again. */
+    @Test
+    void anotherConnectionWaitsUntilABreakIsDone() {
+        Player player = this.join();
+        Player other = this.join();
+        player.duringBreak = () -> {
+            other.arrive(packet(Action.STOP_DESTROY_BLOCK, plant(1), 1));
+            this.ready.runNext();
+            assertEquals(List.of(), other.done);
+        };
+        player.arrive(packet(Action.STOP_DESTROY_BLOCK, plant(0), 1));
+        this.ready.runNext();
+        assertEquals(List.of("break 1"), player.done);
+        this.ready.runNext();
+        assertEquals(List.of("break 1"), other.done);
+    }
+
+    /** Fails by the time limit if the other thread doesn't wake this one. */
+    @Test
+    void whatArrivesWakesTheServerThread() {
+        Player player = this.join();
+        player.arrive(packet(Action.STOP_DESTROY_BLOCK, plant(0), 1));
+        ReadyActions sleeping = new ReadyActions(Thread.currentThread());
+        ReadySession session = new ReadySession(sleeping, player.actions);
+        Thread.ofPlatform().daemon().start(session::announce);
+
+        while (player.done.isEmpty()) {
+            LockSupport.park(this);
+            sleeping.runNext();
+        }
+        assertEquals(List.of("break 1"), player.done);
+    }
+
+    /** The server thread must not be kept from its tick by one client. */
+    @Test
+    void oneConnectionDoesOnlySoMuchAtATime() {
+        Player player = this.join();
+        int count = PredictedActions.MAX_ADVANCED + 1;
+        for (int i = 1; i <= count; i++) {
+            player.arrive(packet(Action.STOP_DESTROY_BLOCK, plant(0), i));
+        }
+        this.ready.runNext();
+        assertEquals(PredictedActions.MAX_ADVANCED, player.done.size());
+        this.ready.runNext();
+        assertEquals(count, player.done.size());
+    }
+
     /** Otherwise the server thread would do all of the player's breaks without a turn from then on. */
     @Test
-    void settledBreaksLeaveAFullQueueThoughTheirTerrainNeverComes() {
-        CountDownLatch asked = new CountDownLatch(1);
-        TerrainSource missing = (_, _) -> (_, _, _) -> {
-            asked.countDown();
-            return null;
-        };
+    void breaksLeaveAFullQueueThoughTheirTerrainNeverComes() {
+        TerrainSource missing = (_, _) -> (_, _, _) -> null;
         BreakTurn turn = new BreakTurn(this.publications, this.pool, 0);
         List<BreakRequest> requests = new ArrayList<>();
-        // All of them share the one turn that asks for the terrain and then waits.
+        ReadySession session = new ReadySession(this.ready, this.join().actions);
         this.holdWorkers();
         for (int i = 0; i < BreakTurn.MAX_QUEUED; i++) {
-            BreakRequest request = request(missing, i);
+            BreakRequest request = request(missing, i, session);
             requests.add(request);
             assertTrue(turn.submit(request));
         }
-        BreakRequest next = request(missing, 0);
+        BreakRequest next = request(missing, 0, session);
         assertFalse(turn.submit(next));
         this.release.countDown();
-        Threads.await(asked);
 
-        requests.forEach(BreakRequest::markSettled);
-        Threads.await(() -> turn.submit(next), "the settled breaks are still in the queue");
+        Threads.await(() -> turn.submit(next), "the queue still has no room");
+        // A single answer lets the next request in. Its own answer comes after all the earlier ones.
+        Threads.await(() -> next.verdict() != null, "the last break was never checked");
+        assertEquals(BreakRequest.Verdict.UNCHECKED, next.verdict());
+        for (BreakRequest request : requests) {
+            assertEquals(BreakRequest.Verdict.UNCHECKED, request.verdict());
+        }
         turn.retire();
     }
 
-    private static BreakRequest request(TerrainSource terrain, int index) {
+    private static BreakRequest request(TerrainSource terrain, int index, ReadySession session) {
         BlockPos pos = plant(index);
         return new BreakRequest(new BreakInput(terrain, pos, GRASS, EYE, 5.5),
                 packet(Action.START_DESTROY_BLOCK, pos, index + 1),
-                new PredictedAction(new SessionRoute(0, 1, 1), index + 1, List.of(pos)), 0);
+                new PredictedAction(new SessionRoute(0, 1, 1), index + 1, List.of(pos)), 0, session);
     }
 }

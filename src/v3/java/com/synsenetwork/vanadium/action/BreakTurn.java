@@ -53,14 +53,7 @@ final class BreakTurn implements Turn {
 
     /** Host. False if no turn will answer: the pool or the queue is full, or the server or the session ends. */
     boolean submit(BreakRequest request) {
-        if (this.retired) {
-            return false;
-        }
-        if (this.queued.get() >= MAX_QUEUED) {
-            // The turn may wait for terrain that never comes, and has to hear that the host settled those requests.
-            if (this.handle != null) {
-                this.handle.signal();
-            }
+        if (this.retired || this.queued.get() >= MAX_QUEUED) {
             return false;
         }
         if (this.handle == null) {
@@ -85,8 +78,12 @@ final class BreakTurn implements Turn {
 
     @Override
     public void run(TurnHandle handle, int worker) {
-        BreakRequest request = this.inbox.peek();
-        while (request != null) {
+        // A new arrival signals another turn. It must not keep this one busy indefinitely.
+        for (int left = this.queued.get(); left > 0; left--) {
+            BreakRequest request = this.inbox.peek();
+            if (request == null) {
+                return;
+            }
             if (!request.isSettled()) {
                 boolean answered = this.answer(request, handle, worker);
                 // Lets go of the images.
@@ -98,7 +95,6 @@ final class BreakTurn implements Turn {
 
             this.inbox.remove();
             this.queued.decrementAndGet();
-            request = this.inbox.peek();
         }
     }
 
@@ -111,7 +107,8 @@ final class BreakTurn implements Turn {
                 SectionPos.blockToSectionCoord(pos.getX()), SectionPos.blockToSectionCoord(pos.getY()),
                 SectionPos.blockToSectionCoord(pos.getZ()));
         if (section == null) {
-            return false;
+            request.answer(Verdict.UNCHECKED);
+            return true;
         }
 
         boolean possible = section.stateId(pos.getX(), pos.getY(), pos.getZ()) == input.stateId()

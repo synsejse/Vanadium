@@ -162,6 +162,8 @@ final class TurnBoundaryTest {
         BoundaryScan breaks = this.scan(this.classes.declared(ROOT + "action/BreakTurn", "run"));
         assertReaches(breaks, "action/BreakTurn", "answer");
         assertReaches(breaks, "publication/Publisher", "publish");
+        assertReaches(breaks, "action/ReadySession", "announce");
+        assertReaches(breaks, "action/ReadyActions", "add");
 
         BoundaryScan due = this.scan(this.classes.declared(ROOT + "due/DueRun", "run"));
         assertReaches(due, "due/DueRun", "inOrder");

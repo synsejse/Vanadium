@@ -9,6 +9,7 @@ import com.synsenetwork.vanadium.session.PredictionReceipts;
 import com.synsenetwork.vanadium.session.PredictionReceipts.Reception;
 import com.synsenetwork.vanadium.session.SessionRoute;
 import net.minecraft.core.BlockPos;
+import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientboundBlockChangedAckPacket;
 import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket;
 import net.minecraft.network.protocol.game.ServerboundUseItemOnPacket;
@@ -27,10 +28,15 @@ import java.util.concurrent.RejectedExecutionException;
 /**
  * The block actions of one connection that the client has predicted, and their acknowledgements. An instant break can
  * wait for a {@link BreakTurn} that checks it. Vanilla does everything else when it arrives, and the break too in the
- * end, once: live blocks, drops, statistics and advancements are only ever touched here. Server thread.
+ * end, once: live blocks, drops, statistics and advancements are only ever touched here. Server thread, except for
+ * {@link #arrive}.
  *
  * <p>The player's actions happen in the order they came. What depends on an open break settles it first, without its
  * verdict ({@link #settleAll}), so the server thread never waits for a worker.
+ *
+ * <p>A break doesn't wait for a tick. Its arrival and its verdict each wake the server thread, which goes on with this
+ * connection alone ({@link #advance}): with its packets up to the break, in their order, and then with the changed
+ * blocks and the acknowledgement. What can't be done then is left to the tick.
  *
  * <p>Vanilla sends the changes and corrections itself, past our {@link PacketOutput} and without regard to a client
  * that reads slowly. So none of them goes into the output, where it could get old and bring back a block that is gone.
@@ -44,8 +50,11 @@ public final class PredictedActions implements AutoCloseable {
     /** Actions that wait for a client to read. Later ones share one acknowledgement, {@link #unreceived}. */
     static final int MAX_UNSETTLED = 64;
 
-    /** After so many ticks a break goes on without its verdict. Terrain that isn't captured yet takes one or two. */
+    /** After so many ticks a break goes on without its verdict, which only a worker that is held up still owes. */
     static final int MAX_OPEN_TICKS = 2;
+
+    /** Packets in one {@link #advance}, after which the server thread gets on with its tick. Chosen, not measured. */
+    static final int MAX_ADVANCED = 32;
 
     /** The receipts only ever see this session, so nothing has to tell it apart. */
     private static final long SESSION_LIFE = 0;
@@ -57,6 +66,8 @@ public final class PredictedActions implements AutoCloseable {
     private final Executor eventLoop;
     private final ActionHost host;
     private final BreakTurn turn;
+    private final ReadySession session;
+    private final ArrivedPackets arrived = new ArrivedPackets();
 
     /** Oldest first. All actions before them are done, and none after them. */
     private final ArrayDeque<BreakRequest> open = new ArrayDeque<>();
@@ -66,6 +77,18 @@ public final class PredictedActions implements AutoCloseable {
 
     /** The highest number that vanilla is done with and that the receipts haven't received, or 0. */
     private int unreceived;
+
+    /** Of breaks that are done while the clients may not have been sent their changes. In {@link #dimension}. */
+    private final List<BlockPos> changed = new ArrayList<>();
+
+    /**
+     * An item was used since the last {@link #endTick}. It can have changed blocks anywhere near, which only the
+     * level's tick is sure to send, so nothing is acknowledged before.
+     */
+    private boolean itemUsed;
+
+    private boolean advancing;
+    private boolean closed;
 
     /** The input that vanilla handles for the second time, or null. */
     private @Nullable ServerboundPlayerActionPacket replayed;
@@ -87,11 +110,12 @@ public final class PredictedActions implements AutoCloseable {
 
     /** @param eventLoop the connection's, on which vanilla's packets are written in the order they were sent */
     PredictedActions(PacketOutput output, Executor eventLoop, ResourceKey<Level> dimension, ActionHost host,
-                     BreakTurn turn) {
+                     BreakTurn turn, ReadyActions ready) {
         this.eventLoop = eventLoop;
         this.dimension = dimension;
         this.host = host;
         this.turn = turn;
+        this.session = new ReadySession(ready, this);
         // Nobody has to be told of room: endTick asks anew.
         this.receipts = new PredictionReceipts(output, this.route, MAX_UNSETTLED, () -> { });
     }
@@ -106,7 +130,68 @@ public final class PredictedActions implements AutoCloseable {
 
         int home = Math.floorMod(listener.player.getUUID().hashCode(), server.turns().workerCount());
         return new PredictedActions(output, eventLoop, listener.player.level().dimension(),
-                new LiveActions(listener), new BreakTurn(server.publications(), server.turns(), home));
+                new LiveActions(listener), new BreakTurn(server.publications(), server.turns(), home),
+                ((ReadyActionsAccess) server.server()).vanadium$readyActions());
+    }
+
+    /** Notes a packet that vanilla is about to queue for the next tick. Event loop. */
+    public void arrive(Packet<?> packet) {
+        this.arrived.add(packet);
+        if (ArrivedPackets.isBreak(packet)) {
+            this.session.announce();
+        }
+    }
+
+    /** When vanilla's queue gets to a packet. False if it must not be handled, because it was already. */
+    public boolean begin(Packet<?> packet) {
+        return this.arrived.begin(packet);
+    }
+
+    /** Goes as far as it can with the breaks before the next tick, when {@link ReadyActions} gets to them. */
+    void advance() {
+        if (this.closed) {
+            return;
+        }
+
+        this.advancing = true;
+        try {
+            this.settleChecked();
+            this.handleArrived();
+        } finally {
+            this.advancing = false;
+        }
+        this.acknowledgeNow();
+    }
+
+    /** Ends behind the last break, as nobody waits for the rest, or at what has to wait for its tick. */
+    private void handleArrived() {
+        for (int i = 0; i < MAX_ADVANCED; i++) {
+            Packet<?> next = this.arrived.next();
+            if (this.closed || next == null || !this.arrived.hasBreak() || !this.host.canHandleNow(next)) {
+                return;
+            }
+            this.arrived.takeNext();
+            this.host.handle(next);
+        }
+        this.session.announce();
+    }
+
+    /** Sends the changes of the breaks that are done, and acknowledges these behind them. */
+    private void acknowledgeNow() {
+        this.changed.forEach(this.host::sendChanges);
+        this.changed.clear();
+        if (this.itemUsed || this.resetOwed) {
+            return;
+        }
+        this.receiveHandled();
+        this.acknowledgeFinished();
+    }
+
+    /** For what is done outside of {@link #advance}, such as by vanilla's queue at the start of a tick. */
+    private void acknowledgeSoon() {
+        if (!this.advancing && !this.itemUsed) {
+            this.session.announce();
+        }
     }
 
     /**
@@ -134,8 +219,13 @@ public final class PredictedActions implements AutoCloseable {
             return true;
         }
         return switch (packet.getAction()) {
-            case START_DESTROY_BLOCK, STOP_DESTROY_BLOCK ->
-                    this.refuseUnloaded(packet.getSequence(), packet.getPos());
+            case START_DESTROY_BLOCK, STOP_DESTROY_BLOCK -> {
+                if (this.refuseUnloaded(packet.getSequence(), packet.getPos())) {
+                    yield true;
+                }
+                this.changed.add(packet.getPos());
+                yield false;
+            }
             default -> false;
         };
     }
@@ -159,6 +249,7 @@ public final class PredictedActions implements AutoCloseable {
             this.host.correctInventory();
             return true;
         }
+        this.itemUsed = true;
         return false;
     }
 
@@ -170,7 +261,11 @@ public final class PredictedActions implements AutoCloseable {
         }
 
         this.settleAll();
-        return this.isFromOldLevel(packet.sequence());
+        if (this.isFromOldLevel(packet.sequence())) {
+            return true;
+        }
+        this.itemUsed = true;
+        return false;
     }
 
     /**
@@ -220,7 +315,7 @@ public final class PredictedActions implements AutoCloseable {
             return false;
         }
 
-        BreakRequest request = new BreakRequest(input, packet, receipt, this.ticks);
+        BreakRequest request = new BreakRequest(input, packet, receipt, this.ticks, this.session);
         this.open.add(request);
         if (!this.turn.submit(request)) {
             this.settleAll();
@@ -257,14 +352,16 @@ public final class PredictedActions implements AutoCloseable {
         } else {
             this.replayed = request.packet;
             try {
-                this.host.replay(request.packet);
+                this.host.handle(request.packet);
             } finally {
                 this.replayed = null;
             }
         }
         // The break may have sent the player to another level, where the client counts anew.
         if (request.receipt.route().equals(this.route)) {
+            this.changed.add(request.input.pos());
             this.finished.add(request.receipt);
+            this.acknowledgeSoon();
         }
     }
 
@@ -273,11 +370,13 @@ public final class PredictedActions implements AutoCloseable {
         // A replayed one has its receipt, and a number from the old level would hide those from the new one.
         if (this.replayed == null && !this.fenced) {
             this.unreceived = Math.max(this.unreceived, sequence);
+            this.acknowledgeSoon();
         }
     }
 
     /**
-     * Acknowledges what is done. Once per tick, after the levels have sent their changed blocks and inventories.
+     * Acknowledges what {@link #advance} has not. Once per tick, after the levels have sent their changed blocks and
+     * inventories.
      *
      * @param teleporting whether the client still has to confirm a teleport
      */
@@ -287,19 +386,29 @@ public final class PredictedActions implements AutoCloseable {
         if (this.resetOwed) {
             this.resetRoute();
         }
-        if (this.unreceived > 0 && !this.resetOwed) {
-            PredictedAction handled = new PredictedAction(this.route, this.unreceived, List.of());
-            if (this.receipts.receive(handled) == Reception.RECEIVED) {
-                this.unreceived = 0;
-                this.finished.add(handled);
-            }
+        if (!this.resetOwed) {
+            this.receiveHandled();
         }
         this.acknowledgeFinished();
+        this.changed.clear();
+        this.itemUsed = false;
 
         // Last, as the changes are only sent in the next tick.
         BreakRequest oldest = this.open.peek();
         if (oldest != null && this.ticks - oldest.openedTick >= MAX_OPEN_TICKS) {
             this.settleAll();
+        }
+    }
+
+    /** Nothing if the client still has too much to read. Then the next tick tries again. */
+    private void receiveHandled() {
+        if (this.unreceived == 0) {
+            return;
+        }
+        PredictedAction handled = new PredictedAction(this.route, this.unreceived, List.of());
+        if (this.receipts.receive(handled) == Reception.RECEIVED) {
+            this.unreceived = 0;
+            this.finished.add(handled);
         }
     }
 
@@ -350,6 +459,7 @@ public final class PredictedActions implements AutoCloseable {
 
         this.abandonOpen();
         this.finished.clear();
+        this.changed.clear();
         this.unreceived = 0;
         this.dimension = next;
         this.fenced = true;
@@ -374,6 +484,7 @@ public final class PredictedActions implements AutoCloseable {
     /** When the player leaves the world. Open breaks don't happen. Calling it again does nothing. */
     @Override
     public void close() {
+        this.closed = true;
         this.abandonOpen();
         this.turn.retire();
     }

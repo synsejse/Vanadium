@@ -1224,6 +1224,13 @@ checks the live block again before running the normal handler, which checks perm
 The host can settle an outstanding break itself when the next action needs it or after two ticks. A changed
 block gets a correction. Unloaded targets are refused without loading a chunk.
 
+A break or a worker's answer wakes the host. `ReadyActions` advances one connection between tasks or
+after an entity tick. Earlier moves and inputs can run first. Other packets, including attacks, can
+keep a break waiting for the normal packet queue. A break whose terrain has yet to be captured can
+go to Minecraft at once. The host sends pending changes around the break before acknowledging it.
+An item use in the same tick holds the acknowledgement until the end of the tick. Long stretches of
+chunk work, tracking or saving can still delay a break.
+
 Acknowledgements go through `PacketOutput` behind the updates for the corresponding actions. A change of
 dimension invalidates the old predictions, including acknowledgements still waiting for a slow client.
 Vanilla still installs changes and determines drops and statistics on the host.
