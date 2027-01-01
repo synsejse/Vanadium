@@ -205,14 +205,13 @@ final class TickSchedulerTest {
             assertEquals(10, scheduler.participants(1000, 200_000));
             assertEquals(4, scheduler.participants(4, 200_000), "never more participants than tasks");
             assertEquals(16, scheduler.participants(1000, 1e9), "never more participants than threads");
-            assertEquals(16, scheduler(pool, 1, 0).participants(1000, 1_000));
             // Every slice grows with the wave: twice the participants for four times the work.
             assertEquals(2 * scheduler.participants(1000, 50_000), scheduler.participants(1000, 200_000));
         }
     }
 
     private static TickScheduler scheduler(WorkerPool pool, int isolation, double participantCostNanos) {
-        return new TickScheduler(pool, new WaveWatchdog(System.out::println), isolation, participantCostNanos, 0.8);
+        return new TickScheduler(pool, new WaveWatchdog(System.out::println), isolation, participantCostNanos);
     }
 
     @Test
@@ -229,9 +228,6 @@ final class TickSchedulerTest {
             assertEquals(1, scheduler.flatParticipants(600, 60e6, 60e6));
             // The work estimate still bounds first.
             assertEquals(1, scheduler(pool, 1, 1e9).flatParticipants(600, 60e6, 2.5e6));
-
-            TickScheduler unbounded = new TickScheduler(pool, new WaveWatchdog(System.out::println), 1, 1, 0);
-            assertEquals(36, unbounded.flatParticipants(600, 60e6, 2.5e6), "a share of 0 never bounds");
         }
     }
 
@@ -314,7 +310,7 @@ final class TickSchedulerTest {
     @Test
     void conflictBoundRegionWavesCapParticipantsToClusterConcurrency() {
         try (WorkerPool pool = new WorkerPool(7)) {
-            TickScheduler scheduler = scheduler(pool, 2, 0);
+            TickScheduler scheduler = scheduler(pool, 2);
             // Single 3x3 cluster at isolation = 2: all regions conflict, so the wave stays on the caller thread.
             Participants alone = new Participants(1);
             RegionGrid one = new RegionGrid(Stage.BLOCK_ENTITY);
@@ -349,7 +345,7 @@ final class TickSchedulerTest {
     @Test
     void levelsShareAWaveWithoutConflicting() {
         try (WorkerPool pool = new WorkerPool(4)) {
-            TickScheduler scheduler = scheduler(pool, 2, 0);
+            TickScheduler scheduler = scheduler(pool, 2, 1);
             RegionGrid grid = new RegionGrid(Stage.BLOCK_ENTITY);
             CyclicBarrier bothLevels = new CyclicBarrier(2);
             AtomicIntegerArray running = new AtomicIntegerArray(2);

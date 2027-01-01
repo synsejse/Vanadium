@@ -1,6 +1,5 @@
 package com.synsenetwork.vanadium.tick;
 
-import com.synsenetwork.vanadium.config.DeveloperProperties;
 import com.synsenetwork.vanadium.diagnostics.TickProfile;
 import com.synsenetwork.vanadium.diagnostics.WaveEvent;
 import com.synsenetwork.vanadium.diagnostics.WaveWatchdog;
@@ -30,20 +29,16 @@ public final class TickScheduler {
     private static final double CLAIM_MIN_REGION_NANOS = 100_000;
 
     /**
-     * Default cost of involving one more thread in a wave, in nanoseconds ({@code vanadium.participantCostNanos}, 0 to
-     * 1,000,000; 0 always uses every worker). See {@link #participants} and the wake-latency cases of WorkerPoolBench.
+     * What involving one more thread in a wave costs, in nanoseconds: see {@link #participants} and the wake-latency
+     * cases of WorkerPoolBench.
      */
-    private static final double PARTICIPANT_COST_NANOS =
-            DeveloperProperties.integer("vanadium.participantCostNanos", 2_000, 0, 1_000_000);
+    private static final double PARTICIPANT_COST_NANOS = 2_000;
 
     /**
-     * Default {@link #flatParticipants} share ({@code vanadium.criticalPathShare}): the other threads finish within
-     * this share of the longest task's expected time, leaving room for its late start and for estimates that run short.
-     * Valid values are above 0 and at most 1 (beyond 1 the bound would knowingly lengthen the wave past its longest
-     * task), or exactly 0, which turns the bound off: the measured "cap disabled" comparison.
+     * The share of a flat wave's longest task within which the other threads should finish ({@link #flatParticipants}):
+     * leaves room for its late start and for estimates that run short.
      */
-    private static final double CRITICAL_PATH_SHARE = DeveloperProperties.number("vanadium.criticalPathShare", 0.8,
-            "0 (no bound) or a number above 0 and at most 1", value -> value >= 0 && value <= 1);
+    private static final double CRITICAL_PATH_SHARE = 0.8;
 
     private static final double COST_SMOOTHING = 0.2;
 
@@ -101,14 +96,8 @@ public final class TickScheduler {
     private final WorkerPool pool;
     private final WaveWatchdog waveWatchdog;
 
-    /** What involving one more thread costs a wave; 0 always uses every worker. */
+    /** {@link #PARTICIPANT_COST_NANOS}, except in tests. */
     private final double participantCostNanos;
-
-    /**
-     * Share of a flat wave's longest task within which the other threads should finish ({@link #flatParticipants}); 0
-     * never bounds.
-     */
-    private final double criticalPathShare;
 
     /** Smoothed busy time per task of flat waves by stage; 0 before any. */
     private final double[] flatNanosPerTask = new double[Stage.values().length];
@@ -123,15 +112,14 @@ public final class TickScheduler {
     private @Nullable Stage currentStage;
 
     public TickScheduler(WorkerPool pool, WaveWatchdog waveWatchdog, int isolation) {
-        this(pool, waveWatchdog, isolation, PARTICIPANT_COST_NANOS, CRITICAL_PATH_SHARE);
+        this(pool, waveWatchdog, isolation, PARTICIPANT_COST_NANOS);
     }
 
-    TickScheduler(WorkerPool pool, WaveWatchdog waveWatchdog, int isolation, double participantCostNanos,
-                  double criticalPathShare) {
+    /** For tests. */
+    TickScheduler(WorkerPool pool, WaveWatchdog waveWatchdog, int isolation, double participantCostNanos) {
         this.pool = pool;
         this.waveWatchdog = waveWatchdog;
         this.participantCostNanos = participantCostNanos;
-        this.criticalPathShare = criticalPathShare;
         this.setIsolation(isolation);
     }
 
@@ -189,7 +177,7 @@ public final class TickScheduler {
      */
     int participants(int tasks, double estimatedNanos) {
         int most = Math.max(1, Math.min(this.pool.workerCount() + 1, tasks));
-        if (estimatedNanos <= 0 || this.participantCostNanos <= 0) {
+        if (estimatedNanos <= 0) {
             return most;
         }
         return Math.clamp((int) Math.sqrt(estimatedNanos / this.participantCostNanos), 1, most);
@@ -198,8 +186,9 @@ public final class TickScheduler {
     /**
      * Threads, the caller included, for a flat wave of {@code units} work items whose longest task is expected to take
      * {@code longestNanos} (0 when unknown): {@link #participants}, and no more than finish the rest of the wave's work
-     * within {@link #criticalPathShare} of that task's time. The wave cannot end before its longest task does; threads
-     * beyond those would only add claim traffic and spin through the tail, the time the caller waits for that task.
+     * within {@link #CRITICAL_PATH_SHARE} of that task's time. The wave cannot end before its longest task does;
+     * threads beyond those would only add claim traffic and spin through the tail, the time the caller waits for that
+     * task.
      */
     public int flatParticipants(Stage stage, int units, double longestNanos) {
         return this.flatParticipants(units, this.flatNanosPerTask[stage.ordinal()] * units, longestNanos);
@@ -208,13 +197,13 @@ public final class TickScheduler {
     /** {@link #flatParticipants(Stage, int, double)} for a wave of about {@code estimatedNanos} of work. */
     int flatParticipants(int units, double estimatedNanos, double longestNanos) {
         int threads = this.participants(units, estimatedNanos);
-        if (longestNanos <= 0 || estimatedNanos <= 0 || this.criticalPathShare <= 0) {
+        if (longestNanos <= 0 || estimatedNanos <= 0) {
             return threads;
         }
 
         // One thread runs the longest task; the others share the rest.
         double restNanos = Math.max(0, estimatedNanos - longestNanos);
-        int others = (int) Math.ceil(restNanos / (longestNanos * this.criticalPathShare));
+        int others = (int) Math.ceil(restNanos / (longestNanos * CRITICAL_PATH_SHARE));
         return Math.min(threads, Math.max(1, 1 + others));
     }
 

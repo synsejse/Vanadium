@@ -87,17 +87,12 @@ The option also covers what natural spawning asks about players: the mob caps of
 
 Measurement and diagnostic inputs, read once per JVM from `-Dvanadium.<name>=<value>` on the server's command line. None is needed for normal play.
 
-| Property                            | Default | Accepts                   | Effect                                                                                                                                                      |
-| ----------------------------------- | ------- | ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `vanadium.participantCostNanos`     | `2000`  | 0–1,000,000               | Cost `c` of involving one more thread in a wave, which sizes waves; see [Architecture](architecture#wave-sizing).                                           |
-| `vanadium.criticalPathShare`        | `0.8`   | `0` (no bound) or (0, 1\] | Bound on a flat wave's threads relative to its longest task; see [Architecture](architecture#wave-sizing).                                                  |
-| `vanadium.entityHomes`              | `true`  | `true` / `false`          | `false` claims every entity wave in list order instead of by home; see [Architecture](architecture#flat-entity-wave).                                       |
-| `vanadium.workerSlackSpinMicros`    | `500`   | 0–1,000,000               | Worker spin between waves of a tick with slack; see [Architecture](architecture#idle-spinning).                                                             |
-| `vanadium.callerPressureSpinMicros` | `10000` | 0–1,000,000               | Longest tail the server thread spins through under pressure before parking; see [Architecture](architecture#idle-spinning).                                 |
-| `vanadium.crowdedSectionEntities`   | `24`    | 2–4,096                   | Entities in a section before it gets a cell grid (`crowdedSectionIndex`).                                                                                   |
-| `vanadium.interactionLogWaves`      | `0`     | 0–1,000,000               | Every N entity waves, log foreign-write counts by kind plus ownership `cycles`/`timeouts`; `0` disables. See [Architecture](architecture#flat-entity-wave). |
+| Property                          | Default | Accepts     | Effect                                                                                                                                                      |
+| --------------------------------- | ------- | ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `vanadium.crowdedSectionEntities` | `24`    | 2–4,096     | Entities in a section before it gets a cell grid (`crowdedSectionIndex`).                                                                                   |
+| `vanadium.interactionLogWaves`    | `0`     | 0–1,000,000 | Every N entity waves, log foreign-write counts by kind plus ownership `cycles`/`timeouts`; `0` disables. See [Architecture](architecture#flat-entity-wave). |
 
-All properties are validated: a malformed, NaN, infinite or out-of-range value logs `Ignoring -D…; using the default …` once and the default applies.
+Both are validated: a malformed or out-of-range value logs `Ignoring -D…; using the default …` once and the default applies.
 
 ## Commands
 

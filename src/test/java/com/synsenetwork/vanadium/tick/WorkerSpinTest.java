@@ -132,17 +132,4 @@ final class WorkerSpinTest {
             assertFalse(policy.serverSpins(), "an idle or frozen tick made the server spin in " + mode);
         }
     }
-
-    @Test
-    void theProductionPolicyKeepsItsDefaults() {
-        WorkerSpin policy = WorkerSpin.fromSystemProperties();
-        assertEquals(2_000_000, policy.workerSpinNanos());
-        assertEquals(10_000_000, policy.callerSpinNanos());
-        endTick(policy, SLACK);
-        assertEquals(0, policy.workerSpinNanos());
-        assertFalse(policy.serverSpins());
-        policy.tickStarted();
-        assertEquals(500_000, policy.workerSpinNanos());
-        assertEquals(500_000, policy.callerSpinNanos());
-    }
 }
