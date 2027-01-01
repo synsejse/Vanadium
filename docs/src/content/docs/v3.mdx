@@ -1746,8 +1746,10 @@ and acknowledgements of the [crowd fixture](profiling#crowd-benchmark) with the 
 and natural spawning of the [mixed fixture](profiling#mixed-whole-server-benchmark). Keep combat running in the hub.
 Drive separate clients into uncached terrain in several directions during the same window. Include joins, transfers,
 mass edits, TNT, autosave and the isolated slow mob. The [hub benchmark](profiling#v3-hub-benchmark)
-uses the same clients, animals, combat, clocks, hoppers and single explorer on v3, v2 and Fabric API.
-Only v3 can hold one animal's turn. The complete workload remains untested.
+uses the same clients, animals, combat, clocks and hoppers on v3, v2 and Fabric API. Its survival
+option adds a village, a farm, furnaces, hostile mobs, a returning player, a quarry and an autosave.
+Up to four explorers take separate routes. Only v3 can hold one animal's turn. The run leaves out
+repeated dimension transfers and trades. Qualification on both sockets remains open.
 
 - Compare clean vanilla, pinned v2 with Lithium and C2ME, and v3 without both. Start from copies of one world.
   Alternate fresh JVMs, fix seed, routes, offered actions, view and simulation distances, warmup and window lengths.

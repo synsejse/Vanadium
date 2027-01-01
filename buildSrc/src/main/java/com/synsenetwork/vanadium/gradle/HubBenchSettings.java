@@ -13,6 +13,12 @@ final class HubBenchSettings {
     private static final int SETUP_MINUTES = 10;
     private static final int MAX_STALL_MILLIS = 5_000;
 
+    /** Each flies in a direction of its own. */
+    private static final int MAX_EXPLORERS = 4;
+
+    /** Every part of the survival workload has to get something done: a furnace takes 10 s for an item. */
+    private static final int MIN_SURVIVAL_SECONDS = 30;
+
     private HubBenchSettings() {
     }
 
@@ -31,14 +37,29 @@ final class HubBenchSettings {
     }
 
     private static FixtureSettings workload(StrictProperties properties) {
-        // Everyone who connects, the explorers among them.
+        // Everyone who connects, the explorers and the survival workload's visitor among them.
         int players = properties.integer("hub.players", 4, 2, 128);
         properties.integer("hub.mobs", 256, 4, 20_000);
         int warmupSeconds = properties.integer("hub.warmupSeconds", 15, 1, 300);
         int seconds = properties.integer("hub.seconds", 30, 3, 1_800);
         // From one stall to the next.
         properties.integer("hub.stallEveryMillis", 1_000, 100, 60_000);
-        properties.flag("hub.explore", true);
+        boolean explore = properties.flag("hub.explore", true);
+        int explorers = properties.integer("hub.explorers", 1, 1, MAX_EXPLORERS);
+        // Villagers, farms, furnaces, monsters, large edits, TNT, logins and an autosave around the hub.
+        boolean survival = properties.flag("hub.survival", false);
+        if (!explore && explorers > 1) {
+            throw new IllegalArgumentException("hub.explorers needs hub.explore=true");
+        }
+        int outsideTheHub = (explore ? explorers : 0) + (survival ? 1 : 0);
+        if (players <= outsideTheHub) {
+            throw new IllegalArgumentException("hub.players must be at least " + (outsideTheHub + 1)
+                    + " here, not " + players + ": " + outsideTheHub + " of them are not in the hub");
+        }
+        if (survival && seconds < MIN_SURVIVAL_SECONDS) {
+            throw new IllegalArgumentException(
+                    "hub.seconds must be at least " + MIN_SURVIVAL_SECONDS + " with hub.survival=true");
+        }
 
         List<String> jvmArgs = FixtureSettings.jvmArgs(properties.heap("hub.heap", "3g", 1, 64));
         // Only the JVM takes it; the fixture gets the other properties.

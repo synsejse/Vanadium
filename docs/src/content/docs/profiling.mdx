@@ -65,21 +65,23 @@ All four commands need the
 ```
 
 The flat Overworld has a fenced square, pigs, cows, 32 hoppers and five observer clocks. TCP clients walk
-in circles, break grass and attack animals within reach. With exploration enabled the last player flies over
-the Nether roof while the others stay in the hub. The explorer waits for terrain two chunks ahead. Both
-dimensions use seed 12345. View distance is six chunks and simulation distance four.
+in circles, break grass and attack animals within reach. Explorers fly over the Nether roof on separate
+routes. Each explorer waits for terrain two chunks ahead. Both dimensions use seed 12345. View distance
+is six chunks and simulation distance four.
 
-| Property               | Default | What it sets                                                                  |
-| ---------------------- | ------- | ----------------------------------------------------------------------------- |
-| `hub.players`          | 4       | TCP clients including the explorer, 2 to 128.                                 |
-| `hub.mobs`             | 256     | Animals, 4 to 20,000. The square grows with the population.                   |
-| `hub.explore`          | `true`  | Reserve one player for the Nether.                                            |
-| `hub.warmupSeconds`    | 15      | Warm-up before the first hold, 1 to 300 seconds.                              |
-| `hub.seconds`          | 30      | Measured time, 3 to 1,800 seconds.                                            |
-| `hub.stallMillis`      | 100     | Time to hold a worker before publication, 0 to 5,000 ms. Zero disables holds. |
-| `hub.stallEveryMillis` | 1,000   | Minimum interval between hold starts, 100 to 60,000 ms.                       |
-| `hub.heap`             | `3g`    | Fixed ZGC heap, 1 to 64 GiB.                                                  |
-| `live.jfr`             | `false` | Record `live.jfr` from startup through shutdown.                              |
+| Property               | Default | What it sets                                                                   |
+| ---------------------- | ------- | ------------------------------------------------------------------------------ |
+| `hub.players`          | 4       | Total TCP clients, 2 to 128. At least one stays in the square.                 |
+| `hub.mobs`             | 256     | Animals, 4 to 20,000. The square grows with the population.                    |
+| `hub.explore`          | `true`  | Reserve clients for the Nether.                                                |
+| `hub.explorers`        | 1       | Separate routes, 1 to 4. More than one needs `hub.explore=true`.               |
+| `hub.survival`         | `false` | Add the surrounding sites and one visitor. Needs at least 30 measured seconds. |
+| `hub.warmupSeconds`    | 15      | Warm-up before the first hold, 1 to 300 seconds.                               |
+| `hub.seconds`          | 30      | Measured time, 3 to 1,800 seconds.                                             |
+| `hub.stallMillis`      | 100     | Time to hold a worker before publication, 0 to 5,000 ms. Zero disables holds.  |
+| `hub.stallEveryMillis` | 1,000   | Minimum interval between hold starts, 100 to 60,000 ms.                        |
+| `hub.heap`             | `3g`    | Fixed ZGC heap, 1 to 64 GiB.                                                   |
+| `live.jfr`             | `false` | Record `live.jfr` from startup through shutdown.                               |
 
 `hub.json` in the run directory records the settings, machine, JVM, versions, worker budget, process and
 thread CPU times, collections and work completed. The thread totals omit work by threads that exit between
@@ -90,7 +92,20 @@ time from a block action to its acknowledgement. Check the client polling interv
 The two baselines require `hub.stallMillis=0`, their default. Use identical workload properties for
 all three builds. `platform` names the run in `hub.json`. The baselines count ticks per surviving
 animal. A v3 turn can change what an animal does, so compare the work visible to the clients too.
-`hopperCooldownRestarts` only shows activity on the baselines. Only v3 records completed transfers.
+`hopperCooldownRestarts` counts increases of the square's hopper cooldowns. Only v3 also records
+completed transfers by turns across the level, including any from outside the square.
+
+For the larger workload, add `-Phub.survival=true -Phub.players=16 -Phub.explorers=4 -Phub.seconds=60`.
+Four villagers have beds and job sites near a field and eight furnaces. Hoppers feed the furnaces.
+A quarry alternates a fill of glass with a TNT blast. Monsters spawn naturally. Four zombies hunt
+a visitor who leaves and rejoins. The visitor has protection so the client can keep playing.
+Minecraft's autosave falls halfway through the measured time.
+
+Look in `activity` for crop growth, cooking, villager movement, spawns, fills, explosions and the time
+spent saving levels on the host. This time excludes writes still running after the save returns.
+`visitor` includes login times. With survival or several explorers, `explorers` reports the movement,
+new terrain and time waiting for each route. Each explorer must advance into new chunks.
+The benchmark does not require the zombies to land a blow. Check `hitsOnPlayers` separately.
 
 `mobs.drafts` counts plans, including retries. `mobs.turns` counts published states, even if the animal stood
 still, and excludes handbacks to vanilla. `turnCoverage` divides that count by clock slots and configured

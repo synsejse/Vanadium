@@ -1,6 +1,7 @@
 package com.synsenetwork.vanadium.hubbench;
 
 import com.google.gson.GsonBuilder;
+import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.synsenetwork.vanadium.live.LiveServer;
 import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
@@ -8,9 +9,9 @@ import net.fabricmc.fabric.api.event.Event;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerChunkEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
-import net.minecraft.core.BlockPos;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.dedicated.DedicatedServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.effect.MobEffectInstance;
@@ -71,7 +72,7 @@ final class HubBenchRun {
     /** In blocks. */
     private static final double SAME_PLACE = 0.01;
 
-    /** In chunks. The explorer flies on only while this one is there. */
+    /** In chunks. An explorer flies on only while this one is there. */
     private static final int CHUNKS_AHEAD = 2;
 
     /** When the server stops, before the mods do. */
@@ -79,7 +80,7 @@ final class HubBenchRun {
 
     /** What has been done up to one moment. */
     private record Totals(long nanos, int tick, long hits, long kills, long brokenGrass, long clockChanges,
-                          long exploredChunks, ProcessUsage usage) {
+                          long cooldownRestarts, long exploredChunks, ProcessUsage usage) {
     }
 
     private final MinecraftServer server;
@@ -92,6 +93,12 @@ final class HubBenchRun {
     /** The observer's, null where no turn can be held. */
     private final @Nullable MobStalls stalls;
     private final HubPlayers players;
+
+    /** What else goes on, or null for the hub alone. */
+    private final @Nullable Survival survival;
+
+    /** One for each of the explorers, in their order. */
+    private final List<ExplorerProgress> exploration;
 
     private Phase phase = Phase.LOAD;
     private long phaseStart;
@@ -121,7 +128,10 @@ final class HubBenchRun {
         this.hub = new Hub(this.level, settings.mobs(), settings.hubPlayers());
         this.observer = observer.observe(this.level, this.hub, settings);
         this.stalls = this.observer.stalls();
-        this.players = new HubPlayers(server, this.stalls, this.hub.homes(), settings.explore());
+        List<ExplorerRoute> routes = ExplorerRoute.of(settings.explorers());
+        this.players = new HubPlayers(server, this.stalls, this.hub.homes(), routes, settings.survival());
+        this.survival = settings.survival() ? new Survival((DedicatedServer) server, this.level, this.hub) : null;
+        this.exploration = routes.stream().map(ExplorerProgress::new).toList();
     }
 
     /** Takes this process's turn, and runs the benchmark once the server has started. From the mod's entry point. */
@@ -141,8 +151,11 @@ final class HubBenchRun {
         rules.set(GameRules.ADVANCE_TIME, false, this.server);
         rules.set(GameRules.ADVANCE_WEATHER, false, this.server);
         this.hub.load();
-        if (this.settings.explore()) {
-            this.nether.getChunkSource().updateChunkForced(explorerChunk(), true);
+        for (ExplorerProgress explorer : this.exploration) {
+            this.nether.getChunkSource().updateChunkForced(explorer.route().startChunk(), true);
+        }
+        if (this.survival != null) {
+            this.survival.load();
         }
 
         ServerLivingEntityEvents.AFTER_DAMAGE.register((_, source, _, _, _) -> {
@@ -155,9 +168,10 @@ final class HubBenchRun {
                 this.kills.increment();
             }
         });
-        ServerChunkEvents.CHUNK_LOAD.register((level, _, generated) -> {
+        ServerChunkEvents.CHUNK_LOAD.register((level, chunk, generated) -> {
             if (generated && level == this.nether) {
                 this.exploredChunks.increment();
+                this.exploration.forEach(explorer -> explorer.noteGenerated(chunk.getPos()));
             }
         });
         ServerLifecycleEvents.SERVER_STOPPING.addPhaseOrdering(RELEASE, Event.DEFAULT_PHASE);
@@ -217,14 +231,20 @@ final class HubBenchRun {
     }
 
     private void load() {
-        if (this.hub.isLoaded() && (!this.settings.explore() || this.isNetherLoaded(explorerChunk()))) {
-            this.hub.build();
-            this.next(Phase.JOIN);
+        if (!this.hub.isLoaded() || this.survival != null && !this.survival.isLoaded()) {
+            return;
         }
-    }
+        for (ExplorerProgress explorer : this.exploration) {
+            if (!this.isNetherLoaded(explorer.route().startChunk())) {
+                return;
+            }
+        }
 
-    private static ChunkPos explorerChunk() {
-        return ChunkPos.containing(BlockPos.containing(Explorer.START));
+        this.hub.build();
+        if (this.survival != null) {
+            this.survival.build();
+        }
+        this.next(Phase.JOIN);
     }
 
     private boolean isNetherLoaded(ChunkPos chunk) {
@@ -236,12 +256,19 @@ final class HubBenchRun {
         if (this.players.connectNext() || !this.players.areReady()) {
             return;
         }
+        Visitor visitor = this.players.visitor();
+        if (visitor != null && !visitor.isReady()) {
+            return;
+        }
 
         for (HubPlayer player : this.players.inHub()) {
             this.place(player.name(), this.level, player.home());
         }
-        if (this.settings.explore()) {
-            this.place(Explorer.NAME, this.nether, Explorer.START);
+        for (Explorer explorer : this.players.explorers()) {
+            this.place(explorer.route().name(), this.nether, explorer.route().start());
+        }
+        if (this.survival != null) {
+            this.place(Visitor.NAME, this.level, this.survival.visitorHome());
         }
         this.next(Phase.PLACE);
     }
@@ -252,6 +279,9 @@ final class HubBenchRun {
         // A long run must not end in hunger.
         player.addEffect(new MobEffectInstance(MobEffects.SATURATION, MobEffectInstance.INFINITE_DURATION, 0, false,
                 false));
+        if (this.survival != null) {
+            this.survival.protect(player);
+        }
         check(player.teleportTo(level, to.x, to.y, to.z, Set.of(), 0, 0, false), name + " was not placed");
     }
 
@@ -268,19 +298,29 @@ final class HubBenchRun {
                 return;
             }
         }
-        Explorer explorer = this.players.explorer();
-        if (explorer != null) {
-            if (explorer.view().placement().position().distanceTo(Explorer.START) > SAME_PLACE) {
+        for (Explorer explorer : this.players.explorers()) {
+            if (explorer.view().placement().position().distanceTo(explorer.route().start()) > SAME_PLACE) {
                 return;
             }
-            // From now on the player keeps the terrain there.
-            this.nether.getChunkSource().updateChunkForced(explorerChunk(), false);
+        }
+        Visitor visitor = this.players.visitor();
+        if (visitor != null && this.survival != null && (!visitor.isReady()
+                || visitor.view().placement().position().distanceTo(this.survival.visitorHome()) > SAME_PLACE)) {
+            return;
+        }
+
+        // From now on the players keep the terrain there.
+        for (Explorer explorer : this.players.explorers()) {
+            this.nether.getChunkSource().updateChunkForced(explorer.route().startChunk(), false);
         }
         this.next(Phase.FILL);
     }
 
     private void fill() {
         if (this.hub.fill()) {
+            if (this.survival != null) {
+                this.survival.start();
+            }
             this.players.start();
             this.next(Phase.WARMUP);
         }
@@ -289,10 +329,13 @@ final class HubBenchRun {
     private void keepUp(long now) {
         this.hub.endTick();
         this.aim();
-        Explorer explorer = this.players.explorer();
-        if (explorer != null) {
-            ChunkPos chunk = this.player(Explorer.NAME).chunkPosition();
-            explorer.allow(this.isNetherLoaded(new ChunkPos(chunk.x() + CHUNKS_AHEAD, chunk.z())));
+        this.watchExplorers(now);
+        if (this.survival != null) {
+            this.survival.endTick(now);
+        }
+        Visitor visitor = this.players.visitor();
+        if (visitor != null) {
+            visitor.notePresence(this.server.getPlayerList().getPlayerByName(Visitor.NAME) != null);
         }
 
         long elapsed = now - this.phaseStart;
@@ -317,6 +360,22 @@ final class HubBenchRun {
         }
     }
 
+    /** Lets each explorer fly on while the terrain ahead is there. */
+    private void watchExplorers(long now) {
+        List<Explorer> explorers = this.players.explorers();
+        for (int i = 0; i < explorers.size(); i++) {
+            ExplorerProgress progress = this.exploration.get(i);
+            ServerPlayer player = this.player(progress.route().name());
+            boolean terrainAhead =
+                    this.isNetherLoaded(progress.route().ahead(player.chunkPosition(), CHUNKS_AHEAD));
+            explorers.get(i).allow(terrainAhead);
+            if (this.phase == Phase.MEASURE) {
+                progress.endTick(player.position(), terrainAhead,
+                        this.nether.isPositionEntityTicking(player.blockPosition()), now);
+            }
+        }
+    }
+
     /** A twentieth of the players in each tick, so the search for animals stays small. */
     private void aim() {
         List<HubPlayer> inHub = this.players.inHub();
@@ -331,6 +390,12 @@ final class HubBenchRun {
         this.before = this.totals();
         this.next(Phase.MEASURE);
         this.lastTickEnd = this.phaseStart;
+        for (ExplorerProgress explorer : this.exploration) {
+            explorer.begin(this.player(explorer.route().name()).position(), this.phaseStart);
+        }
+        if (this.survival != null) {
+            this.survival.begin(this.phaseStart, Duration.ofSeconds(this.settings.seconds()));
+        }
         this.players.enter(HubPlayers.Stage.MEASURE);
         if (this.stalls != null) {
             this.stalls.begin();
@@ -344,12 +409,18 @@ final class HubBenchRun {
 
     private Totals totals() {
         return new Totals(System.nanoTime(), this.server.getTickCount(), this.hits.sum(), this.kills.sum(),
-                this.hub.brokenGrass(), this.hub.clockChanges(), this.exploredChunks.sum(), ProcessUsage.now());
+                this.hub.brokenGrass(), this.hub.clockChanges(), this.hub.cooldownRestarts(),
+                this.exploredChunks.sum(), ProcessUsage.now());
     }
 
     private void endMeasuring() {
         this.observer.end();
         this.measured = this.report(Objects.requireNonNull(this.before), this.totals());
+        long now = System.nanoTime();
+        this.exploration.forEach(explorer -> explorer.end(now));
+        if (this.survival != null) {
+            this.measured.add("activity", this.survival.report());
+        }
         if (this.stalls != null) {
             this.stalls.stop();
         }
@@ -379,7 +450,8 @@ final class HubBenchRun {
         json.add("survival", survival);
 
         JsonObject machines = new JsonObject();
-        machines.addProperty("hoppers", this.hub.hoppers().size());
+        machines.addProperty("hoppers", this.hub.hopperCount());
+        machines.addProperty("hopperCooldownRestarts", to.cooldownRestarts - from.cooldownRestarts);
         machines.addProperty("redstoneClockChanges", to.clockChanges - from.clockChanges);
         json.add("machines", machines);
 
@@ -410,9 +482,16 @@ final class HubBenchRun {
             result.add("stalls", this.stalls.report());
         }
         result.add("clients", this.players.report());
-        Explorer explorer = this.players.explorer();
-        if (explorer != null) {
-            result.add("explorer", explorer.report());
+        List<Explorer> explorers = this.players.explorers();
+        if (!explorers.isEmpty()) {
+            result.add("explorer", explorers.getFirst().report());
+        }
+        if (this.settings.measuresEachExplorer()) {
+            result.add("explorers", this.reportExplorers());
+        }
+        Visitor visitor = this.players.visitor();
+        if (visitor != null) {
+            result.add("visitor", visitor.report());
         }
         this.checkWorked(result);
 
@@ -428,10 +507,20 @@ final class HubBenchRun {
         });
     }
 
+    private JsonArray reportExplorers() {
+        JsonArray each = new JsonArray();
+        for (int i = 0; i < this.exploration.size(); i++) {
+            JsonObject json = this.players.explorers().get(i).report();
+            this.exploration.get(i).report(json);
+            each.add(json);
+        }
+        return each;
+    }
+
     private JsonObject reportWorkload() {
         JsonObject json = new JsonObject();
         json.addProperty("hubPlayers", this.settings.hubPlayers());
-        json.addProperty("explorers", this.settings.explore() ? 1 : 0);
+        json.addProperty("explorers", this.settings.explorers());
         json.addProperty("mobs", this.settings.mobs());
         json.addProperty("hubRadius", this.hub.radius());
         json.addProperty("seed", this.level.getSeed());
@@ -443,6 +532,10 @@ final class HubBenchRun {
         if (this.stalls != null) {
             json.addProperty("stallEveryMillis", this.settings.stallEveryMillis());
         }
+        if (this.survival != null) {
+            json.addProperty("survival", true);
+            json.addProperty("visitors", 1);
+        }
         return json;
     }
 
@@ -451,6 +544,18 @@ final class HubBenchRun {
         this.observer.checkWorked(result);
         check(result.getAsJsonObject("machines").get("redstoneClockChanges").getAsLong() > 0,
                 "the redstone stood still");
+        check(result.getAsJsonObject("machines").get("hopperCooldownRestarts").getAsLong() > 0,
+                "the hoppers of the hub stood still");
         check(result.getAsJsonObject("survival").get("grassBroken").getAsLong() > 0, "nobody broke any grass");
+        if (this.settings.measuresEachExplorer()) {
+            this.exploration.forEach(ExplorerProgress::checkWorked);
+        }
+        if (this.survival != null) {
+            this.survival.checkWorked(result.getAsJsonObject("activity"));
+        }
+        Visitor visitor = this.players.visitor();
+        if (visitor != null) {
+            visitor.checkWorked();
+        }
     }
 }

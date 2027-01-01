@@ -1,5 +1,6 @@
 package com.synsenetwork.vanadium.hubbench;
 
+import com.synsenetwork.vanadium.live.Reflection;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.SectionPos;
@@ -21,6 +22,7 @@ import net.minecraft.world.level.block.entity.HopperBlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
 
+import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -76,6 +78,9 @@ final class Hub {
 
     private static final long SEED = 4711;
 
+    /** In ticks, 0 or less if the hopper may move items. Private in Minecraft. */
+    private static final Field COOLDOWN = Reflection.field(HopperBlockEntity.class, "cooldownTime");
+
     private final ServerLevel level;
     private final int mobCount;
     private final int radius;
@@ -92,6 +97,10 @@ final class Hub {
     /** The western hopper of each pair. */
     private final List<BlockPos> pairs = new ArrayList<>();
 
+    /** Both of each pair, and their cooldowns at the end of the last tick. */
+    private final List<HopperBlockEntity> hoppers = new ArrayList<>();
+    private final int[] cooldowns = new int[2 * PAIR_ROWS * PAIRS_PER_ROW];
+
     /** One observer of each clock, and whether it was on in the last tick. */
     private final List<BlockPos> clocks = new ArrayList<>();
     private final boolean[] wasOn = new boolean[CLOCKS];
@@ -99,6 +108,7 @@ final class Hub {
     /** Since the start. */
     private long brokenGrass;
     private long clockChanges;
+    private long cooldownRestarts;
 
     Hub(ServerLevel level, int mobCount, int players) {
         this.level = level;
@@ -124,6 +134,11 @@ final class Hub {
 
     int radius() {
         return this.radius;
+    }
+
+    /** Where the animals stand. */
+    int groundY() {
+        return this.groundY;
     }
 
     /** Where the players walk, one each. */
@@ -184,6 +199,8 @@ final class Hub {
         this.place(west.east(), hopper.setValue(HopperBlock.FACING, Direction.WEST));
         this.container(west).setItem(0, new ItemStack(Items.CLAY_BALL, ITEMS_PER_PAIR));
         this.pairs.add(west);
+        this.hoppers.add((HopperBlockEntity) this.container(west));
+        this.hoppers.add((HopperBlockEntity) this.container(west.east()));
     }
 
     /** The second observer changes what the first one sees, and from then on each answers the other. */
@@ -251,6 +268,15 @@ final class Hub {
             }
         }
 
+        // The items don't show it: two hoppers that pass one to each other in a tick have as many as before.
+        for (int i = 0; i < this.cooldowns.length; i++) {
+            int cooldown = Reflection.<Integer>get(COOLDOWN, this.hoppers.get(i));
+            if (cooldown > this.cooldowns[i]) {
+                this.cooldownRestarts++;
+            }
+            this.cooldowns[i] = cooldown;
+        }
+
         this.ticksToRefill--;
         if (this.ticksToRefill == 0) {
             this.ticksToRefill = REFILL_TICKS;
@@ -282,14 +308,17 @@ final class Hub {
         return this.clockChanges;
     }
 
-    /** Both of each pair. */
-    List<HopperBlockEntity> hoppers() {
-        List<HopperBlockEntity> hoppers = new ArrayList<>();
-        for (BlockPos west : this.pairs) {
-            hoppers.add((HopperBlockEntity) this.container(west));
-            hoppers.add((HopperBlockEntity) this.container(west.east()));
-        }
-        return hoppers;
+    int hopperCount() {
+        return this.hoppers.size();
+    }
+
+    /**
+     * How many times the cooldown of a hopper was longer at the end of a tick than at the end of the one before. Shows
+     * that items moved here, not how many: one transfer can restart both hoppers of a pair, and on v3 one that the
+     * host installs late can have no cooldown left.
+     */
+    long cooldownRestarts() {
+        return this.cooldownRestarts;
     }
 
     /** How many animals have been without a player near for so long that they only stand. */

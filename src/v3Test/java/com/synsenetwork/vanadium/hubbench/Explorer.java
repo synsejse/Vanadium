@@ -4,36 +4,30 @@ import com.google.gson.JsonObject;
 import com.synsenetwork.vanadium.live.ClientView;
 import com.synsenetwork.vanadium.live.Observation.PlayerPlaced;
 import com.synsenetwork.vanadium.live.TestClient;
-import net.minecraft.world.phys.Vec3;
+import net.minecraft.util.Mth;
 
 import java.util.concurrent.TimeUnit;
 
 /**
- * The player who flies straight on above the Nether's roof, so that new terrain is always needed. Flies no further
+ * A player who flies straight on above the Nether's roof, so that new terrain is always needed. Flies no further
  * than the chunks ahead are there, because Minecraft's server thread would wait for those around a player. The thread
  * of {@link HubPlayers}, except for {@link #allow}.
  */
 final class Explorer {
-    static final String NAME = "Explorer";
-
-    /** Above everything that generates, where nothing hurts a survival player. */
-    static final Vec3 START = new Vec3(8.5, 160, 8.5);
-
     private static final long STEP_NANOS = TimeUnit.MILLISECONDS.toNanos(50);
 
     /** In blocks: almost 10 a second, because a step waits for the next look at the clients. */
     private static final double STEP = 0.5;
 
-    /** Towards positive x. In degrees. */
-    private static final float YAW = -90;
-
+    private final ExplorerRoute route;
     private final TestClient client;
     private final ClientView view;
 
     /** Whether the terrain ahead is there. The server thread sets it. */
     private volatile boolean allowed;
 
-    private double x = START.x;
+    /** In blocks along the route. */
+    private double distance;
     private long nextStep;
     private long cursor;
 
@@ -42,9 +36,14 @@ final class Explorer {
     private int missedSteps;
     private int corrections;
 
-    Explorer(TestClient client) {
+    Explorer(ExplorerRoute route, TestClient client) {
+        this.route = route;
         this.client = client;
         this.view = client.view();
+    }
+
+    ExplorerRoute route() {
+        return this.route;
     }
 
     ClientView view() {
@@ -75,7 +74,7 @@ final class Explorer {
                 : this.view.find(this.cursor, PlayerPlaced.class, _ -> true);
         this.cursor = mark;
         if (placed != null) {
-            this.x = placed.placement().position().x;
+            this.distance = this.route.distance(placed.placement().position());
             // It may have come after the mark, and must not count twice.
             this.cursor = this.view.mark();
             this.corrections += measured ? 1 : 0;
@@ -85,9 +84,9 @@ final class Explorer {
             return;
         }
 
-        this.x += STEP;
+        this.distance += STEP;
         this.steps += measured ? 1 : 0;
-        this.client.move(new Vec3(this.x, START.y, START.z), YAW, 0, false);
+        this.client.move(this.route.at(this.distance), Mth.wrapDegrees(this.route.heading().toYRot()), 0, false);
     }
 
     JsonObject report() {

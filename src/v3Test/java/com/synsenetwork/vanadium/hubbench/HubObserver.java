@@ -38,6 +38,8 @@ interface HubObserver {
     /** Adds what was counted in the measured time to what every server has there. */
     void report(JsonObject mobs, JsonObject machines, JsonObject generation);
 
-    /** Fails if the animals, the hoppers or the explorer's terrain stood still in the measured time. */
+    /**
+     * Fails if the animals, the explorer's terrain or what only this server counts stood still in the measured time.
+     */
     void checkWorked(JsonObject result);
 }

@@ -34,6 +34,8 @@ final class HubBenchSettingsTest {
         expected.put("vanadium.hub.stallMillis", "100");
         expected.put("vanadium.hub.stallEveryMillis", "1000");
         expected.put("vanadium.hub.explore", "true");
+        expected.put("vanadium.hub.explorers", "1");
+        expected.put("vanadium.hub.survival", "false");
         assertEquals(expected, launch(Map.of()).systemProperties());
 
         FixtureSettings settings = launch(Map.of()).settings();
@@ -75,6 +77,40 @@ final class HubBenchSettingsTest {
         assertThrows(IllegalArgumentException.class, () -> launch(Map.of("hub.explore", "yes")));
         assertThrows(IllegalArgumentException.class, () -> launch(Map.of("hub.heap", "512m")));
         assertThrows(IllegalArgumentException.class, () -> launch(Map.of("live.jfr", "1")));
+    }
+
+    @Test
+    void explorersAndTheVisitorLeaveSomeoneInTheHub() {
+        for (int explorers = 1; explorers <= 4; explorers++) {
+            for (boolean survival : new boolean[]{false, true}) {
+                int fewest = explorers + (survival ? 2 : 1);
+                Map<String, String> properties = new HashMap<>(Map.of("hub.explorers", String.valueOf(explorers),
+                        "hub.survival", String.valueOf(survival), "hub.players", String.valueOf(fewest)));
+                LiveLaunch launch = launch(properties);
+                assertEquals(String.valueOf(explorers), launch.systemProperties().get("vanadium.hub.explorers"));
+                assertEquals(String.valueOf(survival), launch.systemProperties().get("vanadium.hub.survival"));
+                assertEquals(String.valueOf(fewest),
+                        launch.settings().serverSettings().serverProperties().get("max-players"));
+
+                properties.put("hub.players", String.valueOf(fewest - 1));
+                assertThrows(IllegalArgumentException.class, () -> launch(properties), properties.toString());
+            }
+        }
+        launch(Map.of("hub.players", "2", "hub.explore", "false", "hub.survival", "true"));
+    }
+
+    @Test
+    void refusesExplorersAndSurvivalThatCannotRun() {
+        for (String explorers : List.of("0", "5", "many")) {
+            assertThrows(IllegalArgumentException.class,
+                    () -> launch(Map.of("hub.players", "16", "hub.explorers", explorers)), explorers);
+        }
+        assertThrows(IllegalArgumentException.class,
+                () -> launch(Map.of("hub.players", "16", "hub.explorers", "2", "hub.explore", "false")));
+        assertThrows(IllegalArgumentException.class, () -> launch(Map.of("hub.survival", "yes")));
+        assertThrows(IllegalArgumentException.class,
+                () -> launch(Map.of("hub.survival", "true", "hub.seconds", "29")));
+        launch(Map.of("hub.survival", "true", "hub.seconds", "30"));
     }
 
     @Test

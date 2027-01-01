@@ -22,13 +22,14 @@ import java.util.UUID;
 import static com.synsenetwork.vanadium.live.Checks.check;
 
 /**
- * The turns of v3: those of the animals, which {@link MobStalls} counts and holds, of the hoppers and of generation.
- * Server thread, except for the gate and {@link #progress}.
+ * The turns of v3: those of the animals, which {@link MobStalls} counts and holds, of all hoppers
+ * in the level and of generation. Server thread, except for the gate and {@link #progress}.
  */
 final class TurnObserver implements HubObserver, TurnGate {
     /** What v3 has done up to one moment. */
     private record Totals(long slot, long drafts, Map<WorkerTurns, Long> workerTurns, long installedTransfers,
-                          long refusedTransfers, GenerationTurns.Progress biomes, GenerationTurns.Progress terrain) {
+                          long refusedTransfers, GenerationTurns.Progress structures,
+                          GenerationTurns.Progress biomes, GenerationTurns.Progress terrain) {
     }
 
     private final VanadiumServer vanadium;
@@ -117,7 +118,8 @@ final class TurnObserver implements HubObserver, TurnGate {
         GenerationTurns generation = this.vanadium.generation();
         return new Totals(this.vanadium.clock().slot(), drafts, workerTurns,
                 this.simulation.machines().installedTransfers(), this.simulation.machines().refusedTransfers(),
-                generation.progress(Step.BIOMES), generation.progress(Step.TERRAIN));
+                generation.progress(Step.STRUCTURES), generation.progress(Step.BIOMES),
+                generation.progress(Step.TERRAIN));
     }
 
     @Override
@@ -127,6 +129,7 @@ final class TurnObserver implements HubObserver, TurnGate {
         this.reportMobs(mobs, from, to);
         machines.addProperty("transfersByTurns", to.installedTransfers - from.installedTransfers);
         machines.addProperty("refusedTransfers", to.refusedTransfers - from.refusedTransfers);
+        generation.add("structures", reportStep(from.structures, to.structures));
         generation.add("biomes", reportStep(from.biomes, to.biomes));
         generation.add("terrain", reportStep(from.terrain, to.terrain));
     }
@@ -173,7 +176,8 @@ final class TurnObserver implements HubObserver, TurnGate {
     public void checkWorked(JsonObject result) {
         check(this.stalls.workers().stream().anyMatch(worker -> worker.turns() > 0), "no animal had a turn");
         check(this.settings.stallMillis() == 0 || this.stalls.count() > 0, "no turn was held");
-        check(result.getAsJsonObject("machines").get("transfersByTurns").getAsLong() > 0, "no hopper had a turn");
+        check(result.getAsJsonObject("machines").get("transfersByTurns").getAsLong() > 0,
+                "no hopper of the level had a turn");
         check(!this.settings.explore() || result.getAsJsonObject("generation").getAsJsonObject("terrain")
                 .get("finishedByTurns").getAsLong() > 0, "no turn generated terrain");
     }

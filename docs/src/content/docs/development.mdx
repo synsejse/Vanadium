@@ -415,6 +415,9 @@ the fresh run directory. The build checks its settings, pass marker and result f
 `runHubBenchFabric` in the v3 build runs it on Fabric API alone. Both compile the shared fixture and
 clients without Vanadium. The Fabric run also checks that no Vanadium classes are visible at startup.
 Each command starts a separate server. See [the comparison settings](profiling#v3-hub-benchmark).
+`HubSettingsTest` and `HubBenchSettingsTest` check the player counts, duration and modes.
+`ExplorerRouteTest` and `ExplorerProgressTest` check separate routes and how the server's view
+of each walk compares with what the client sent.
 
 ### The v2 build
 

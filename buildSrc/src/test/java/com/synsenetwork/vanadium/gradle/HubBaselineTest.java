@@ -37,7 +37,8 @@ final class HubBaselineTest {
     void theyDifferFromTheUnstalledControlOnlyInTheirNames() {
         for (Map<String, String> workload : List.of(Map.<String, String>of(),
                 Map.of("hub.players", "16", "hub.mobs", "2048", "hub.explore", "false", "hub.heap", "6g",
-                        "hub.warmupSeconds", "20", "hub.seconds", "60", "live.jfr", "true"))) {
+                        "hub.warmupSeconds", "20", "hub.seconds", "60", "live.jfr", "true"),
+                Map.of("hub.players", "16", "hub.explorers", "4", "hub.survival", "true"))) {
             Map<String, String> control = new HashMap<>(workload);
             control.put("hub.stallMillis", "0");
             LiveLaunch v3 = LiveLaunch.resolve(ModBuild.V3, LiveFixture.HUB_BENCH, control::get);

@@ -173,6 +173,7 @@ V3 has its own entry point and resources in `src/v3/` and its tests in `src/v3Te
   in an ordinary Overworld. Use `-Pvanadium.v3=true` and the same live prerequisites as `runIntegration`.
 - `hubbench/` in `src/v3Test/java/`: `runHubBench` measures v3 in a survival hub. `MobStalls` holds a private
   draft and counts the turns that publish while it is held. `HubPlayers` drives TCP clients and records replies.
+  `Survival` runs the village, monsters, quarry and autosave. `ExplorerProgress` records one client's route.
   `HubBaseline` runs the same clients and hub on v2 (`runHubBenchV2`) and Fabric API (`runHubBenchFabric` with
   `-Pvanadium.v3=true`). Neither baseline takes a hold. Keep `hubBaseline` independent of both release jars.
 - `removal/` in `src/v3Test/java/`: `VanillaServerChecks` controls an unmodified server over its console.

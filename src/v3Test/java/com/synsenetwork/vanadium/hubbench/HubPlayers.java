@@ -38,12 +38,16 @@ final class HubPlayers implements AutoCloseable {
     private final MinecraftServer server;
     private final @Nullable MobStalls stalls;
     private final List<Vec3> homes;
-    private final boolean explores;
+    private final List<ExplorerRoute> routes;
+    private final boolean isVisited;
 
     /** They don't change once the thread runs. */
     private final List<TestClient> clients = new ArrayList<>();
     private final List<HubPlayer> players = new ArrayList<>();
-    private @Nullable Explorer explorer;
+    private final List<Explorer> explorers = new ArrayList<>();
+
+    /** Connects by themselves from {@link #start} on, so they aren't among the {@link #clients}. */
+    private @Nullable Visitor visitor;
 
     private final Thread thread = Thread.ofPlatform().daemon().name(ProcessUsage.PLAYERS_THREAD).unstarted(this::run);
     private volatile Stage stage = Stage.WARMUP;
@@ -57,17 +61,21 @@ final class HubPlayers implements AutoCloseable {
     private final Distribution pollIntervals = new Distribution();
 
     /**
-     * @param stalls null where no turn can be held
-     * @param homes  where the players of the square walk, one each
+     * @param stalls    null where no turn can be held
+     * @param homes     where the players of the square walk, one each
+     * @param routes    of the explorers, one each
+     * @param isVisited whether there is a {@link Visitor}
      */
-    HubPlayers(MinecraftServer server, @Nullable MobStalls stalls, List<Vec3> homes, boolean explores) {
+    HubPlayers(MinecraftServer server, @Nullable MobStalls stalls, List<Vec3> homes, List<ExplorerRoute> routes,
+               boolean isVisited) {
         this.server = server;
         this.stalls = stalls;
         this.homes = homes;
-        this.explores = explores;
+        this.routes = routes;
+        this.isVisited = isVisited;
     }
 
-    /** Lets the next one join; the explorer is the last. Returns whether there was one. */
+    /** Lets the next one join: the square's, then the explorers, then the visitor. Returns whether there was one. */
     boolean connectNext() {
         int next = this.players.size();
         if (next < this.homes.size()) {
@@ -75,8 +83,14 @@ final class HubPlayers implements AutoCloseable {
             this.players.add(new HubPlayer(name, this.connect(name), this.homes.get(next), this.stalls));
             return true;
         }
-        if (this.explores && this.explorer == null) {
-            this.explorer = new Explorer(this.connect(Explorer.NAME));
+        if (this.explorers.size() < this.routes.size()) {
+            ExplorerRoute route = this.routes.get(this.explorers.size());
+            this.explorers.add(new Explorer(route, this.connect(route.name())));
+            return true;
+        }
+        if (this.isVisited && this.visitor == null) {
+            this.visitor = new Visitor(() ->
+                    TestClient.connect(Visitor.NAME, this.server.getPort(), this.server.registryAccess()));
             return true;
         }
         return false;
@@ -92,12 +106,17 @@ final class HubPlayers implements AutoCloseable {
         return this.players;
     }
 
-    /** Null if nobody explores, or before they joined. */
-    @Nullable Explorer explorer() {
-        return this.explorer;
+    /** Those who have joined. */
+    List<Explorer> explorers() {
+        return this.explorers;
     }
 
-    /** Whether all who were connected are in the game. Fails if one has lost the connection. */
+    /** Null if nobody visits, or before they joined. */
+    @Nullable Visitor visitor() {
+        return this.visitor;
+    }
+
+    /** Whether all who were connected to stay are in the game. Fails if one has lost the connection. */
     boolean areReady() {
         boolean ready = true;
         for (TestClient client : this.clients) {
@@ -110,22 +129,31 @@ final class HubPlayers implements AutoCloseable {
     /** Lets them act, once all are in their places. */
     void start() {
         this.thread.start();
+        if (this.visitor != null) {
+            this.visitor.start();
+        }
     }
 
     void enter(Stage stage) {
         this.stage = stage;
+        if (this.visitor != null) {
+            this.visitor.enter(stage);
+        }
     }
 
     /** Whether nobody waits for an answer any more, and nobody will. */
     boolean isDrained() {
-        return this.drained;
+        return this.drained && (this.visitor == null || this.visitor.isDone());
     }
 
-    /** Fails if the thread has. */
+    /** Fails if one of the threads has. */
     void checkRunning() {
         Throwable thrown = this.failure;
         if (thrown != null) {
             throw new IllegalStateException("the players of the hub failed", thrown);
+        }
+        if (this.visitor != null) {
+            this.visitor.checkRunning();
         }
     }
 
@@ -135,8 +163,8 @@ final class HubPlayers implements AutoCloseable {
             for (int i = 0; i < this.players.size(); i++) {
                 this.players.get(i).start(last, (double) i / this.players.size());
             }
-            if (this.explorer != null) {
-                this.explorer.start(last);
+            for (Explorer explorer : this.explorers) {
+                explorer.start(last);
             }
 
             while (!this.stopped) {
@@ -161,15 +189,18 @@ final class HubPlayers implements AutoCloseable {
             player.step(stage);
             answered &= !player.waitsForAnswer();
         }
-        if (this.explorer != null) {
-            this.explorer.step(stage);
+        for (Explorer explorer : this.explorers) {
+            explorer.step(stage);
         }
         this.drained = stage == Stage.DRAIN && answered;
     }
 
-    /** Ends the thread. The players stay connected. Any number of times. */
+    /** Ends the threads. The players stay connected. Any number of times. */
     void stop() {
         this.stopped = true;
+        if (this.visitor != null) {
+            this.visitor.stop();
+        }
         if (this.thread.getState() == Thread.State.NEW) {
             return;
         }
@@ -186,6 +217,9 @@ final class HubPlayers implements AutoCloseable {
     @Override
     public void close() {
         this.clients.forEach(TestClient::close);
+        if (this.visitor != null) {
+            this.visitor.close();
+        }
     }
 
     JsonObject report() {
