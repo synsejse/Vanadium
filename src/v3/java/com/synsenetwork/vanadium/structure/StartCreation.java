@@ -1,7 +1,6 @@
 package com.synsenetwork.vanadium.structure;
 
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.Executor;
 
 /**
  * The structure starts of one new chunk, which a worker creates while the dispatcher goes on with other chunks. What
@@ -14,18 +13,14 @@ public final class StartCreation {
     /** All that has been asked for so far. */
     private CompletableFuture<Void> done;
 
-    private StartCreation(ChunkDispatcher dispatcher, CompletableFuture<Void> done) {
-        this.dispatcher = dispatcher;
-        this.done = done;
-    }
-
     /**
-     * @param creation   fills the chunk, and uses nothing else that changes
-     * @param workers    create the starts. Never the dispatcher, which has other chunks to go on with
+     * @param creation   fills the chunk, and uses nothing else that changes. Never runs on the dispatcher, which has
+     *                   other chunks to go on with
      * @param dispatcher where the chunk's step belongs
      */
-    public static StartCreation begin(Runnable creation, Executor workers, ChunkDispatcher dispatcher) {
-        return new StartCreation(dispatcher, CompletableFuture.runAsync(creation, workers));
+    public StartCreation(CompletableFuture<Void> creation, ChunkDispatcher dispatcher) {
+        this.done = creation;
+        this.dispatcher = dispatcher;
     }
 
     /** Runs it on the dispatcher after all before it, or never if one of these has failed. */

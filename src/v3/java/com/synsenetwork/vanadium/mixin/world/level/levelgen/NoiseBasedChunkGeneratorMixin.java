@@ -2,6 +2,7 @@ package com.synsenetwork.vanadium.mixin.world.level.levelgen;
 
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.synsenetwork.vanadium.VanadiumServer;
 import com.synsenetwork.vanadium.generation.GenerationTurns;
 import com.synsenetwork.vanadium.generation.TerrainWrites;
@@ -18,10 +19,11 @@ import net.minecraft.world.level.levelgen.material.rule.MaterialRule;
 import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.ModifyArg;
 
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
+import java.util.function.Supplier;
 
 /**
  * Vanilla builds the terrain of new chunks on as many threads as there are processors, beside the simulation's. It
@@ -29,13 +31,14 @@ import java.util.concurrent.Executor;
  */
 @Mixin(NoiseBasedChunkGenerator.class)
 public abstract class NoiseBasedChunkGeneratorMixin {
-    @ModifyArg(method = "buildTerrain", at = @At(value = "INVOKE",
+    @WrapOperation(method = "buildTerrain", at = @At(value = "INVOKE",
             target = "Ljava/util/concurrent/CompletableFuture;supplyAsync(Ljava/util/function/Supplier;"
-                    + "Ljava/util/concurrent/Executor;)Ljava/util/concurrent/CompletableFuture;"), index = 1)
-    private Executor vanadium$buildTerrainInTurns(Executor minecraft) {
+                    + "Ljava/util/concurrent/Executor;)Ljava/util/concurrent/CompletableFuture;"))
+    private CompletableFuture<ChunkAccess> vanadium$buildTerrainInTurns(Supplier<ChunkAccess> kernel,
+            Executor minecraft, Operation<CompletableFuture<ChunkAccess>> original) {
         VanadiumServer vanadium = VanadiumServer.instance();
-        return vanadium == null ? minecraft
-                : vanadium.generation().executor(GenerationTurns.Step.TERRAIN, minecraft);
+        return vanadium == null ? original.call(kernel, minecraft)
+                : vanadium.generation().supply(GenerationTurns.Step.TERRAIN, kernel, minecraft);
     }
 
     @WrapMethod(method = "buildSurface")

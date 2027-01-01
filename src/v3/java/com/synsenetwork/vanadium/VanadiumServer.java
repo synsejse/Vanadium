@@ -202,11 +202,19 @@ public final class VanadiumServer {
         } finally {
             try (this.watchdog; this.turns) {
                 this.generation.close();
-                long handedOver = this.generation.progress(GenerationTurns.Step.STRUCTURES).handedOver()
-                        + this.generation.progress(GenerationTurns.Step.BIOMES).handedOver()
-                        + this.generation.progress(GenerationTurns.Step.TERRAIN).handedOver();
+                long handedOver = 0;
+                long refused = 0;
+                for (GenerationTurns.Step step : GenerationTurns.Step.values()) {
+                    GenerationTurns.Progress progress = this.generation.progress(step);
+                    handedOver += progress.handedOver();
+                    refused += progress.refused();
+                }
                 VanadiumMod.LOGGER.info("Minecraft finishes chunk generation during shutdown. "
                         + "{} waiting jobs have been handed over", handedOver);
+                if (refused > 0) {
+                    VanadiumMod.LOGGER.error("Minecraft refused {} waiting jobs of the chunk generation. "
+                            + "Their chunks stay unfinished", refused);
+                }
             }
         }
         this.reportFailure();

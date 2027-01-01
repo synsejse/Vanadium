@@ -33,6 +33,8 @@ import org.jspecify.annotations.Nullable;
 
 import java.io.IOException;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
@@ -87,7 +89,7 @@ final class RespawnChecks {
     /** In chunks. All tickets of a respawn are within, and those of a search with vanilla's radius of 10 blocks. */
     private static final int TICKET_RADIUS = 1;
 
-    /** More than the steps take that run meanwhile. After it a turn fails, and with it the server. */
+    /** More than the steps take that run meanwhile. After it a held job fails, and with it the checks. */
     private static final long MAX_HOLD_SECONDS = 300;
     private static final Duration LIMIT = Duration.ofSeconds(60);
 
@@ -102,6 +104,9 @@ final class RespawnChecks {
     private final int backgroundWorkers = CpuBudget.detect().backgroundWorkers();
     private final AtomicInteger heldWorkers = new AtomicInteger();
     private final CountDownLatch released = new CountDownLatch(1);
+
+    /** Holds that fail report to their futures. */
+    private final List<CompletableFuture<Void>> held = new ArrayList<>();
 
     private @Nullable TestClient client;
     private @Nullable TestClient other;
@@ -257,7 +262,10 @@ final class RespawnChecks {
             this.released.countDown();
         });
         checks.await("disconnect: the player respawns", LIMIT, this::hasRespawned);
-        checks.then("disconnect: where they should", () -> this.checkForcedAt(this.nether, UNSEEN));
+        checks.then("disconnect: where they should", () -> {
+            this.held.forEach(job -> job.getNow(null));
+            this.checkForcedAt(this.nether, UNSEEN);
+        });
     }
 
     /** A new login of the player who has left while they were dead. */
@@ -430,6 +438,7 @@ final class RespawnChecks {
 
     /** The player is as dead as before, because the chunk isn't there. */
     private void checkWaitsFor(BlockPos respawnPoint) {
+        this.held.forEach(job -> job.getNow(null));
         check(this.released.getCount() > 0, "the generation has gone on");
         check(this.isWaitingFor(respawnPoint), "the player doesn't wait for the respawn point");
         check(this.player(NAME) == this.old && this.old.isDeadOrDying(), "the player has respawned too early");
@@ -498,7 +507,7 @@ final class RespawnChecks {
         VanadiumServer vanadium = Objects.requireNonNull(VanadiumServer.instance(), "Vanadium has no server");
         for (int i = 0; i < this.backgroundWorkers; i++) {
             // Handed over only once the server stops, which is after the release.
-            vanadium.generation().executor(Step.TERRAIN, Runnable::run).execute(this::awaitRelease);
+            this.held.add(vanadium.generation().run(Step.TERRAIN, this::awaitRelease, Runnable::run));
         }
     }
 

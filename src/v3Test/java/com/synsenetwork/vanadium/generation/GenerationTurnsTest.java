@@ -13,12 +13,16 @@ import org.junit.jupiter.api.Timeout;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Queue;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicIntegerArray;
 import java.util.concurrent.atomic.AtomicReference;
@@ -59,7 +63,7 @@ final class GenerationTurnsTest {
 
     private final AtomicReference<@Nullable Throwable> failure = new AtomicReference<>();
 
-    /** How many jobs went to Minecraft's executor. */
+    /** How many jobs Minecraft's executor was asked to run. */
     private final AtomicInteger minecraftJobs = new AtomicInteger();
     /** Runs them at once, unless a test needs threads of its own for them. */
     private Executor minecraft = Runnable::run;
@@ -115,7 +119,7 @@ final class GenerationTurnsTest {
             });
             await(() -> generation.progress(Step.TERRAIN).finished() == threads * perThread, "jobs were lost");
             assertEquals(0, generation.progress(Step.TERRAIN).outstanding());
-            assertEquals(new Progress(0, 0, 0), generation.progress(Step.BIOMES));
+            assertEquals(new Progress(0, 0, 0, 0), generation.progress(Step.BIOMES));
         }
 
         for (int i = 0; i < runs.length(); i++) {
@@ -170,30 +174,34 @@ final class GenerationTurnsTest {
             CompletableFuture<Integer> next = this.submit(generation, Step.TERRAIN, () -> 1);
             await(next::isDone, "the lane is lost");
             assertEquals(1, next.join());
-            await(() -> generation.progress(Step.TERRAIN).equals(new Progress(2, 2, 0)), "the jobs were miscounted");
+            await(() -> generation.progress(Step.TERRAIN).equals(new Progress(2, 2, 0, 0)), "the jobs were miscounted");
         }
         assertNull(this.failure.get());
     }
 
-    /** What fails outside of a future costs the lane. The server thread may wait for a job behind it. */
+    /**
+     * A failure of the task itself costs the lane. The server thread may wait for this job or for one behind it.
+     */
     @Test
     void aLostLaneLeavesNoJobBehind() {
         try (TurnPool pool = this.pool(1, 1); HeldJob held = new HeldJob();
                 GenerationTurns generation = new GenerationTurns(pool, 1)) {
             this.submit(generation, Step.TERRAIN, held);
             await(held.entered, "the long job did not begin");
-            IllegalStateException thrown = new IllegalStateException("not caught by any future");
-            generation.executor(Step.TERRAIN, Runnable::run).execute(() -> {
+            IllegalStateException thrown = new IllegalStateException("the task failed to complete its future");
+            CompletableFuture<Integer> broken = new CompletableFuture<>();
+            generation.submit(Step.TERRAIN, () -> {
                 throw thrown;
-            });
+            }, broken, this.minecraft);
             CompletableFuture<Integer> behind = this.submit(generation, Step.TERRAIN, () -> 1);
 
             held.gate.countDown();
             await(behind::isDone, "a job waits for the lost lane");
             await(() -> this.failure.get() != null, "nobody heard of the failure");
             assertSame(thrown, this.failure.get());
+            assertSame(thrown, assertFailed(broken));
             assertEquals(1, this.minecraftJobs.get());
-            assertEquals(new Progress(3, 2, 1), generation.progress(Step.TERRAIN));
+            assertEquals(new Progress(3, 2, 1, 0), generation.progress(Step.TERRAIN));
         }
     }
 
@@ -225,10 +233,156 @@ final class GenerationTurnsTest {
             pool.close();
             assertTrue(running.getNow("").startsWith("Vanadium-Turn-"));
             assertEquals(3, afterwards.getNow(0));
-            assertEquals(new Progress(1, 1, 0), generation.progress(Step.BIOMES));
-            assertEquals(new Progress(4, 0, 4), generation.progress(Step.TERRAIN));
+            assertEquals(new Progress(1, 1, 0, 0), generation.progress(Step.BIOMES));
+            assertEquals(new Progress(4, 0, 4, 0), generation.progress(Step.TERRAIN));
         }
         assertEquals(4, this.minecraftJobs.get());
+        assertNull(this.failure.get());
+    }
+
+    /** Nobody else would end its future. The jobs behind it still go to Minecraft, and the one that runs goes on. */
+    @Test
+    @SuppressWarnings("try") // The explicit close before the jobs end is what the test exercises.
+    void aRefusedJobFailsAloneInTheMiddleOfTheOthers() {
+        RejectedExecutionException refusal = new RejectedExecutionException("no more jobs");
+        IllegalStateException thrown = new IllegalStateException("a broken datapack");
+        AtomicInteger refusedRuns = new AtomicInteger();
+        this.minecraft = command -> {
+            if (this.minecraftJobs.get() == 2) {
+                throw refusal;
+            }
+            command.run();
+        };
+
+        try (TurnPool pool = this.pool(1, 1); HeldJob held = new HeldJob();
+                GenerationTurns generation = new GenerationTurns(pool, 1)) {
+            CompletableFuture<String> running = this.submit(generation, Step.BIOMES, held);
+            await(held.entered, "the long job did not begin");
+            CompletableFuture<Integer> first = this.submit(generation, Step.TERRAIN, () -> 1);
+            CompletableFuture<Integer> refused =
+                    this.submit(generation, Step.TERRAIN, refusedRuns::incrementAndGet);
+            CompletableFuture<Integer> afterRefused = refused.thenApply(number -> number + 1);
+            CompletableFuture<Integer> broken = this.submit(generation, Step.TERRAIN, () -> {
+                throw thrown;
+            });
+            CompletableFuture<Integer> last = this.submit(generation, Step.TERRAIN, () -> 4);
+
+            generation.close();
+            assertEquals(1, first.getNow(0));
+            assertSame(refusal, assertFailed(refused));
+            assertSame(refusal, assertFailed(afterRefused));
+            assertSame(thrown, assertFailed(broken));
+            assertEquals(4, last.getNow(0));
+            assertFalse(running.isDone());
+            assertEquals(new Progress(4, 0, 3, 1), generation.progress(Step.TERRAIN));
+            assertEquals(0, generation.progress(Step.TERRAIN).outstanding());
+            assertEquals(1, generation.progress(Step.BIOMES).outstanding());
+
+            held.gate.countDown();
+            pool.close();
+            assertTrue(running.getNow("").startsWith("Vanadium-Turn-"));
+            assertEquals(new Progress(1, 1, 0, 0), generation.progress(Step.BIOMES));
+        }
+        assertEquals(0, refusedRuns.get());
+        assertEquals(4, this.minecraftJobs.get());
+        assertNull(this.failure.get());
+    }
+
+    /** Whoever asks gets a failed future, not an exception. That may be a worker, whose turn must not fail either. */
+    @Test
+    @SuppressWarnings("try") // The explicit close before the jobs end is what the test exercises.
+    void refusalsAfterTheCloseOnlyFailTheirFutures() {
+        RejectedExecutionException refusal = new RejectedExecutionException("no more jobs");
+        AtomicInteger runs = new AtomicInteger();
+        this.minecraft = _ -> {
+            throw refusal;
+        };
+
+        try (TurnPool pool = this.pool(1, 1); HeldJob held = new HeldJob();
+                GenerationTurns generation = new GenerationTurns(pool, 1)) {
+            CompletableFuture<String> running = this.submit(generation, Step.BIOMES, held);
+            CompletableFuture<Integer> askedByWorker = running.thenCompose(
+                    _ -> this.submit(generation, Step.TERRAIN, runs::incrementAndGet));
+            await(held.entered, "the long job did not begin");
+            generation.close();
+            assertSame(refusal, assertFailed(this.submit(generation, Step.TERRAIN, runs::incrementAndGet)));
+            assertSame(refusal, assertFailed(generation.run(Step.STRUCTURES, runs::incrementAndGet, this.minecraft)));
+
+            held.gate.countDown();
+            pool.close();
+            assertTrue(running.getNow("").startsWith("Vanadium-Turn-"));
+            assertSame(refusal, assertFailed(askedByWorker));
+            assertSame(refusal, assertFailed(this.submit(generation, Step.TERRAIN, runs::incrementAndGet)));
+            assertEquals(new Progress(1, 1, 0, 0), generation.progress(Step.BIOMES));
+            assertEquals(new Progress(3, 0, 0, 3), generation.progress(Step.TERRAIN));
+            assertEquals(new Progress(1, 0, 0, 1), generation.progress(Step.STRUCTURES));
+        }
+        assertEquals(0, runs.get());
+        assertNull(this.failure.get());
+    }
+
+    /** What has a result already keeps it, and its kernel doesn't run: not in a turn, after a handover or a refusal. */
+    @Test
+    @SuppressWarnings("try") // The explicit close before the jobs end is what the test exercises.
+    void endedJobsKeepTheirResultAndNeverRun() {
+        AtomicInteger runs = new AtomicInteger();
+        this.minecraft = command -> {
+            if (this.minecraftJobs.get() > 1) {
+                throw new RejectedExecutionException("no more jobs");
+            }
+            command.run();
+        };
+
+        try (TurnPool pool = this.pool(1, 1); HeldJob first = new HeldJob(); HeldJob second = new HeldJob();
+                GenerationTurns generation = new GenerationTurns(pool, 1)) {
+            this.submit(generation, Step.BIOMES, first);
+            await(first.entered, "the first long job did not begin");
+            CompletableFuture<Integer> inTurn = this.submit(generation, Step.TERRAIN, runs::incrementAndGet);
+            this.submit(generation, Step.BIOMES, second);
+            inTurn.cancel(false);
+            first.gate.countDown();
+            await(second.entered, "the second long job did not begin");
+            assertEquals(new Progress(1, 1, 0, 0), generation.progress(Step.TERRAIN));
+
+            CompletableFuture<Integer> handedOver = this.submit(generation, Step.TERRAIN, runs::incrementAndGet);
+            CompletableFuture<Integer> refused = this.submit(generation, Step.TERRAIN, runs::incrementAndGet);
+            CompletableFuture<Integer> completed = this.submit(generation, Step.TERRAIN, runs::incrementAndGet);
+            handedOver.cancel(false);
+            refused.cancel(false);
+            completed.complete(-1);
+            generation.close();
+
+            for (CompletableFuture<Integer> cancelled : List.of(inTurn, handedOver, refused)) {
+                assertThrows(CancellationException.class, cancelled::join);
+            }
+            assertEquals(-1, completed.getNow(0));
+            assertEquals(new Progress(4, 1, 1, 2), generation.progress(Step.TERRAIN));
+        }
+        assertEquals(0, runs.get());
+        assertNull(this.failure.get());
+    }
+
+    /** The failure was announced, so the chunk must not be touched any more. */
+    @Test
+    @SuppressWarnings("try") // The explicit close before the job comes is what the test exercises.
+    void aJobThatWasKeptInSpiteOfItsRefusalDoesNothing() {
+        RejectedExecutionException refusal = new RejectedExecutionException("no more jobs");
+        Queue<Runnable> kept = new ConcurrentLinkedQueue<>();
+        AtomicInteger runs = new AtomicInteger();
+        this.minecraft = command -> {
+            kept.add(command);
+            throw refusal;
+        };
+
+        try (TurnPool pool = this.pool(1, 1); GenerationTurns generation = new GenerationTurns(pool, 1)) {
+            generation.close();
+            CompletableFuture<Integer> refused = this.submit(generation, Step.TERRAIN, runs::incrementAndGet);
+            assertEquals(1, kept.size());
+            kept.remove().run();
+            assertSame(refusal, assertFailed(refused));
+            assertEquals(new Progress(1, 0, 0, 1), generation.progress(Step.TERRAIN));
+        }
+        assertEquals(0, runs.get());
         assertNull(this.failure.get());
     }
 
@@ -282,11 +436,16 @@ final class GenerationTurnsTest {
         return new TurnPool(workers, 64, backgroundWorkers, (_, thrown) -> this.failure.compareAndSet(null, thrown));
     }
 
-    /** The way Minecraft does it. */
     private <T> CompletableFuture<T> submit(GenerationTurns generation, Step step, Supplier<T> job) {
-        return CompletableFuture.supplyAsync(job, generation.executor(step, command -> {
+        return generation.supply(step, job, command -> {
             this.minecraftJobs.incrementAndGet();
             this.minecraft.execute(command);
-        }));
+        });
+    }
+
+    /** What the future has failed with. It must have by then. */
+    private static Throwable assertFailed(CompletableFuture<?> future) {
+        assertTrue(future.isDone(), "the future never ends");
+        return assertThrows(CompletionException.class, future::join).getCause();
     }
 }

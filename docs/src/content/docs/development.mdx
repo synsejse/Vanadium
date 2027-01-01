@@ -191,6 +191,9 @@ edits a distant block in the same section and teleports the cow. The host must r
 checks that another owner and the server tick keep moving. It freezes the simulation, releases the jobs and
 compares the biomes and samples of the terrain with vanilla's biome source and noise columns. It repeats
 the comparison for jobs requested during the freeze and removes the tickets.
+`GenerationTurnsTest` closes the pool with requests in flight, rejects one of the waiting jobs and
+checks late submissions and cancellations. `StartCreationTest` makes sure the server never announces
+a structure start whose job was refused.
 
 `DemandRequestTest` and `PlayerDemandTest` compare moving groups with a full search and race changes
 of distance, moves and departures with held plans. `DemandChecks` joins two more clients. One keeps

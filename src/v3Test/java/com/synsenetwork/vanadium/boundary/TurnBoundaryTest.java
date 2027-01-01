@@ -91,8 +91,8 @@ final class TurnBoundaryTest {
     }
 
     /**
-     * The two generator mixins pass on Minecraft's future task. Following Runnable here would also enter the
-     * watchdog, the whole worker loop and the network event loop. Only the call to that task may be opaque.
+     * A job holds the JDK's task for its future, which runs Minecraft's kernel. Following Runnable here would also
+     * enter the watchdog, the whole worker loop and the network event loop. Only the call to that task may be opaque.
      */
     @Test
     void generationOnlyHandsOffToTheVanillaTask() {

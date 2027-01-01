@@ -179,8 +179,7 @@ public final class WorkerBoundaryChecks {
         this.handle = Objects.requireNonNull(this.vanadium.turns().admit(TurnPriority.ORDINARY, 0, this.turn),
                 "the pool has no place for the checks");
         check(this.handle.signal(), "the turn of the checks can't begin");
-        this.vanadium.generation().executor(GenerationTurns.Step.TERRAIN, Runnable::run)
-                .execute(this.generation::run);
+        this.vanadium.generation().run(GenerationTurns.Step.TERRAIN, this.generation::run, Runnable::run);
     }
 
     private void end() {

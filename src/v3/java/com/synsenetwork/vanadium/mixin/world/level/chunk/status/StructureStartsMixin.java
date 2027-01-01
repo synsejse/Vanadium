@@ -61,10 +61,9 @@ public abstract class StructureStartsMixin {
             return;
         }
 
-        creation.set(StartCreation.begin(
+        creation.set(new StartCreation(vanadium.generation().run(GenerationTurns.Step.STRUCTURES,
                 () -> original.call(generator, registries, state, structureManager, chunk, templates, dimension),
-                vanadium.generation().executor(GenerationTurns.Step.STRUCTURES,
-                        Util.backgroundExecutor().forName("createStructures")),
+                Util.backgroundExecutor().forName("createStructures")),
                 access.vanadium$dispatcher(chunks.get(pos.x(), pos.z()))));
     }
 

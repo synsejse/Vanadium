@@ -7,10 +7,13 @@ import com.synsenetwork.vanadium.turn.TurnPriority;
 import org.jspecify.annotations.Nullable;
 
 import java.util.Queue;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.atomic.LongAdder;
+import java.util.function.Supplier;
 
 /**
  * Runs Minecraft's own code for the structure starts, the biomes and the terrain of new chunks in
@@ -21,6 +24,9 @@ import java.util.concurrent.atomic.LongAdder;
  * <p>A few owners, the lanes, take the jobs in the order of their arrival, one per turn. So no more than that many run
  * at a time. The queue has no limit of its own, because a job can't be refused without losing its chunk: it holds one
  * job at most for each chunk that Minecraft is generating, whose tickets limit those.
+ *
+ * <p>Every job's future ends. If Minecraft's executor refuses a job after the {@linkplain #close close}, its future
+ * fails with the refusal, because whoever waits for the chunk would otherwise wait forever.
  *
  * <p>Runs from the start of the server on, also while the clock is frozen. One per server, which
  * {@linkplain #close closes} it before the pool. Any thread.
@@ -34,16 +40,17 @@ public final class GenerationTurns implements AutoCloseable {
     }
 
     /**
-     * The jobs of one step since the start. Each ends up as either finished or handed over.
+     * The jobs of one step since the start. Each ends up as finished, handed over or refused.
      *
      * @param submitted  all that Minecraft asked for
      * @param finished   those that ran in a turn, with what depended directly on them, also if they failed
      * @param handedOver those that Minecraft's executor got, because this was closed
+     * @param refused    those that it didn't take then, whose futures have failed
      */
-    public record Progress(long submitted, long finished, long handedOver) {
+    public record Progress(long submitted, long finished, long handedOver, long refused) {
         /** Those that wait or run in a turn. */
         public long outstanding() {
-            return this.submitted - this.finished - this.handedOver;
+            return this.submitted - this.finished - this.handedOver - this.refused;
         }
     }
 
@@ -51,10 +58,15 @@ public final class GenerationTurns implements AutoCloseable {
         private final LongAdder submitted = new LongAdder();
         private final LongAdder finished = new LongAdder();
         private final LongAdder handedOver = new LongAdder();
+        private final LongAdder refused = new LongAdder();
     }
 
-    /** @param minecraft where Minecraft would have run it */
-    private record Job(Step step, Runnable command, Executor minecraft) {
+    /**
+     * @param command   the JDK's own task, which runs the kernel and completes the result, unless that is done already
+     * @param result    what the caller got
+     * @param minecraft where Minecraft would have run it
+     */
+    private record Job(Step step, Runnable command, CompletableFuture<?> result, Executor minecraft) {
         /** The boundary with the vanilla kernel and its future's continuations. */
         private void runKernel() {
             this.command.run();
@@ -97,9 +109,10 @@ public final class GenerationTurns implements AutoCloseable {
             try {
                 job.runKernel();
             } catch (Throwable t) {
-                // A kernel's exception goes to its future, so this is no kernel's. The lane is lost and the server
-                // stops, but the server thread may be waiting for one of the other chunks.
+                // A kernel's exception goes to its future, so this is no ordinary one of a kernel. The lane is lost and
+                // the server stops, but the server thread may be waiting for this chunk or for one of the others.
                 GenerationTurns.this.close();
+                job.result.completeExceptionally(t);
                 throw t;
             } finally {
                 this.running = null;
@@ -135,12 +148,25 @@ public final class GenerationTurns implements AutoCloseable {
     }
 
     /**
-     * What Minecraft gives a job of this step to. It takes every job and never makes the caller wait.
+     * {@link CompletableFuture#supplyAsync(Supplier, Executor)} in a turn. Takes every job, and never makes the caller
+     * wait or throws a refusal at it.
      *
      * @param minecraft where the job goes once this is closed
      */
-    public Executor executor(Step step, Executor minecraft) {
-        return command -> this.submit(new Job(step, command, minecraft));
+    public <T> CompletableFuture<T> supply(Step step, Supplier<T> kernel, Executor minecraft) {
+        // The JDK hands out its task before the future that the task completes, and a job needs both.
+        AtomicReference<Runnable> command = new AtomicReference<>();
+        CompletableFuture<T> result = CompletableFuture.supplyAsync(kernel, command::set);
+        this.submit(step, command.get(), result, minecraft);
+        return result;
+    }
+
+    /** {@link #supply} for a kernel without a result, as {@link CompletableFuture#runAsync(Runnable, Executor)}. */
+    public CompletableFuture<Void> run(Step step, Runnable kernel, Executor minecraft) {
+        AtomicReference<Runnable> command = new AtomicReference<>();
+        CompletableFuture<Void> result = CompletableFuture.runAsync(kernel, command::set);
+        this.submit(step, command.get(), result, minecraft);
+        return result;
     }
 
     public Progress progress(Step step) {
@@ -148,13 +174,14 @@ public final class GenerationTurns implements AutoCloseable {
         // The jobs that end during the call must not outnumber those that came.
         long finished = counts.finished.sum();
         long handedOver = counts.handedOver.sum();
-        return new Progress(counts.submitted.sum(), finished, handedOver);
+        long refused = counts.refused.sum();
+        return new Progress(counts.submitted.sum(), finished, handedOver, refused);
     }
 
     /**
-     * Gives the jobs that wait, and all that come later, to Minecraft's executor. Those that run go on, and the end of
-     * the pool waits for them. This doesn't, so it can't hold up the server thread, which Minecraft needs to save the
-     * chunks. Calling it again does nothing.
+     * Gives the jobs that wait, and all that come later, to Minecraft's executor. One that it refuses fails, and the
+     * others still go there. Those that run go on, and the end of the pool waits for them. This doesn't, so it can't
+     * hold up the server thread, which Minecraft needs to save the chunks. Calling it again does nothing.
      */
     @Override
     public void close() {
@@ -165,9 +192,10 @@ public final class GenerationTurns implements AutoCloseable {
         this.handOverWaiting();
     }
 
-    private void submit(Job job) {
-        this.counts(job.step).submitted.increment();
-        this.waiting.add(job);
+    /** Package access lets tests supply a task that fails before it can complete its own future. */
+    void submit(Step step, Runnable command, CompletableFuture<?> result, Executor minecraft) {
+        this.counts(step).submitted.increment();
+        this.waiting.add(new Job(step, command, result, minecraft));
         // Asked after the job is in the queue: either this sees the close, or the close sees the job.
         if (this.closed.get()) {
             this.handOverWaiting();
@@ -190,8 +218,15 @@ public final class GenerationTurns implements AutoCloseable {
     private void handOverWaiting() {
         Job job;
         while ((job = this.waiting.poll()) != null) {
+            try {
+                job.minecraft.execute(job.command);
+            } catch (Throwable refusal) {
+                // Counted first: who waits for the future may look at the counts.
+                this.counts(job.step).refused.increment();
+                job.result.completeExceptionally(refusal);
+                continue;
+            }
             this.counts(job.step).handedOver.increment();
-            job.minecraft.execute(job.command);
         }
     }
 

@@ -30,6 +30,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -70,7 +71,7 @@ final class GenerationChecks {
     private static final Duration REQUEST_LIMIT = Duration.ofSeconds(60);
     private static final Duration GENERATION_LIMIT = Duration.ofSeconds(120);
 
-    /** More than the steps take that run meanwhile. After it the turn fails, and with it the server. */
+    /** More than the steps take that run meanwhile. After it the held job fails, and with it the checks. */
     private static final long MAX_HOLD_SECONDS = 150;
 
     /** Before {@link VanadiumMod#STOP_TURNS}, which waits for the held turns. */
@@ -163,6 +164,9 @@ final class GenerationChecks {
 
     /** As many as there are background workers, so that no other job of the generation gets one. */
     private final int heldJobs = CpuBudget.detect().backgroundWorkers();
+
+    /** Those jobs. A failure of theirs is only in here. */
+    private final List<CompletableFuture<Void>> held = new ArrayList<>();
 
     /** Asked for while the clock runs, and while it is frozen. From {@link #findChunks} on. */
     private final List<FarChunk> early = new ArrayList<>();
@@ -296,7 +300,7 @@ final class GenerationChecks {
         this.terrainBefore = this.generation().progress(Step.TERRAIN);
         for (int i = 0; i < this.heldJobs; i++) {
             // Handed over only once the server stops, which is after the release.
-            this.generation().executor(Step.TERRAIN, Runnable::run).execute(this::awaitRelease);
+            this.held.add(this.generation().run(Step.TERRAIN, this::awaitRelease, Runnable::run));
         }
     }
 
@@ -353,6 +357,8 @@ final class GenerationChecks {
 
     /** A chunk is there shortly before its last job counts as finished. */
     private boolean haveFinished(int chunks) {
+        // Throws what a held job threw.
+        this.held.forEach(job -> job.getNow(null));
         Progress biomes = this.generation().progress(Step.BIOMES);
         Progress terrain = this.generation().progress(Step.TERRAIN);
         check(biomes.handedOver() == this.biomesBefore.handedOver()

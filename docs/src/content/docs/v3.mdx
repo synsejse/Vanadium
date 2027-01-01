@@ -1081,7 +1081,9 @@ still runs on each connection. Direct edits to the underlying palettes by other 
 `NoiseBasedChunkGenerator.buildTerrain` submit to `CompletableFuture.supplyAsync`. One job runs per background
 turn. Generation can run during startup and `/tick freeze`. The number of active jobs is bounded by the
 background worker budget. Minecraft's outstanding chunk requests determine the queue size. Shutdown hands
-waiting and later jobs to Minecraft before closing the pool.
+waiting and later jobs to Minecraft before closing the pool. If Minecraft refuses a job, its future
+fails and the remaining jobs are still offered. Minecraft can report the failed step as a fatal
+generation error. A job that Minecraft accepts and drops can still leave a request waiting.
 
 Before the first noise job, each dimension initializes its fluid picker. During surface construction
 and carving, `TerrainWrites` takes each section's threading detector once for that phase. Only the

@@ -15,6 +15,7 @@ import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executor;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static com.synsenetwork.vanadium.live.Threads.await;
@@ -35,11 +36,17 @@ final class StartCreationTest {
     private final Queue<String> events = new ConcurrentLinkedQueue<>();
     private final AtomicReference<@Nullable Throwable> failure = new AtomicReference<>();
 
-    private CompletableFuture<String> create(String name, Runnable creation, Executor workers) {
-        StartCreation running = StartCreation.begin(() -> {
+    /** In a turn, or wherever the closed turns leave it to. */
+    private CompletableFuture<String> create(GenerationTurns generation, String name, Runnable creation,
+            Executor minecraft) {
+        return this.step(name, generation.run(Step.STRUCTURES, () -> {
             creation.run();
             this.events.add(name + " created");
-        }, workers, this.dispatched::add);
+        }, minecraft));
+    }
+
+    private CompletableFuture<String> step(String name, CompletableFuture<Void> creation) {
+        StartCreation running = new StartCreation(creation, this.dispatched::add);
         running.then(() -> this.events.add(name + " announced"));
         return running.finish(CompletableFuture.completedFuture(name));
     }
@@ -58,15 +65,14 @@ final class StartCreationTest {
         CountDownLatch entered = new CountDownLatch(1);
         CountDownLatch gate = new CountDownLatch(1);
         try (TurnPool pool = this.pool(); GenerationTurns generation = new GenerationTurns(pool, 2)) {
-            Executor workers = generation.executor(Step.STRUCTURES, this.dispatched::add);
             try {
-                CompletableFuture<String> held = this.create("held", () -> {
+                CompletableFuture<String> held = this.create(generation, "held", () -> {
                     entered.countDown();
                     await(gate, "the start was not released");
-                }, workers);
+                }, this.dispatched::add);
                 await(entered, "the held start did not begin");
 
-                CompletableFuture<String> other = this.create("other", () -> { }, workers);
+                CompletableFuture<String> other = this.create(generation, "other", () -> { }, this.dispatched::add);
                 this.dispatchNext();
                 assertEquals("other", other.join());
                 assertFalse(held.isDone());
@@ -89,9 +95,11 @@ final class StartCreationTest {
     /** The level must not hear of starts from a worker, nor the next step begin before it has. */
     @Test
     void theStepOnlyEndsOnTheDispatcher() {
-        CompletableFuture<String> step = this.create("chunk", () -> { }, Runnable::run);
+        CompletableFuture<Void> creation = new CompletableFuture<>();
+        CompletableFuture<String> step = this.step("chunk", creation);
+        creation.complete(null);
         assertFalse(step.isDone());
-        assertEquals(List.of("chunk created"), List.copyOf(this.events));
+        assertTrue(this.events.isEmpty(), "the level has heard of the starts from a worker");
 
         this.dispatchNext();
         assertEquals("chunk", step.join());
@@ -101,9 +109,7 @@ final class StartCreationTest {
     @Test
     void aFailedStartFailsItsStepAndIsNotAnnounced() {
         IllegalStateException thrown = new IllegalStateException("no such template");
-        CompletableFuture<String> step = this.create("chunk", () -> {
-            throw thrown;
-        }, Runnable::run);
+        CompletableFuture<String> step = this.step("chunk", CompletableFuture.failedFuture(thrown));
 
         assertSame(thrown, assertThrows(CompletionException.class, step::join).getCause());
         assertTrue(this.dispatched.isEmpty() && this.events.isEmpty());
@@ -112,7 +118,7 @@ final class StartCreationTest {
     @Test
     void aDispatcherThatRefusesFailsTheStep() {
         IllegalStateException refusal = new IllegalStateException("closed dispatcher");
-        StartCreation running = StartCreation.begin(() -> { }, Runnable::run, _ -> {
+        StartCreation running = new StartCreation(CompletableFuture.completedFuture(null), _ -> {
             throw refusal;
         });
         running.then(() -> this.events.add("announced"));
@@ -125,7 +131,7 @@ final class StartCreationTest {
     @Test
     void aFailedAnnouncementFailsTheStep() {
         IllegalStateException thrown = new IllegalStateException("the level refuses the starts");
-        StartCreation running = StartCreation.begin(() -> { }, Runnable::run, this.dispatched::add);
+        StartCreation running = new StartCreation(CompletableFuture.completedFuture(null), this.dispatched::add);
         running.then(() -> {
             throw thrown;
         });
@@ -134,6 +140,22 @@ final class StartCreationTest {
         this.dispatchNext();
         assertSame(thrown, assertThrows(CompletionException.class, step::join).getCause());
         assertTrue(this.dispatched.isEmpty());
+    }
+
+    @Test
+    @SuppressWarnings("try") // The explicit close before the jobs end is what the test exercises.
+    void aRefusedStartFailsItsStepAndIsNotAnnounced() {
+        RejectedExecutionException refusal = new RejectedExecutionException("no more jobs");
+        try (TurnPool pool = this.pool(); GenerationTurns generation = new GenerationTurns(pool, 2)) {
+            generation.close();
+            CompletableFuture<String> step = this.create(generation, "chunk", () -> { }, _ -> {
+                throw refusal;
+            });
+            assertTrue(step.isDone(), "the step never ends");
+            assertSame(refusal, assertThrows(CompletionException.class, step::join).getCause());
+        }
+        assertTrue(this.dispatched.isEmpty() && this.events.isEmpty());
+        assertNull(this.failure.get());
     }
 
     /** As the server stops, Minecraft's background threads create the starts, and only the rest is the dispatcher's. */
@@ -146,21 +168,20 @@ final class StartCreationTest {
         IllegalStateException thrown = new IllegalStateException("no such template");
         try (TurnPool pool = new TurnPool(1, 64, 1, (_, failed) -> this.failure.compareAndSet(null, failed));
                 GenerationTurns generation = new GenerationTurns(pool, 1)) {
-            Executor workers = generation.executor(Step.STRUCTURES, background::add);
             try {
-                CompletableFuture<String> held = this.create("held", () -> {
+                CompletableFuture<String> held = this.create(generation, "held", () -> {
                     entered.countDown();
                     await(gate, "the start was not released");
-                }, workers);
+                }, background::add);
                 await(entered, "the held start did not begin");
-                CompletableFuture<String> waiting = this.create("waiting", () -> { }, workers);
-                CompletableFuture<String> broken = this.create("broken", () -> {
+                CompletableFuture<String> waiting = this.create(generation, "waiting", () -> { }, background::add);
+                CompletableFuture<String> broken = this.create(generation, "broken", () -> {
                     throw thrown;
-                }, workers);
+                }, background::add);
 
                 generation.close();
                 generation.close();
-                CompletableFuture<String> late = this.create("late", () -> { }, workers);
+                CompletableFuture<String> late = this.create(generation, "late", () -> { }, background::add);
                 assertEquals(3, background.size(), "a start was lost or handed over twice");
                 assertTrue(this.dispatched.isEmpty(), "the dispatcher got a start to create");
 
@@ -180,7 +201,7 @@ final class StartCreationTest {
                 // The end of the pool waits for it.
                 gate.countDown();
             }
-            await(() -> generation.progress(Step.STRUCTURES).equals(new Progress(4, 1, 3)),
+            await(() -> generation.progress(Step.STRUCTURES).equals(new Progress(4, 1, 3, 0)),
                     "the starts were miscounted");
         }
         assertEquals(List.of("waiting created", "late created", "waiting announced", "late announced",
