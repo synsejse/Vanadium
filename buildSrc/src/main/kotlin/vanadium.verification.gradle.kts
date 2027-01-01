@@ -5,12 +5,14 @@ import com.synsenetwork.vanadium.gradle.InstallRuntimeMods
 import com.synsenetwork.vanadium.gradle.LiveFixture
 import com.synsenetwork.vanadium.gradle.LiveLaunch
 import com.synsenetwork.vanadium.gradle.LiveServerTurn
+import com.synsenetwork.vanadium.gradle.ModBuild
 import com.synsenetwork.vanadium.gradle.PrepareLiveRun
 import com.synsenetwork.vanadium.gradle.VerifyLiveRun
 import net.fabricmc.loom.api.LoomGradleExtensionAPI
 import java.time.Duration
 import java.util.UUID
 
+val modBuild = ModBuild.of { providers.gradleProperty(it).orNull }
 val sourceSets = extensions.getByType<SourceSetContainer>()
 val loom = extensions.getByType<LoomGradleExtensionAPI>()
 val javaToolchain = extensions.getByType<JavaPluginExtension>().toolchain
@@ -30,15 +32,17 @@ tasks.named<Test>("test") {
 val checkModDependencies = tasks.register<CheckModDependencies>("checkModDependencies") {
     group = "verification"
     description = "Checks that fabric.mod.json dependency minima match the pinned versions"
-    manifest.set(layout.projectDirectory.file("src/main/resources/fabric.mod.json"))
+    manifest.set(layout.projectDirectory.file("${modBuild.mainDirectory()}/resources/fabric.mod.json"))
     fun pin(name: String) = providers.gradleProperty(name).map { ">=$it" }
     expected.put("fabricloader", pin("loader_version"))
     // The Fabric API version's `+26.3` is build metadata, which version ranges ignore.
     expected.put("fabric-api", providers.gradleProperty("fabric_version").map { ">=${it.substringBefore('+')}" })
     expected.put("minecraft", providers.gradleProperty("minecraft_version"))
     expected.put("java", javaToolchain.languageVersion.map { ">=${it.asInt()}" })
-    expected.put("c2me", pin("c2me_version"))
-    expected.put("lithium", pin("lithium_version"))
+    if (modBuild == ModBuild.V2) {
+        expected.put("c2me", pin("c2me_version"))
+        expected.put("lithium", pin("lithium_version"))
+    }
     marker.set(layout.buildDirectory.file("tmp/checkModDependencies/checked.txt"))
 }
 tasks.named("check") { dependsOn(checkModDependencies) }
@@ -47,8 +51,8 @@ val testOutput = sourceSets.named("test").map { it.output }
 // Loom finalises run directories during configuration, so each is a fresh path chosen now. Everything else a
 // fixture launches with is resolved once, and only when its own run reads it.
 class LiveRun(val directory: Directory, val launch: Provider<LiveLaunch>)
-val liveRuns = LiveFixture.entries.associateWith { fixture ->
-    val launch = lazy { LiveLaunch.resolve(fixture) { providers.gradleProperty(it).orNull } }
+val liveRuns = LiveFixture.of(modBuild).associateWith { fixture ->
+    val launch = lazy { LiveLaunch.resolve(modBuild, fixture) { providers.gradleProperty(it).orNull } }
     LiveRun(layout.projectDirectory.dir(".vanadium/runs/${fixture.runName()}-${UUID.randomUUID()}"), providers.provider { launch.value })
 }
 
@@ -79,52 +83,56 @@ liveRuns.keys.forEach { fixture ->
             // Unit tests of fixture helpers stay in the test task.
             exclude("**/*Test.class", "**/*Test$*.class")
         }
-        from("src/test/resources") {
+        from("${modBuild.testDirectory()}/resources") {
             include("${fixture.modName()}.*")
             rename(".*fabric.mod.json", "fabric.mod.json")
         }
     }
 }
 
-fun registerRuntimeMod(name: String, fileName: String) = tasks.register<DownloadRuntimeMod>("download${name.replaceFirstChar(Char::uppercase)}") {
-    group = "fabric"
-    description = "Downloads and verifies the pinned $name release jar"
-    downloadUrl.set(providers.gradleProperty("${name}_url"))
-    sha512.set(providers.gradleProperty("${name}_sha512"))
-    destination.set(layout.projectDirectory.file(".vanadium/mods/$fileName"))
-}
+// What v2's live servers run beside it; v3 runs alone.
+val runtimeMods = mutableListOf<TaskProvider<DownloadRuntimeMod>>()
+if (modBuild == ModBuild.V2) {
+    fun registerRuntimeMod(name: String, fileName: String) = tasks.register<DownloadRuntimeMod>("download${name.replaceFirstChar(Char::uppercase)}") {
+        group = "fabric"
+        description = "Downloads and verifies the pinned $name release jar"
+        downloadUrl.set(providers.gradleProperty("${name}_url"))
+        sha512.set(providers.gradleProperty("${name}_sha512"))
+        destination.set(layout.projectDirectory.file(".vanadium/mods/$fileName"))
+    }
 
-// Release jars only: C2ME's nested mods must not enter Loom's development classpath.
-val minecraftVersion = property("minecraft_version")
-val downloadC2me = registerRuntimeMod("c2me", "c2me-fabric-mc$minecraftVersion-${property("c2me_version")}.jar")
-val downloadLithium = registerRuntimeMod("lithium", "lithium-fabric-${property("lithium_version")}+mc$minecraftVersion.jar")
-val runtimeMods = listOf(downloadC2me, downloadLithium)
+    // Release jars only: C2ME's nested mods must not enter Loom's development classpath.
+    val minecraftVersion = property("minecraft_version")
+    val downloadC2me = registerRuntimeMod("c2me", "c2me-fabric-mc$minecraftVersion-${property("c2me_version")}.jar")
+    val downloadLithium = registerRuntimeMod("lithium", "lithium-fabric-${property("lithium_version")}+mc$minecraftVersion.jar")
+    runtimeMods += listOf(downloadC2me, downloadLithium)
 
-// Lithium is required: Vanadium compiles against the verified release jar and tests run with it.
-val lithiumJar = files(downloadLithium.flatMap { it.destination }).builtBy(downloadLithium)
-dependencies {
-    "compileOnly"(lithiumJar)
-    "testCompileOnly"(lithiumJar)
-}
-tasks.named<Test>("test") {
-    classpath += lithiumJar
-}
+    // Lithium is required: Vanadium compiles against the verified release jar and tests run with it.
+    val lithiumJar = files(downloadLithium.flatMap { it.destination }).builtBy(downloadLithium)
+    dependencies {
+        "compileOnly"(lithiumJar)
+        "testCompileOnly"(lithiumJar)
+    }
+    tasks.named<Test>("test") {
+        classpath += lithiumJar
+    }
 
-val downloadRuntimeMods = tasks.register("downloadRuntimeMods") {
-    group = "fabric"
-    description = "Downloads and verifies pinned C2ME and Lithium without adding them to the dev classpath"
-    dependsOn(downloadC2me, downloadLithium)
-}
+    val downloadRuntimeMods = tasks.register("downloadRuntimeMods") {
+        group = "fabric"
+        description = "Downloads and verifies pinned C2ME and Lithium without adding them to the dev classpath"
+        dependsOn(downloadC2me, downloadLithium)
+    }
 
-val installRuntimeMods = tasks.register<InstallRuntimeMods>("installRuntimeMods") {
-    group = "fabric"
-    description = "Installs verified C2ME and Lithium in the interactive run directory"
-    dependsOn(downloadRuntimeMods)
-    this.runtimeMods.from(downloadC2me.flatMap { it.destination }, downloadLithium.flatMap { it.destination })
-    modsDirectory.set(loom.runs.named("client").flatMap { it.runDirectory }.map { it.dir("mods") })
-}
-listOf("runClient", "runServer").forEach { name ->
-    tasks.named(name) { dependsOn(installRuntimeMods) }
+    val installRuntimeMods = tasks.register<InstallRuntimeMods>("installRuntimeMods") {
+        group = "fabric"
+        description = "Installs verified C2ME and Lithium in the interactive run directory"
+        dependsOn(downloadRuntimeMods)
+        this.runtimeMods.from(downloadC2me.flatMap { it.destination }, downloadLithium.flatMap { it.destination })
+        modsDirectory.set(loom.runs.named("client").flatMap { it.runDirectory }.map { it.dir("mods") })
+    }
+    listOf("runClient", "runServer").forEach { name ->
+        tasks.named(name) { dependsOn(installRuntimeMods) }
+    }
 }
 
 val liveServerTurn = gradle.sharedServices.registerIfAbsent("liveServerTurn", LiveServerTurn::class) {
@@ -155,15 +163,17 @@ liveRuns.forEach { (fixture, run) ->
     }
 }
 
-fun registerBench(name: String, summary: String, mainClass: String) = tasks.register<JavaExec>(name) {
-    group = "benchmark"
-    description = summary
-    dependsOn("testClasses")
-    classpath = sourceSets.getByName("test").runtimeClasspath
-    this.mainClass = "com.synsenetwork.vanadium.$mainClass"
-    jvmArgs("-XX:+UseZGC")
-}
+if (modBuild == ModBuild.V2) {
+    fun registerBench(name: String, summary: String, mainClass: String) = tasks.register<JavaExec>(name) {
+        group = "benchmark"
+        description = summary
+        dependsOn("testClasses")
+        classpath = sourceSets.getByName("test").runtimeClasspath
+        this.mainClass = "com.synsenetwork.vanadium.$mainClass"
+        jvmArgs("-XX:+UseZGC")
+    }
 
-registerBench("benchScheduler", "Runs the scheduler micro-benchmark", "tick.SchedulerBench")
-registerBench("benchWorkerPool", "Compares small, large, balanced and uneven worker waves", "tick.WorkerPoolBench")
-registerBench("benchCrowdQueries", "Compares push-sized queries in crowded entity sections: full scan against cells, with moving entities", "entity.CrowdQueryBench")
+    registerBench("benchScheduler", "Runs the scheduler micro-benchmark", "tick.SchedulerBench")
+    registerBench("benchWorkerPool", "Compares small, large, balanced and uneven worker waves", "tick.WorkerPoolBench")
+    registerBench("benchCrowdQueries", "Compares push-sized queries in crowded entity sections: full scan against cells, with moving entities", "entity.CrowdQueryBench")
+}

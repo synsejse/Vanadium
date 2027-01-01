@@ -10,7 +10,7 @@ import java.util.Map;
  * What a fixture's server reads when it starts.
  *
  * @param serverProperties override the isolated defaults of {@link PrepareLiveRun}
- * @param vanadium         the whole {@code vanadium.toml}
+ * @param vanadium         the whole {@code vanadium.toml}, which isn't written without entries
  * @param c2meParallelism  null leaves C2ME on its own default
  */
 public record ServerSettings(Map<String, String> serverProperties, Map<String, String> vanadium,

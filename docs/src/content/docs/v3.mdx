@@ -26,9 +26,10 @@ expensive work. There is no end-of-tick meeting, including between actors in the
 
 <Note>
 
-This is a proposal for a dedicated server. [Architecture](architecture) describes the shipping v2 mod. V3 keeps the
-vanilla client protocol and world files. Its first build targets Fabric without Lithium, C2ME or other gameplay mods.
-It favours throughput over reproducing vanilla execution order. All examples below describe proposed behaviour.
+This is the design for an experimental dedicated server. [Architecture](architecture) describes the shipping v2 mod.
+V3 targets the vanilla client protocol and world files, with Fabric and without Lithium or C2ME. It favours
+throughput over reproducing vanilla execution order. The [implementation status](#implementation-status)
+distinguishes what runs from the design and examples below.
 
 </Note>
 
@@ -948,6 +949,12 @@ or power failure between those writes can still lose or duplicate an item. V3 ac
 save only after every required write succeeds. Test the actual files with an unmodified server after shutdown.
 
 ## Building v3
+
+### Implementation status
+
+Use the [v3 build](development#the-v3-build) on a disposable flat world. The dedicated entry point in `src/v3/`
+loads without v2's mixins, Lithium or C2ME. The live fixture in `src/v3Test/` checks that boundary, block editing
+and a flushed shutdown. Vanilla still runs the simulation in this first build. There is no v3 performance result.
 
 ### Keeping vanilla outside a turn
 

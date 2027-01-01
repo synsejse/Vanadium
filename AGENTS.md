@@ -25,6 +25,9 @@ Do not upgrade Minecraft, mappings, Loom, Gradle, or runtime mods as incidental 
   - `./gradlew runIntegration` (`-Plive.jfr=true` adds a JFR capture with 100µs monitor thresholds):
     the live suite in a fresh `.vanadium/runs/` directory.
   - `./gradlew genSources`: Minecraft sources for reviewing injection targets.
+  - `./gradlew -Pvanadium.v3=true build runIntegration`: the dedicated v3 build and its own isolated live fixture.
+    See [The v3 build](docs/src/content/docs/development.mdx#the-v3-build) and [the v3 design](docs/src/content/docs/v3.mdx).
+    The default build and the wave, Lithium and C2ME requirements below describe v2.
 - Live runs (`runIntegration`, `runFeatureBench`, `runMixedBench`, `runCrowdBench`) need an
   accepted `.vanadium/eula.txt`, never touch personal `run/`, and require configuration caching off (the
   repository default; `--no-configuration-cache` if overriding it). They wait for each other, across worktrees
@@ -42,7 +45,10 @@ ZGC is the only supported collector: runs, fixtures and docs use it, and nothing
 
 ## Source map
 
-Paths below are relative to `com/synsenetwork/vanadium/` under `src/main/java/`.
+V3 has its own entry point and resources in `src/v3/` and its tests in `src/v3Test/`. The
+[v3 implementation](docs/src/content/docs/v3.mdx#implementation-status) lists the parts that run.
+
+The v2 paths below are relative to `com/synsenetwork/vanadium/` under `src/main/java/`.
 [architecture.mdx](docs/src/content/docs/architecture.mdx) explains how the parts work; the rules below are the invariants.
 
 - **Duck interfaces:** what a mixin adds to a vanilla class for our own code. Their methods are prefixed `vanadium$`,

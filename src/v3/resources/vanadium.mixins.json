@@ -1,0 +1,10 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "com.synsenetwork.vanadium.mixin",
+  "compatibilityLevel": "JAVA_25",
+  "server": [],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

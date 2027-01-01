@@ -14,6 +14,11 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPLv3-3f3f46?style=flat-square" alt="GPLv3 license"></a>
 </p>
 
+**The v3 branch is experimental.** [Build and test v3](docs/src/content/docs/development.mdx#the-v3-build)
+with `./gradlew -Pvanadium.v3=true build runIntegration`. Use a disposable world. The
+[v3 design](docs/src/content/docs/v3.mdx) tracks the implementation and the remaining work.
+The default build, installation instructions and measurements below describe v2.
+
 Vanadium replaces a Minecraft server's tick loop. Entities, players, block entities, scheduled and chunk
 ticks, natural spawning and entity tracking of all worlds run in parallel across every core, in one frame with a
 time budget: what does not fit waits for its turn, and players keep 20 TPS. Chunks, joins, portals and saves are

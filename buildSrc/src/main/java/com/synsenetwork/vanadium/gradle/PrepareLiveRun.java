@@ -82,7 +82,9 @@ public final class PrepareLiveRun implements Action<Task> {
         Map<String, String> properties = isolatedDefaults();
         properties.putAll(settings.serverProperties());
         write(this.run.resolve("server.properties"), properties, "=");
-        write(config.resolve("vanadium.toml"), settings.vanadium(), " = ");
+        if (!settings.vanadium().isEmpty()) {
+            write(config.resolve("vanadium.toml"), settings.vanadium(), " = ");
+        }
         if (settings.c2meParallelism() != null) {
             Files.writeString(config.resolve("c2me.toml"),
                     "version = 3\nglobalExecutorParallelism = " + settings.c2meParallelism() + "\n");

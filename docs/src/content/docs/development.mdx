@@ -35,6 +35,28 @@ Routine correctness validation is `./gradlew build runIntegration`, then `git di
 
 ## Build and unit tests
 
+### The v3 build
+
+The default build selects v2. `-Pvanadium.v3=true` selects the [experimental dedicated server](v3#implementation-status)
+for the entire Gradle invocation. Both use the same pinned Java, Minecraft, Fabric and Loom versions.
+
+```sh title="In the Nix shell"
+./gradlew -Pvanadium.v3=true build
+./gradlew -Pvanadium.v3=true runIntegration
+```
+
+The v3 mod lives in `src/v3/` and its tests in `src/v3Test/`. The jars are in `build/v3/libs/`.
+The distribution tests open the release jar, check the dedicated entry point and mixins and reject v2's runtime
+and test fixtures. The v3 server runs without Lithium or C2ME. Its manifest rejects both.
+Use disposable worlds only. Interactive v3 runs default to `.vanadium/run-v3/`.
+
+The [live test prerequisites](#live-server-integration-tests) apply to both builds. The v3 suite launches a fresh
+flat server on loopback with two offline player slots, checks the loaded mods, changes a block, saves and shuts
+down. It shares the live-server lock with v2. Add `-Plive.jfr=true` for a recording. The v2 benchmark tasks only
+exist in the default build.
+
+### The v2 build
+
 `build` compiles the mod, validates the access widener, runs JUnit 5 tests, and produces release/source jars in `build/libs/`. Its `checkModDependencies` step fails when a hand-written `depends` minimum in `fabric.mod.json` differs from the version pinned in `gradle.properties` (or the Java toolchain): the minima are the pins on purpose, since only the pins are built and tested, so a pin change updates the manifest in the same commit. Test reports are in `build/reports/tests/test/`. All Java lint warnings fail compilation. Keep unavoidable Mixin generic casts and fastutil accessor overrides documented with local suppressions.
 
 Build and verification configuration is separated:

@@ -24,7 +24,7 @@ final class LiveLaunchTest {
     private Path directory;
 
     private static LiveLaunch launch(LiveFixture fixture, Map<String, String> properties) {
-        return LiveLaunch.resolve(fixture, properties::get);
+        return LiveLaunch.resolve(ModBuild.V2, fixture, properties::get);
     }
 
     @Test
@@ -153,8 +153,8 @@ final class LiveLaunchTest {
     void liveRunWritesFixtureSettingsOverTheIsolatedDefaultsAndRefusesReuse() throws IOException {
         Path run = this.directory.resolve("run");
         Task task = this.task();
-        PrepareLiveRun prepare = this.prepare(run, task.getProject(), LiveFixture.MIXED_BENCH,
-                Map.of("mixed.mode", "serial"));
+        PrepareLiveRun prepare = this.prepare(run, task.getProject(),
+                launch(LiveFixture.MIXED_BENCH, Map.of("mixed.mode", "serial")));
         prepare.execute(task);
 
         List<String> properties = Files.readAllLines(run.resolve("server.properties"));
@@ -169,17 +169,34 @@ final class LiveLaunchTest {
         assertThrows(IllegalStateException.class, () -> prepare.execute(task));
     }
 
+    @Test
+    void v3RunsOnlyItsOwnSuiteWithoutSettingsForTheModsOfV2() throws IOException {
+        assertEquals(List.of(LiveFixture.INTEGRATION), LiveFixture.of(ModBuild.V3));
+        assertEquals(List.of(LiveFixture.values()), LiveFixture.of(ModBuild.V2));
+        LiveLaunch launch = LiveLaunch.resolve(ModBuild.V3, LiveFixture.INTEGRATION, Map.of("live.jfr", "true")::get);
+        assertEquals(Map.of("vanadium.live.mode", "integration", "vanadium.live.jfr", "true"),
+                launch.systemProperties());
+        assertEquals(List.of(), launch.settings().expectedErrors());
+
+        Path run = this.directory.resolve("run");
+        Task task = this.task();
+        this.prepare(run, task.getProject(), launch).execute(task);
+        List<String> properties = Files.readAllLines(run.resolve("server.properties"));
+        assertTrue(properties.containsAll(List.of("server-ip=127.0.0.1", "online-mode=false", "max-players=2")));
+        assertFalse(Files.exists(run.resolve("config/vanadium.toml")));
+        assertFalse(Files.exists(run.resolve("config/c2me.toml")));
+    }
+
     private Task task() {
         Project project = ProjectBuilder.builder().withProjectDir(this.directory.toFile()).build();
         return project.getTasks().register("live").get();
     }
 
-    private PrepareLiveRun prepare(Path run, Project project, LiveFixture fixture, Map<String, String> properties)
-            throws IOException {
+    private PrepareLiveRun prepare(Path run, Project project, LiveLaunch launch) throws IOException {
         Path eula = Files.writeString(this.directory.resolve("eula.txt"), "eula=true\n");
         Path jar = Files.writeString(this.directory.resolve("fixture.jar"), "jar");
         return new PrepareLiveRun(run.toFile(), false, eula.toFile(), List.of(), jar.toFile(),
-                project.provider(() -> launch(fixture, properties).settings().serverSettings()));
+                project.provider(() -> launch.settings().serverSettings()));
     }
 
     @Test
@@ -189,7 +206,7 @@ final class LiveLaunchTest {
                 Map.of(LiveFixture.INTEGRATION, "60000", LiveFixture.FEATURE_BENCH, "-1");
         for (LiveFixture fixture : maxTickTimes.keySet()) {
             Path run = this.directory.resolve(fixture.runName());
-            this.prepare(run, task.getProject(), fixture, Map.of()).execute(task);
+            this.prepare(run, task.getProject(), launch(fixture, Map.of())).execute(task);
 
             List<String> properties = Files.readAllLines(run.resolve("server.properties"));
             assertTrue(properties.contains("level-type=minecraft:flat"));

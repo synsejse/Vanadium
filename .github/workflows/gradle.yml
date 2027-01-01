@@ -29,12 +29,19 @@ jobs:
       run: |
         ./gradlew -p buildSrc check
         ./gradlew build
+        ./gradlew build -Pvanadium.v3=true
 
     - name: Upload build artifacts
       uses: actions/upload-artifact@v4
       with:
         name: build-artifacts
         path: build/libs
+
+    - name: Upload v3 build artifacts
+      uses: actions/upload-artifact@v4
+      with:
+        name: build-artifacts-v3
+        path: build/v3/libs
 
     - name: Upload test reports
       if: always()
@@ -44,6 +51,8 @@ jobs:
         path: |
           build/reports/tests
           build/test-results
+          build/v3/reports/tests
+          build/v3/test-results
           buildSrc/build/reports/tests
           buildSrc/build/test-results
         if-no-files-found: ignore

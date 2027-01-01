@@ -1,0 +1,40 @@
+{
+  "schemaVersion": 1,
+  "id": "vanadium",
+  "version": "${version}",
+  "name": "Vanadium",
+  "description": "Parallel server simulation for Minecraft. Put more of your CPU to work.",
+  "authors": [
+    "SynseNetwork"
+  ],
+  "contact": {
+    "homepage": "https://github.com/synsejse/Vanadium",
+    "sources": "https://github.com/synsejse/Vanadium"
+  },
+  "license": "GPLv3",
+  "environment": "server",
+  "entrypoints": {
+    "server": [
+      "com.synsenetwork.vanadium.VanadiumMod"
+    ]
+  },
+  "mixins": [
+    "vanadium.mixins.json"
+  ],
+  "depends": {
+    "fabricloader": ">=0.20.1",
+    "fabric-api": ">=0.165.2",
+    "minecraft": "26.3",
+    "java": ">=25"
+  },
+  "breaks": {
+    "async": "*",
+    "c2me": "*",
+    "dimthread": "*",
+    "lithium": "*",
+    "mcmtfabric": "*",
+    "moonrise": "*",
+    "servercore": "*",
+    "vmp": "*"
+  }
+}

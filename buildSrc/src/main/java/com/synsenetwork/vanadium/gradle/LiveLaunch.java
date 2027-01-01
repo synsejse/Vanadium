@@ -29,11 +29,15 @@ import java.util.function.Function;
 public record LiveLaunch(String mode, boolean jfr, Map<String, String> systemProperties, FixtureSettings settings)
         implements Serializable {
     /** @param property gives a {@code -P} property by its name, or null */
-    public static LiveLaunch resolve(LiveFixture fixture, Function<String, @Nullable String> property) {
+    public static LiveLaunch resolve(ModBuild build, LiveFixture fixture,
+                                     Function<String, @Nullable String> property) {
         StrictProperties properties = new StrictProperties(property);
         boolean jfr = properties.flag("live.jfr", false);
         FixtureSettings settings = switch (fixture) {
-            case INTEGRATION -> IntegrationSettings.of(properties);
+            case INTEGRATION -> switch (build) {
+                case V2 -> IntegrationSettings.of(properties);
+                case V3 -> IntegrationSettings.ofV3();
+            };
             case FEATURE_BENCH -> FeatureBenchSettings.of(properties);
             case MIXED_BENCH -> MixedBenchSettings.of(properties);
             case CROWD_BENCH -> CrowdBenchSettings.of(properties);

@@ -2,6 +2,7 @@ package com.synsenetwork.vanadium.gradle;
 
 import org.jspecify.annotations.Nullable;
 
+import java.util.List;
 import java.util.Locale;
 
 /**
@@ -22,6 +23,14 @@ public enum LiveFixture {
     LiveFixture(String runName, @Nullable String description) {
         this.runName = runName;
         this.description = description;
+    }
+
+    /** Those of one mod; the benchmarks measure v2. */
+    public static List<LiveFixture> of(ModBuild build) {
+        return switch (build) {
+            case V2 -> List.of(values());
+            case V3 -> List.of(INTEGRATION);
+        };
     }
 
     /** The name of Loom's run configuration, and the mode that the fixture's server passes. */

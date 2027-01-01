@@ -1,0 +1,63 @@
+package com.synsenetwork.vanadium.integration;
+
+import net.fabricmc.api.DedicatedServerModInitializer;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
+import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.core.BlockPos;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.block.Blocks;
+
+import java.util.List;
+
+/** Live Fabric checks of v3; packaged only by {@code integrationJar}. */
+public final class ServerIntegrationChecks implements DedicatedServerModInitializer {
+    /** In the air above the floor of the flat world. */
+    private static final int BLOCK_HEIGHT = 10;
+
+    @Override
+    public void onInitializeServer() {
+        LiveServer.takeTurn();
+        if (Boolean.getBoolean("vanadium.live.jfr")) {
+            LiveServer.record();
+        }
+
+        ServerLifecycleEvents.SERVER_STARTED.register(server -> {
+            checkMods();
+            placeBlock(server);
+            LiveServer.finish(() -> checkPlacedBlock(server.overworld()));
+        });
+    }
+
+    /** Nothing that v2 is built on may come along, nested in another mod or from the class path. */
+    private static void checkMods() {
+        FabricLoader loader = FabricLoader.getInstance();
+        check(loader.isModLoaded("vanadium"), "Vanadium is not loaded");
+        for (String mod : List.of("c2me", "lithium", "mixinsquared")) {
+            check(!loader.isModLoaded(mod), mod + " is loaded");
+        }
+    }
+
+    /** The flat world of the fixture is there, and is changed before its first tick. */
+    private static void placeBlock(MinecraftServer server) {
+        check(server.isDedicatedServer(), "this is no dedicated server");
+        ServerLevel level = server.overworld();
+        BlockPos floor = new BlockPos(0, level.getMinY(), 0);
+        check(level.getBlockState(floor).is(Blocks.BEDROCK), "the world is not the fixture's flat one");
+
+        check(level.setBlockAndUpdate(floor.above(BLOCK_HEIGHT), Blocks.STONE.defaultBlockState()),
+                "a block could not be placed");
+    }
+
+    /** The change is still there after a tick, and so is part of the save. */
+    private static void checkPlacedBlock(ServerLevel level) {
+        BlockPos block = new BlockPos(0, level.getMinY() + BLOCK_HEIGHT, 0);
+        check(level.getBlockState(block).is(Blocks.STONE), "the placed block did not survive a tick");
+    }
+
+    private static void check(boolean passed, String message) {
+        if (!passed) {
+            throw new AssertionError(message);
+        }
+    }
+}
