@@ -12,7 +12,10 @@ import org.apache.logging.log4j.Logger;
 import org.jspecify.annotations.Nullable;
 
 import java.io.IOException;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.BitSet;
+import java.util.List;
 import java.util.Optional;
 import java.util.Queue;
 import java.util.concurrent.CompletableFuture;
@@ -22,8 +25,10 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Predicate;
 
 /**
- * All that is asked of one region file, in the order in which it was asked, and the chunks that still have to be
- * written to it. The file belongs to whoever runs {@link #runNext}, which {@link DiskSlots} never does twice at a time.
+ * All that is asked of one region file, and the chunks that still have to be written to it. What is asked of a chunk
+ * is done in the order in which it was asked. A store whose encoder hasn't ended only holds what comes after it for the
+ * same chunk, and a save, a search or a close that has to see its data. The file belongs to whoever runs
+ * {@link #runNext}, which {@link DiskSlots} never does twice at a time.
  *
  * <p>As in Minecraft, a store is done with as soon as its data is here, and requests go before writes. So the chunk's
  * next store replaces data that hasn't been written yet, and whoever reads it gets the newest. Data that couldn't be
@@ -57,10 +62,41 @@ final class RegionQueue {
     }
 
     /**
-     * @param ready what the action needs. Until then it and all later requests wait, without a slot
+     * @param chunk whose earlier requests have to be done first, or null for the file as a whole
+     * @param ready what the action needs. Until then it and all later requests for the chunk wait, without a slot
      * @param done  completed by the action, or with what it throws
      */
-    private record Request(CompletableFuture<?> ready, CompletableFuture<?> done, Action action) {
+    private record Request(@Nullable ChunkPos chunk, CompletableFuture<?> ready, CompletableFuture<?> done,
+            Action action) {
+        /** For the file as a whole. */
+        private Request(CompletableFuture<?> done, Action action) {
+            this(null, READY, done, action);
+        }
+
+        /** Only a store brings data of its own, even if that is there already. */
+        private boolean isStore() {
+            return this.ready != READY;
+        }
+    }
+
+    /** One search of the whole region for old chunks. */
+    private static final class Search {
+        private final Predicate<CompoundTag> isOld;
+        private final CompletableFuture<BitSet> done;
+
+        /** By index within the region, as all here. */
+        private final BitSet old = new BitSet(CHUNKS);
+
+        /** Those with an unfinished store from before the search. They are searched right after it. */
+        private final BitSet held = new BitSet(CHUNKS);
+
+        /** Chunks that haven't been searched. */
+        private int left = CHUNKS;
+
+        private Search(Predicate<CompoundTag> isOld, CompletableFuture<BitSet> done) {
+            this.isOld = isOld;
+            this.done = done;
+        }
     }
 
     /** A chunk that differs from the file. */
@@ -95,18 +131,24 @@ final class RegionQueue {
      */
     private final AtomicInteger admitted = new AtomicInteger();
 
-    /** Whether it waits for a slot, has one, or waits for what the next request needs. Stays set when it retires. */
+    /** Whether it waits for a slot or has one. Stays set when it retires. */
     private final AtomicBoolean scheduled = new AtomicBoolean();
 
-    /** Whether there was nothing to write, flush or report when it was last run. */
+    /** Whether there was nothing to wait for, write, flush or report when it was last run. */
     private volatile boolean settled = true;
 
     /** Whether it was run since {@link #forgetUse}. */
     private volatile boolean used;
 
-    /** The rest belongs to who runs it. Both maps are by packed chunk position, and no chunk is in both. */
+    /** The rest belongs to who runs it. The maps are by packed chunk position, and no chunk is in both of these. */
     private final Long2ObjectLinkedOpenHashMap<PendingWrite> pending = new Long2ObjectLinkedOpenHashMap<>();
     private final Long2ObjectLinkedOpenHashMap<PendingWrite> unwritten = new Long2ObjectLinkedOpenHashMap<>();
+
+    /**
+     * What waits for an encoder: first a store, then all that was asked of the chunk since. None is empty. Once the
+     * first request is ready, another one in {@link #requests} runs it.
+     */
+    private final Long2ObjectLinkedOpenHashMap<ArrayDeque<Request>> held = new Long2ObjectLinkedOpenHashMap<>();
 
     /** Null until it is needed. */
     private @Nullable RegionAccess file;
@@ -114,6 +156,9 @@ final class RegionQueue {
     /** What nobody has heard of who counts on a save: data that is lost or may not have reached the device. */
     private @Nullable Throwable unreported;
     private int requestsSinceWrite;
+
+    /** Of a {@link #close} that waits until nothing is held, or null. */
+    private @Nullable CompletableFuture<Void> closing;
     private boolean ended;
 
     RegionQueue(ChunkFiles files, DiskSlots slots, int regionX, int regionZ) {
@@ -129,14 +174,14 @@ final class RegionQueue {
      */
     @Nullable CompletableFuture<Void> store(ChunkPos pos, CompletableFuture<@Nullable CompoundTag> encoded) {
         CompletableFuture<Void> done = new CompletableFuture<>();
-        Request request = new Request(encoded, done, () -> this.accept(pos.pack(), encoded.join(), done));
+        Request request = new Request(pos, encoded, done, () -> this.accept(pos.pack(), encoded.join(), done));
         return this.ask(request) ? done : null;
     }
 
     /** What is in it belongs to the caller. Returns null if this has retired. */
     @Nullable CompletableFuture<Optional<CompoundTag>> read(ChunkPos pos) {
         CompletableFuture<Optional<CompoundTag>> done = new CompletableFuture<>();
-        Request request = new Request(READY, done, () -> {
+        Request request = new Request(pos, READY, done, () -> {
             PendingWrite write = this.notInFile(pos);
             if (write == null) {
                 done.complete(Optional.ofNullable(this.file().read(pos)));
@@ -150,7 +195,7 @@ final class RegionQueue {
     /** Returns null if this has retired. */
     @Nullable CompletableFuture<Void> scan(ChunkPos pos, StreamTagVisitor visitor) {
         CompletableFuture<Void> done = new CompletableFuture<>();
-        Request request = new Request(READY, done, () -> {
+        Request request = new Request(pos, READY, done, () -> {
             this.scanNow(pos, visitor);
             done.complete(null);
         });
@@ -158,7 +203,8 @@ final class RegionQueue {
     }
 
     /**
-     * Looks through the whole region, in slices between which others get at the file.
+     * Looks through the whole region, in slices between which others get at the file. Waits for the encoders of chunks
+     * that were stored before, and not for later ones.
      *
      * @param isOld gets a chunk's {@code DataVersion} and {@code blending_data}
      * @return the indices {@code z * 32 + x} within the region. A chunk that can't be read isn't among them. Null if
@@ -166,7 +212,7 @@ final class RegionQueue {
      */
     @Nullable CompletableFuture<BitSet> findOldChunks(Predicate<CompoundTag> isOld) {
         CompletableFuture<BitSet> done = new CompletableFuture<>();
-        Request request = new Request(READY, done, () -> this.searchSlice(0, new BitSet(CHUNKS), isOld, done));
+        Request request = new Request(done, () -> this.beginSearch(new Search(isOld, done)));
         return this.ask(request) ? done : null;
     }
 
@@ -178,13 +224,11 @@ final class RegionQueue {
      */
     CompletableFuture<Void> synchronize(boolean flush) {
         CompletableFuture<Void> done = new CompletableFuture<>();
-        boolean isAdmitted = this.ask(new Request(READY, done, () -> {
+        boolean isAdmitted = this.ask(new Request(done, () -> {
             this.retryUnwritten();
-            CompletableFuture<?>[] writes = this.pending.values().stream().map(write -> write.done)
-                    .toArray(CompletableFuture<?>[]::new);
-            // Runs here or in the last of these writes, and this can't retire before either has returned.
-            CompletableFuture.allOf(writes).whenComplete((_, failure) ->
-                    this.enqueue(new Request(READY, done, () -> this.endSynchronize(flush, failure, done))));
+            // Runs here, or where the last of them is written or fails, and this can't retire before either returns.
+            CompletableFuture.allOf(this.unfinishedStores()).whenComplete((_, failure) ->
+                    this.enqueue(new Request(done, () -> this.endSynchronize(flush, failure, done))));
         }));
         if (!isAdmitted) {
             done.complete(null);
@@ -194,17 +238,19 @@ final class RegionQueue {
 
     /** Closes the file until it is needed again. If nothing else is left to do, this retires. */
     void release() {
-        this.ask(new Request(READY, new CompletableFuture<>(), () -> {
+        this.ask(new Request(new CompletableFuture<>(), () -> {
             RegionAccess released = this.file;
             this.file = null;
             this.closeFile(released);
         }));
     }
 
-    /** Writes everything that was stored before, and closes the file for good. Later requests fail. */
+    /**
+     * Writes everything that was stored before, once it is encoded, and closes the file for good. Later requests fail.
+     */
     CompletableFuture<Void> close() {
         CompletableFuture<Void> done = new CompletableFuture<>();
-        if (!this.enqueue(new Request(READY, done, () -> this.end(done)))) {
+        if (!this.enqueue(new Request(done, () -> this.end(done)))) {
             done.complete(null);
         }
         return done;
@@ -254,22 +300,17 @@ final class RegionQueue {
     boolean runNext() {
         this.used = true;
         Request next = this.requests.peek();
-        boolean isReady = next != null && next.ready.isDone();
-        if (!this.pending.isEmpty() && (!isReady || this.requestsSinceWrite >= MAX_REQUESTS_PER_WRITE)) {
+        if (!this.pending.isEmpty() && (next == null || this.requestsSinceWrite >= MAX_REQUESTS_PER_WRITE)) {
             this.writeNext();
-        } else if (isReady) {
+        } else if (next != null) {
             this.requests.remove();
             this.admitted.decrementAndGet();
             this.requestsSinceWrite++;
-            this.answer(next);
-        } else if (next != null) {
-            // Still scheduled, so nobody else runs it meanwhile.
-            next.ready.whenComplete((_, _) -> this.slots.submit(this));
-            return false;
+            this.answerInOrder(next);
         }
 
-        this.settled = this.file == null && this.pending.isEmpty() && this.unwritten.isEmpty()
-                && this.unreported == null;
+        this.settled = this.file == null && this.held.isEmpty() && this.pending.isEmpty()
+                && this.unwritten.isEmpty() && this.unreported == null;
         if (!this.requests.isEmpty() || !this.pending.isEmpty()) {
             return true;
         }
@@ -286,6 +327,54 @@ final class RegionQueue {
             this.schedule();
         }
         return false;
+    }
+
+    /** Answers it now, or puts it behind what its chunk waits for. */
+    private void answerInOrder(Request request) {
+        ChunkPos pos = request.chunk;
+        // Nothing is held any more once this has ended.
+        if (pos == null || this.ended) {
+            this.answer(request);
+            return;
+        }
+
+        ArrayDeque<Request> line = this.held.get(pos.pack());
+        if (line != null) {
+            line.add(request);
+        } else if (request.ready.isDone()) {
+            this.answer(request);
+        } else {
+            line = new ArrayDeque<>();
+            line.add(request);
+            this.held.put(pos.pack(), line);
+            this.resumeWhenReady(pos, request);
+        }
+    }
+
+    /** @param first of those that are held for the chunk */
+    private void resumeWhenReady(ChunkPos pos, Request first) {
+        // This can't have retired by then, because it doesn't while anything is held.
+        first.ready.whenComplete((_, _) ->
+                this.enqueue(new Request(new CompletableFuture<>(), () -> this.answerHeld(pos))));
+    }
+
+    /** Only the first one, so that a long line doesn't keep others from the file. */
+    private void answerHeld(ChunkPos pos) {
+        ArrayDeque<Request> line = this.held.get(pos.pack());
+        this.answer(line.remove());
+
+        Request next = line.peek();
+        if (next != null) {
+            this.resumeWhenReady(pos, next);
+            return;
+        }
+
+        this.held.remove(pos.pack());
+        CompletableFuture<Void> waiting = this.closing;
+        if (waiting != null && this.held.isEmpty()) {
+            this.closing = null;
+            this.enqueue(new Request(waiting, () -> this.end(waiting)));
+        }
     }
 
     private void answer(Request request) {
@@ -318,6 +407,22 @@ final class RegionQueue {
             write.data = data;
         }
         write.done.whenComplete((_, failure) -> complete(done, failure));
+    }
+
+    /** Each is done once its data or newer data is in the file, and fails if it can't be encoded or written. */
+    private CompletableFuture<?>[] unfinishedStores() {
+        List<CompletableFuture<?>> stores = new ArrayList<>();
+        for (PendingWrite write : this.pending.values()) {
+            stores.add(write.done);
+        }
+        for (ArrayDeque<Request> line : this.held.values()) {
+            for (Request request : line) {
+                if (request.isStore()) {
+                    stores.add(request.done);
+                }
+            }
+        }
+        return stores.toArray(CompletableFuture<?>[]::new);
     }
 
     private void writeNext() {
@@ -374,37 +479,56 @@ final class RegionQueue {
         }
     }
 
-    private void searchSlice(int firstIndex, BitSet old, Predicate<CompoundTag> isOld,
-            CompletableFuture<BitSet> done) {
-        ChunkPos first = ChunkPos.minFromRegion(this.regionX, this.regionZ);
-        long start = System.nanoTime();
-        int index = firstIndex;
-        do {
-            ChunkPos pos = new ChunkPos(first.x() + index % ChunkPos.REGION_SIZE,
-                    first.z() + index / ChunkPos.REGION_SIZE);
-            CollectFields fields = new CollectFields(new FieldSelector(IntTag.TYPE, "DataVersion"),
-                    new FieldSelector(CompoundTag.TYPE, "blending_data"));
-            try {
-                this.scanNow(pos, fields);
-                if (fields.getResult() instanceof CompoundTag chunk && isOld.test(chunk)) {
-                    old.set(index);
-                }
-            } catch (Exception e) {
-                // As in Minecraft, one that is damaged doesn't keep others from being generated.
-                LOGGER.warn("Chunk {} in {} could not be searched for old terrain", pos, this, e);
-            }
-            index++;
-        } while (index < CHUNKS && System.nanoTime() - start < SEARCH_SLICE_NANOS);
-
-        if (index == CHUNKS) {
-            done.complete(old);
-            return;
+    private void beginSearch(Search search) {
+        for (long key : this.held.keySet()) {
+            ChunkPos pos = ChunkPos.unpack(key);
+            int index = pos.getRegionLocalZ() * ChunkPos.REGION_SIZE + pos.getRegionLocalX();
+            search.held.set(index);
+            this.held.get(key).add(new Request(pos, READY, search.done, () -> this.searchChunk(search, index)));
         }
-        int next = index;
-        this.enqueue(new Request(READY, done, () -> this.searchSlice(next, old, isOld, done)));
+        this.searchSlice(search, 0);
     }
 
-    /** @param writeFailure of a write that it waited for, or null */
+    private void searchSlice(Search search, int firstIndex) {
+        long start = System.nanoTime();
+        int index = search.held.nextClearBit(firstIndex);
+        while (index < CHUNKS) {
+            this.searchChunk(search, index);
+            index = search.held.nextClearBit(index + 1);
+            if (System.nanoTime() - start >= SEARCH_SLICE_NANOS) {
+                break;
+            }
+        }
+
+        if (index < CHUNKS) {
+            int next = index;
+            this.enqueue(new Request(search.done, () -> this.searchSlice(search, next)));
+        }
+    }
+
+    private void searchChunk(Search search, int index) {
+        ChunkPos first = ChunkPos.minFromRegion(this.regionX, this.regionZ);
+        ChunkPos pos = new ChunkPos(first.x() + index % ChunkPos.REGION_SIZE,
+                first.z() + index / ChunkPos.REGION_SIZE);
+        CollectFields fields = new CollectFields(new FieldSelector(IntTag.TYPE, "DataVersion"),
+                new FieldSelector(CompoundTag.TYPE, "blending_data"));
+        try {
+            this.scanNow(pos, fields);
+            if (fields.getResult() instanceof CompoundTag chunk && search.isOld.test(chunk)) {
+                search.old.set(index);
+            }
+        } catch (Exception e) {
+            // As in Minecraft, one that is damaged doesn't keep others from being generated.
+            LOGGER.warn("Chunk {} in {} could not be searched for old terrain", pos, this, e);
+        }
+
+        search.left--;
+        if (search.left == 0) {
+            search.done.complete(search.old);
+        }
+    }
+
+    /** @param writeFailure of a store that it waited for, or null */
     private void endSynchronize(boolean flush, @Nullable Throwable writeFailure, CompletableFuture<Void> done) {
         // Also after a failed write, for the sake of the others.
         if (flush && this.file != null) {
@@ -421,8 +545,16 @@ final class RegionQueue {
         complete(done, failure);
     }
 
-    /** In one go, because nobody may write to the file once the storage is closed. */
+    /**
+     * Waits until nothing is held. Does the rest in one go, because nobody may write to the file once the storage is
+     * closed.
+     */
     private void end(CompletableFuture<Void> done) {
+        if (!this.held.isEmpty()) {
+            this.closing = done;
+            return;
+        }
+
         this.retryUnwritten();
         while (!this.pending.isEmpty()) {
             this.writeNext();

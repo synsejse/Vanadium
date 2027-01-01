@@ -30,7 +30,8 @@ import java.util.function.Supplier;
 
 /**
  * The region files of one kind of chunk data in one level. Each has a {@link RegionQueue}, so what takes long in one
- * file doesn't delay the others. What is in the files, and how, stays Minecraft's.
+ * file doesn't delay the others, and a chunk that is slow to encode only delays what needs it. What is in the files,
+ * and how, stays Minecraft's.
  *
  * <p>Any thread. Only {@link #close} waits.
  */
@@ -98,7 +99,7 @@ public final class ChunkFiles implements AutoCloseable {
             return CompletableFuture.failedFuture(this.closedFailure());
         }
 
-        // A level's chunks wait for their encoder in there, which must not take a slot from other files.
+        // A level's chunks wait for their encoder in there, which must not take a slot or hold the chunk's neighbours.
         CompletableFuture<@Nullable CompoundTag> encoded = data == IOWorker.STORE_EMPTY ? DELETED
                 : CompletableFuture.supplyAsync(data, this.encoders);
         return this.ask(pos.getRegionX(), pos.getRegionZ(), region -> region.store(pos, encoded));

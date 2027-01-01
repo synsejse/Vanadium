@@ -1232,8 +1232,10 @@ Installation marks changed sections for another save and sends them through Mine
 The live path assumes block edits go through `LevelChunk.setBlockState`.
 
 Minecraft's `IOWorker` sends chunk, entity and POI data to a separate `RegionQueue` for each region file.
-A file waits for its own encoders and serves reads from pending writes before looking on disk. It gives
-up its disk slot after one operation or when its next encoder is unfinished. The shared limit is a quarter
+While one chunk encodes, later requests for it wait in order. Other chunks in the same file can
+still be read and written. Reads check pending writes first. A flush and a search for old chunks
+wait for the encoders of earlier stores. Closing the storage waits for them all.
+The file gives up its disk slot after one operation. The shared limit is a quarter
 of the visible processors, clamped to 4 through 16. The queues use Minecraft's IO pool and region file
 format. A storage aims to keep 256 files open. It can briefly exceed that while older ones close.
 After a file closes, its queue retires when no requests, unwritten data or unreported failures remain.

@@ -56,9 +56,10 @@ final class ChunkFilesTest {
     /** So that the next file to be opened makes another one retire. */
     private static final int FEW_FILES = 2;
 
-    /** Two in one region, and others in regions on all sides of the origin. */
+    /** Three in one region, and others in regions on all sides of the origin. */
     private static final ChunkPos HELD = new ChunkPos(3, 4);
     private static final ChunkPos SAME_FILE = new ChunkPos(31, 0);
+    private static final ChunkPos ALSO_SAME_FILE = new ChunkPos(5, 6);
     private static final List<ChunkPos> OTHER_FILES =
             List.of(new ChunkPos(32, 0), new ChunkPos(-1, 0), new ChunkPos(0, -1), new ChunkPos(-33, -32));
 
@@ -127,6 +128,34 @@ final class ChunkFilesTest {
     private CompletableFuture<Void> store(ChunkPos pos, int value) {
         CompoundTag chunk = chunk(value);
         return this.files.store(pos, () -> chunk);
+    }
+
+    /** Encoders get threads of their own, so that a test can hold some of them. */
+    private void encodeOnThreads(int maxOpenFiles) throws IOException {
+        this.files.close();
+        this.files = this.files(SLOTS, this.threads, maxOpenFiles);
+    }
+
+    /** Its encoder ends once the gate is released. */
+    private CompletableFuture<Void> storeBehind(Gate gate, ChunkPos pos, Supplier<CompoundTag> data) {
+        CompletableFuture<Void> stored = this.files.store(pos, () -> {
+            gate.pass();
+            return data.get();
+        });
+        Threads.await(gate.entered, "the encoder did not begin");
+        return stored;
+    }
+
+    private CompletableFuture<Void> closeOnThread() {
+        CompletableFuture<Void> closing = CompletableFuture.runAsync(() -> {
+            try {
+                this.files.close();
+            } catch (IOException e) {
+                throw new CompletionException(e);
+            }
+        }, this.threads);
+        Threads.await(this.files::isClosed, "the close did not begin");
+        return closing;
     }
 
     private static <T> T get(CompletableFuture<T> future) {
@@ -264,6 +293,125 @@ final class ChunkFilesTest {
         }
     }
 
+    /** Whatever is asked of the others in the same file, also of one that isn't there yet. */
+    @Test
+    void aHeldEncoderOnlyHoldsItsOwnChunk() throws IOException {
+        this.encodeOnThreads(ChunkFiles.MAX_OPEN_FILES);
+        get(this.store(HELD, 0));
+        get(this.store(SAME_FILE, 1));
+        try (Gate gate = new Gate()) {
+            CompletableFuture<Void> held = this.storeBehind(gate, HELD, () -> chunk(2));
+            CompletableFuture<Optional<CompoundTag>> read = this.files.read(HELD);
+            CollectFields heldFields = new CollectFields(new FieldSelector(IntTag.TYPE, "value"));
+            CompletableFuture<Void> scan = this.files.scan(HELD, heldFields);
+
+            this.assertReads(SAME_FILE, 1);
+            CollectFields fields = new CollectFields(new FieldSelector(IntTag.TYPE, "value"));
+            get(this.files.scan(SAME_FILE, fields));
+            assertEquals(chunk(1), fields.getResult());
+            get(this.store(SAME_FILE, 3));
+            this.assertReads(SAME_FILE, 3);
+            assertEquals(2, this.countOperations("write " + SAME_FILE.x() + " " + SAME_FILE.z()));
+            get(this.store(ALSO_SAME_FILE, 4));
+            get(this.files.store(ALSO_SAME_FILE, IOWorker.STORE_EMPTY));
+            assertEquals(Optional.empty(), get(this.files.read(ALSO_SAME_FILE)));
+            assertFalse(held.isDone() || read.isDone() || scan.isDone(), "a request passed the store before it");
+
+            gate.release();
+            get(held);
+            assertEquals(Optional.of(chunk(2)), get(read));
+            get(scan);
+            assertEquals(chunk(2), heldFields.getResult());
+        }
+    }
+
+    /** Later stores are encoded already, and still wait for the first one. */
+    @Test
+    void requestsBehindAHeldEncoderKeepTheirOrder() throws IOException {
+        this.encodeOnThreads(ChunkFiles.MAX_OPEN_FILES);
+        try (Gate first = new Gate(); Gate last = new Gate()) {
+            CompletableFuture<Void> held = this.storeBehind(first, HELD, () -> chunk(1));
+            CompletableFuture<Optional<CompoundTag>> afterFirst = this.files.read(HELD);
+            CompletableFuture<Void> deleted = this.files.store(HELD, IOWorker.STORE_EMPTY);
+            CompletableFuture<Optional<CompoundTag>> afterDeletion = this.files.read(HELD);
+            CompletableFuture<Void> newest = this.storeBehind(last, HELD, () -> chunk(3));
+            CompletableFuture<Optional<CompoundTag>> afterNewest = this.files.read(HELD);
+
+            this.assertOthersAreServed();
+            assertFalse(held.isDone() || afterFirst.isDone() || deleted.isDone() || afterDeletion.isDone());
+
+            first.release();
+            assertEquals(Optional.of(chunk(1)), get(afterFirst));
+            assertEquals(Optional.empty(), get(afterDeletion));
+            get(held);
+            get(deleted);
+            this.assertOthersAreServed();
+            assertFalse(newest.isDone() || afterNewest.isDone(), "the second encoder was not waited for");
+
+            last.release();
+            assertEquals(Optional.of(chunk(3)), get(afterNewest));
+            get(newest);
+        }
+        this.assertReads(HELD, 3);
+    }
+
+    /** In the file of the held chunks. */
+    private void assertOthersAreServed() {
+        get(this.store(ALSO_SAME_FILE, 7));
+        this.assertReads(ALSO_SAME_FILE, 7);
+    }
+
+    /** A save waits for the encoders before it, in whichever order they end, and for none that comes later. */
+    @Test
+    void aSaveWaitsForTheEncodersBeforeIt() throws IOException {
+        this.encodeOnThreads(ChunkFiles.MAX_OPEN_FILES);
+        try (Gate first = new Gate(); Gate second = new Gate(); Gate later = new Gate()) {
+            CompletableFuture<Void> firstStored = this.storeBehind(first, HELD, () -> chunk(1));
+            CompletableFuture<Void> secondStored = this.storeBehind(second, SAME_FILE, () -> chunk(2));
+            CompletableFuture<Void> saved = this.files.synchronize(true);
+            CompletableFuture<Void> laterStored = this.storeBehind(later, ALSO_SAME_FILE, () -> chunk(3));
+
+            second.release();
+            get(secondStored);
+            assertFalse(firstStored.isDone() || saved.isDone(), "the save did not wait for the other encoder");
+
+            first.release();
+            get(saved);
+            assertTrue(firstStored.isDone(), "the save did not wait for the write");
+            assertFalse(laterStored.isDone());
+            assertEquals(List.of("write 31 0", "write 3 4", "flush"), this.disk.operations());
+
+            later.release();
+            get(laterStored);
+        }
+    }
+
+    /** Each of the saves lacks the chunk, and the one after them lacks nothing. */
+    @Test
+    void allSavesThatWaitForAnEncoderHearOfItsFailure() throws IOException {
+        this.encodeOnThreads(ChunkFiles.MAX_OPEN_FILES);
+        get(this.store(HELD, 1));
+        IllegalStateException thrown = new IllegalStateException("a broken chunk");
+        try (Gate gate = new Gate()) {
+            CompletableFuture<Void> held = this.storeBehind(gate, HELD, () -> {
+                throw thrown;
+            });
+            CompletableFuture<Void> firstSave = this.files.synchronize(true);
+            CompletableFuture<Void> secondSave = this.files.synchronize(true);
+            CompletableFuture<Optional<CompoundTag>> read = this.files.read(HELD);
+            this.assertOthersAreServed();
+            assertFalse(held.isDone() || firstSave.isDone() || secondSave.isDone() || read.isDone());
+
+            gate.release();
+            assertEquals(thrown, failure(held));
+            assertEquals(thrown, failure(firstSave));
+            assertEquals(thrown, failure(secondSave));
+            assertEquals(Optional.of(chunk(1)), get(read));
+        }
+        get(this.files.synchronize(true));
+    }
+
+    /** The older data may still get to the file meanwhile, and never after the newer. */
     @Test
     void aFailedEncoderKeepsWhatWasStoredBefore() {
         get(this.store(HELD, 1));
@@ -385,14 +533,7 @@ final class ChunkFilesTest {
             });
             CompletableFuture<Void> other = this.store(OTHER_FILES.getFirst(), 3);
 
-            CompletableFuture<Void> closing = CompletableFuture.runAsync(() -> {
-                try {
-                    this.files.close();
-                } catch (IOException e) {
-                    throw new CompletionException(e);
-                }
-            }, this.threads);
-            Threads.await(this.files::isClosed, "the close did not begin");
+            CompletableFuture<Void> closing = this.closeOnThread();
             assertFalse(closing.isDone());
 
             encoder.countDown();
@@ -409,6 +550,36 @@ final class ChunkFilesTest {
         assertEquals(chunk(1), this.readWithMinecraft(HELD));
         assertEquals(chunk(2), this.readWithMinecraft(SAME_FILE));
         assertEquals(chunk(3), this.readWithMinecraft(OTHER_FILES.getFirst()));
+    }
+
+    /** One of them fails at last, which the close reports, and the other chunks are in the file. */
+    @Test
+    void closingWaitsForAllHeldEncoders() throws IOException {
+        this.encodeOnThreads(ChunkFiles.MAX_OPEN_FILES);
+        IllegalStateException thrown = new IllegalStateException("a broken chunk");
+        try (Gate first = new Gate(); Gate failing = new Gate()) {
+            CompletableFuture<Void> firstStored = this.storeBehind(first, HELD, () -> chunk(1));
+            CompletableFuture<Void> broken = this.storeBehind(failing, SAME_FILE, () -> {
+                throw thrown;
+            });
+            CompletableFuture<Void> other = this.store(ALSO_SAME_FILE, 3);
+            CompletableFuture<Void> closing = this.closeOnThread();
+
+            get(other);
+            first.release();
+            get(firstStored);
+            assertFalse(broken.isDone() || closing.isDone(), "the close did not wait for the second encoder");
+
+            failing.release();
+            assertEquals(thrown, failure(broken));
+            assertEquals(thrown, failure(closing).getSuppressed()[0]);
+        }
+
+        assertEquals(0, this.disk.openRegions());
+        this.awaitRegions(0);
+        assertEquals(chunk(1), this.readWithMinecraft(HELD));
+        assertNull(this.readWithMinecraft(SAME_FILE));
+        assertEquals(chunk(3), this.readWithMinecraft(ALSO_SAME_FILE));
     }
 
     @Test
@@ -507,6 +678,32 @@ final class ChunkFilesTest {
         }
     }
 
+    /** It has what was stored before it, and what comes later neither holds nor changes the answer. */
+    @Test
+    void aSearchWaitsForTheEncodersBeforeIt() throws IOException {
+        this.encodeOnThreads(ChunkFiles.MAX_OPEN_FILES);
+        CompoundTag oldChunk = new CompoundTag();
+        oldChunk.putInt("DataVersion", 10);
+        get(this.files.store(SAME_FILE, () -> oldChunk));
+        get(this.files.store(ALSO_SAME_FILE, () -> oldChunk));
+        try (Gate before = new Gate(); Gate later = new Gate()) {
+            CompletableFuture<Void> held = this.storeBehind(before, HELD, () -> oldChunk);
+            CompletableFuture<BitSet> old = this.files.findOldChunks(0, 0,
+                    chunk -> chunk.getIntOr("DataVersion", 0) == 10);
+            CompletableFuture<Void> laterStored = this.storeBehind(later, ALSO_SAME_FILE, () -> chunk(1));
+            assertEquals(Optional.of(oldChunk), get(this.files.read(SAME_FILE)));
+            assertFalse(held.isDone() || old.isDone(), "the search passed the store before it");
+
+            before.release();
+            BitSet expected = new BitSet();
+            for (ChunkPos pos : List.of(HELD, SAME_FILE, ALSO_SAME_FILE)) {
+                expected.set(pos.z() * ChunkPos.REGION_SIZE + pos.x());
+            }
+            assertEquals(expected, get(old));
+            assertFalse(laterStored.isDone());
+        }
+    }
+
     private CompletableFuture<Void> storeVersion(ChunkPos pos, int version) {
         CompoundTag chunk = new CompoundTag();
         chunk.putInt("DataVersion", version);
@@ -583,6 +780,28 @@ final class ChunkFilesTest {
         this.awaitRegions(FEW_FILES);
     }
 
+    /** The file needs no encoder to be closed. What is held opens it again, and only then can its region retire. */
+    @Test
+    void aFileIsClosedWhileAnEncoderIsHeld() throws IOException {
+        this.encodeOnThreads(FEW_FILES);
+        get(this.store(SAME_FILE, 1));
+        try (Gate gate = new Gate()) {
+            CompletableFuture<Void> held = this.storeBehind(gate, HELD, () -> chunk(2));
+            this.useOtherFiles(0, 20);
+            Threads.await(() -> this.disk.openRegions() == FEW_FILES, "the file was not closed");
+            this.awaitRegions(FEW_FILES + 1);
+            assertFalse(held.isDone());
+
+            gate.release();
+            get(held);
+        }
+        assertEquals(2, this.disk.openings(HELD));
+        this.assertReads(HELD, 2);
+        this.assertReads(SAME_FILE, 1);
+        this.useOtherFiles(20, 20);
+        this.awaitRegions(FEW_FILES);
+    }
+
     /** All of these come after it was decided to close the file, and before it can retire. */
     @Test
     void requestsDuringTheLastCloseKeepTheirOrder() throws IOException {
@@ -619,14 +838,7 @@ final class ChunkFilesTest {
             Threads.await(gate.entered, "the file was not closed");
             CompletableFuture<Void> stored = this.store(HELD, 2);
 
-            CompletableFuture<Void> closing = CompletableFuture.runAsync(() -> {
-                try {
-                    this.files.close();
-                } catch (IOException e) {
-                    throw new CompletionException(e);
-                }
-            }, this.threads);
-            Threads.await(this.files::isClosed, "the close did not begin");
+            CompletableFuture<Void> closing = this.closeOnThread();
             assertFalse(closing.isDone());
 
             gate.release();
