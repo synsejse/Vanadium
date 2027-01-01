@@ -83,6 +83,7 @@ public final class ServerIntegrationChecks implements DedicatedServerModInitiali
             new BlastChecks(server, independence).schedule(checks);
             new ArrowChecks(server, independence).schedule(checks);
             new PoiChecks(server, independence).schedule(checks);
+            new VillagerWalkChecks(server).schedule(checks);
             new SpawningChecks(server, independence).schedule(checks);
             new NaturalSpawnChecks(server).schedule(checks);
             new LightChecks(server).schedule(checks);

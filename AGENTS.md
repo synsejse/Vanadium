@@ -98,6 +98,7 @@ V3 has its own entry point and resources in `src/v3/` and its tests in `src/v3Te
   and the captured sections. Minecraft applies the hit to the live target.
 - `poi/` in `src/v3/java/`: `PoiSearch` selects free records in loaded sections on the host. `PoiProbes` starts
   a `PoiProbe` per path search. A claim rechecks the villager, record, route and ticket on the host.
+  `VillagerWalks` owns the pending walks of adult villagers. `WalkToTarget` follows a checked `WalkRoute`.
 - `spawning/` in `src/v3/java/`: `SpawnCounts` updates level totals and sends changed columns to `CountTurn`.
   `SpawnCensus` holds local caps and charges for a completed count.
   `NaturalSpawns` gives each area a turn to look for ground on which monsters can spawn.

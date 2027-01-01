@@ -29,6 +29,12 @@ final class WalkSearch {
 
     /** Null until its terrain is there. */
     private @Nullable Node start;
+
+    /** The place nearest to a goal so far, the first of several. Null until the start is there. */
+    private @Nullable Node nearest;
+    private int nearestGoal;
+    private float nearestDistance = Float.MAX_VALUE;
+
     private int visits;
     private @Nullable FoundWay way;
 
@@ -79,6 +85,20 @@ final class WalkSearch {
     /** Once the search is over. Null if no goal can be reached. */
     @Nullable FoundWay way() {
         return this.way;
+    }
+
+    /**
+     * Once the search is over: {@link #way}, or if there is none the one to the place nearest to a goal, which vanilla
+     * walks to instead.
+     */
+    FoundWay nearestWay() {
+        if (this.way != null) {
+            return this.way;
+        }
+        if (this.nearest == null) {
+            throw new IllegalStateException("the search isn't over");
+        }
+        return wayTo(this.nearest, this.nearestGoal);
     }
 
     private boolean begin() {
@@ -135,12 +155,19 @@ final class WalkSearch {
         return true;
     }
 
+    /** In blocks, to the nearest goal. Notes the place if none was nearer. */
     private float distanceToGoal(Node place) {
-        float nearest = Float.MAX_VALUE;
-        for (BlockPos goal : this.goals) {
-            nearest = Math.min(nearest, place.distanceTo(goal));
+        float shortest = Float.MAX_VALUE;
+        for (int i = 0; i < this.goals.size(); i++) {
+            float distance = place.distanceTo(this.goals.get(i));
+            shortest = Math.min(shortest, distance);
+            if (distance < this.nearestDistance) {
+                this.nearest = place;
+                this.nearestGoal = i;
+                this.nearestDistance = distance;
+            }
         }
-        return nearest;
+        return shortest;
     }
 
     private static FoundWay wayTo(Node end, int goal) {

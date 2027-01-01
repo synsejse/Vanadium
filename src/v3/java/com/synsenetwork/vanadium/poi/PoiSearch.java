@@ -232,7 +232,7 @@ public final class PoiSearch extends OneShot<PathfinderMob> {
         if (body.isNoAi() || !level.isPositionEntityTicking(body.blockPosition()) || !Walker.canSearch(body)) {
             return Outcome.NOT_YET;
         }
-        PoiProbes.WayState state = probes.check(body, way);
+        PoiProbes.WayState state = probes.check(body, way.places()).state();
         if (state == PoiProbes.WayState.UNKNOWN) {
             return Outcome.NOT_YET;
         }

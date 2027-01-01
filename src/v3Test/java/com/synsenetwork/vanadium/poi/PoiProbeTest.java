@@ -188,7 +188,7 @@ final class PoiProbeTest {
         WalkSteps steps = PoiTerrain.steps(PoiTerrain.villagerAt(from));
         steps.begin(this.terrain.view(null));
         try {
-            return steps.canFollow(way.places());
+            return steps.follow(way.places()) != null;
         } finally {
             steps.end();
         }

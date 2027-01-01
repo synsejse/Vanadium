@@ -16,7 +16,9 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
 
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 
 /**
  * The places that a villager gets to from another in one step: vanilla's {@code WalkNodeEvaluator} on captured terrain,
@@ -496,15 +498,16 @@ final class WalkSteps {
     }
 
     /**
-     * Whether the villager gets onto a way with one step at most and can follow it to its end, each step asked anew.
-     * Costs as much as one visit of a search for each place. Only for new steps, which no search has closed places of.
+     * The places from where the villager is to the end of a way that it gets onto with one step at most, each step
+     * asked anew. Null if it can't follow the way. Costs as much as one visit of a search for each place. Only for new
+     * steps, which no search has closed places of.
      *
      * @param places packed block positions, one step from each to the next
      */
-    boolean canFollow(long[] places) {
+    @Nullable List<Node> follow(long[] places) {
         Node start = this.start();
         if (start == null) {
-            return false;
+            return null;
         }
 
         Node[] found = new Node[MAX_NEIGHBOURS];
@@ -515,16 +518,22 @@ final class WalkSteps {
             joined--;
         }
         if (joined < 0) {
-            return false;
+            return null;
         }
 
+        List<Node> followed = new ArrayList<>();
+        if (places[joined] != start.asBlockPos().asLong()) {
+            followed.add(start);
+        }
+        followed.add(this.nodes.get(places[joined]));
         for (int i = joined; i < places.length - 1; i++) {
             count = this.neighbours(found, this.nodes.get(places[i]));
             if (!contains(found, count, places[i + 1])) {
-                return false;
+                return null;
             }
+            followed.add(this.nodes.get(places[i + 1]));
         }
-        return true;
+        return followed;
     }
 
     private static boolean contains(@Nullable Node[] nodes, int count, long place) {

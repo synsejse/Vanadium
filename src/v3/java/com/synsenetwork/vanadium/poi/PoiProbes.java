@@ -18,6 +18,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.PathfinderMob;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.pathfinder.Node;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.jspecify.annotations.Nullable;
@@ -31,6 +32,8 @@ import java.util.concurrent.ConcurrentLinkedQueue;
  * Lets workers find the ways of one level's villagers to free beds, job sites and bells. Each search is an owner of its
  * own ({@link PoiProbe}), and the villager ticks on meanwhile. Answers arrive in a queue, and each tick hands them to
  * the {@link PoiSearch} that asked, which checks everything again and claims the place.
+ *
+ * <p>The villagers' walks are searched for by {@link VillagerWalks}, which shares the blocks' table and the lifecycle.
  *
  * <p>A probe is in no save. Until the claim the world has only what vanilla would have before its search.
  *
@@ -56,6 +59,14 @@ public final class PoiProbes implements AutoCloseable {
         UNKNOWN
     }
 
+    /**
+     * What a check of a way has found.
+     *
+     * @param places from where the villager is to the end, as a path of vanilla's keeps them. Empty unless it is open
+     */
+    record CheckedWay(WayState state, List<Node> places) {
+    }
+
     /** A probe that runs or has an answer. */
     private static final class Active {
         private final TurnHandle handle;
@@ -72,6 +83,7 @@ public final class PoiProbes implements AutoCloseable {
     private final ServerLevel level;
     private final ColumnDirectory columns;
     private final WalkTable table;
+    private final VillagerWalks walks;
 
     private final Reference2ObjectLinkedOpenHashMap<PoiProbe, Active> active =
             new Reference2ObjectLinkedOpenHashMap<>();
@@ -100,12 +112,17 @@ public final class PoiProbes implements AutoCloseable {
         this.table = WalkTable.ofRegisteredBlocks();
         this.plan = server.publications().newPlan();
         this.terrain = columns.view(this.plan);
+        this.walks = new VillagerWalks(server, level, columns, this);
     }
 
     /** The level's, or null before they start and after they have closed. */
     public static @Nullable PoiProbes of(ServerLevel level) {
         WorldSimulation world = WorldSimulation.of(level);
         return world == null ? null : world.probes();
+    }
+
+    public VillagerWalks walks() {
+        return this.walks;
     }
 
     /** For tests: every probe that begins from now on passes this gate. */
@@ -128,7 +145,7 @@ public final class PoiProbes implements AutoCloseable {
      */
     boolean begin(PoiSearch search, PathfinderMob body, List<PoiRequest.Candidate> candidates, int reach) {
         Walker walker = Walker.of(body);
-        WalkSteps steps = new WalkSteps(this.table, walker, this.loadedChunks(walker));
+        WalkSteps steps = this.steps(walker);
         List<BlockPos> goals = candidates.stream().map(candidate -> candidate.record().getPos()).toList();
         PoiProbe probe = new PoiProbe(body.getUUID(), new WalkSearch(steps, walker, goals, reach),
                 this.server::requireRunning, this.columns::view, this.server.publications().newPlan(), this.answers,
@@ -150,6 +167,11 @@ public final class PoiProbes implements AutoCloseable {
         this.active.put(probe, new Active(handle, request));
         handle.signal();
         return true;
+    }
+
+    /** For one search or check, with the chunks that are loaded now. */
+    WalkSteps steps(Walker walker) {
+        return new WalkSteps(this.table, walker, this.loadedChunks(walker));
     }
 
     /** The chunks that vanilla's search would read, by packed position, without those that aren't loaded. */
@@ -174,6 +196,7 @@ public final class PoiProbes implements AutoCloseable {
      * waits for any more.
      */
     public void tick() {
+        this.walks.tick();
         for (PoiProbe probe = this.answers.poll(); probe != null; probe = this.answers.poll()) {
             Active answered = this.active.get(probe);
             // Null if it was ended in its last turn.
@@ -230,17 +253,19 @@ public final class PoiProbes implements AutoCloseable {
     /**
      * Whether the villager can follow the way from where it is now. The published terrain is the level's own here: each
      * block that changes is published before the server thread goes on.
+     *
+     * @param places packed block positions, one step from each to the next
      */
-    WayState check(Mob body, FoundWay way) {
-        Walker walker = Walker.of(body);
-        WalkSteps steps = new WalkSteps(this.table, walker, this.loadedChunks(walker));
+    CheckedWay check(Mob body, long[] places) {
+        WalkSteps steps = this.steps(Walker.of(body));
         steps.begin(this.terrain);
         try {
-            boolean open = steps.canFollow(way.places());
+            List<Node> followed = steps.follow(places);
             if (steps.isMissing()) {
-                return WayState.UNKNOWN;
+                return new CheckedWay(WayState.UNKNOWN, List.of());
             }
-            return open ? WayState.OPEN : WayState.BLOCKED;
+            return followed == null ? new CheckedWay(WayState.BLOCKED, List.of())
+                    : new CheckedWay(WayState.OPEN, followed);
         } finally {
             steps.end();
             // Lets go of the images.
@@ -255,6 +280,7 @@ public final class PoiProbes implements AutoCloseable {
             return;
         }
         this.closed = true;
+        this.walks.close();
         for (Active probe : this.active.values()) {
             probe.handle.retire();
             probe.request.search().drop();

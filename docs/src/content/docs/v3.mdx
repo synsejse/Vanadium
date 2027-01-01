@@ -1233,8 +1233,15 @@ and stops waiting for a search after 600 game ticks.
 
 The host checks that the same villager and brain still need the same record, the path is open and inside
 the world border and the ticket is still free. Only then does it take the ticket and write the memory.
-The search treats dynamic shapes conservatively and uses block tags from level startup. Walking the route,
-breeding and the other behaviours that look for points of interest still run in Minecraft.
+The search treats dynamic shapes conservatively and uses block tags from level startup.
+
+`VillagerWalks` uses the same terrain to search for the next walk of an ordinary adult villager.
+One villager has at most one pending search. A level can run 256 of them. When all are busy the
+villager keeps its target and tries again. If a target moves more than two blocks during a walk,
+the villager can keep following the old path until another is ready. If a search falls short it can
+walk to the nearest place the search reached. The host checks a route before using it and checks it
+again after block changes, at most once per 20 game ticks. Following the route, breeding and other
+behaviours that call the pathfinder directly still run in Minecraft.
 
 `SpawnCounts` follows additions, removals and moves between columns. The host checks up to 256 mobs
 per tick for changes to persistence and spawn cost. A turn per level processes changed columns and
