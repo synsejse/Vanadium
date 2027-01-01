@@ -77,6 +77,16 @@ final class AttackerTurn implements Turn {
         return this.open.size() < MAX_OPEN && this.queued.get() < MAX_OPEN;
     }
 
+    /** Host. Whether any open strike is on this entity. */
+    boolean hasOpenOn(UUID target) {
+        for (OpenStrike strike : this.open) {
+            if (strike.target().id.equals(target)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /** Host, if there {@linkplain #hasRoom is room}. */
     void submit(OpenStrike strike) {
         this.open.add(strike);

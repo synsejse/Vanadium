@@ -140,6 +140,16 @@ final class MeleeRulesTest {
         assertEquals(13.0F, hit(shielded).after().absorption());
     }
 
+    /** A zombie's own armour, and a player's in diamond, whose toughness keeps more of it against the hit. */
+    @Test
+    void naturalArmorAndToughnessCount() {
+        Target zombie = new Target(20.0F, 0.0F, 2, 0.0F, 0.0, 0.0F, 0);
+        // 7 / 2 would break through all of it, but a fifth always stays.
+        assertEquals(7.0F * (1.0F - 0.4F / 25.0F), hit(zombie).dealt(), EXACT);
+        Target diamond = new Target(20.0F, 0.0F, 20, 8.0F, 0.0, 0.0F, 0);
+        assertEquals(7.0F * (1.0F - 18.25F / 25.0F), hit(diamond).dealt(), EXACT);
+    }
+
     @Test
     void theDeadAreNotHitAgain() {
         Blow killing = hit(new Target(5.0F, 0.0F, 0, 0.0F, 0.0, 0.0F, 0));

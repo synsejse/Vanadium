@@ -294,6 +294,11 @@ The unit tests also stall the output through successive changes of dimension and
 and tests stale targets, a held strike, refusal and departure. `CombatChecks` checks health, wear and
 statistics for two clients with a shared target. It changes the target and weapon before landing and
 holds one attack while the other lands. Sprinting, critical and sweeping blows have no live check.
+`PlayerCombatChecks` covers a zombie kill, mutual hits, armour wear and a friendly fire rule that
+changes before a hit. It holds a strike while a bystander breaks a block and attacks. It checks a
+death drop and a disconnect with a strike pending. Shields, totems and armour breaking in the hit
+remain manual checks.
+
 `ReceiptChecks` repeats plant breaks with two clients between ticks. It checks a preceding move, a
 teleport, two players targeting one flower, a replacement and a slower break. Both clients must see
 the changes before the acknowledgement. The tests of `PredictedActions` cover a held connection,

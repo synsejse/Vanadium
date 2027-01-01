@@ -14,11 +14,12 @@ import org.jspecify.annotations.Nullable;
  * and as often as they always did.
  *
  * @param connection the player's at the click
+ * @param victim     who was clicked on
  * @param item       what was in the main hand then
  * @param charge     what the click has used up
  */
 record LiveStrike(ServerLevel level, ServerPlayer player, ServerGamePacketListenerImpl connection,
-                  LivingEntity animal, Item item, float charge) implements StrikeHost {
+                  LivingEntity victim, Item item, float charge) implements StrikeHost {
     /** What vanilla allows beyond the player's own reach, because both sides see the target somewhere else. */
     private static final double REACH_TOLERANCE = 3.0;
 
@@ -26,14 +27,14 @@ record LiveStrike(ServerLevel level, ServerPlayer player, ServerGamePacketListen
     public boolean isPossible() {
         if (this.player.isRemoved() || !this.player.isAlive() || this.player.isSpectator()
                 || this.player.level() != this.level || this.player.connection != this.connection
-                || this.animal.isRemoved() || !this.animal.isAlive() || this.animal.level() != this.level) {
+                || this.victim.isRemoved() || !this.victim.isAlive() || this.victim.level() != this.level) {
             return false;
         }
 
         ItemStack held = this.player.getMainHandItem();
         return held.getItem() == this.item
-                && this.level.getWorldBorder().isWithinBounds(this.animal.blockPosition())
-                && this.player.isWithinAttackRange(held, this.animal.getBoundingBox(), REACH_TOLERANCE);
+                && this.level.getWorldBorder().isWithinBounds(this.victim.blockPosition())
+                && this.player.isWithinAttackRange(held, this.victim.getBoundingBox(), REACH_TOLERANCE);
     }
 
     @Override
@@ -43,23 +44,23 @@ record LiveStrike(ServerLevel level, ServerPlayer player, ServerGamePacketListen
 
     @Override
     public @Nullable Target target() {
-        return Target.of(this.animal);
+        return Target.of(this.victim, this.player.getMainHandItem().getDamageSource(this.player));
     }
 
     @Override
     public int targetTick() {
-        return this.animal.tickCount;
+        return this.victim.tickCount;
     }
 
     @Override
     public void land(@Nullable Blow blow) {
         LandingBlow landing = new LandingBlow(this.charge, blow);
         AttackingPlayerAccess attacker = (AttackingPlayerAccess) this.player;
-        StruckEntityAccess struck = (StruckEntityAccess) this.animal;
+        StruckEntityAccess struck = (StruckEntityAccess) this.victim;
         attacker.vanadium$setStrike(landing);
         struck.vanadium$setLandingBlow(landing);
         try {
-            this.player.attack(this.animal);
+            this.player.attack(this.victim);
         } finally {
             struck.vanadium$setLandingBlow(null);
             attacker.vanadium$setStrike(null);

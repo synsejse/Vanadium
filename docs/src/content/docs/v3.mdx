@@ -1469,7 +1469,9 @@ drops, bundles and ungenerated loot keep Minecraft's handling. If several viewer
 together, clicks on the same container can reach Minecraft out of publication order.
 
 `CombatTurns` handles ordinary survival attacks with bare hands, blocks or plain unenchanted items
-against adult pigs, cows, sheep and chickens without equipment or effects. The click spends the charge.
+against players and against adult pigs, cows, sheep, chickens and zombies without equipment.
+The click spends the charge. An effect on the target, a shield in use, enchanted gear or a totem
+leaves the attack to Minecraft. A blow against a player still needs permission from the team and PvP rules.
 A turn computes the damage, cooldown, sprint, critical, sweep and knockback and publishes a blow with
 both participants. A competing strike reads the result and tries again.
 
@@ -1477,7 +1479,11 @@ The host checks the same player, weapon, target and reach. A dead, missing or di
 different item cancels the hit. Knockback uses the positions at the click. Changes to health or armour,
 another action that needs the hand or a late answer can give the attack back to Minecraft. A pending
 hit can wait until the third pass before entities tick. Sweep neighbours, actual damage, death and loot
-stay on the host. Player targets, enchanted weapons and the other living types keep Minecraft's attacks.
+stay on the host. Enchanted weapons and other living types keep Minecraft's attacks.
+
+The host takes one pending strike per attacker in each pass, earliest click first. A late strike can
+land after another player's later click. Each player in a duel has separate attack and target slots.
+Before saving a player who disconnects, the host finishes their pending strikes and those against them.
 
 `MachineTurns` runs an enabled hopper that faces a hopper, a single chest, a barrel, a dispenser or a dropper.
 The hopper can take items from another such container above it. A double chest, an unopened loot table or

@@ -14,7 +14,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
  * Vanilla hits at the click. Here a turn may work the blow out first, and what the player does next waits for it: an
- * open strike ends before its player changes their hand, their items or the target.
+ * open strike ends before its player changes their hand, their items or the target, and before its target or its player
+ * disconnects.
  */
 @Mixin(ServerGamePacketListenerImpl.class)
 public abstract class CombatActionsMixin {
@@ -43,6 +44,15 @@ public abstract class CombatActionsMixin {
         WorldSimulation simulation = WorldSimulation.of(this.player.level());
         if (simulation != null) {
             simulation.combat().settleAll(this.player);
+        }
+    }
+
+    /** Before vanilla saves the player and takes them out of the level. */
+    @Inject(method = "onDisconnect", at = @At("HEAD"))
+    private void vanadium$settleBeforeLeaving(CallbackInfo ci) {
+        WorldSimulation simulation = WorldSimulation.of(this.player.level());
+        if (simulation != null) {
+            simulation.combat().settleBeforeLeaving(this.player);
         }
     }
 }

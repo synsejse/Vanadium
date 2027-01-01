@@ -1,7 +1,6 @@
 package com.synsenetwork.vanadium.integration;
 
 import com.synsenetwork.vanadium.VanadiumMod;
-import com.synsenetwork.vanadium.VanadiumServer;
 import com.synsenetwork.vanadium.combat.CombatGate;
 import com.synsenetwork.vanadium.combat.CombatProgress;
 import com.synsenetwork.vanadium.combat.CombatTurns;
@@ -39,10 +38,6 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
-import java.util.UUID;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 
@@ -97,9 +92,6 @@ final class CombatChecks {
     private static final int MAX_TRIES = 40;
     private static final Duration LIMIT = Duration.ofSeconds(60);
 
-    /** More than the steps take that run meanwhile. After it the turn fails, and with it the server. */
-    private static final long MAX_HOLD_SECONDS = 60;
-
     /** Before {@link VanadiumMod#STOP_TURNS}, which waits for the held turn. */
     private static final Identifier RELEASE = Identifier.fromNamespaceAndPath("vanadium_combat_checks", "release");
 
@@ -111,29 +103,6 @@ final class CombatChecks {
         STRIKING,
         /** All strikes have ended, and the clients haven't heard of the blow yet. */
         HEARING
-    }
-
-    /** Holds the first blow that a turn works out for one attacker, and lets all others pass. */
-    private static final class HeldBlow implements CombatGate {
-        private final UUID attacker;
-        private final AtomicReference<@Nullable Thread> held = new AtomicReference<>();
-        private final CountDownLatch released = new CountDownLatch(1);
-
-        private HeldBlow(UUID attacker) {
-            this.attacker = attacker;
-        }
-
-        @Override
-        public void decided(UUID attacker, UUID target) {
-            if (!attacker.equals(this.attacker) || !this.held.compareAndSet(null, Thread.currentThread())) {
-                return;
-            }
-            try {
-                check(this.released.await(MAX_HOLD_SECONDS, TimeUnit.SECONDS), "the held blow was not released");
-            } catch (InterruptedException e) {
-                throw new AssertionError("the held blow was interrupted", e);
-            }
-        }
     }
 
     /**
@@ -359,19 +328,19 @@ final class CombatChecks {
         checks.await("combat, held turn: vanilla hits without the turn", LIMIT, () ->
                 this.hold().held.get() != null && this.combat().progress().handedOver() > this.before.handedOver());
         checks.then("combat, held turn: the cow was hurt once", () -> {
-            this.checkHeld();
+            this.hold().checkHeld();
             this.checkBlows(this.heldCow(), HEALTH, HEALTH - this.damage, 1);
         });
 
         // The gate lets everybody else pass.
         this.scheduleTrial(checks, new Trial("another player during a held turn", OTHER_COW, true, HEALTH,
                 () -> List.of(this.rival), null, () -> {
-            this.checkHeld();
+            this.hold().checkHeld();
             return this.hitByTurn();
         }));
 
         checks.then("combat, held turn: release it", () -> {
-            this.checkHeld();
+            this.hold().checkHeld();
             this.before = this.combat().progress();
             this.release();
         });
@@ -385,16 +354,6 @@ final class CombatChecks {
             check(Math.abs(health - (HEALTH - this.damage)) < SAME_HEALTH, () -> "the cow has a health of " + health);
             this.heldCow().discard();
         });
-    }
-
-    /** The turn is still at the gate, on a worker of Vanadium. */
-    private void checkHeld() {
-        HeldBlow hold = this.hold();
-        Thread worker = hold.held.get();
-        VanadiumServer vanadium = Objects.requireNonNull(VanadiumServer.instance(), "Vanadium has no server");
-        check(hold.released.getCount() == 1, "the turn was released");
-        check(vanadium.turns().runningTurns().stream().anyMatch(turn -> turn.thread() == worker),
-                "the blow isn't held in a turn");
     }
 
     private void release() {

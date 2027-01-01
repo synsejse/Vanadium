@@ -13,6 +13,8 @@ import com.synsenetwork.vanadium.turn.TurnPriority;
 import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -23,8 +25,9 @@ import java.util.concurrent.atomic.LongAdder;
 
 /**
  * The published attackers and targets of one level's strikes, and the order in which the live ones get the blows: an
- * attacker's in that of their clicks, a target's in that of its revisions. Knows nothing of a live world, so that tests
- * need none. Host, except {@link #progress}.
+ * attacker's in that of their clicks, a target's in that of its revisions, and otherwise the earlier click first, which
+ * says who wins when two players would kill each other. Knows nothing of a live world, so that tests need none. Host,
+ * except {@link #progress}.
  *
  * <p>A strike ends here once, when it is taken from its attacker's open ones, and only then can it reach the live
  * target. It waits for no turn: one that is late is vanilla's, and what its turn publishes afterwards is left behind
@@ -36,6 +39,10 @@ final class PublishedCombat implements AutoCloseable {
 
     /** A turn decides a strike in one publication, so more of them rarely meet another. Nobody waits for one. */
     private static final int ATTEMPTS = 4;
+
+    /** For attackers who have an open strike. */
+    private static final Comparator<AttackerTurn> BY_CLICK =
+            Comparator.comparingLong(attacker -> attacker.open.getFirst().number());
 
     /** Something published that could not be taken away yet. */
     private record Retirement(Slot<?> slot, long life) {
@@ -181,7 +188,7 @@ final class PublishedCombat implements AutoCloseable {
         this.retryRetirements();
         this.endDue();
 
-        for (AttackerTurn attacker : List.copyOf(this.busy)) {
+        for (AttackerTurn attacker : this.busyByClick()) {
             OpenStrike strike;
             while ((strike = attacker.open.peek()) != null
                     && this.ticks - strike.openedTick() >= MAX_OPEN_TICKS) {
@@ -197,18 +204,27 @@ final class PublishedCombat implements AutoCloseable {
         boolean progressed;
         do {
             progressed = false;
-            for (AttackerTurn attacker : List.copyOf(this.busy)) {
-                OpenStrike strike;
-                while ((strike = attacker.open.peek()) != null && isDue(strike)) {
+            // One of each at a time: another player's click can have come before the attacker's next one.
+            for (AttackerTurn attacker : this.busyByClick()) {
+                OpenStrike strike = attacker.open.peek();
+                if (strike != null && isDue(strike)) {
                     attacker.open.remove();
                     this.end(strike);
                     progressed = true;
                 }
-                if (attacker.open.isEmpty()) {
-                    this.busy.remove(attacker);
-                }
             }
         } while (progressed);
+    }
+
+    /** Those who still have open strikes, by the oldest one. A copy, as the end of a strike can end others. */
+    private List<AttackerTurn> busyByClick() {
+        this.busy.removeIf(attacker -> attacker.open.isEmpty());
+        if (this.busy.isEmpty()) {
+            return List.of();
+        }
+        List<AttackerTurn> ordered = new ArrayList<>(this.busy);
+        ordered.sort(BY_CLICK);
+        return ordered;
     }
 
     /** Whether the live target has had all changes that the blow was decided on top of, or none of that matters. */
@@ -225,6 +241,15 @@ final class PublishedCombat implements AutoCloseable {
             this.end(strike);
         }
         this.busy.remove(attacker);
+    }
+
+    /** Ends all open strikes on a target now, decided or not, and what their attackers did before them. */
+    void settleAgainst(UUID targetId) {
+        for (AttackerTurn attacker : this.busyByClick()) {
+            while (attacker.hasOpenOn(targetId)) {
+                this.end(attacker.open.remove());
+            }
+        }
     }
 
     /** The only place where a strike reaches the live target. It is no longer among the open ones. */

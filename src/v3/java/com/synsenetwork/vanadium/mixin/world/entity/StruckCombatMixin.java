@@ -35,7 +35,11 @@ public abstract class StruckCombatMixin implements StruckEntityAccess {
         this.vanadium$landingBlow = blow;
     }
 
-    /** All that is taken off. Effects and enchantments follow in vanilla, of which a turn's target has none. */
+    /**
+     * All that is taken off. Effects and enchantments follow in vanilla, of which a turn's target has none. Players
+     * have a method of their own instead of this one. There vanilla takes the armour off itself, as it also wears the
+     * pieces out, and one that breaks protects less at once.
+     */
     @WrapOperation(method = "actuallyHurt", at = @At(value = "INVOKE",
             target = "Lnet/minecraft/world/entity/LivingEntity;getDamageAfterArmorAbsorb("
                     + "Lnet/minecraft/world/damagesource/DamageSource;F)F"))

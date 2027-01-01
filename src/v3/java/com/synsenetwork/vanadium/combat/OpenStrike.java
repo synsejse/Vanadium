@@ -12,6 +12,11 @@ import org.jspecify.annotations.Nullable;
  * @param host       the host's alone
  */
 record OpenStrike(Slot<Strike> slot, long life, OpenTarget target, long openedTick, CombatGate gate, StrikeHost host) {
+    /** Grows with the clicks of the level. */
+    long number() {
+        return this.slot.key().low();
+    }
+
     /** Any thread. Null until a turn has decided it. */
     @Nullable Blow blow() {
         Strike strike = this.slot.observe().value();

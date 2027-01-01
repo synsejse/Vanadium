@@ -4,7 +4,7 @@ import com.synsenetwork.vanadium.publication.Slot;
 
 import java.util.UUID;
 
-/** An animal with open strikes. The host's, except what is final and {@link #life}. */
+/** A mob or player with open strikes. The host's, except what is final and {@link #life}. */
 final class OpenTarget {
     final UUID id;
     final Slot<Target> slot;

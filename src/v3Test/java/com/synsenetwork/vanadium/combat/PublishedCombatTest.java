@@ -28,7 +28,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** The test's thread is the host. Its live players and animals are plain fields, set by a strike or the test. */
+/** The test's thread is the host. Its live players and mobs are plain fields, set by a strike or the test. */
 @Timeout(value = 60, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
 final class PublishedCombatTest {
     private static final int DIMENSION = 0;
@@ -59,12 +59,20 @@ final class PublishedCombatTest {
     }
 
     private static final class LiveAnimal {
-        final UUID id = UUID.randomUUID();
+        final UUID id;
         Target state = new Target(20.0F, 0.0F, 0, 0.0F, 0.0, 0.0F, 0);
         boolean gone;
         int ticks = 100;
         int hurt;
         int deaths;
+
+        LiveAnimal() {
+            this(UUID.randomUUID());
+        }
+
+        LiveAnimal(UUID id) {
+            this.id = id;
+        }
 
         void setHealth(float health) {
             this.state = new Target(health, this.state.absorption(), this.state.armor(), this.state.toughness(),
@@ -80,11 +88,15 @@ final class PublishedCombatTest {
         boolean outOfReach;
         final AttackerTurn turn;
 
+        /** The player as a target. */
+        final LiveAnimal body;
+
         /** Strikes that vanilla's attack was called for. */
         int attacks;
 
         LivePlayer(int home) {
             this.id = new UUID(0, home);
+            this.body = new LiveAnimal(this.id);
             this.turn = Objects.requireNonNull(combat.join(this.id, this.weapon));
         }
 
@@ -100,7 +112,8 @@ final class PublishedCombatTest {
     private record PlainStrike(LivePlayer player, LiveAnimal animal, Weapon held, Swing swing) implements StrikeHost {
         @Override
         public boolean isPossible() {
-            return !this.player.outOfReach && !this.animal.gone && this.animal.state.health() > 0.0F
+            return !this.player.outOfReach && this.player.body.state.health() > 0.0F
+                    && !this.animal.gone && this.animal.state.health() > 0.0F
                     && this.player.weapon.item() == this.held.item();
         }
 
@@ -421,6 +434,108 @@ final class PublishedCombatTest {
         this.combat.settle();
         assertFalse(player.sprinting);
         this.assertEnded(3, 0, 0);
+    }
+
+    /** Each is the attacker of one strike and the target of the other, which no two plans share. */
+    @Test
+    void playersWhoHitEachOtherDecideIndependently() {
+        CyclicBarrier bothPlanned = new CyclicBarrier(2);
+        this.combat.setGate((_, _) -> await(bothPlanned));
+        LivePlayer first = new LivePlayer(0);
+        LivePlayer second = new LivePlayer(1);
+        first.hit(second.body);
+        second.hit(first.body);
+        this.awaitDecided(2);
+        assertEquals(0, this.combat.progress().retried());
+
+        this.combat.settle();
+        assertEquals(14.0F, first.body.state.health());
+        assertEquals(14.0F, second.body.state.health());
+        assertEquals(1, first.body.hurt);
+        assertEquals(1, second.body.hurt);
+        this.assertEnded(2, 0, 0);
+    }
+
+    /** Although the other one has an open strike from before both clicks. */
+    @Test
+    void theEarlierOfTwoDeadlyClicksWins() {
+        LivePlayer first = new LivePlayer(0);
+        LivePlayer second = new LivePlayer(1);
+        first.body.setHealth(3.0F);
+        second.body.setHealth(3.0F);
+        LiveAnimal cow = new LiveAnimal();
+        second.hit(cow);
+        first.hit(second.body);
+        second.hit(first.body);
+        this.awaitDecided(3);
+
+        this.combat.settle();
+        assertEquals(1, cow.hurt);
+        assertEquals(1, second.body.deaths);
+        assertEquals(0, first.body.hurt);
+        assertEquals(3.0F, first.body.state.health());
+        this.assertEnded(2, 0, 1);
+    }
+
+    /** As before a player disconnects. The attacker's earlier strike comes first, and nobody else's is hurried. */
+    @Test
+    void nobodyEscapesAnOpenStrikeByLeaving() {
+        LivePlayer attacker = new LivePlayer(0);
+        LivePlayer bystander = new LivePlayer(1);
+        LivePlayer leaving = new LivePlayer(2);
+        LiveAnimal before = new LiveAnimal();
+        LiveAnimal after = new LiveAnimal();
+        LiveAnimal other = new LiveAnimal();
+        CountDownLatch held = new CountDownLatch(1);
+        this.combat.setGate((id, _) -> {
+            if (id.equals(attacker.id)) {
+                held.countDown();
+                await(this.release);
+            }
+        });
+        attacker.hit(before);
+        attacker.hit(leaving.body);
+        attacker.hit(after);
+        await(held, "the turn was not held");
+        bystander.hit(other);
+        this.awaitDecided(1);
+
+        this.combat.settleAgainst(leaving.id);
+        leaving.body.gone = true;
+        assertEquals(1, before.hurt);
+        assertEquals(1, leaving.body.hurt);
+        assertEquals(14.0F, leaving.body.state.health());
+        assertEquals(0, after.hurt);
+        assertEquals(0, other.hurt);
+
+        this.release.countDown();
+        this.awaitDecided(2);
+        this.combat.settle();
+        assertEquals(1, after.hurt);
+        assertEquals(1, other.hurt);
+        assertEquals(1, leaving.body.hurt);
+        this.assertEnded(2, 2, 0);
+    }
+
+    /** The same player after a respawn is another object, which the strikes on the dead one say nothing about. */
+    @Test
+    void aStrikeOnAnEarlierLifeDoesNotCountForTheNext() {
+        LivePlayer first = new LivePlayer(0);
+        LivePlayer second = new LivePlayer(1);
+        LiveAnimal dead = new LiveAnimal();
+        dead.setHealth(3.0F);
+        first.hit(dead);
+        this.awaitDecided(1);
+        dead.gone = true;
+        LiveAnimal respawned = new LiveAnimal(dead.id);
+        second.hit(respawned);
+        this.awaitDecided(2);
+
+        this.combat.settle();
+        assertEquals(0, dead.hurt);
+        assertEquals(1, respawned.hurt);
+        assertEquals(14.0F, respawned.state.health());
+        this.assertEnded(0, 1, 1);
     }
 
     @Test
