@@ -62,16 +62,12 @@ public final class CurrentWave {
     }
 
     /**
-     * True on the thread that is running a wave with helpers (the server thread) until every task has finished. Work it
-     * does then overlaps the workers, so it must not run chunk-system work either.
+     * True in a task of a parallel wave: on a worker, and on the thread that runs a wave with helpers (the server
+     * thread) until every task has finished. Work it does then overlaps the workers, so it must not run chunk-system
+     * work either.
      */
-    public static boolean isParallelWaveCaller() {
-        return !isWorkerThread() && CALLER.get().parallelWaves > 0;
-    }
-
-    /** True in a task of a parallel wave, on a worker or on the thread that runs the wave. */
     public static boolean isInWave() {
-        return isWorkerThread() || isParallelWaveCaller();
+        return isWorkerThread() || CALLER.get().parallelWaves > 0;
     }
 
     /**

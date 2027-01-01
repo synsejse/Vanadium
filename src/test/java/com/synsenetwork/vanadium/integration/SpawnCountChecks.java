@@ -10,10 +10,10 @@ import com.synsenetwork.vanadium.entity.PlayerPositions;
 import com.synsenetwork.vanadium.entity.PlayerPositionsAccess;
 import com.synsenetwork.vanadium.live.LiveServer;
 import com.synsenetwork.vanadium.live.Reflection;
-import com.synsenetwork.vanadium.spawning.LevelSpawnCount;
 import com.synsenetwork.vanadium.spawning.LocalMobCapCalculatorAccess;
 import com.synsenetwork.vanadium.spawning.ParallelSpawnCount;
 import com.synsenetwork.vanadium.spawning.PlayerMobCaps;
+import com.synsenetwork.vanadium.stage.ChunkStageAccess;
 import com.synsenetwork.vanadium.tick.TickScheduler;
 import com.synsenetwork.vanadium.tick.WorkerPool;
 import net.minecraft.core.BlockPos;
@@ -201,16 +201,14 @@ final class SpawnCountChecks {
         this.compareSerial(reference, chunks);
     }
 
-    /**
-     * The stage's own way with the option off, on a count state of its own: the level's notes which counts it skips.
-     */
+    /** The stage's own way with the option off. */
     private void compareSerial(NaturalSpawner.SpawnState reference, NaturalSpawner.ChunkGetter chunks) {
         VanadiumConfig config = Vanadium.config();
         boolean previous = config.parallelSpawning;
         config.parallelSpawning = false;
         try {
-            same(reference, new LevelSpawnCount(this.level, LiveServer.vanadium().scheduler())
-                    .count(CHUNK_COUNT, chunks, this.caps()), "parallelSpawning off");
+            same(reference, ((ChunkStageAccess) this.source).vanadium$chunkStage()
+                    .countMobs(CHUNK_COUNT, chunks, this.caps()), "parallelSpawning off");
         } finally {
             config.parallelSpawning = previous;
         }

@@ -335,10 +335,10 @@ final class WorkerPoolTest {
             }
 
             try {
-                callerInWave.set(CurrentWave.isParallelWaveCaller());
+                callerInWave.set(CurrentWave.isInWave());
                 CurrentWave.runAfterParallelWave(() -> {
                     order.add("first");
-                    queuedInWave.set(CurrentWave.isParallelWaveCaller());
+                    queuedInWave.set(CurrentWave.isInWave());
                     CurrentWave.runAfterParallelWave(() -> order.add("nested"));
                 });
                 CurrentWave.runAfterParallelWave(() -> order.add("second"));
@@ -355,7 +355,7 @@ final class WorkerPoolTest {
         assertTrue(workerQueued.get());
         assertFalse(queuedInWave.get(), "queued work ran before the wave finished");
         assertEquals(List.of("wave", "first", "nested", "second", "worker on the caller"), order);
-        assertFalse(CurrentWave.isParallelWaveCaller());
+        assertFalse(CurrentWave.isInWave());
     }
 
     @Test
@@ -724,7 +724,7 @@ final class WorkerPoolTest {
             AtomicBoolean parallel = new AtomicBoolean();
             pool.runWave(Collections.nCopies(50, () -> {
                 ran.add(Thread.currentThread());
-                parallel.compareAndSet(false, CurrentWave.isParallelWaveCaller());
+                parallel.compareAndSet(false, CurrentWave.isInWave());
             }), null, 1, null);
             assertEquals(Set.of(Thread.currentThread()), ran, "a one-participant wave left the caller");
             assertFalse(parallel.get(),

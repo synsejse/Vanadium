@@ -24,9 +24,9 @@ import java.time.format.DateTimeFormatter;
 import java.util.List;
 
 /**
- * Machine-readable command results. Each result is logged as one {@code VANADIUM_RESULT {json}} line, so scripts can
- * read the console, and saved under {@code vanadium/results/} in the server directory. Every result records the
- * configuration and versions it was measured with.
+ * Machine-readable results of profiles and of the test mods' benchmarks. Each is logged as one
+ * {@code VANADIUM_RESULT {json}} line, so scripts can read the console, and saved under {@code vanadium/results/} in
+ * the server directory. Every result records the configuration and versions it was measured with.
  */
 public final class PerformanceResults {
     private static final String LOG_PREFIX = "VANADIUM_RESULT";
@@ -69,14 +69,14 @@ public final class PerformanceResults {
     }
 
     /**
-     * Publishes a finished capture, then logs {@code summary}, its headline numbers, with the result file's path and
-     * sends that to {@code recipient}. Returns it, since {@code /vanadium <kind> report} shows it again.
+     * Publishes a finished profile, then logs {@code summary}, its headline numbers, with the result file's path and
+     * sends that to {@code recipient}. Returns it, since {@code /vanadium profile report} shows it again.
      */
-    static Component report(CommandSourceStack recipient, TickScheduler scheduler, String kind, String summary,
-                            JsonObject body) {
+    static Component reportProfile(CommandSourceStack recipient, TickScheduler scheduler, String summary,
+                                   JsonObject body) {
         MinecraftServer server = recipient.getServer();
-        Path file = publish(server, scheduler, kind, body);
-        MutableComponent message = Component.literal("Vanadium " + kind + " · " + summary + "\n");
+        Path file = publish(server, scheduler, "profile", body);
+        MutableComponent message = Component.literal("Vanadium profile · " + summary + "\n");
         if (file == null) {
             message.append(Component.literal("Result file not saved; the full JSON is in the server log's "
                     + LOG_PREFIX + " line").withStyle(ChatFormatting.YELLOW));

@@ -177,7 +177,7 @@ public final class WorkerPool implements AutoCloseable {
     private volatile @Nullable ParkHook parkHook;
 
     public WorkerPool(int threads) {
-        this(threads, WorkerSpin.fromSystemProperties());
+        this(threads, new WorkerSpin());
     }
 
     WorkerPool(int threads, WorkerSpin spin) {

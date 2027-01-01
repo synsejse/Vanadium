@@ -3,7 +3,6 @@ package com.synsenetwork.vanadium.stage;
 import com.synsenetwork.vanadium.Vanadium;
 import com.synsenetwork.vanadium.chunk.PortalTravelAccess;
 import com.synsenetwork.vanadium.concurrent.EntityOwnership;
-import com.synsenetwork.vanadium.config.DeveloperProperties;
 import com.synsenetwork.vanadium.config.VanadiumConfig;
 import com.synsenetwork.vanadium.diagnostics.TickProfile;
 import com.synsenetwork.vanadium.navigation.BlockChangesAccess;
@@ -51,9 +50,6 @@ import java.util.function.Consumer;
  * unchanged server dispatches without visiting its entities.
  */
 public final class EntityStage implements EntityTickTasks.TickList<Entity> {
-    /** Whether the entity wave has homes ({@link WaveHomes}); false claims it in list order. */
-    private static final boolean HOMES = DeveloperProperties.flag("vanadium.entityHomes", true);
-
     /** Vanilla stops ticking a level's entities and block entities this long after its last chunk ticket went. */
     private static final int EMPTY_LEVEL_TICKS = 300;
 
@@ -115,9 +111,8 @@ public final class EntityStage implements EntityTickTasks.TickList<Entity> {
             return;
         }
 
-        int homes = HOMES ? this.scheduler.workerCount() + 1 : 0;
         long deadline = nanos == Long.MAX_VALUE ? EntityTickTasks.NO_DEADLINE : System.nanoTime() + nanos;
-        this.tasks.dispatch(config.serialEntities(), homes, deadline);
+        this.tasks.dispatch(config.serialEntities(), this.scheduler.workerCount() + 1, deadline);
 
         this.scheduler.recordCarriedOver(Stage.ENTITY, this.tasks.waiting());
         TickProfile profile = this.scheduler.profile();

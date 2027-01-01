@@ -54,8 +54,8 @@ public final class VanadiumConfig {
     @Comment("Run scheduled block and fluid ticks (redstone, fluid spread, leaf decay) in parallel")
     public boolean parallelScheduledTicks = true;
 
-    @Comment("Run per-chunk natural mob spawning and the mob count in parallel. On dedicated servers, also skip the "
-            + "mob count while spawn_mobs is false until something reads it (debug report, mods)")
+    @Comment("Run per-chunk natural mob spawning and the mob count in parallel. Dedicated servers also skip the mob "
+            + "count while spawn_mobs is false; the debug report and mods see no counts then")
     public boolean parallelSpawning = true;
 
     @Comment("Run entity tracking (movement/data packets to watching players) in parallel")

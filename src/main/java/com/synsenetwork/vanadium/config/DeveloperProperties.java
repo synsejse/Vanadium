@@ -3,35 +3,15 @@ package com.synsenetwork.vanadium.config;
 import com.synsenetwork.vanadium.Vanadium;
 import org.jspecify.annotations.Nullable;
 
-import java.util.Collections;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
 import java.util.function.Consumer;
-import java.util.function.DoublePredicate;
-import java.util.function.UnaryOperator;
 
 /**
  * {@code -Dvanadium.*} developer and measurement inputs, read once per JVM. A malformed or out-of-range value never
- * silently changes behaviour: it logs a warning and the default applies. The overloads with a text and a warner are for
+ * silently changes behaviour: it logs a warning and the default applies. The overload with a text and a warner is for
  * tests.
  */
 public final class DeveloperProperties {
-    /** Removed JVM overrides, with what replaces them, or null where nothing does; setting one only logs a warning. */
-    static final Map<String, @Nullable String> RETIRED = retired();
-
     private DeveloperProperties() {
-    }
-
-    private static Map<String, @Nullable String> retired() {
-        Map<String, @Nullable String> retired = new LinkedHashMap<>();
-        retired.put("vanadium.idleWorkers",
-                "set idleWorkers in config/vanadium.toml or with /vanadium set idleWorkers");
-        for (String name : List.of("workerSpinMicros", "callerSpinMicros", "serverSpinMicros", "callerWakes", "prewake",
-                "prewakeLeadMicros", "prewakeGraceMicros", "spawnParticipants", "interactionTimeoutMillis")) {
-            retired.put("vanadium." + name, null);
-        }
-        return Collections.unmodifiableMap(retired);
     }
 
     /**
@@ -59,71 +39,5 @@ public final class DeveloperProperties {
         warn.accept("Ignoring -D" + name + "=" + text + ": expected an integer from " + least + " to " + most
                 + "; using the default " + defaultValue);
         return defaultValue;
-    }
-
-    /**
-     * {@code name} as a finite number that {@code valid} accepts, which {@code expected} describes for the warning;
-     * absent is {@code defaultValue}, and anything else (malformed, NaN, infinite or rejected) warns and is the default
-     * too.
-     */
-    public static double number(String name, double defaultValue, String expected, DoublePredicate valid) {
-        return number(name, defaultValue, expected, valid, System.getProperty(name), Vanadium.LOGGER::warn);
-    }
-
-    static double number(String name, double defaultValue, String expected, DoublePredicate valid,
-                         @Nullable String text, Consumer<String> warn) {
-        if (text == null) {
-            return defaultValue;
-        }
-
-        try {
-            double value = Double.parseDouble(text.strip());
-            if (Double.isFinite(value) && valid.test(value)) {
-                return value;
-            }
-        } catch (NumberFormatException _) {
-            // The warning below says so.
-        }
-        warn.accept("Ignoring -D" + name + "=" + text + ": expected " + expected + "; using the default "
-                + defaultValue);
-        return defaultValue;
-    }
-
-    /**
-     * {@code name} as {@code true} or {@code false} (any case); absent is {@code defaultValue}, and anything else warns
-     * and is the default too.
-     */
-    public static boolean flag(String name, boolean defaultValue) {
-        return flag(name, defaultValue, System.getProperty(name), Vanadium.LOGGER::warn);
-    }
-
-    static boolean flag(String name, boolean defaultValue, @Nullable String text, Consumer<String> warn) {
-        if (text == null) {
-            return defaultValue;
-        }
-
-        String value = text.strip();
-        if (value.equalsIgnoreCase("true") || value.equalsIgnoreCase("false")) {
-            return Boolean.parseBoolean(value);
-        }
-
-        warn.accept("Ignoring -D" + name + "=" + text + ": expected true or false; using the default " + defaultValue);
-        return defaultValue;
-    }
-
-    /** Warns once for each {@link #RETIRED} property that is set: it was removed and is ignored. */
-    public static void warnRetired() {
-        warnRetired(System::getProperty, Vanadium.LOGGER::warn);
-    }
-
-    static void warnRetired(UnaryOperator<@Nullable String> property, Consumer<String> warn) {
-        for (Map.Entry<String, @Nullable String> retired : RETIRED.entrySet()) {
-            if (property.apply(retired.getKey()) == null) {
-                continue;
-            }
-
-            String instead = retired.getValue() != null ? "; " + retired.getValue() : "";
-            warn.accept("-D" + retired.getKey() + " was removed and is ignored" + instead);
-        }
     }
 }

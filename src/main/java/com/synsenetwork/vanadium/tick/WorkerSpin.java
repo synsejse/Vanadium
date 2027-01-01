@@ -1,7 +1,5 @@
 package com.synsenetwork.vanadium.tick;
 
-import com.synsenetwork.vanadium.config.DeveloperProperties;
-
 /**
  * How long idle workers spin before parking, from the server's tick events. Spinning costs a core per worker; parking
  * costs a wake-up (hundreds of microseconds on a VM) when the next wave comes, and a core left idle for the rest of a
@@ -22,11 +20,8 @@ final class WorkerSpin {
     /** Idle spin under pressure: two milliseconds covers inter-wave gaps on the Xeon VM. */
     private static final long LONG_SPIN_NANOS = 2_000_000;
 
-    /**
-     * Idle spin between waves of a tick with slack ({@code vanadium.workerSlackSpinMicros}): covers the usual serial
-     * gaps, not long serial phases.
-     */
-    private static final long SHORT_SPIN_MICROS = 500;
+    /** Idle spin between waves of a tick with slack: covers the usual serial gaps, not long serial phases. */
+    private static final long SHORT_SPIN_NANOS = 500_000;
 
     /** Idle spin between waves in {@link IdleWorkers#HOT}: longer than any normal serial phase of a tick. */
     private static final long HOT_SPIN_NANOS = 50_000_000;
@@ -38,21 +33,11 @@ final class WorkerSpin {
     private static final long HOT_GRACE_NANOS = 1_000_000;
 
     /**
-     * Caller spin for a wave's tail under pressure ({@code vanadium.callerPressureSpinMicros}): well past a combat
-     * tick's tail, which is one long entity tick (1 to 2.5 ms on average in a 600-mob fight at 36 to 48 workers, one
-     * villager's path search; measured for 2d4cc99 on 2026-11-14), so the caller parks only for waves that run long.
+     * Caller spin for a wave's tail under pressure: well past a combat tick's tail, which is one long entity tick (1 to
+     * 2.5 ms on average in a 600-mob fight at 36 to 48 workers, one villager's path search; measured for 2d4cc99 on
+     * 2026-11-14), so the caller parks only for waves that run long.
      */
-    private static final long CALLER_PRESSURE_SPIN_MICROS = 10_000;
-
-    /** The two overrides accept none to a second. */
-    private static final long MAX_SPIN_OVERRIDE_MICROS = 1_000_000;
-
-    /** Read once per JVM; an invalid value warns and keeps the default. */
-    private static final long SLACK_SPIN_NANOS = 1_000 * DeveloperProperties.integer(
-            "vanadium.workerSlackSpinMicros", SHORT_SPIN_MICROS, 0, MAX_SPIN_OVERRIDE_MICROS);
-
-    private static final long CALLER_PRESSURE_SPIN_NANOS = 1_000 * DeveloperProperties.integer(
-            "vanadium.callerPressureSpinMicros", CALLER_PRESSURE_SPIN_MICROS, 0, MAX_SPIN_OVERRIDE_MICROS);
+    private static final long CALLER_PRESSURE_SPIN_NANOS = 10_000_000;
 
     private final long longNanos;
     private final long shortNanos;
@@ -71,6 +56,11 @@ final class WorkerSpin {
     private volatile long spinUntil = System.nanoTime();
     private boolean serverSpins;
 
+    WorkerSpin() {
+        this(LONG_SPIN_NANOS, SHORT_SPIN_NANOS);
+    }
+
+    /** With other spins than production's, for tests and benchmarks. */
     WorkerSpin(long longNanos, long shortNanos) {
         this(longNanos, shortNanos, HOT_SPIN_NANOS, CALLER_PRESSURE_SPIN_NANOS);
     }
@@ -82,14 +72,6 @@ final class WorkerSpin {
         this.callerPressureNanos = callerPressureNanos;
         this.workerSpinNanos = longNanos;
         this.callerSpinNanos = Math.max(longNanos, callerPressureNanos);
-    }
-
-    /**
-     * The production policy: {@code vanadium.workerSlackSpinMicros} sets the short spin and
-     * {@code vanadium.callerPressureSpinMicros} the caller's under pressure; everything else is fixed.
-     */
-    static WorkerSpin fromSystemProperties() {
-        return new WorkerSpin(LONG_SPIN_NANOS, SLACK_SPIN_NANOS);
     }
 
     long workerSpinNanos() {

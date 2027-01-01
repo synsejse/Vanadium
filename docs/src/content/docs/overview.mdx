@@ -442,7 +442,7 @@ return type;
 
 - **`LoadedChunkCache`:** Published full chunks in `NonBlockingHashMapLong` satisfy every `ChunkStatus` lock-free; border proto-chunks outside loaded chunks cache per spawning wave (`beginStructureWave` / `endStructureWave`).
 - **No waiting for a chunk:** A task that needs one that is not loaded ends (`TickAttempt`); the chunk loads in the background, and the task starts over once it is there. No chunk work runs during a wave, so no worker waits for the server thread.
-- **Lock-free spawning &amp; world state:** mob caps from where the players are (`PlayerMobCaps`), lazy mob counting when `spawn_mobs` is false, per-thread `PerThreadRandomSource` and `CollectingNeighborUpdater`, random ticks from the thread's own random numbers, scratch-sorted `DistanceSort` sensors, and players' positions, noted before a frame's chunk ticks and again before its entities, for every mob that asks who is nearest (`PlayerPositions`).
+- **Lock-free spawning &amp; world state:** mob caps from where the players are (`PlayerMobCaps`), no mob count while `spawn_mobs` is false, per-thread `PerThreadRandomSource` and `CollectingNeighborUpdater`, random ticks from the thread's own random numbers, scratch-sorted `DistanceSort` sensors, and players' positions, noted before a frame's chunk ticks and again before its entities, for every mob that asks who is nearest (`PlayerPositions`).
 
 </Side>
 
@@ -546,7 +546,7 @@ Resolves to `min(physical cores, logical CPUs − 1)`, leaving headroom for the 
 <TuningItem>
 <Term>Inspect and isolate mods</Term>
 
-Use `/vanadium status` and `/vanadium benchmark` to verify your hardware. Route custom modded entities or block entities with shared mutable state via [`serialEntityTypes`](configuration#serial-type-rules).
+Use `/vanadium status` and `/tick sprint 60s` to verify your hardware. Route custom modded entities or block entities with shared mutable state via [`serialEntityTypes`](configuration#serial-type-rules).
 
 </TuningItem>
 

@@ -38,7 +38,8 @@ server thread with the [serial type rules](docs/src/content/docs/configuration.m
 block-contact code.
 
 Settings live in `config/vanadium.toml`. `/vanadium status` shows them, `/vanadium reload` applies
-changes, and `/vanadium benchmark` measures your server's headroom.
+changes, and `/vanadium profile` measures where tick time goes. Vanilla's `/tick sprint 60s` shows your
+server's headroom.
 
 ## Documentation
 

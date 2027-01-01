@@ -5,10 +5,8 @@ import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 final class DeveloperPropertiesTest {
@@ -36,64 +34,5 @@ final class DeveloperPropertiesTest {
             String warning = this.warnings.getFirst();
             assertTrue(warning.contains("vanadium.test") && warning.contains("500"), warning);
         }
-    }
-
-    @Test
-    void doublesApplyOnlyWhenFiniteAndAccepted() {
-        assertEquals(0.8, this.share(null));
-        assertEquals(0.5, this.share(" 0.5 "));
-        assertEquals(0.0, this.share("0"));
-        assertEquals(1.0, this.share("1"));
-        assertEquals(0.25, this.share("2.5e-1"));
-        assertEquals(List.of(), this.warnings);
-        for (String text : List.of("", "fast", "NaN", "-NaN", "Infinity", "-Infinity", "-0.1", "1.01", "1e400")) {
-            this.warnings.clear();
-            assertEquals(0.8, this.share(text), "'" + text + "'");
-            assertEquals(1, this.warnings.size(), "'" + text + "'");
-            String warning = this.warnings.getFirst();
-            assertTrue(warning.contains("vanadium.share") && warning.contains("0.8"), warning);
-        }
-    }
-
-    private double share(@Nullable String text) {
-        return DeveloperProperties.number("vanadium.share", 0.8, "a share", value -> value >= 0 && value <= 1, text,
-                this.warnings::add);
-    }
-
-    @Test
-    void booleansAcceptOnlyTrueOrFalse() {
-        assertTrue(this.flag(null));
-        assertFalse(this.flag("false"));
-        assertFalse(this.flag(" FALSE "));
-        assertTrue(this.flag("True"));
-        assertEquals(List.of(), this.warnings);
-        for (String text : List.of("", "no", "0", "off", "yes")) {
-            assertTrue(this.flag(text), "'" + text + "'");
-        }
-        assertEquals(5, this.warnings.size(), this.warnings.toString());
-        for (String warning : this.warnings) {
-            assertTrue(warning.contains("vanadium.flag") && warning.contains("true or false"), warning);
-        }
-    }
-
-    private boolean flag(@Nullable String text) {
-        return DeveloperProperties.flag("vanadium.flag", true, text, this.warnings::add);
-    }
-
-    @Test
-    void eachRetiredPropertySetWarnsOnce() {
-        Map<String, String> properties = Map.of(
-                "vanadium.prewakeLeadMicros", "2000",
-                "vanadium.idleWorkers", "hot",
-                "vanadium.workerSlackSpinMicros", "250");
-        DeveloperProperties.warnRetired(properties::get, this.warnings::add);
-        assertEquals(2, this.warnings.size(), this.warnings.toString());
-        String warning = this.warnings.getFirst();
-        assertTrue(warning.startsWith("-Dvanadium.idleWorkers was removed and is ignored; set idleWorkers"), warning);
-        assertEquals("-Dvanadium.prewakeLeadMicros was removed and is ignored", this.warnings.get(1));
-
-        this.warnings.clear();
-        DeveloperProperties.warnRetired(_ -> null, this.warnings::add);
-        assertEquals(List.of(), this.warnings);
     }
 }

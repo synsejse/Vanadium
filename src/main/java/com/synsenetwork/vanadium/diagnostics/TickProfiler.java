@@ -89,7 +89,7 @@ public final class TickProfiler {
         result.addProperty("requestedSeconds", capture.requestedSeconds);
         result.addProperty("seconds", seconds);
         result.add("profile", capture.profile.toJson());
-        this.completed = PerformanceResults.report(capture.source, this.scheduler, "profile",
+        this.completed = PerformanceResults.reportProfile(capture.source, this.scheduler,
                 capture.profile.summary(seconds), result);
         return true;
     }

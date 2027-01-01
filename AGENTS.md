@@ -25,11 +25,11 @@ Do not upgrade Minecraft, mappings, Loom, Gradle, or runtime mods as incidental 
   - `./gradlew runIntegration` (`-Plive.jfr=true` adds a JFR capture with 100µs monitor thresholds):
     the live suite in a fresh `.vanadium/runs/` directory.
   - `./gradlew genSources`: Minecraft sources for reviewing injection targets.
-- Live runs (`runIntegration`, `runFeatureBench`, `runMixedBench`, `runCrowdBench`, `runColdExplosion`) need an
+- Live runs (`runIntegration`, `runFeatureBench`, `runMixedBench`, `runCrowdBench`) need an
   accepted `.vanadium/eula.txt`, never touch personal `run/`, and require configuration caching off (the
   repository default; `--no-configuration-cache` if overriding it). They wait for each other, across worktrees
   (`awaitLiveServerTurn`): only one live server ever runs. Don't start one any other way while they do.
-- Benchmarks (`bench*`, `runFeatureBench`, `runMixedBench`, `runCrowdBench`, `runColdExplosion`) are opt-in
+- Benchmarks (`bench*`, `runFeatureBench`, `runMixedBench`, `runCrowdBench`) are opt-in
   performance investigations, never part of routine validation. Routine correctness validation is
   `./gradlew build runIntegration`.
 - `nix flake check` checks Nix development files; it does **not** build Minecraft.
@@ -92,9 +92,8 @@ Paths below are relative to `com/synsenetwork/vanadium/` under `src/main/java/`.
 - `navigation/`: block changes for walking mobs (`BlockChanges`), and what the blocks on its way are to a mob
   (`PathfindingFastPath`, `PathTypeTable`).
 - `io/`: player files, the user cache and maps, read and written in the background.
-- `spawning/`: spawn counting (`ParallelSpawnCount`), lazy count state (`LevelSpawnCount`) and the mob caps per player
-  (`PlayerMobCaps`).
-- `diagnostics/`: tick profiles, JFR events, wave watchdog, crash-report section, benchmark capture, summaries, and result files.
+- `spawning/`: spawn counting (`ParallelSpawnCount`) and the mob caps per player (`PlayerMobCaps`).
+- `diagnostics/`: tick profiles, JFR events, wave watchdog, crash-report section, summaries, and result files.
 - `mixin/`: each mixin sits in its target class's package relative to `net.minecraft`
   (`ServerLevel` → `mixin/server/level/ServerLevelMixin`); a nested class's mixin uses the outer class's
   package, and a multi-target mixin uses its targets' deepest common package, or the `mixin/` root when they
@@ -117,7 +116,7 @@ Paths below are relative to `com/synsenetwork/vanadium/` under `src/main/java/`.
   disables the Lithium options whose job Vanadium does itself. Compatibility mixins of vanilla classes follow the
   vanilla package: `PoiTakeAtMixin` (Lithium's `takeAt`) and `PoiUnloadMixin` (C2ME's POI-unload veto) in
   `mixin/world/entity/ai/village/poi/`, `EntitySectionMovementTrackingMixin` in `mixin/world/level/entity/`.
-- `config/`, `commands/`: TOML config (`ConfigFile`: night-config read/write with per-option comments, retired-key warnings), live options, validated
+- `config/`, `commands/`: TOML config (`ConfigFile`: night-config read/write with per-option comments), live options, validated
   `-Dvanadium.*` properties (`DeveloperProperties`), and Brigadier command registration. Every option,
   property and command is documented once in [configuration.mdx](docs/src/content/docs/configuration.mdx).
 - `src/main/resources/vanadium.mixins.json`: required mixin registration.
@@ -127,7 +126,7 @@ Paths below are relative to `com/synsenetwork/vanadium/` under `src/main/java/`.
   [development.mdx](docs/src/content/docs/development.mdx#documentation-site).
 - `src/test/java/`: JUnit 5 unit tests and benchmarks (`*Bench`) in the packages of what they test, and the live test
   mods: `integration/` (`ServerIntegrationChecks` runs a class of checks per feature), `featurebench/`, `mixedbench/`,
-  `crowdbench/`, `coldexplosion/`, and what they share in `live/`: the in-process `TestPlayer`, the TCP client
+  `crowdbench/`, and what they share in `live/`: the in-process `TestPlayer`, the TCP client
   `BotClient`, `LiveServer`, and `Checks`, `Threads` and `Reflection`, which unit tests use too.
 
 ## Concurrency rules

@@ -9,7 +9,6 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.List;
 
 import static com.synsenetwork.vanadium.live.Checks.check;
 import static com.synsenetwork.vanadium.live.LiveServer.runCommand;
@@ -29,7 +28,6 @@ final class ConfigChecks {
             String saved = Files.readString(this.file);
             check(saved.contains("# Master switch"), "the startup config file was not written with its comments");
             this.checkReload(saved);
-            this.checkRetiredOption(saved);
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
@@ -42,30 +40,15 @@ final class ConfigChecks {
             Files.writeString(this.file, "isolation = 0\n");
             check(runCommand(this.server, "vanadium reload") == 0, "a config with isolation = 0 reloaded");
             check(Vanadium.config() == original, "failed reload replaced the running config");
+
+            Files.writeString(this.file, saved.replaceAll("(?m)^slowWaveMillis\\s*=.*", "slowWaveMillis = 7"));
+            check(runCommand(this.server, "vanadium reload") == 1,
+                    "a config with another slowWaveMillis did not reload");
+            check(Vanadium.config().slowWaveMillis == 7, "the reload did not apply the option that changed");
         } finally {
             Files.writeString(this.file, saved);
         }
         check(runCommand(this.server, "vanadium reload") == 1, "the config from the startup did not reload");
         check(Vanadium.config() != original, "a successful reload kept the old config");
-    }
-
-    /** A file that still sets a removed option reloads, ignores it and says so once. */
-    private void checkRetiredOption(String saved) throws IOException {
-        try (LogCapture retired = new LogCapture(message ->
-                message.contains("Config option 'parallelChunkLoads'") ? "retired" : null)) {
-            // Top-level keys come first in TOML.
-            Files.writeString(this.file, "parallelChunkLoads = false\nslowWaveMillis = 7\n"
-                    + saved.replaceAll("(?m)^slowWaveMillis\\s*=.*\n", ""));
-            check(runCommand(this.server, "vanadium reload") == 1, "a config with a removed option did not reload");
-            check(Vanadium.config().slowWaveMillis == 7,
-                    "the rest of a config with a removed option was not applied");
-            retired.mark("reloaded");
-            List<String> seen = retired.until("reloaded");
-            check(seen.equals(List.of("retired")),
-                    "expected one removal warning for parallelChunkLoads, got " + seen);
-        } finally {
-            Files.writeString(this.file, saved);
-        }
-        check(runCommand(this.server, "vanadium reload") == 1, "the config from the startup did not reload");
     }
 }
