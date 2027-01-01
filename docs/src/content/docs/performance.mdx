@@ -196,6 +196,39 @@ the host and turn workers combined. The client movement gap measures the time be
 any movement. A single animal can still go much longer between updates. The two pairs show continued
 progress during the holds. They cannot establish a change in tail latency.
 
+### Overloading the same hub
+
+On 1 January 2027, two further runs on `31ef829` used the same machine and settings as the 1,024-animal
+runs above, with 2,048 pigs and cows, 15 hub clients and one explorer. Each measured 30 seconds after
+10 seconds of warmup. The fixture held one pig at a time for 100 ms once a second in the first run.
+
+| In run order                                 |       Hold |    Control |
+| -------------------------------------------- | ---------: | ---------: |
+| 100 ms holds                                 |         30 |          0 |
+| Client observations of movement during holds |        450 |          — |
+| Other turns during a hold, median            |      4,063 |          — |
+| Host tick mean                               |    68.5 ms |    70.4 ms |
+| Host tick p99                                |   121.6 ms |   109.1 ms |
+| Interval between tick ends p99               |   178.3 ms |   190.8 ms |
+| Client movement gap p99                      |    41.4 ms |    42.5 ms |
+| Block acknowledgement p99                    |   232.8 ms |   255.9 ms |
+| Published animal turns                       |  1,212,057 |  1,208,874 |
+| Movement packets observed                    | 15,941,970 | 15,944,978 |
+| CPU time on server network threads           |    129.9 s |    124.8 s |
+| CPU time on the host                         |     27.4 s |     27.4 s |
+| CPU time on turn workers                     |     49.0 s |     48.4 s |
+| CPU time for the whole process               |    333.9 s |    319.3 s |
+
+The host completed 283 ticks in the first run and 275 in the second, about 9.4 and 9.2 per second.
+Animal turns continued at about 19.7 per animal per second in both. All 450 observations during holds
+included movement from other animals. Each run received 449 of 449 block acknowledgements.
+The high acknowledgement latency also occurs without an injected delay.
+
+The host tick timer excludes work between ticks. In the first recording, 689 of 2,240 host execution
+samples included `ChunkMap.move`. Queued packets can trigger that work before the host starts its tick
+timer. Neither run sustains 20 host ticks per second. These two runs establish a workload for testing
+player tracking and network costs. They do not measure capacity on both sockets.
+
 ## JVM flags
 
 **Run Generational ZGC (`-XX:+UseZGC`) on every machine.** It is the only collector Vanadium supports: its parallel workers allocate heavily across cores, and a stop-the-world collector pauses every one of them at once. Vanadium prints a prominent startup warning when ZGC is not active.
