@@ -33,6 +33,7 @@
     "world.level.chunk.ChunkGeneratorMixin",
     "world.level.chunk.LevelChunkMixin",
     "world.level.chunk.LightEditMixin",
+    "world.level.chunk.storage.IOWorkerMixin",
     "world.level.chunk.storage.SectionStorageAccessor",
     "world.level.entity.EntitySectionMixin",
     "world.level.levelgen.DensityPoolsMixin",

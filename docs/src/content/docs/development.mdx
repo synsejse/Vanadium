@@ -169,6 +169,11 @@ four generators together. The layouts include strongholds that have to start ove
 the block selectors of strongholds and jungle temples. `PieceAssemblyTest` repeats the interleaving with
 unmodified classes and requires it to disturb the layouts.
 
+`ChunkFilesTest` checks reads during writes, failed encoders, writes and flushes, closing, external
+chunks and damaged files. In `runTerrain`, `StorageChecks` edits four adjacent chunks in four region files.
+Minecraft reads copies of the files after a flush. A held scan must let the other three files answer
+while a later scan of its own file waits. The chunks load again with the edits intact.
+
 `runRemoval` includes `runIntegration`. It checks the world for unexpected files and opens a copy in a sibling
 directory ending in `-vanilla`. The task checks Mojang's server jar against the version manifest and launches it
 without Fabric. Console commands check the placed stone, the mined grass, the diamond in the barrel and the

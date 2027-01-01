@@ -984,6 +984,7 @@ cover a subset of the target machine.
 | `projectile`  | Independent traces for arrows in flight and checks against their current motion and terrain.                                       |
 | `poi`         | Path probes for a villager's bed, job site or meeting place and the checks before claiming it.                                     |
 | `light`       | Block and sky light from private copies of the sections around one output section.                                                 |
+| `storage`     | One queue per region file for chunk data, entities and points of interest, with a bound on simultaneous file operations.           |
 
 `Plan.require` pins a specific image. `Publisher.publish` tries the changed slots in key order and checks the
 remaining inputs against their exact heads. Readers can use the last committed value during a claim. A competing
@@ -1090,6 +1091,17 @@ instead. It also handles missing neighbours, groups over 128 sections, changes t
 The last save on unload depends on nearby jobs. A periodic save can still contain the previous light.
 Installation marks changed sections for another save and sends them through Minecraft's light updates.
 The live path assumes block edits go through `LevelChunk.setBlockState`.
+
+Minecraft's `IOWorker` sends chunk, entity and POI data to a separate `RegionQueue` for each region file.
+A file waits for its own encoders and serves reads from pending writes before looking on disk. It gives
+up its disk slot after one operation or when its next encoder is unfinished. The shared limit is a quarter
+of the visible processors, clamped to 4 through 16. The queues use Minecraft's IO pool and region file
+format. Metadata for a visited region stays until that storage closes.
+
+A failed write stays available to readers and retries on a later write or save. Each storage keeps up to
+512 failed writes. Beyond that limit it reports lost changes in the log and fails the save. An encoder
+failure leaves the previous chunk intact and reaches the next save or close. A flushed save still has
+to wait for all its files. The queues do not make a change to multiple files atomic across a crash.
 
 `MobTurns` lets a suitable animal settle before taking over `ServerLevel.tickNonPassenger`. A worker runs
 `MobTurn` against terrain images, privately computes acceleration, gravity, step-up, friction and a next pose,

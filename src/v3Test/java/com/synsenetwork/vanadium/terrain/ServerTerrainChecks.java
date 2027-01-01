@@ -16,9 +16,14 @@ public final class ServerTerrainChecks implements DedicatedServerModInitializer 
 
         ServerLifecycleEvents.SERVER_STARTED.register(server -> {
             OverworldChecks overworld = new OverworldChecks(server.overworld());
-            TickedChecks checks = new TickedChecks(server, overworld::removeTickets);
+            StorageChecks storage = new StorageChecks(server.overworld());
+            TickedChecks checks = new TickedChecks(server, () -> {
+                storage.release();
+                overworld.removeTickets();
+            });
             overworld.schedule(checks);
             new StructureChecks(server).schedule(checks);
+            storage.schedule(checks);
             checks.start(() -> LiveServer.finish(overworld::checkSettled));
         });
     }
