@@ -9,8 +9,8 @@ tocHeading: 'Sections'
 
 ## Configuration
 
-The options and commands on this page apply to v2. The [v3 build](v3#implementation-status) has no TOML file.
-Use `level-type=minecraft:flat` with a fresh `level-name`. It logs the detected CPU budget at startup. It counts
+The [v3 build](v3#implementation-status) has no TOML file. Use a fresh, disposable world with a
+different `level-name`. V3 logs the detected CPU budget at startup. It counts
 physical cores available to the process on Linux, reserves a quarter of the logical processors for other work and
 keeps at least two workers. When the topology is unknown it starts from two thirds of the available processors.
 Background turns can use a quarter of the workers, with at least one.
@@ -19,6 +19,14 @@ V3 follows `/tick rate` and `/tick freeze`. It warns that `/tick step` and `/tic
 The empty-server pause holds the simulation clock until the next regular tick. Connections stay open.
 The watchdog logs an owner and its stack after one second in a turn, or ten seconds for background work.
 It reports again every thirty seconds and when the worker becomes free.
+
+On v3, `/vanadium` and `/vanadium status` require gamemaster permission (level 2). The reply names
+the longest running turn, its worker, the owners waiting for service, the mobs with their own turns,
+work completed, generation jobs and Vanadium's own output queues. The rates and average number of
+busy workers cover the time since the last status from any operator, or since startup on the first
+call. Reloading commands resets that window. Busy time includes time paused inside a turn.
+
+The options and commands below apply to v2.
 
 Edit `config/vanadium.toml`, then run `/vanadium reload` to apply changes live. `workers` requires a server restart. The server writes the file at startup with a comment above every option, adding new options with their defaults; a file that fails to load at startup (malformed TOML, a value of the wrong type or out of range) is left as it is, the error is logged and the defaults apply until it is fixed and reloaded. An option that Vanadium doesn't know, because it is mistyped or comes from another version, is ignored with a warning that names it. A failed `/vanadium reload` retains the active settings. `/vanadium set` changes in-memory values; commands do not write the configuration file.
 

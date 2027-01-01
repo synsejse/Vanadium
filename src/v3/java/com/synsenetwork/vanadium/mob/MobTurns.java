@@ -218,6 +218,11 @@ public final class MobTurns implements AutoCloseable {
         return OrdinaryMobs.ofPortedType(mob) == null ? 0 : HostileMobs.ticksUntilAttack(mob);
     }
 
+    /** How many mobs have turns of their own. Server thread. */
+    public int adoptedCount() {
+        return this.adopted.size();
+    }
+
     /** Whether this is the {@code baseTick} of a mob with turns, and not vanilla's tick of an entity. */
     public boolean isTicking(Entity entity) {
         return entity == this.ticking;

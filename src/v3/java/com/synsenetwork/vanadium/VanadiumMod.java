@@ -1,7 +1,9 @@
 package com.synsenetwork.vanadium;
 
+import com.synsenetwork.vanadium.commands.VanadiumCommand;
 import com.synsenetwork.vanadium.world.WorldSimulation;
 import net.fabricmc.api.DedicatedServerModInitializer;
+import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.event.Event;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLevelEvents;
@@ -40,6 +42,7 @@ public final class VanadiumMod implements DedicatedServerModInitializer {
         LOGGER.warn("This development alpha of Vanadium 3 can lose or damage world data. "
                 + "Use it only with disposable worlds");
 
+        CommandRegistrationCallback.EVENT.register((dispatcher, _, _) -> new VanadiumCommand().register(dispatcher));
         ServerLifecycleEvents.SERVER_STARTING.register(VanadiumServer::start);
         ServerLevelEvents.LOAD.register((_, level) -> withServer(vanadium -> vanadium.worlds().start(level)));
         ServerLevelEvents.UNLOAD.register((_, level) -> withServer(vanadium -> vanadium.worlds().close(level)));

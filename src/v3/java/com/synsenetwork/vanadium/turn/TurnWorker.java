@@ -2,6 +2,9 @@ package com.synsenetwork.vanadium.turn;
 
 import org.jspecify.annotations.Nullable;
 
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicLongArray;
+
 /**
  * A thread of a {@link TurnPool}. It takes one owner at a time, so that a long turn holds up nobody else's: first from
  * its own {@link TurnShard}, and from the others when there is nothing. Who waits in the shard of a worker that is
@@ -18,6 +21,13 @@ final class TurnWorker extends Thread {
 
     /** By priority, the time used times its cost. The lowest is next. This thread only. */
     private final long[] charged = new long[PRIORITIES.length];
+
+    /**
+     * By priority, the turns that have ended, and how long all of them took. For reports, which may read them a moment
+     * apart. Only this thread writes, so it needs no atomic addition.
+     */
+    private final AtomicLongArray endedTurns = new AtomicLongArray(PRIORITIES.length);
+    private final AtomicLong endedNanos = new AtomicLong();
 
     private int turnsToVisit = VISIT_INTERVAL;
     private int visited;
@@ -58,6 +68,18 @@ final class TurnWorker extends Thread {
             return null;
         }
         return new TurnPool.RunningTurn(this.index, handle, System.nanoTime() - this.runningSince, this);
+    }
+
+    /** How many turns of a priority have ended. Any thread. */
+    long endedTurns(TurnPriority priority) {
+        return this.endedTurns.getOpaque(priority.ordinal());
+    }
+
+    /** How long this worker has been in turns, with the one that runs. One that ends meanwhile may be missing. */
+    long busyNanos() {
+        long ended = this.endedNanos.getOpaque();
+        TurnPool.RunningTurn turn = this.runningTurn();
+        return turn == null ? ended : ended + Math.max(0, turn.nanos());
     }
 
     /** Waits for the next owner; null once the pool is closed. */
@@ -167,7 +189,10 @@ final class TurnWorker extends Thread {
 
             this.owesWake |= handle.end();
             int priority = handle.priority().ordinal();
-            this.charged[priority] += Math.max(1, System.nanoTime() - start) * handle.priority().cost;
+            long nanos = Math.max(1, System.nanoTime() - start);
+            this.charged[priority] += nanos * handle.priority().cost;
+            this.endedTurns.setOpaque(priority, this.endedTurns.getPlain(priority) + 1);
+            this.endedNanos.setOpaque(this.endedNanos.getPlain() + nanos);
         }
         if (handle.priority() == TurnPriority.BACKGROUND) {
             this.endBackground();

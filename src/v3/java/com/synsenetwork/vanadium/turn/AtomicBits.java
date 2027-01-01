@@ -76,6 +76,15 @@ final class AtomicBits {
         return this.next(0, this.size) < 0;
     }
 
+    /** How many bits are set. Those that change meanwhile may count or not. */
+    int count() {
+        int count = 0;
+        for (int bit = 0; bit < this.size; bit += Long.SIZE) {
+            count += Long.bitCount(this.word(bit));
+        }
+        return count;
+    }
+
     /** The 64 bits that this one is among. */
     long word(int bit) {
         return (long) WORD.getVolatile(this.words, PADDING + (bit >>> 6));

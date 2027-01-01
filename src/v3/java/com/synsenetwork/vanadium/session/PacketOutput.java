@@ -196,6 +196,21 @@ public final class PacketOutput implements Runnable, AutoCloseable {
         }
     }
 
+    /** Packets accepted but not written, for reports. Any thread. */
+    public int queuedPackets() {
+        return (int) ((this.admitted.get() & ~CLOSED) >>> BYTE_BITS);
+    }
+
+    /** Retained bytes of queued packets, for reports. Any thread. */
+    public long queuedBytes() {
+        return this.admitted.get() & MAX_BYTES;
+    }
+
+    /** Whether packets wait for a client to read, for reports. Any thread. */
+    public boolean isStalled() {
+        return this.stalled;
+    }
+
     /** Whether the stream takes no more groups. */
     public boolean isClosed() {
         return this.admitted.get() < 0;

@@ -993,6 +993,7 @@ In that test v2 uses less CPU and answers players sooner. The
 | `demand`      | Player loading and spawning distances, one source per occupied chunk and changes to loading tickets.                               |
 | `streaming`   | Shared section bytes for chunk batches and refusal of stale encodings.                                                             |
 | `combat`      | Survival strikes, their participants and the recheck of a blow at landing.                                                         |
+| `commands`    | Operator reports on the pool, work by level, generation and output.                                                                |
 
 `Plan.require` pins a specific image. `Publisher.publish` tries the changed slots in key order and checks the
 remaining inputs against their exact heads. Readers can use the last committed value during a claim. A competing
@@ -1012,6 +1013,10 @@ Each priority in a shard has a summary bit per 64 slots. A producer sets its slo
 even if it found other slots there. A worker that sees an empty word can remove the hint only after
 checking it again and proving there has been no intervening announcement. A delayed worker can leave
 extra hints. It cannot hide another owner's work. A full check counter leaves that group of words visible.
+
+Workers count completed turns by priority and the wall time spent inside them. Only the worker writes
+its counters. `/vanadium status` reads the counters and ready bits while the workers continue, so the
+figures describe slightly different instants. See [configuration](configuration) for the time window.
 
 `VanadiumServer` starts one pool before the levels load. The first server tick releases simulation owners. Each worker
 publishes through its own `Publisher`. The host has one more for lifecycle changes. `RunPolicy` gives plans a

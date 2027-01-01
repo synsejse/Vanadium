@@ -82,6 +82,11 @@ public final class TurnPool implements AutoCloseable {
         return this.workers.length;
     }
 
+    /** How many of the workers may run {@link TurnPriority#BACKGROUND} turns at a time. */
+    public int backgroundWorkerCount() {
+        return this.backgroundWorkers;
+    }
+
     /**
      * Takes an owner in; it has no turn until it is signalled or its timer goes off. Returns null if the pool is full
      * or closed.
@@ -120,6 +125,37 @@ public final class TurnPool implements AutoCloseable {
             }
         }
         return turns;
+    }
+
+    /** What the workers have done since the start, for reports. It reads every worker's counters and stops none. */
+    public PoolUsage usage() {
+        long[] busyNanos = new long[this.workers.length];
+        long[] turns = new long[PRIORITIES.length];
+        for (int i = 0; i < this.workers.length; i++) {
+            busyNanos[i] = this.workers[i].busyNanos();
+            for (TurnPriority priority : PRIORITIES) {
+                turns[priority.ordinal()] += this.workers[i].endedTurns(priority);
+            }
+        }
+        return new PoolUsage(this.now(), busyNanos, turns);
+    }
+
+    /** How many owners of a priority wait for a worker at this moment. It looks at every slot, so only for reports. */
+    public int waitingOwners(TurnPriority priority) {
+        int waiting = 0;
+        for (TurnShard shard : this.shards) {
+            waiting += shard.waiting(priority);
+        }
+        return waiting;
+    }
+
+    /** How many owners are admitted at this moment. It looks at every slot, so only for reports. */
+    public int ownerCount() {
+        int owners = 0;
+        for (TurnShard shard : this.shards) {
+            owners += shard.owners();
+        }
+        return owners;
     }
 
     public boolean isClosed() {

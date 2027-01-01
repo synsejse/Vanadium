@@ -20,7 +20,7 @@ public record TurnFailure(String owner, String worker, long slot, Throwable thro
     }
 
     /** What the owner says of itself, its priority and its home. A report must not fail on its subject. */
-    static String describeOwner(TurnHandle handle) {
+    public static String describeOwner(TurnHandle handle) {
         String name;
         try {
             name = String.valueOf(handle.turn());

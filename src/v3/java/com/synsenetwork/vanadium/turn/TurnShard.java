@@ -73,6 +73,16 @@ final class TurnShard {
         return !this.ready[priority.ordinal()].isEmpty();
     }
 
+    /** How many owners of a priority wait for a worker, for reports. */
+    int waiting(TurnPriority priority) {
+        return this.ready[priority.ordinal()].bits.count();
+    }
+
+    /** How many slots are taken, for reports. */
+    int owners() {
+        return this.free.size() - this.free.count();
+    }
+
     /** Takes a ready owner, which the caller then has to run; null if there is none. */
     @Nullable TurnHandle take(TurnPriority priority) {
         int index = priority.ordinal();

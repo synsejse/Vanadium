@@ -449,6 +449,62 @@ final class TurnPoolTest {
         }
     }
 
+    /** The time of a turn counts before it ends, and the turns of others count meanwhile. */
+    @Test
+    void usageShowsATurnThatIsStuckAndThoseThatEnd() {
+        try (TurnPool pool = this.pool(2); Stall stall = new Stall()) {
+            TurnHandle stuck = admit(pool, TurnPriority.ORDINARY, 0, stall);
+            stuck.signal();
+            await(stall.entered, "the stall did not begin");
+            PoolUsage before = pool.usage();
+            assertEquals(0, before.turns(TurnPriority.ORDINARY));
+            assertEquals(1, before.usedWorkers());
+
+            TurnHandle neighbour = admit(pool, TurnPriority.PLAYER, stall.worker, (handle, worker) -> {
+            });
+            for (int i = 1; i <= 10; i++) {
+                int expected = i;
+                neighbour.signal();
+                await(() -> pool.usage().turns(TurnPriority.PLAYER) == expected, "an ended turn was not counted");
+            }
+            PoolUsage recent = pool.usage().since(before);
+            assertEquals(10, recent.turns(TurnPriority.PLAYER));
+            assertEquals(0, recent.turns(TurnPriority.ORDINARY));
+            assertEquals(2, recent.usedWorkers());
+
+            stall.gate.countDown();
+            await(() -> pool.usage().turns(TurnPriority.ORDINARY) == 1, "the stuck turn was not counted");
+        }
+        assertNull(this.failure.get());
+    }
+
+    @Test
+    void countsOwnersAndThoseThatWait() {
+        try (TurnPool pool = this.pool(1); Stall stall = new Stall()) {
+            assertEquals(0, pool.ownerCount());
+            admit(pool, TurnPriority.ORDINARY, 0, stall).signal();
+            await(stall.entered, "the stall did not begin");
+
+            CountDownLatch ran = new CountDownLatch(2);
+            TurnHandle[] waiting = new TurnHandle[2];
+            for (int i = 0; i < waiting.length; i++) {
+                waiting[i] = admit(pool, TurnPriority.SESSION, 0, (handle, worker) -> ran.countDown());
+                waiting[i].signal();
+                waiting[i].signal();
+            }
+            assertEquals(3, pool.ownerCount());
+            assertEquals(2, pool.waitingOwners(TurnPriority.SESSION));
+            assertEquals(0, pool.waitingOwners(TurnPriority.ORDINARY));
+
+            stall.gate.countDown();
+            await(ran, "a waiting owner got no turn");
+            assertEquals(0, pool.waitingOwners(TurnPriority.SESSION));
+            waiting[0].retire();
+            await(() -> pool.ownerCount() == 2, "the retired owner still counts");
+        }
+        assertNull(this.failure.get());
+    }
+
     /** With place for 64 owners per worker. */
     private TurnPool pool(int workers) {
         return new TurnPool(workers, workers * 64, workers,
