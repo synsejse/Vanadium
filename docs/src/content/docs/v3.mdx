@@ -979,6 +979,7 @@ cover a subset of the target machine.
 | `action`      | Checking simple plant breaks and acknowledging a connection's actions in order.                                                    |
 | `session`     | Packet groups, flow control, play routes and ordered prediction receipts.                                                          |
 | `tracking`    | One motion publisher per adoption, with a single outstanding update per viewer.                                                    |
+| `structure`   | Per-start counts and choices for strongholds and Nether fortresses, and per-box block selectors.                                   |
 
 `Plan.require` pins a specific image. `Publisher.publish` tries the changed slots in key order and checks the
 remaining inputs against their exact heads. Readers can use the last committed value during a claim. A competing
@@ -1021,6 +1022,12 @@ new cache. Numbering can depend on the order of compilation. The samples must ag
 out before use, creating one if all are busy. The thread that ages unused buffers takes a pool out in
 the same way. A pool can age an extra time if it changes places during a collection. That can discard
 an unused buffer sooner. A buffer in use always belongs to its borrower.
+
+Each stronghold or Nether fortress start owns a copy of the entries that count its pieces. `StrongholdChoices`
+also keeps the remaining candidates, their total weight and the next required piece for one attempt. A retry
+starts fresh. The random draws follow Minecraft's order. Strongholds and jungle temples choose the blocks for
+a box with a private selector. This covers assembly and block selection. Placing parts of one structure into
+different chunks can still share mutable state, including the flags for chests and spawners.
 
 Minecraft still owns the generation functions, their continuations, chunk tickets, status dependencies,
 features, lighting and chunk I/O. Those functions operate on chunks under construction and may acquire vanilla

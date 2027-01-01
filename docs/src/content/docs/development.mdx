@@ -139,6 +139,12 @@ separate noise calculation. At full status it checks ore and sky light. It place
 border, checks that a sea lantern lights the other chunk, unloads and flushes the chunks and checks every
 block, the biomes and the light after reloading. The final steps undo the edits and remove the tickets.
 
+`StructureChecks` compares strongholds and Nether fortresses with separate copies of Minecraft's original
+classes. It alternates pieces on one thread, stops one attempt in the middle of choosing a piece and runs
+four generators together. The layouts include strongholds that have to start over. The checks also exercise
+the block selectors of strongholds and jungle temples. `PieceAssemblyTest` repeats the interleaving with
+unmodified classes and requires it to disturb the layouts.
+
 `runRemoval` includes `runIntegration`. It checks the world for unexpected files and opens a copy in a sibling
 directory ending in `-vanilla`. The task checks Mojang's server jar against the version manifest and launches it
 without Fabric. Console commands check the placed stone, the mined grass, the diamond in the barrel and the

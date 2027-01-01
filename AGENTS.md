@@ -63,6 +63,8 @@ V3 has its own entry point and resources in `src/v3/` and its tests in `src/v3Te
   `FirstPublished` shares immutable noises, random factories and samplers. `DensityCompiler` assigns one
   cache number per input across all the samplers of a random state.
   `DensityPools` lends the state's scratch buffers to one generator at a time per pool.
+- `structure/` in `src/v3/java/`: `StrongholdChoices` and the fortress start own the counts for one attempt.
+  A box gets a private copy of its block selector.
 - `due/` in `src/v3/java/`: `DueTicks` connects the level's block or fluid ticks to `DueQueues`.
   `DueColumn` seals arrivals into a `DueRun`. A worker can order it before the host needs it.
 - `world/` and `mob/` in `src/v3/java/`: `WorldSimulation` belongs to one level. `MobTurns` adopts eligible
