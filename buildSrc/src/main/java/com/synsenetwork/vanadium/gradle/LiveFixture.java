@@ -20,7 +20,8 @@ public enum LiveFixture {
     HUB_BENCH_V2("hubBenchV2", "Manual control of v3's hub benchmark: the same hub on v2 with Lithium and C2ME"),
     HUB_BENCH_FABRIC("hubBenchFabric",
             "Manual control of v3's hub benchmark: the same hub on Fabric API without Vanadium"),
-    TERRAIN("terrain", "Check generation, light and reloads in a normal Overworld without clients");
+    TERRAIN("terrain", "Check generation, light and reloads in a normal Overworld without clients"),
+    SAVE_FAILURES("saveFailures", "Check a server that stops with contents that can't be saved");
 
     private final String runName;
     private final @Nullable String description;
@@ -34,7 +35,7 @@ public enum LiveFixture {
     public static List<LiveFixture> of(ModBuild build) {
         return switch (build) {
             case V2 -> List.of(INTEGRATION, FEATURE_BENCH, MIXED_BENCH, CROWD_BENCH);
-            case V3 -> List.of(INTEGRATION, HUB_BENCH, TERRAIN);
+            case V3 -> List.of(INTEGRATION, HUB_BENCH, TERRAIN, SAVE_FAILURES);
         };
     }
 
@@ -72,10 +73,10 @@ public enum LiveFixture {
         return this.name().toLowerCase(Locale.ROOT).replace('_', '-');
     }
 
-    /** Only the integration suite is routine verification; the terrain checks and the benchmarks are opt-in. */
+    /** Only the integration suite is routine verification; the other checks and the benchmarks are opt-in. */
     public String group() {
         return switch (this) {
-            case INTEGRATION, TERRAIN -> "verification";
+            case INTEGRATION, TERRAIN, SAVE_FAILURES -> "verification";
             case FEATURE_BENCH, MIXED_BENCH, CROWD_BENCH, HUB_BENCH, HUB_BENCH_V2, HUB_BENCH_FABRIC -> "benchmark";
         };
     }

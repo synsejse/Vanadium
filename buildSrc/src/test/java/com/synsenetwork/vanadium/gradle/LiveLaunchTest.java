@@ -171,8 +171,8 @@ final class LiveLaunchTest {
 
     @Test
     void v3RunsOnlyItsOwnSuiteWithoutSettingsForTheModsOfV2() throws IOException {
-        assertEquals(List.of(LiveFixture.INTEGRATION, LiveFixture.HUB_BENCH, LiveFixture.TERRAIN),
-                LiveFixture.of(ModBuild.V3));
+        assertEquals(List.of(LiveFixture.INTEGRATION, LiveFixture.HUB_BENCH, LiveFixture.TERRAIN,
+                LiveFixture.SAVE_FAILURES), LiveFixture.of(ModBuild.V3));
         assertEquals(List.of(LiveFixture.INTEGRATION, LiveFixture.FEATURE_BENCH, LiveFixture.MIXED_BENCH,
                 LiveFixture.CROWD_BENCH), LiveFixture.of(ModBuild.V2));
         LiveLaunch launch = LiveLaunch.resolve(ModBuild.V3, LiveFixture.INTEGRATION, Map.of("live.jfr", "true")::get);
@@ -180,7 +180,12 @@ final class LiveLaunchTest {
         assertEquals(Map.of("vanadium.live.mode", "integration", "vanadium.live.jfr", "true"),
                 launch.systemProperties());
         String player = "fba48dc1-dfde-373e-b13f-68043fb71fc0";
-        assertEquals(List.of(player + ".dat could ", player + ".json could "), launch.settings().expectedErrors());
+        assertEquals(List.of(player + ".dat could ", player + ".json could ",
+                "level.dat could not be written. Its content is kept in memory until the next save",
+                "Could not save data to scoreboard.dat",
+                "The flushed save could not write everything to the disk: the data of the server",
+                "The flushed save could not write everything to the disk: the chunks of minecraft:overworld"),
+                launch.settings().expectedErrors());
 
         Path run = this.directory.resolve("run");
         Task task = this.task();
@@ -203,6 +208,12 @@ final class LiveLaunchTest {
         assertEquals("terrain", LiveFixture.TERRAIN.packageDirectory());
         assertEquals("terrain", LiveFixture.TERRAIN.modName());
         assertEquals("verification", LiveFixture.TERRAIN.group());
+
+        assertEquals("runSaveFailures", LiveFixture.SAVE_FAILURES.runTask());
+        assertEquals("saveFailuresJar", LiveFixture.SAVE_FAILURES.jarTask());
+        assertEquals("savefailures", LiveFixture.SAVE_FAILURES.packageDirectory());
+        assertEquals("save-failures", LiveFixture.SAVE_FAILURES.modName());
+        assertEquals("verification", LiveFixture.SAVE_FAILURES.group());
     }
 
     @Test
@@ -240,6 +251,36 @@ final class LiveLaunchTest {
                 "level-type=minecraft:normal")));
         assertFalse(Files.exists(run.resolve("config/vanadium.toml")));
         assertFalse(Files.exists(run.resolve("config/c2me.toml")));
+    }
+
+    @Test
+    void saveFailuresWantsEachOfItsErrorsAndNoOther() throws IOException {
+        LiveLaunch launch = LiveLaunch.resolve(ModBuild.V3, LiveFixture.SAVE_FAILURES, Map.of("live.jfr", "true")::get);
+        assertTrue(launch.jfr());
+        assertEquals(Map.of("vanadium.live.mode", "saveFailures", "vanadium.live.jfr", "true"),
+                launch.systemProperties());
+
+        Path run = this.runDirectory("logs");
+        Files.writeString(run.resolve("vanadium-live-passed.txt"), "saveFailures");
+        Files.write(run.resolve("live.jfr"), new byte[] {1});
+        Path log = run.resolve("logs/latest.log");
+        List<String> lines = launch.settings().expectedErrors().stream()
+                .map(error -> "[12:00:00] [Server thread/ERROR] (Vanadium) " + error).toList();
+        Files.write(log, lines);
+        launch.verify(run);
+
+        for (String line : lines) {
+            Files.write(log, lines.stream().filter(other -> !other.equals(line)).toList());
+            assertThrows(IllegalStateException.class, () -> launch.verify(run), line);
+        }
+        // The same failures of another chunk or level are not the provoked ones.
+        for (String unexpected : List.of("Failed to save chunk -150,301",
+                "Not everything could be saved: the chunks of minecraft:the_nether")) {
+            Files.write(log, lines);
+            Files.writeString(log, "[12:00:00] [Server thread/ERROR] (Minecraft) " + unexpected + "\n",
+                    StandardOpenOption.APPEND);
+            assertThrows(IllegalStateException.class, () -> launch.verify(run), unexpected);
+        }
     }
 
     private Task task() {

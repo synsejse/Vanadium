@@ -44,6 +44,7 @@ for the entire Gradle invocation. Both use the same pinned Java, Minecraft, Fabr
 ./gradlew -Pvanadium.v3=true build
 ./gradlew -Pvanadium.v3=true runIntegration
 ./gradlew -Pvanadium.v3=true runTerrain
+./gradlew -Pvanadium.v3=true runSaveFailures
 ./gradlew -Pvanadium.v3=true runRemoval
 ```
 
@@ -329,6 +330,20 @@ before the held writes finish. A forced error on `StalledSave` must fail a flush
 old files. The next flush must succeed and the last save must include an edit made during shutdown.
 The fixture expects the write errors for that player's offline UUID. The unit tests cover races with
 an unfinished read, retries, closing, temporary files and the limit on pending players.
+
+`LevelFileChecks` holds a `level.dat` write during a flushed save, forces a failure and checks the contents
+on disk after retry and shutdown. It checks refusal of changes based on stale data or made after unlock.
+`LevelFileTest` checks replacement, concurrent saves and a low disk warning.
+`SaveFlushChecks` holds one chunk encoder while sand falls, reads the saved files back, fails a scoreboard
+write and retries it. `SaveClientsChecks` sends concurrent RCON commands and management requests over TCP.
+It checks replies, queued requests, disconnects, saturation and a save in progress when the server stops.
+`WorldFlushTest` varies the order in which the copies and writes finish. `ClientCallsTest` closes the
+server with requests still arriving.
+
+`runSaveFailures` uses its own disposable world. `PoiSaveChecks` makes the copies of a point of interest
+and an entity fail. `UncopiedChunkChecks` fails a chunk copy and an encoder, asks for a chunk again while
+it unloads and supplies an unreadable entity file. The last save deliberately fails. The other levels
+must still close. Only the expected errors for these failures are allowed in the log.
 
 `OldTerrainTest` exercises shared searches, failure, eviction, cancellation and a step that asks about
 the wrong chunk. `BlendingChecks` in `runTerrain` holds a file containing an old chunk. A distant chunk

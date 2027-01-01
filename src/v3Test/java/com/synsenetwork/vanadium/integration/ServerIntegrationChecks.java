@@ -84,6 +84,9 @@ public final class ServerIntegrationChecks implements DedicatedServerModInitiali
             new OnlookerChecks(server).schedule(checks);
             new SaveChecks(server).schedule(checks);
             new RemovalStateChecks(server).schedule(checks);
+            new LevelFileChecks(server).schedule(checks);
+            new SaveFlushChecks(server).schedule(checks);
+            new SaveClientsChecks(server).schedule(checks);
             checks.start(() -> LiveServer.finish(() -> {
                 checkPlacedBlock(server.overworld());
                 independence.checkSettled();

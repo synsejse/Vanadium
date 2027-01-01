@@ -26,6 +26,16 @@ work completed, generation jobs and Vanadium's own output queues. The rates and 
 busy workers cover the time since the last status from any operator, or since startup on the first
 call. Reloading commands resets that window. Busy time includes time paused inside a turn.
 
+On v3, `/save-all flush` reports when it starts and sends the final result when the files are written.
+Wait for that result before copying the world. The command result used by `/execute store` records
+acceptance. Another `/save-all` is refused while the flush runs. An autosave waits its turn. The
+log names unfinished parts every ten seconds. A flush includes levels with `/save-off`.
+
+RCON receives the final result on the connection that requested the save. The management server's
+`server/save` request with flushing also answers at completion. Later requests on the same connection
+wait behind it, including requests in the same batch. Up to 16 management saves can wait to start.
+The server refuses more and warns in the log.
+
 The options and commands below apply to v2.
 
 Edit `config/vanadium.toml`, then run `/vanadium reload` to apply changes live. `workers` requires a server restart. The server writes the file at startup with a comment above every option, adding new options with their defaults; a file that fails to load at startup (malformed TOML, a value of the wrong type or out of range) is left as it is, the error is logged and the defaults apply until it is fixed and reloaded. An option that Vanadium doesn't know, because it is mistyped or comes from another version, is ignored with a warning that names it. A failed `/vanadium reload` retains the active settings. `/vanadium set` changes in-memory values; commands do not write the configuration file.

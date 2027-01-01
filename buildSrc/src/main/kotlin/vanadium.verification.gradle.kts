@@ -108,7 +108,7 @@ LiveFixture.of(modBuild).forEach { fixture ->
         archiveFileName = "${fixture.modName()}.jar"
         destinationDirectory = layout.buildDirectory.dir("test-mods")
         val guardWorkers = modBuild == ModBuild.V3 &&
-            (fixture == LiveFixture.INTEGRATION || fixture == LiveFixture.TERRAIN)
+            fixture in listOf(LiveFixture.INTEGRATION, LiveFixture.TERRAIN, LiveFixture.SAVE_FAILURES)
         from(testOutput) {
             include("com/synsenetwork/vanadium/${fixture.packageDirectory()}/**", "com/synsenetwork/vanadium/live/**")
             if (modBuild == ModBuild.V3 && fixture == LiveFixture.INTEGRATION) {

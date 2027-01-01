@@ -33,7 +33,13 @@ final class IntegrationSettings {
         // SaveChecks fails the writes of StalledSave, whose UUID comes from the offline login.
         byte[] name = "OfflinePlayer:StalledSave".getBytes(StandardCharsets.UTF_8);
         String player = UUID.nameUUIDFromBytes(name).toString();
-        List<String> expectedErrors = List.of(player + ".dat could ", player + ".json could ");
+        List<String> expectedErrors = List.of(player + ".dat could ", player + ".json could ",
+                // LevelFileChecks stops the write before it reaches the disk.
+                "level.dat could not be written. Its content is kept in memory until the next save",
+                // SaveFlushChecks puts a folder in the scoreboard's place, and fails a chunk as SaveClientsChecks does.
+                "Could not save data to scoreboard.dat",
+                "The flushed save could not write everything to the disk: the data of the server",
+                "The flushed save could not write everything to the disk: the chunks of minecraft:overworld");
         return new FixtureSettings(10, FixtureSettings.jvmArgs("2g"), server, Map.of(), expectedErrors);
     }
 }

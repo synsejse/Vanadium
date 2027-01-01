@@ -27,6 +27,7 @@ Do not upgrade Minecraft, mappings, Loom, Gradle, or runtime mods as incidental 
   - `./gradlew genSources`: Minecraft sources for reviewing injection targets.
   - `./gradlew -Pvanadium.v3=true build runIntegration`: the dedicated v3 build and its own isolated live fixture.
     `./gradlew -Pvanadium.v3=true runRemoval` runs that fixture, then reopens a copy with Mojang's server jar.
+    `./gradlew -Pvanadium.v3=true runSaveFailures` checks failed saves and shutdown in a separate disposable world.
     See [The v3 build](docs/src/content/docs/development.mdx#the-v3-build) and [the v3 design](docs/src/content/docs/v3.mdx).
     The default build and the wave, Lithium and C2ME requirements below describe v2.
 - Live runs (`runIntegration`, `runFeatureBench`, `runMixedBench`, `runCrowdBench`) need an
@@ -102,6 +103,12 @@ V3 has its own entry point and resources in `src/v3/` and its tests in `src/v3Te
   and reporting its failures.
 - `playerfile/` in `src/v3/java/`: `PlayerFiles` reads a player's files during login. `PendingFiles` keeps
   the newest content and retries a failed write. `PlayerFileFormat` writes Minecraft's files.
+- `save/` in `src/v3/java/`: `WorldSaves` starts a forced save. `WorldFlush` follows the copies and file writes.
+  `KeptChunks` keeps unloading chunks until encoding ends. `SaveFailures` records which part failed.
+  `LevelFile` writes `level.dat` in order. `LevelFileChecks` holds and fails its writes.
+  `ClientCalls` closes pending calls on stop. `ManagementSaves` orders requests on one management connection.
+- `savefailures/` in `src/v3Test/java/`: `ServerSaveFailureChecks` runs the copy failure and unreadable
+  region checks on a disposable server whose shutdown save fails.
 - `blending/` in `src/v3/java/`: `OldTerrain` shares searches for old chunks and resumes the biome and terrain
   steps that need their results.
 - `world/` and `mob/` in `src/v3/java/`: `WorldSimulation` belongs to one level. `MobTurns` adopts eligible
