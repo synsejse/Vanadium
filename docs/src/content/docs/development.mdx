@@ -260,6 +260,12 @@ while a later scan of its own file waits. The chunks load again with the edits i
 The storage tests also force a small open-file limit and race reads, stores, flushes and close with
 queue retirement. They check the same file never opens twice and failures survive eviction.
 
+`SaveChecks` holds one player's writes and checks that another player's files reach disk. Both rejoin
+before the held writes finish. A forced error on `StalledSave` must fail a flush without losing the
+old files. The next flush must succeed and the last save must include an edit made during shutdown.
+The fixture expects the write errors for that player's offline UUID. The unit tests cover races with
+an unfinished read, retries, closing, temporary files and the limit on pending players.
+
 `OldTerrainTest` exercises shared searches, failure, eviction, cancellation and a step that asks about
 the wrong chunk. `BlendingChecks` in `runTerrain` holds a file containing an old chunk. A distant chunk
 must finish while the neighbouring one waits. Once the file is released, the new chunk has to pick up

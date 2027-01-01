@@ -178,7 +178,8 @@ final class LiveLaunchTest {
         LiveLaunch launch = LiveLaunch.resolve(ModBuild.V3, LiveFixture.INTEGRATION, Map.of("live.jfr", "true")::get);
         assertEquals(Map.of("vanadium.live.mode", "integration", "vanadium.live.jfr", "true"),
                 launch.systemProperties());
-        assertEquals(List.of(), launch.settings().expectedErrors());
+        String player = "fba48dc1-dfde-373e-b13f-68043fb71fc0";
+        assertEquals(List.of(player + ".dat could ", player + ".json could "), launch.settings().expectedErrors());
 
         Path run = this.directory.resolve("run");
         Task task = this.task();

@@ -995,6 +995,7 @@ In that test v2 uses less CPU and answers players sooner. The
 | `combat`      | Survival strikes, their participants and the recheck of a blow at landing.                                                         |
 | `commands`    | Operator reports on the pool, work by level, generation and output.                                                                |
 | `spawning`    | Natural mob totals by column, local caps and the cost of spawning near other mobs.                                                 |
+| `playerfile`  | A player's data, statistics and advancements during login, save and recovery.                                                      |
 
 `Plan.require` pins a specific image. `Publisher.publish` tries the changed slots in key order and checks the
 remaining inputs against their exact heads. Readers can use the last committed value during a claim. A competing
@@ -1191,6 +1192,18 @@ of the visible processors, clamped to 4 through 16. The queues use Minecraft's I
 format. A storage aims to keep 256 files open. It can briefly exceed that while older ones close.
 After a file closes, its queue retires when no requests, unwritten data or unreported failures remain.
 A racing request either keeps that queue alive or asks a fresh queue for the same file.
+
+`PlayerFiles` starts reading the player's data, statistics and advancements during configuration.
+The latest pending copy goes to a returning player. A later save updates a login in progress. The
+host makes the copy. Up to 16 reads and 16 writes use Minecraft's IO executor. A file can have one
+write running and one waiting. A newer save replaces the waiting copy. The files retain Minecraft's
+formats and names. A process crash can still separate updates to different files.
+
+A failed write stays in memory. A later save, flush or retry can write it again. The retry delay
+starts at five seconds and doubles to five minutes. A backlog of about 256 departed players can
+refuse new logins. `/save-all flush` waits for the writes and reports failure. Shutdown retries
+unwritten files and reports any it loses. The host can still wait for the user cache, `level.dat`,
+a disk space check, and reading advancements during a reload.
 
 A failed write stays available to readers and retries on a later write or save. Each storage keeps up to
 512 failed writes. Beyond that limit it reports lost changes in the log and fails the save. An encoder

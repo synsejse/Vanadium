@@ -1,7 +1,9 @@
 package com.synsenetwork.vanadium.gradle;
 
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 /** {@code -Plive.*} properties of the integration suite. */
 final class IntegrationSettings {
@@ -23,11 +25,15 @@ final class IntegrationSettings {
         return new FixtureSettings(5, FixtureSettings.jvmArgs("2g"), server, Map.of(), expectedErrors);
     }
 
-    /** Of v3's suite, which has no options of its own: no other mod runs beside it, and it provokes no errors. */
+    /** Of v3's suite, which has no options of its own. */
     static FixtureSettings ofV3() {
         // Two observers stay connected while a settler and a scout travel.
         ServerSettings server = new ServerSettings(
                 Map.of("online-mode", "false", "white-list", "false", "max-players", "4"), Map.of(), null);
-        return new FixtureSettings(5, FixtureSettings.jvmArgs("2g"), server, Map.of());
+        // SaveChecks fails the writes of StalledSave, whose UUID comes from the offline login.
+        byte[] name = "OfflinePlayer:StalledSave".getBytes(StandardCharsets.UTF_8);
+        String player = UUID.nameUUIDFromBytes(name).toString();
+        List<String> expectedErrors = List.of(player + ".dat could ", player + ".json could ");
+        return new FixtureSettings(5, FixtureSettings.jvmArgs("2g"), server, Map.of(), expectedErrors);
     }
 }
