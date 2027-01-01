@@ -33,6 +33,7 @@ public final class ServerIntegrationChecks implements DedicatedServerModInitiali
             checkMods();
             placeBlock(server);
             ColumnChecks.run(server.overworld());
+            TerrainCaptureChecks.run(server.overworld());
             IndependenceChecks independence = new IndependenceChecks(server);
             TickedChecks checks = new TickedChecks(server, independence::release);
             new WorkerBoundaryChecks(server).schedule(checks);

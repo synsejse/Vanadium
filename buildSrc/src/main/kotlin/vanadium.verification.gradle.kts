@@ -114,6 +114,7 @@ LiveFixture.of(modBuild).forEach { fixture ->
             if (modBuild == ModBuild.V3 && fixture == LiveFixture.INTEGRATION) {
                 include("com/synsenetwork/vanadium/*/*Trace*.class")
                 include("com/synsenetwork/vanadium/menu/MenuParity*.class")
+                include("com/synsenetwork/vanadium/publication/AllocatedBytes.class")
                 include("com/synsenetwork/vanadium/drop/TaggedBlock*.class")
             }
             if (guardWorkers) {

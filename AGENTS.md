@@ -61,6 +61,7 @@ V3 has its own entry point and resources in `src/v3/` and its tests in `src/v3Te
 - `commands/` in `src/v3/java/`: `VanadiumCommand` reads `PoolUsage` and the levels for `/vanadium status`.
 - `terrain/` and `column/` in `src/v3/java/`: `TerrainSection` and `CollisionShape` are immutable. Each worker
   has its own `MotionSolver`. Only the host captures and updates loaded chunks in a level's `ColumnDirectory`.
+  `PackedBlocks` reads the local palette and its packed indices a page at a time during capture.
   `BlockMethods` checks which block methods an item or a mob can skip when moving.
 - `demand/` in `src/v3/java/`: `PlayerDemand` owns the player counts and loading tickets of a level.
   Each `DemandSource` has one turn to plan which chunks enter or leave when players move.

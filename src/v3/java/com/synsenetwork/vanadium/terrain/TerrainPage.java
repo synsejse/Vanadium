@@ -33,27 +33,41 @@ final class TerrainPage {
         this.largeShapes = largeShapes;
     }
 
-    /** @param blocks a block for each position, which the page doesn't keep */
-    static TerrainPage of(TerrainBlock[] blocks) {
-        TerrainBlock[] palette = new TerrainBlock[BLOCKS];
+    /** A page of nothing but {@code block}. */
+    static TerrainPage uniform(TerrainBlock block) {
+        return block.equals(TerrainBlock.AIR) ? AIR : new TerrainPage(new TerrainBlock[] {block}, null);
+    }
+
+    /**
+     * @param blocks a block for each position. The page doesn't keep the array, but uses it up
+     * @param shared a uniform page to return if all blocks are the one in it
+     */
+    static TerrainPage of(TerrainBlock[] blocks, TerrainPage shared) {
+        TerrainBlock first = blocks[0];
+        int position = 1;
+        while (position < BLOCKS && blocks[position].equals(first)) {
+            position++;
+        }
+        if (position == BLOCKS) {
+            return first.equals(shared.block(0)) ? shared : uniform(first);
+        }
+
+        // Collects the palette at the array's start. It never gets ahead of the position that is read.
         byte[] indices = new byte[BLOCKS];
-        int paletteSize = 0;
-        for (int position = 0; position < BLOCKS; position++) {
+        int paletteSize = 1;
+        for (; position < BLOCKS; position++) {
+            TerrainBlock block = blocks[position];
             int index = 0;
-            while (index < paletteSize && !palette[index].equals(blocks[position])) {
+            while (index < paletteSize && !blocks[index].equals(block)) {
                 index++;
             }
 
             if (index == paletteSize) {
-                palette[paletteSize++] = blocks[position];
+                blocks[paletteSize++] = block;
             }
             indices[position] = (byte) index;
         }
-
-        if (paletteSize > 1) {
-            return new TerrainPage(Arrays.copyOf(palette, paletteSize), indices);
-        }
-        return palette[0].equals(TerrainBlock.AIR) ? AIR : new TerrainPage(new TerrainBlock[] {palette[0]}, null);
+        return new TerrainPage(Arrays.copyOf(blocks, paletteSize), indices);
     }
 
     /** This page with another block at {@code position}. */
@@ -63,7 +77,7 @@ final class TerrainPage {
             blocks[other] = this.block(other);
         }
         blocks[position] = block;
-        return of(blocks);
+        return of(blocks, AIR);
     }
 
     TerrainBlock block(int position) {

@@ -56,12 +56,16 @@ public final class TerrainSection {
         int sectionZ = chunk.getPos().z();
 
         // A debug world's blocks are not in its sections.
+        if (level.isDebug()) {
+            return capture.section(sectionX, sectionY, sectionZ);
+        }
+
         int index = chunk.getSectionIndexFromSectionY(sectionY);
         boolean outside = index < 0 || index >= chunk.getSections().length;
-        if (!level.isDebug() && (outside || chunk.getSection(index).hasOnlyAir())) {
+        if (outside || chunk.getSection(index).hasOnlyAir()) {
             return air(sectionX, sectionY, sectionZ);
         }
-        return capture.section(sectionX, sectionY, sectionZ);
+        return capture.section(sectionX, sectionY, sectionZ, chunk.getSection(index).getStates());
     }
 
     /** A section of air, such as one above or below the world. */
@@ -69,8 +73,28 @@ public final class TerrainSection {
         return new TerrainSection(sectionX, sectionY, sectionZ, AIR_PAGES);
     }
 
+    /** @param block valid at every position of the section */
+    static TerrainSection uniform(int sectionX, int sectionY, int sectionZ, TerrainBlock block) {
+        TerrainPage[] pages = new TerrainPage[PAGES];
+        Arrays.fill(pages, TerrainPage.uniform(block));
+        return new TerrainSection(sectionX, sectionY, sectionZ, pages);
+    }
+
     /** Asks {@code blocks} once for each position, in its absolute block coordinates. */
     static TerrainSection fill(int sectionX, int sectionY, int sectionZ, BlockSource blocks) {
+        return fillPages(sectionX, sectionY, sectionZ, (minX, minY, minZ, pageBlocks) -> {
+            for (int y = minY; y < minY + TerrainPage.SIZE; y++) {
+                for (int z = minZ; z < minZ + TerrainPage.SIZE; z++) {
+                    for (int x = minX; x < minX + TerrainPage.SIZE; x++) {
+                        pageBlocks[TerrainPage.position(x, y, z)] = blocks.block(x, y, z);
+                    }
+                }
+            }
+        });
+    }
+
+    /** Asks {@code source} once for each page. */
+    static TerrainSection fillPages(int sectionX, int sectionY, int sectionZ, PageSource source) {
         TerrainPage[] pages = new TerrainPage[PAGES];
         TerrainBlock[] pageBlocks = new TerrainBlock[TerrainPage.BLOCKS];
         TerrainPage uniform = TerrainPage.AIR;
@@ -80,23 +104,13 @@ public final class TerrainSection {
                     + page / PAGES_PER_AXIS % PAGES_PER_AXIS * TerrainPage.SIZE;
             int minY = SectionPos.sectionToBlockCoord(sectionY)
                     + page / (PAGES_PER_AXIS * PAGES_PER_AXIS) * TerrainPage.SIZE;
-            for (int y = minY; y < minY + TerrainPage.SIZE; y++) {
-                for (int z = minZ; z < minZ + TerrainPage.SIZE; z++) {
-                    for (int x = minX; x < minX + TerrainPage.SIZE; x++) {
-                        pageBlocks[TerrainPage.position(x, y, z)] = blocks.block(x, y, z);
-                    }
-                }
-            }
+            source.read(minX, minY, minZ, pageBlocks);
 
             // Most pages underground are the same stone as the one before.
-            TerrainPage filled = TerrainPage.of(pageBlocks);
-            if (filled.isUniform()) {
-                if (!filled.block(0).equals(uniform.block(0))) {
-                    uniform = filled;
-                }
-                filled = uniform;
+            pages[page] = TerrainPage.of(pageBlocks, uniform);
+            if (pages[page].isUniform()) {
+                uniform = pages[page];
             }
-            pages[page] = filled;
         }
         return new TerrainSection(sectionX, sectionY, sectionZ, pages);
     }
@@ -174,5 +188,15 @@ public final class TerrainSection {
     @FunctionalInterface
     interface BlockSource {
         TerrainBlock block(int blockX, int blockY, int blockZ);
+    }
+
+    /** What a section is filled from a page at a time. */
+    @FunctionalInterface
+    interface PageSource {
+        /**
+         * Sets every element of {@code blocks}, which is ordered by {@link TerrainPage#position}. The coordinates are
+         * those of the page's lowest block.
+         */
+        void read(int minX, int minY, int minZ, TerrainBlock[] blocks);
     }
 }
