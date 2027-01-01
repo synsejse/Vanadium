@@ -130,7 +130,8 @@ V3 has its own entry point and resources in `src/v3/` and its tests in `src/v3Te
   `MobCells` changes membership in the body's plan. `MobContacts` reads nearby bodies and pushes only its own.
   `MobNavigation` follows the body's route. `PathSearch` keeps its working arrays on one worker and stores
   unfinished searches in `MobIntent`.
-  `HostileMobs` captures a zombie's prey and checks its attacks. `MobPursuit` chooses a route and when to strike.
+  `HostileMobs` captures prey and checks attacks. `MobPursuit` chooses a route and when to strike.
+  `Creepers` checks the fuse and the result of the cats' shared search in `NearbyCats`.
   `MobChores` keeps a sheep's meals and a chicken's eggs. `AnimalChores` settles them against the live level.
   `ProjectionSurvey` checks ordinary ground on the worker. `MobProjection` uses the result while the mob and
   the sections it crossed still match, then asks `DryLand` or vanilla again.

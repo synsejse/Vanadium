@@ -139,8 +139,8 @@ final class MobChoresTest {
     void aChickenGlidesAsInVanilla() {
         MobTraits pig = FlatTerrain.TRAITS;
         MobTraits traits = new MobTraits(pig.width(), pig.height(), pig.eyeHeight(), pig.movementSpeed(),
-                pig.gravity(), pig.stepHeight(), pig.jumpPower(), pig.frictionModifier(), pig.airDragModifier(),
-                DESCENT, null);
+                pig.strollSpeed(), pig.gravity(), pig.stepHeight(), pig.jumpPower(), pig.frictionModifier(),
+                pig.airDragModifier(), DESCENT, null);
         MobBody chicken = FlatTerrain.body(new Vec3(0.5, 5.0, 0.5), Vec3.ZERO, false).withTraits(traits);
 
         chicken = this.advance(chicken, 1);

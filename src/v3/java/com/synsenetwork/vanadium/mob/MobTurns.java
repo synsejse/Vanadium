@@ -21,7 +21,10 @@ import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.animal.chicken.Chicken;
 import net.minecraft.world.entity.animal.pig.Pig;
 import net.minecraft.world.entity.animal.sheep.Sheep;
+import net.minecraft.world.entity.monster.Creeper;
+import net.minecraft.world.entity.monster.Monster;
 import net.minecraft.world.entity.monster.zombie.Zombie;
+import net.minecraft.world.level.block.SoundType;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.border.WorldBorder;
 import net.minecraft.world.level.gameevent.GameEvent;
@@ -40,7 +43,8 @@ import java.util.UUID;
  * The mobs of one level that have turns of their own ({@link OrdinaryMobs}). Their behaviour and motion run on workers,
  * whether or not the server thread gets anywhere. In each of its ticks the vanilla mob is given the newest published
  * pose, and the server thread does what needs the world: damage, effects of blocks, sounds, game events, and pushes
- * between the mob and whatever has no turns. It tells hostile mobs where their prey is, and hits it for them.
+ * between the mob and whatever has no turns. It tells hostile mobs where their prey is, and hits it for them. A creeper
+ * goes back to vanilla for its fuse.
  *
  * <p>What the world does to the vanilla mob goes the other way. A push is added to its turns, and a teleport replaces
  * its pose, which makes a turn under way begin again. A mob whose state its turns don't know goes back to vanilla in
@@ -168,6 +172,7 @@ public final class MobTurns implements AutoCloseable {
         this.tickTime = time;
         this.neighbourhoods.clear();
         this.players.clear();
+        this.hostiles.creepers().clear();
         this.projection.clear();
         this.border = this.level.getWorldBorder();
         this.maxCramming = this.level.getGameRules().get(GameRules.MAX_ENTITY_CRAMMING);
@@ -211,6 +216,7 @@ public final class MobTurns implements AutoCloseable {
         this.settling.clear();
         this.neighbourhoods.clear();
         this.players.clear();
+        this.hostiles.creepers().clear();
         this.projection.clear();
     }
 
@@ -274,7 +280,7 @@ public final class MobTurns implements AutoCloseable {
             this.settling.remove(mob.getId());
             return null;
         }
-        if (mob instanceof Zombie zombie && !this.hostiles.canBegin(zombie, this.outsidersAround(mob))) {
+        if (mob instanceof Monster monster && !this.hostiles.canBegin(monster, this.outsidersAround(mob))) {
             // Looking around for that again in every other tick would cost more than vanilla's goals do.
             this.settling.put(mob.getId(), -REST_TICKS);
             return null;
@@ -318,7 +324,7 @@ public final class MobTurns implements AutoCloseable {
         this.settling.remove(mob.getId());
         AdoptedMob known = new AdoptedMob(mob, turn, handle, input);
         this.adopted.put(mob.getId(), known);
-        if (mob instanceof Zombie) {
+        if (mob instanceof Monster) {
             this.hostiles.begin(known);
         }
         handle.signal();
@@ -338,6 +344,10 @@ public final class MobTurns implements AutoCloseable {
             this.release(known);
             return false;
         }
+        if (mob instanceof Creeper creeper && this.hostiles.creepers().wantsFuse(creeper)) {
+            this.release(known);
+            return false;
+        }
 
         Vec3 watched = known.input.watched();
         Prey prey = known.input.prey();
@@ -354,9 +364,9 @@ public final class MobTurns implements AutoCloseable {
                 watched = eyes;
             }
 
-            if (mob instanceof Zombie zombie) {
-                prey = this.hostiles.look(known, zombie);
-                if (this.hostiles.needsVanilla(zombie, this.outsidersAround(mob), prey != null)) {
+            if (mob instanceof Monster monster) {
+                prey = this.hostiles.look(known, monster);
+                if (this.hostiles.needsVanilla(monster, this.outsidersAround(mob), prey != null)) {
                     this.release(known);
                     this.settling.put(mob.getId(), -REST_TICKS);
                     return false;
@@ -384,8 +394,8 @@ public final class MobTurns implements AutoCloseable {
         this.adopted.remove(known.mob.getId());
         known.handle.retire();
         this.giveLastPose(known);
-        if (known.mob instanceof Zombie) {
-            // Vanilla's goal raises the arms when it goes on with the hunt, and only lowers what it has raised.
+        if (known.mob instanceof Monster) {
+            // Vanilla's goal sets this again when it goes on with the hunt, and only takes back what it has set.
             known.mob.setAggressive(false);
         }
         this.published.retire(known.turn);
@@ -410,14 +420,18 @@ public final class MobTurns implements AutoCloseable {
         known.lastTick = this.level.getGameTime();
         Vec3 from = mob.position();
         mob.commonTick();
+        if (mob instanceof Creeper creeper) {
+            // Before the pose, whose landing can burn some of the fuse.
+            this.hostiles.creepers().coolFuse(creeper);
+        }
 
         if (!known.wasMoved() || this.acceptMove(known)) {
             MobBody body = known.body();
             if (body != null) {
                 this.project(known, body);
                 // Before everything else that the tick does, which can move, hurt or remove the mob.
-                if (mob instanceof Zombie zombie) {
-                    this.hostiles.attack(known, zombie, body);
+                if (mob instanceof Monster monster) {
+                    this.hostiles.attack(known, monster, body);
                 }
             }
         }
@@ -444,8 +458,8 @@ public final class MobTurns implements AutoCloseable {
             mob.getCombatTracker().recheckStatus();
         }
         mob.setNoActionTime(mob.getNoActionTime() + 1);
-        if (mob instanceof Zombie zombie) {
-            this.hostiles.updateNoActionTime(zombie);
+        if (mob instanceof Monster monster) {
+            this.hostiles.updateNoActionTime(monster);
         }
         this.projection.applyEffectsFromBlocks(known, from, to);
         if (!this.isGone(mob)) {
@@ -487,7 +501,7 @@ public final class MobTurns implements AutoCloseable {
             BlockState state = this.level.getBlockState(mob.getOnPos());
             if (!state.isAir()) {
                 known.nextStep = (int) mob.moveDist + 1;
-                mob.playSound(stepSound(mob), STEP_VOLUME, 1.0F);
+                playStep(mob, state);
                 this.level.gameEvent(GameEvent.STEP, mob.position(), GameEvent.Context.of(mob, state));
             }
         }
@@ -513,6 +527,16 @@ public final class MobTurns implements AutoCloseable {
         mob.fallDistance = pose.fallDistance();
         known.turn.motion().noteLivePose(body.lastTurn());
         known.noteGiven();
+    }
+
+    /** @param ground what the mob steps on. Only a creeper has no sound of its own and sounds like that */
+    private static void playStep(Mob mob, BlockState ground) {
+        if (mob instanceof Creeper) {
+            SoundType sound = ground.getSoundType();
+            mob.playSound(sound.getStepSound(), sound.getVolume() * STEP_VOLUME, sound.getPitch());
+        } else {
+            mob.playSound(stepSound(mob), STEP_VOLUME, 1.0F);
+        }
     }
 
     /** Only grown mobs have turns. */

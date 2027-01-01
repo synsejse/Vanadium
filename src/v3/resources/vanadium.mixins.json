@@ -106,6 +106,7 @@
     "world.entity.item.ItemMotionMixin",
     "world.entity.item.MergingItemMixin",
     "world.entity.item.PrimedTntMixin",
+    "world.entity.monster.CreeperFuseMixin",
     "world.entity.player.PlayerCombatMixin",
     "world.entity.projectile.arrow.AbstractArrowMixin",
     "world.entity.vehicle.boat.AbstractBoatMixin",

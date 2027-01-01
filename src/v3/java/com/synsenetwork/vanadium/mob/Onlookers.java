@@ -17,7 +17,7 @@ import java.util.List;
  */
 record Onlookers(boolean tempting, @Nullable Vec3 eyes) {
     private static final double LOOK_DISTANCE = 6.0;
-    /** The same for zombies. */
+    /** The same for zombies and creepers. */
     private static final double HOSTILE_LOOK_DISTANCE = 8.0;
 
     private static final Onlookers NOBODY = new Onlookers(false, null);

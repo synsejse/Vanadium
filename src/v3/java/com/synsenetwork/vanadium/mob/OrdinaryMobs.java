@@ -11,6 +11,8 @@ import net.minecraft.world.entity.animal.chicken.Chicken;
 import net.minecraft.world.entity.animal.cow.Cow;
 import net.minecraft.world.entity.animal.pig.Pig;
 import net.minecraft.world.entity.animal.sheep.Sheep;
+import net.minecraft.world.entity.monster.Creeper;
+import net.minecraft.world.entity.monster.Monster;
 import net.minecraft.world.entity.monster.zombie.Zombie;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.border.WorldBorder;
@@ -22,9 +24,9 @@ import java.util.List;
 
 /**
  * Which mobs can have turns of their own, and when: grown pigs, cows, sheep and chickens without equipment on dry
- * ground, as long as they have nothing to do but stroll, look around, graze and lay eggs, and grown zombies, which also
- * hunt players ({@link HostileMobs}). Everything else about them, such as panic, breeding, riding, leashes, effects,
- * teams that don't push everybody and dying, is vanilla's. Server thread.
+ * ground, as long as they have nothing to do but stroll, look around, graze and lay eggs, and grown zombies and
+ * creepers, which also hunt players ({@link HostileMobs}). Everything else about them, such as panic, breeding, riding,
+ * leashes, effects, teams that don't push everybody, dying and a creeper's fuse, is vanilla's. Server thread.
  */
 final class OrdinaryMobs {
     /** How far from the world border, in blocks. Its turns keep within {@link HostInput#RANGE} of a place near it. */
@@ -40,7 +42,7 @@ final class OrdinaryMobs {
     static @Nullable Mob ofPortedType(Entity entity) {
         Class<?> type = entity.getClass();
         boolean ported = type == Pig.class || type == Cow.class || type == Sheep.class || type == Chicken.class
-                || type == Zombie.class;
+                || type == Zombie.class || type == Creeper.class;
         return ported ? (Mob) entity : null;
     }
 
@@ -58,7 +60,7 @@ final class OrdinaryMobs {
 
         boolean ready = switch (mob) {
             case Animal animal -> animal.getAge() == 0 && !animal.isInLove() && animal.getForcedAgeTimer() == 0;
-            case Zombie zombie -> HostileMobs.isSuitable(zombie);
+            case Monster monster -> HostileMobs.isSuitable(monster);
             default -> throw new IllegalArgumentException(mob + " is of no type that can have turns");
         };
         boolean unharmed = mob.getLastDamageSource() == null && mob.getRemainingFireTicks() <= 0

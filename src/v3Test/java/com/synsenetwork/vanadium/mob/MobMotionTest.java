@@ -81,6 +81,26 @@ final class MobMotionTest {
         assertTrue(body.pose().blocked());
     }
 
+    /** As a creeper, whose goals have a speed of their own. Ordinary ground gives the square of the speed per turn. */
+    @Test
+    void aBodyHuntsFasterThanItStrolls() {
+        float speed = 0.25F;
+        float strollSpeed = 0.2F;
+        MobTraits traits = new MobTraits(0.6F, 1.7F, 1.445F, speed, strollSpeed, 0.08, 0.6F, 0.42F, 1.0F, 1.0F, 1.0,
+                null);
+        MobBody standing = standing(0.5).withTraits(traits);
+        MobBody strolling = new MobBody(traits, standing.pose(),
+                standing.intent().walkTo(8.5, 0.5, MobNavigation.MAX_WALK_TURNS), Vec3.ZERO, 0, 0.0, 0, false);
+        strolling = this.advance(strolling, Vec3.ZERO);
+        assertEquals(0.5 + strollSpeed * strollSpeed, strolling.pose().position().x, ROUNDING);
+
+        Prey prey = new Prey(1, new Vec3(8.5, 0.0, 0.5), 0.6F, 1.8F, 1.62F);
+        MobBody hunting = this.motion.advance(standing, new HostInput(Vec3.ZERO, true, null, 0.0, 0.0, prey),
+                this.terrain, 1, Vec3.ZERO);
+        assertNotNull(hunting);
+        assertEquals(0.5 + speed * speed, hunting.pose().position().x, ROUNDING);
+    }
+
     @Test
     void aStrollerJumpsOntoABlock() {
         for (int z = -3; z <= 3; z++) {

@@ -955,7 +955,7 @@ save only after every required write succeeds. Test the actual files with an unm
 Use the [v3 build](development#the-v3-build) only with disposable worlds. The live checks exercise a flat
 survival world and a separate normal Overworld. No test establishes that an existing world is safe.
 The dedicated entry point in `src/v3/` loads without v2's mixins, Lithium or C2ME. **Adult pigs, cows, sheep,
-chickens and zombies on ordinary dry ground** can run movement and simple behaviour independently.
+chickens, zombies and creepers on ordinary dry ground** can run movement and simple behaviour independently.
 Workers also check player movement.
 Some survival attacks use turns. Final damage, player movement and much of gameplay still run on the host.
 The [hub comparison](performance#the-same-hub-on-fabric-api-v2-and-v3) covers eight cores on one socket.
@@ -1366,7 +1366,7 @@ and cancels waiting steps when it closes. An unprepared request for blending dat
 and tries to publish it. A held turn occupies one worker. Neighbours may read the previous pose. Pushes
 accumulate separately. A teleport replaces the body and invalidates a turn drafted from the old pose.
 
-Adult zombies can pursue a player. `HostileMobs` gives the worker a copy of the prey's position and size.
+Adult zombies and creepers can pursue a player. `HostileMobs` gives the worker a copy of the prey's position and size.
 `MobPursuit` follows it, trying a path around obstructions. It asks for a strike when in reach. The host
 checks the target, reach, sight and cooldown again before attacking. A zombie can keep walking while the
 host is late. Damage waits for the host. A zombie forgets unseen prey after 60 ticks. The delay before
@@ -1375,6 +1375,12 @@ raising its arms differs from vanilla. A blocked blow can lose its cooldown on h
 The host hands the zombie back for daylight burning, doors, other prey, nearby turtle eggs, villages at
 night and loot it wants. A palette can still report eggs after the last one is gone. A zombie that finds
 no path can spend another 100 ticks with Minecraft before trying again.
+
+A creeper strolls at four fifths of its pursuit speed. Nearby creepers share one search for cats
+and ocelots in each eight-block cube per tick. The host checks for a threat, a player within three
+blocks and ignition. Any of these can return the creeper to Minecraft. The host counts down a
+cooling fuse. Only Minecraft lights a fuse, advances a lit one and causes an explosion. A creeper
+close to a player behind a wall can stay with Minecraft even though it cannot see the player.
 
 `MobChores` records when a sheep eats and when a chicken lays its next egg. The host checks a bite against
 the live block before regrowing wool and respects `mob_griefing`. A delayed host applies only the latest

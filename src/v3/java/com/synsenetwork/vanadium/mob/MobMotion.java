@@ -123,7 +123,8 @@ final class MobMotion {
             if (pose.onGround() && pose.blocked() && this.navigation.isClimbing()) {
                 velocity = new Vec3(velocity.x, Math.max(traits.jumpPower(), velocity.y), velocity.z);
             }
-            velocity = velocity.add(walkingAcceleration(traits.movementSpeed(), friction, pose.onGround(), yRot));
+            float speed = input.prey() == null ? traits.strollSpeed() : traits.movementSpeed();
+            velocity = velocity.add(walkingAcceleration(speed, friction, pose.onGround(), yRot));
         }
 
         MotionResult result = this.solver.solve(terrain, traits.box(pose.position()), velocity, traits.stepHeight(),
