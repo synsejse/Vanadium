@@ -1,8 +1,6 @@
 package com.synsenetwork.vanadium.column;
 
 import com.synsenetwork.vanadium.turn.TurnHandle;
-import org.jctools.maps.NonBlockingHashMapLong;
-import org.jctools.maps.NonBlockingHashSet;
 import org.jspecify.annotations.Nullable;
 
 import java.util.Queue;
@@ -27,7 +25,7 @@ final class CaptureRequests {
     private static final class Request {
         /** Packed section position. */
         private final long section;
-        private final NonBlockingHashSet<TurnHandle> waiting = new NonBlockingHashSet<>();
+        private final WaitingOwners waiting = new WaitingOwners();
 
         /** Null until the host has looked at it. */
         private volatile @Nullable Outcome outcome;
@@ -47,9 +45,7 @@ final class CaptureRequests {
 
         private void finish(Outcome outcome) {
             this.outcome = outcome;
-            for (TurnHandle owner : this.waiting) {
-                wake(owner, outcome);
-            }
+            this.waiting.forEach(owner -> wake(owner, outcome));
         }
 
         private static void wake(TurnHandle owner, Outcome outcome) {
@@ -65,7 +61,7 @@ final class CaptureRequests {
     private final int capacity;
 
     /** Those in {@link #queue}, by packed section position. */
-    private final NonBlockingHashMapLong<Request> pending = new NonBlockingHashMapLong<>();
+    private final SectionTable<Request> pending;
     private final Queue<Request> queue = new ConcurrentLinkedQueue<>();
 
     /** At least as many as are queued, and never more than {@link #capacity} of them. */
@@ -75,6 +71,7 @@ final class CaptureRequests {
 
     CaptureRequests(int capacity) {
         this.capacity = capacity;
+        this.pending = new SectionTable<>(capacity);
     }
 
     /**
@@ -130,7 +127,7 @@ final class CaptureRequests {
             }
 
             // First of all: who finds the section missing from now on asks anew, and isn't forgotten.
-            this.pending.remove(request.section);
+            this.pending.remove(request.section, request);
             this.count.decrementAndGet();
             request.finish(capture.test(request.section) ? Outcome.CAPTURED : Outcome.UNAVAILABLE);
             if (System.nanoTime() - deadline >= 0) {

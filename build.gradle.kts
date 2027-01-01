@@ -28,7 +28,6 @@ if (modBuild == ModBuild.V3) {
             java.setSrcDirs(listOf("${modBuild.mainDirectory()}/java"))
             java.source(shared("src/main/java", *sharedPackages))
             resources.setSrcDirs(listOf("${modBuild.mainDirectory()}/resources"))
-            resources.source(shared("src/main/resources", "META-INF/licenses/JCTools-LICENSE.txt"))
         }
         test {
             java.setSrcDirs(listOf("${modBuild.testDirectory()}/java"))
@@ -54,9 +53,9 @@ dependencies {
     implementation("net.fabricmc:fabric-loader:${property("loader_version")}")
     implementation("net.fabricmc.fabric-api:fabric-api:${property("fabric_version")}")
 
-    include(implementation("org.jctools:jctools-core:${property("jctools_version")}")!!)
-
     if (modBuild == ModBuild.V2) {
+        include(implementation("org.jctools:jctools-core:${property("jctools_version")}")!!)
+
         // TOML for config/vanadium.toml; core and format are plain jars, nested in the release jar.
         include(implementation("com.electronwill.night-config:core:${property("night_config_version")}")!!)
         include(implementation("com.electronwill.night-config:toml:${property("night_config_version")}")!!)

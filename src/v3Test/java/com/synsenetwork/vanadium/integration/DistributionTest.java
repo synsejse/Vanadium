@@ -1,6 +1,5 @@
 package com.synsenetwork.vanadium.integration;
 
-import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
@@ -10,12 +9,10 @@ import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.Reader;
 import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
-import java.util.zip.ZipInputStream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -56,21 +53,11 @@ final class DistributionTest {
     }
 
     @Test
-    void jcToolsIsTheOnlyNestedLibrary() throws IOException {
+    void releaseNeedsNoNestedLibraries() throws IOException {
         try (ZipFile jar = release()) {
-            JsonArray libraries = json(jar, "fabric.mod.json").getAsJsonArray("jars");
-            assertEquals(1, libraries.size(), libraries.toString());
-            String path = libraries.get(0).getAsJsonObject().get("file").getAsString();
-            assertTrue(path.substring(path.lastIndexOf('/') + 1).startsWith("jctools-core-"), path);
-            assertNotNull(jar.getEntry("META-INF/licenses/JCTools-LICENSE.txt"));
-
-            List<String> classes = new ArrayList<>();
-            try (ZipInputStream library = new ZipInputStream(jar.getInputStream(jar.getEntry(path)))) {
-                for (ZipEntry entry = library.getNextEntry(); entry != null; entry = library.getNextEntry()) {
-                    classes.add(entry.getName());
-                }
-            }
-            assertTrue(classes.contains("org/jctools/maps/NonBlockingHashMap.class"));
+            JsonObject manifest = json(jar, "fabric.mod.json");
+            assertTrue(!manifest.has("jars") || manifest.getAsJsonArray("jars").isEmpty());
+            assertTrue(jar.stream().noneMatch(entry -> entry.getName().endsWith(".jar")));
         }
     }
 

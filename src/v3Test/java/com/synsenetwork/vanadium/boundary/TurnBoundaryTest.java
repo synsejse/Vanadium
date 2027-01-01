@@ -1,0 +1,222 @@
+package com.synsenetwork.vanadium.boundary;
+
+import com.synsenetwork.vanadium.boundary.BoundaryRules.Kind;
+import com.synsenetwork.vanadium.boundary.BoundaryScan.Breach;
+import org.junit.jupiter.api.Test;
+import org.objectweb.asm.Opcodes;
+import org.objectweb.asm.tree.AbstractInsnNode;
+import org.objectweb.asm.tree.ClassNode;
+import org.objectweb.asm.tree.MethodNode;
+
+import java.io.IOException;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * Checks in the release jar that no turn waits, locks, does IO or touches the live world, with everything that it can
+ * call. {@link BoundaryScan} says what that leaves out. What vanilla still does on the server thread isn't covered, nor
+ * the turns of a connection, which run on Netty's event loop and write to vanilla's {@code Connection}: of those only
+ * {@link #nothingInTheJarIsSynchronized} holds.
+ */
+final class TurnBoundaryTest {
+    private static final String ROOT = "com/synsenetwork/vanadium/";
+
+    private final CompiledClasses classes;
+
+    TurnBoundaryTest() throws IOException {
+        this.classes = CompiledClasses.ofJar(Path.of(System.getProperty("vanadium.releaseJar")));
+    }
+
+    private MethodId turnRun() {
+        return this.classes.declared(ROOT + "turn/Turn", "run").getFirst();
+    }
+
+    private List<MethodId> turns() {
+        List<MethodId> turns = this.classes.implementations(this.turnRun());
+        assertFalse(turns.isEmpty(), "The release has no turns to check");
+        return turns;
+    }
+
+    private BoundaryScan scan(List<MethodId> roots) {
+        return this.scan(roots, Set.of());
+    }
+
+    private BoundaryScan scan(List<MethodId> roots, Set<MethodId> stops) {
+        BoundaryScan scan = new BoundaryScan(this.classes, new BoundaryRules(this.classes), stops);
+        scan.run(roots);
+        return scan;
+    }
+
+    private static boolean isInLibrary(Breach breach) {
+        String owner = breach.site().owner();
+        return !owner.startsWith(ROOT) && !owner.startsWith("net/minecraft/") && !owner.startsWith("com/mojang/");
+    }
+
+    /** What libraries do is left to {@link #librariesUnderTheTurnsDoNotWait}, which would hide the rest otherwise. */
+    private static void assertKeepsRules(BoundaryScan scan) {
+        List<Breach> breaches = new ArrayList<>(scan.breaches());
+        breaches.removeIf(TurnBoundaryTest::isInLibrary);
+        assertNone(breaches);
+    }
+
+    private static void assertNone(List<Breach> breaches) {
+        assertTrue(breaches.isEmpty(), () -> {
+            StringBuilder report = new StringBuilder("On a worker:");
+            for (Breach breach : breaches) {
+                report.append("\n  ").append(breach);
+            }
+            return report.toString();
+        });
+    }
+
+    private static void assertReaches(BoundaryScan scan, String type, String method) {
+        assertTrue(scan.hasReached(ROOT + type, method), "The scan lost its way to " + type + "." + method);
+    }
+
+    @Test
+    void noTurnWaitsOrTouchesTheLiveWorld() {
+        assertKeepsRules(this.scan(this.turns()));
+    }
+
+    /**
+     * Fails for a wait in a library, too, and has no exception for any: a worker that sleeps in a map holds up as many
+     * owners as one that sleeps in a turn.
+     */
+    @Test
+    void librariesUnderTheTurnsDoNotWait() {
+        List<Breach> breaches = new ArrayList<>(this.scan(this.turns()).breaches());
+        breaches.removeIf(breach -> !isInLibrary(breach));
+        assertNone(breaches);
+    }
+
+    /** A scan that ends at a callback or an interface would find nothing wrong. */
+    @Test
+    void theScanGetsToWhatTheTurnsAreMadeOf() {
+        BoundaryScan mob = this.scan(this.classes.declared(ROOT + "mob/MobTurn", "run"));
+        assertReaches(mob, "runtime/RunPolicy", "require");
+        assertReaches(mob, "column/PublishedColumns", "read");
+        assertReaches(mob, "column/CaptureRequests", "request");
+        assertReaches(mob, "terrain/MotionSolver", "solve");
+        assertReaches(mob, "publication/Publisher", "publish");
+        assertReaches(mob, "turn/TurnHandle", "schedule");
+
+        BoundaryScan pickups = this.scan(this.classes.declared(ROOT + "pickup/PlayerPickups", "run"));
+        assertReaches(pickups, "inventory/Pickup", "stage");
+        assertReaches(pickups, "inventory/SlotFill", "merge");
+        assertReaches(pickups, "publication/Publisher", "publish");
+    }
+
+    /** Also what no turn uses yet. */
+    @Test
+    void publishingNeverWaits() {
+        List<MethodId> roots = new ArrayList<>();
+        roots.addAll(this.classes.declared(ROOT + "publication/Plan", "require", "draft", "update", "create", "retire",
+                "isCurrent", "conflict", "clear"));
+        roots.addAll(this.classes.declared(ROOT + "publication/Publisher", "publish"));
+        roots.addAll(this.classes.declared(ROOT + "publication/Slots", "slot", "forget"));
+        roots.addAll(this.classes.declared(ROOT + "publication/Slot", "observe"));
+
+        BoundaryScan scan = this.scan(roots);
+        assertReaches(scan, "publication/Claim", "tryInstall");
+        assertReaches(scan, "publication/DirtyTable", "record");
+        assertReaches(scan, "publication/SaveCuts$Cut", "checkDrained");
+        assertKeepsRules(scan);
+    }
+
+    @Test
+    void signalsAndTimersNeverWait() {
+        List<MethodId> roots = new ArrayList<>();
+        roots.addAll(this.classes.declared(ROOT + "turn/TurnHandle", "signal", "schedule", "scheduleSlot", "retire"));
+        roots.addAll(this.classes.declared(ROOT + "turn/TurnPool", "admit", "signalAll"));
+        roots.addAll(this.classes.declared(ROOT + "turn/TurnClock", "slot", "nanosUntil"));
+
+        BoundaryScan scan = this.scan(roots);
+        assertReaches(scan, "turn/WorkerParking", "wake");
+        assertKeepsRules(scan);
+    }
+
+    @Test
+    void motionNeedsNothingButCapturedTerrain() {
+        List<MethodId> roots = new ArrayList<>();
+        roots.addAll(this.classes.declared(ROOT + "terrain/MotionSolver", "solve"));
+        roots.addAll(this.classes.declared(ROOT + "terrain/TerrainSection", "air", "block", "stateId",
+                "isCollisionFree"));
+        roots.addAll(this.classes.declared(ROOT + "mob/MobMotion", "advance"));
+
+        BoundaryScan scan = this.scan(roots);
+        assertReaches(scan, "terrain/CollisionShape", "clip");
+        assertReaches(scan, "mob/GroundTable", "isSupported");
+        assertKeepsRules(scan);
+    }
+
+    /** Hoppers have no turns yet, but their transfers are written for them. */
+    @Test
+    void inventoryTransactionsKeepToPublishedSlots() {
+        List<MethodId> roots = new ArrayList<>();
+        roots.addAll(this.classes.declared(ROOT + "inventory/Pickup", "stage"));
+        roots.addAll(this.classes.declared(ROOT + "inventory/HopperTransfer", "push", "pull", "collect"));
+
+        BoundaryScan scan = this.scan(roots);
+        assertReaches(scan, "inventory/PlayerInventory", "insert");
+        assertReaches(scan, "inventory/HeldSlots", "with");
+        assertReaches(scan, "inventory/DropTouch", "touches");
+        assertKeepsRules(scan);
+    }
+
+    /** Between two turns a worker may sleep, but only where signals and timers can wake it. */
+    @Test
+    void aWorkerWithoutATurnSleepsNowhereButInItsPark() {
+        // A failed turn ends the server, so its report may log and ask the server to stop.
+        MethodId failure = this.classes.declared(ROOT + "turn/TurnPool", "reportFailure").getFirst();
+        Set<MethodId> stops = Set.of(this.turnRun(), failure);
+        BoundaryScan scan = this.scan(this.classes.declared(ROOT + "turn/TurnWorker", "run"), stops);
+        assertEquals(stops, scan.stoppedAt(), "The worker doesn't run turns or report failures where it did");
+
+        List<Breach> breaches = new ArrayList<>(scan.breaches());
+        boolean parks = breaches.removeIf(breach -> breach.kind() == Kind.BLOCKING
+                && breach.site().owner().equals(ROOT + "turn/WorkerParking")
+                && breach.detail().contains("LockSupport.park"));
+        assertTrue(parks, "The worker never sleeps, or the scan doesn't see it");
+        assertNone(breaches);
+    }
+
+    /** The same rules, applied to real code that is the server thread's. */
+    @Test
+    void theHostsSideOfSharedClassesWouldNotPass() {
+        for (MethodId host : List.of(
+                this.classes.declared(ROOT + "column/ColumnDirectory", "pump").getFirst(),
+                this.classes.declared(ROOT + "terrain/TerrainSection", "capture").getFirst(),
+                this.classes.declared(ROOT + "mob/MobTurns", "tick").getFirst(),
+                this.classes.declared(ROOT + "inventory/HeldStack", "toItemStack").getFirst())) {
+            boolean live = false;
+            for (Breach breach : this.scan(List.of(host)).breaches()) {
+                live |= breach.kind() == Kind.LIVE_WORLD;
+            }
+            assertTrue(live, () -> host + " uses the live world, which the scan doesn't see");
+        }
+    }
+
+    /** Also where no turn gets: a lock that the host holds would be one that a worker meets sooner or later. */
+    @Test
+    void nothingInTheJarIsSynchronized() {
+        List<String> found = new ArrayList<>();
+        for (ClassNode node : this.classes.checked()) {
+            for (MethodNode method : node.methods) {
+                boolean locks = (method.access & Opcodes.ACC_SYNCHRONIZED) != 0;
+                for (AbstractInsnNode instruction : method.instructions) {
+                    locks |= instruction.getOpcode() == Opcodes.MONITORENTER;
+                }
+                if (locks) {
+                    found.add(new MethodId(node.name, method.name, method.desc).toString());
+                }
+            }
+        }
+        assertTrue(found.isEmpty(), () -> "Synchronized: " + found);
+    }
+}

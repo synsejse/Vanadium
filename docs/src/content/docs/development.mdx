@@ -48,8 +48,13 @@ for the entire Gradle invocation. Both use the same pinned Java, Minecraft, Fabr
 
 The v3 mod lives in `src/v3/` and its tests in `src/v3Test/`. The jars are in `build/v3/libs/`.
 The distribution tests open the release jar, check the dedicated entry point and mixins and reject v2's runtime
-and test fixtures. The v3 server runs without Lithium or C2ME. Its manifest rejects both.
+and test fixtures. The v3 server runs without Lithium or C2ME. Its manifest rejects both. It has no nested jars.
 Use disposable worlds only. Interactive v3 runs default to `.vanadium/run-v3/`.
+
+`TurnBoundaryTest` checks compiled turn methods and follows calls into the mod, Minecraft and selected libraries.
+It rejects monitors, known blocking calls, writes to static fields and access to live world types. A positive
+control visits real host methods that must fail the checks. The scan cannot see all dynamic calls, injected code,
+reflection, static initializers or hidden locks. The live checks and recordings still matter.
 
 The `publication` tests hold a publisher before and after its decision, race two pickups, invalidate an old life
 and cut saves while transfers run. They check the images in memory. They do not open a world file.

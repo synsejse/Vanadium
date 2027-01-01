@@ -50,7 +50,8 @@ V3 has its own entry point and resources in `src/v3/` and its tests in `src/v3Te
 [v3 implementation](docs/src/content/docs/v3.mdx#implementation-status) lists the parts that run.
 
 - `publication/` in `src/main/java/`: v3's immutable slot images, private `Plan`, one `Publisher` per writer and
-  `SaveCuts`. A publisher never runs two plans at once. A failed claim ends the attempt without waiting.
+  `SaveCuts`. `SlotTable` replaces immutable chains by CAS. A publisher never runs two plans at once.
+  A failed claim ends the attempt without waiting.
 - `turn/` in `src/main/java/`: v3's `TurnPool` owns the servers' per-worker shards. A `TurnHandle` has at most
   one running turn. Any worker may take ready work or timers from another shard. `TurnClock` supplies game slots.
 - `runtime/` in `src/v3/java/`: `VanadiumServer` owns the server's workers and publications. `RunPolicy` controls
@@ -66,6 +67,8 @@ V3 has its own entry point and resources in `src/v3/` and its tests in `src/v3Te
 - `live/` and `integration/` in `src/v3Test/java/`: `TestClient` logs in over TCP. `TickedChecks` runs the live
   checks as their conditions become true. `HeldMobTurn` gates a private move for the independence checks.
 - `removal/` in `src/v3Test/java/`: `VanillaServerChecks` controls an unmodified server over its console.
+- `boundary/` in `src/v3Test/java/`: `TurnBoundaryTest` follows calls in the release jar to check worker access
+  to the live world, monitors and blocking operations. Keep its positive controls when changing the roots.
 
 The v2 paths below are relative to `com/synsenetwork/vanadium/` under `src/main/java/`.
 [architecture.mdx](docs/src/content/docs/architecture.mdx) explains how the parts work; the rules below are the invariants.

@@ -1,12 +1,19 @@
 package com.synsenetwork.vanadium.publication;
 
-import org.jctools.maps.NonBlockingHashMap;
-
 /** The slots of one server by key: at most one at a time for each. Any thread. */
 public final class Slots {
-    private final NonBlockingHashMap<SlotKey<?>, Slot<?>> slots = new NonBlockingHashMap<>();
+    /** For a few hundred thousand slots at two or three per bucket; 1 MiB of references. */
+    private static final int BUCKETS = 1 << 17;
+
+    private final SlotTable slots;
 
     Slots() {
+        this(BUCKETS);
+    }
+
+    /** For tests, which make keys share a bucket. */
+    Slots(int buckets) {
+        this.slots = new SlotTable(buckets);
     }
 
     /**
@@ -18,7 +25,7 @@ public final class Slots {
             Slot<?> found = this.slots.get(key);
             if (found == null) {
                 Slot<T> created = new Slot<>(this, key);
-                found = this.slots.putIfAbsent(key, created);
+                found = this.slots.putIfAbsent(created);
                 if (found == null) {
                     return created;
                 }
@@ -27,7 +34,7 @@ public final class Slots {
                 return typed(found);
             }
 
-            this.slots.remove(key, found);
+            this.slots.remove(found);
         }
     }
 
@@ -42,7 +49,7 @@ public final class Slots {
             return false;
         }
 
-        this.slots.remove(slot.key(), slot);
+        this.slots.remove(slot);
         return true;
     }
 
