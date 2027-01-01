@@ -105,7 +105,7 @@ public final class ScheduledChecks {
         checks.await("scheduled ticks: turns put them in order, and none runs", LIMIT, () -> {
             check(this.level.getGameTime() == this.scheduledAt, "the game time went on while the game was frozen");
             this.checkRepeaters(false);
-            this.checkWater(false);
+            this.checkDryShafts();
             return this.due().blocks().orderedByTurns() - this.blocksBefore.orderedByTurns() >= REPEATERS
                     && this.due().fluids().orderedByTurns() - this.fluidsBefore.orderedByTurns() >= SHAFTS;
         });
@@ -114,17 +114,30 @@ public final class ScheduledChecks {
             this.server.tickRateManager().setFrozen(false);
         });
 
-        checks.await("scheduled ticks: repeaters and water are on time", LIMIT, () -> {
+        checks.await("scheduled ticks: repeaters run and water starts on time", LIMIT, () -> {
             long passed = this.level.getGameTime() - this.scheduledAt;
             this.checkRepeaters(passed >= REPEATER_DELAY);
-            this.checkWater(passed >= WATER_DELAY);
-            return passed >= WATER_DELAY;
+            if (passed < WATER_DELAY) {
+                this.checkDryShafts();
+                return false;
+            }
+            check(passed == WATER_DELAY, "missed the game time at which the water was due");
+            check(this.due().fluids().admittedFromTurns() - this.fluidsBefore.admittedFromTurns() >= SHAFTS,
+                    "the water did not start at its due game time");
+            return true;
         });
         checks.then("scheduled ticks: they ran in the order that turns made", () -> {
             check(this.due().blocks().admittedFromTurns() - this.blocksBefore.admittedFromTurns() >= REPEATERS,
                     "the repeaters did not run in the order of a turn");
-            check(this.due().fluids().admittedFromTurns() - this.fluidsBefore.admittedFromTurns() >= SHAFTS,
-                    "the water did not run in the order of a turn");
+        });
+        // The fluid ticks have started. Each section can finish at a different time.
+        checks.await("scheduled ticks: the water reaches the foot of every shaft", LIMIT, () -> {
+            for (BlockPos spring : this.springs) {
+                if (!this.level.getFluidState(spring.below()).is(FluidTags.WATER)) {
+                    return false;
+                }
+            }
+            return true;
         });
 
         // Now the turns have to hurry. If they are late, the ticks must not be.
@@ -197,10 +210,10 @@ public final class ScheduledChecks {
         }
     }
 
-    private void checkWater(boolean fallen) {
+    private void checkDryShafts() {
         for (BlockPos spring : this.springs) {
-            check(this.level.getFluidState(spring.below()).is(FluidTags.WATER) == fallen,
-                    () -> "the water at " + spring + " is " + (fallen ? "late" : "early") + " at game time "
+            check(!this.level.getFluidState(spring.below()).is(FluidTags.WATER),
+                    () -> "the water at " + spring + " is early at game time "
                             + this.level.getGameTime() + ", scheduled at " + this.scheduledAt);
         }
     }

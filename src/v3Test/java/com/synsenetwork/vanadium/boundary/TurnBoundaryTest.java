@@ -203,6 +203,12 @@ final class TurnBoundaryTest {
         BoundaryScan redstone = this.scan(this.classes.declared(ROOT + "redstone/CircuitTurn", "run"));
         assertReaches(redstone, "redstone/WireCircuit", "solve");
 
+        BoundaryScan fluid = this.scan(this.classes.declared(ROOT + "fluid/FlowTurn", "run"));
+        assertReaches(fluid, "fluid/FlowSolver", "solve");
+        assertReaches(fluid, "fluid/FluidMaterials", "areClosed");
+        assertReaches(fluid, "column/PublishedColumns", "read");
+        assertReaches(fluid, "column/CaptureRequests", "request");
+
         BoundaryScan travel = this.scan(this.classes.declared(ROOT + "travel/SiteTurn", "run"));
         assertReaches(travel, "travel/SiteSearch", "find");
         assertReaches(travel, "travel/SiteTerrain", "isGround");

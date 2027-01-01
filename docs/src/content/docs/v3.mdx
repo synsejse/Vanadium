@@ -998,6 +998,7 @@ In that test v2 uses less CPU and answers players sooner. The
 | `playerfile`  | A player's data, statistics and advancements during login, save and recovery.                                                      |
 | `travel`      | Preparation for a Nether portal, destination tickets and the search for a place to build.                                          |
 | `redstone`    | Dust circuits, power along their wires and unfinished updates at the edge of loaded terrain.                                       |
+| `fluid`       | Due water and lava updates, grouped by section and solved against captured blocks.                                                 |
 
 `Plan.require` pins a specific image. `Publisher.publish` tries the changed slots in key order and checks the
 remaining inputs against their exact heads. Readers can use the last committed value during a claim. A competing
@@ -1138,6 +1139,22 @@ generation. A save records unfinished updates as ordinary dust ticks. V3 resumes
 saves the settled chunk without them. Shutdown finishes remaining updates and can wait for chunks.
 After a crash, plain Minecraft ignores a pending dust tick and can leave stale power until another
 neighbour update. Experimental redstone uses Minecraft's solver.
+
+`FluidTurns` takes water and lava ticks as they come due. One worker follows up to 64 flows in order
+within a section. Each flow sees earlier changes in its batch. Other sections can finish independently.
+Before applying a flow the host checks the rules and every block it read. Minecraft handles drops,
+sounds, neighbour updates and the next scheduled ticks. Water can arrive late. Flows that meet across
+sections can have a different order. A held flow delays its own section.
+
+Up to 256 sections can have a turn at once. The host stops installing sections after about 2 ms
+per visit. If 65,536 flows are waiting, more run in Minecraft. Dynamic shapes, the world edge and results
+refused four times can also require Minecraft. Face checks use a sixteenth-block grid and the fluid tags
+are assumed to have their usual meanings.
+
+An unfinished flow goes into the chunk's save as a tick due immediately, replacing a later duplicate.
+Area copies and clears include pending flows. Queries for future scheduled ticks exclude them.
+Unloading and shutdown return unfinished work to the scheduled ticks. An existing later tick can delay
+the returned flow. No flood benchmark establishes these limits.
 
 When an ordinary TNT's fuse expires, it stops moving with a fuse of zero. It stays in the save until it
 explodes. `PendingBlasts` admits up to 128 independent traces per level. Each uses the level seed and the

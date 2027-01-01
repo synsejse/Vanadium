@@ -81,6 +81,8 @@ V3 has its own entry point and resources in `src/v3/` and its tests in `src/v3Te
 - `redstone/` in `src/v3/java/`: `RedstoneTurns` captures connected wires and installs their power.
   `CircuitTurn` solves a `WireCircuit` from the sources that can reach it. `NotedWires` gives chunks turns
   and `UnfinishedWires` indexes the updates to save with each chunk.
+- `fluid/` in `src/v3/java/`: `FluidTurns` keeps the pending flows in each section. `FlowSolver` follows
+  them through captured blocks. `LiveFluids` installs the changes and schedules the next updates.
 - `blast/` in `src/v3/java/`: `PendingBlasts` admits one `BlastTurn` per ordinary TNT. `BlastTurns` checks
   the blocks that resisted the rays as well as those they reached before giving the result to Minecraft.
 - `projectile/` in `src/v3/java/`: `ArrowFlight` traces the next `FlightStep`. `ArrowTurns` checks the arrow
