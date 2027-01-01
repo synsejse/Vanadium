@@ -91,6 +91,11 @@ samples. The host reports Minecraft's tick duration, the interval between tick e
 fixture after the tick. Compare all three. The clients report the gap between observations of movement and the
 time from a block action to its acknowledgement. Check the client polling interval and any missing answers.
 
+On v3, `turnWaits` covers turns that began in the measured window. It reports the median, p95, p99 and
+maximum wait for a worker in milliseconds by priority, including turns still running at the end.
+`awayShare` is the fraction served by a worker other than the owner's home. It does not measure socket
+crossings. A priority with no starts has only `turnsBegun`.
+
 The two baselines require `hub.stallMillis=0`, their default. Use identical workload properties for
 all three builds. `platform` names the run in `hub.json`. The baselines count ticks per surviving
 animal. A v3 turn can change what an animal does, so compare the work visible to the clients too.

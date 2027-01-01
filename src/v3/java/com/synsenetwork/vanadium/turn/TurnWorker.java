@@ -29,6 +29,11 @@ final class TurnWorker extends Thread {
     private final AtomicLongArray endedTurns = new AtomicLongArray(PRIORITIES.length);
     private final AtomicLong endedNanos = new AtomicLong();
 
+    /** By priority, the turns that began here although their owner has another home. Written like the above. */
+    private final AtomicLongArray awayTurns = new AtomicLongArray(PRIORITIES.length);
+    /** How long owners waited for the turns that began here: {@link DelayBuckets} for each priority in turn. */
+    private final AtomicLongArray delays = new AtomicLongArray(PRIORITIES.length * DelayBuckets.COUNT);
+
     private int turnsToVisit = VISIT_INTERVAL;
     private int visited;
 
@@ -73,6 +78,19 @@ final class TurnWorker extends Thread {
     /** How many turns of a priority have ended. Any thread. */
     long endedTurns(TurnPriority priority) {
         return this.endedTurns.getOpaque(priority.ordinal());
+    }
+
+    /** How many turns of a priority began here although their owner has another home. Any thread. */
+    long awayTurns(TurnPriority priority) {
+        return this.awayTurns.getOpaque(priority.ordinal());
+    }
+
+    /** Adds how many turns of a priority began here after which delay, by {@link DelayBuckets}. Any thread. */
+    void addDelays(TurnPriority priority, long[] totals) {
+        int first = priority.ordinal() * DelayBuckets.COUNT;
+        for (int i = 0; i < DelayBuckets.COUNT; i++) {
+            totals[i] += this.delays.getOpaque(first + i);
+        }
     }
 
     /** How long this worker has been in turns, with the one that runs. One that ends meanwhile may be missing. */
@@ -174,8 +192,10 @@ final class TurnWorker extends Thread {
     }
 
     private void runTurn(TurnHandle handle) {
+        long start = System.nanoTime();
+        long waited = start - this.pool.startNanos - handle.endWait();
         if (handle.begin()) {
-            long start = System.nanoTime();
+            this.countBegun(handle, waited);
             this.runningSince = start;
             this.running = handle;
             try {
@@ -187,15 +207,26 @@ final class TurnWorker extends Thread {
             }
             this.running = null;
 
-            this.owesWake |= handle.end();
+            long end = System.nanoTime();
+            this.owesWake |= handle.end(end - this.pool.startNanos);
             int priority = handle.priority().ordinal();
-            long nanos = Math.max(1, System.nanoTime() - start);
+            long nanos = Math.max(1, end - start);
             this.charged[priority] += nanos * handle.priority().cost;
             this.endedTurns.setOpaque(priority, this.endedTurns.getPlain(priority) + 1);
             this.endedNanos.setOpaque(this.endedNanos.getPlain() + nanos);
         }
         if (handle.priority() == TurnPriority.BACKGROUND) {
             this.endBackground();
+        }
+    }
+
+    /** Before the turn, so that one that is stuck counts as well. */
+    private void countBegun(TurnHandle handle, long waited) {
+        int priority = handle.priority().ordinal();
+        int delay = priority * DelayBuckets.COUNT + DelayBuckets.of(Math.max(0, waited));
+        this.delays.setOpaque(delay, this.delays.getPlain(delay) + 1);
+        if (handle.home() != this.index) {
+            this.awayTurns.setOpaque(priority, this.awayTurns.getPlain(priority) + 1);
         }
     }
 }

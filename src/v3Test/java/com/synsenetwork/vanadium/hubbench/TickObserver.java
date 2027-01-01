@@ -68,7 +68,8 @@ final class TickObserver implements HubObserver {
     }
 
     @Override
-    public void report(JsonObject mobs, JsonObject machines, JsonObject generation) {
+    public void report(JsonObject result) {
+        JsonObject mobs = result.getAsJsonObject("mobs");
         mobs.add("ticksPerSurvivingMob", this.ticksPerMob.counts());
         mobs.addProperty("survivingMobsWithoutTicks", this.mobsWithoutTicks);
     }

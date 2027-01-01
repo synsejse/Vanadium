@@ -8,6 +8,8 @@ import com.synsenetwork.vanadium.generation.GenerationTurns.Step;
 import com.synsenetwork.vanadium.hubbench.MobStalls.WorkerTurns;
 import com.synsenetwork.vanadium.mob.TurnGate;
 import com.synsenetwork.vanadium.runtime.CpuBudget;
+import com.synsenetwork.vanadium.turn.PoolUsage;
+import com.synsenetwork.vanadium.turn.TurnPriority;
 import com.synsenetwork.vanadium.world.WorldSimulation;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.minecraft.server.level.ServerLevel;
@@ -15,6 +17,7 @@ import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
 
 import java.util.HashMap;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
@@ -23,13 +26,14 @@ import static com.synsenetwork.vanadium.live.Checks.check;
 
 /**
  * The turns of v3: those of the animals, which {@link MobStalls} counts and holds, of all hoppers
- * in the level and of generation. Server thread, except for the gate and {@link #progress}.
+ * in the level and of generation, and how long all turns of the server waited for a worker. Server thread, except for
+ * the gate and {@link #progress}.
  */
 final class TurnObserver implements HubObserver, TurnGate {
     /** What v3 has done up to one moment. */
     private record Totals(long slot, long drafts, Map<WorkerTurns, Long> workerTurns, long installedTransfers,
                           long refusedTransfers, GenerationTurns.Progress structures,
-                          GenerationTurns.Progress biomes, GenerationTurns.Progress terrain) {
+                          GenerationTurns.Progress biomes, GenerationTurns.Progress terrain, PoolUsage usage) {
     }
 
     private final VanadiumServer vanadium;
@@ -119,19 +123,22 @@ final class TurnObserver implements HubObserver, TurnGate {
         return new Totals(this.vanadium.clock().slot(), drafts, workerTurns,
                 this.simulation.machines().installedTransfers(), this.simulation.machines().refusedTransfers(),
                 generation.progress(Step.STRUCTURES), generation.progress(Step.BIOMES),
-                generation.progress(Step.TERRAIN));
+                generation.progress(Step.TERRAIN), this.vanadium.turns().usage());
     }
 
     @Override
-    public void report(JsonObject mobs, JsonObject machines, JsonObject generation) {
+    public void report(JsonObject result) {
         Totals from = Objects.requireNonNull(this.before);
         Totals to = Objects.requireNonNull(this.after);
-        this.reportMobs(mobs, from, to);
+        this.reportMobs(result.getAsJsonObject("mobs"), from, to);
+        JsonObject machines = result.getAsJsonObject("machines");
         machines.addProperty("transfersByTurns", to.installedTransfers - from.installedTransfers);
         machines.addProperty("refusedTransfers", to.refusedTransfers - from.refusedTransfers);
+        JsonObject generation = result.getAsJsonObject("generation");
         generation.add("structures", reportStep(from.structures, to.structures));
         generation.add("biomes", reportStep(from.biomes, to.biomes));
         generation.add("terrain", reportStep(from.terrain, to.terrain));
+        result.add("turnWaits", reportWaits(to.usage.since(from.usage)));
     }
 
     /** The coverage is the share of all turns that the animals could have had, one for each slot of the clock. */
@@ -169,6 +176,29 @@ final class TurnObserver implements HubObserver, TurnGate {
         json.addProperty("submitted", to.submitted() - from.submitted());
         json.addProperty("finishedByTurns", to.finished() - from.finished());
         json.addProperty("outstandingAtTheEnd", to.outstanding());
+        return json;
+    }
+
+    /**
+     * By priority, how long the owners of the turns that began had waited for a worker. Visible for tests.
+     *
+     * @param usage the measured time's. A wait that isn't over at its end is missing
+     */
+    static JsonObject reportWaits(PoolUsage usage) {
+        JsonObject json = new JsonObject();
+        for (TurnPriority priority : TurnPriority.values()) {
+            JsonObject waits = new JsonObject();
+            long begun = usage.begunTurns(priority);
+            waits.addProperty("turnsBegun", begun);
+            if (begun > 0) {
+                waits.addProperty("p50Ms", Distribution.roundedMillis(usage.delayQuantile(priority, 0.5)));
+                waits.addProperty("p95Ms", Distribution.roundedMillis(usage.delayQuantile(priority, 0.95)));
+                waits.addProperty("p99Ms", Distribution.roundedMillis(usage.delayQuantile(priority, 0.99)));
+                waits.addProperty("maxMs", Distribution.roundedMillis(usage.delayQuantile(priority, 1)));
+                waits.addProperty("awayShare", Math.round(usage.awayShare(priority) * 1e3) / 1e3);
+            }
+            json.add(priority.name().toLowerCase(Locale.ROOT), waits);
+        }
         return json;
     }
 

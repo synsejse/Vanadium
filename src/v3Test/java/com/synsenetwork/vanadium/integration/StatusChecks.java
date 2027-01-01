@@ -33,7 +33,8 @@ import static com.synsenetwork.vanadium.live.Checks.check;
 
 /**
  * {@code /vanadium status} on a running server: only operators have it, and while a turn is held on its worker it names
- * that turn and its worker, with a time that grows. An owner with the same home has its turns meanwhile.
+ * that turn and its worker, with a time that grows. An owner with the same home has its turns meanwhile. It also says
+ * how long the turns of the mobs waited for a worker.
  */
 final class StatusChecks {
     private static final String COMMAND = "vanadium status";
@@ -48,6 +49,9 @@ final class StatusChecks {
 
     private static final Pattern LONGEST = Pattern.compile(
             "longest (?<time>\\d+\\.\\d) (?<unit>ms|s) on worker (?<worker>\\d+): " + HeldTurn.NAME);
+    /** The mobs are among the others. */
+    private static final Pattern WAITS = Pattern.compile(
+            "Wait before a turn, p99: connections [^,]+, players [^,]+, others \\d+\\.\\d m?s, long work ");
     private static final Pattern WORLDS = Pattern.compile("Worlds: (?<worlds>\\d+) · mobs on workers: (?<mobs>\\d+)");
 
     /** Lasts until its release. */
@@ -121,6 +125,8 @@ final class StatusChecks {
     void schedule(TickedChecks checks) {
         checks.then("status: only operators have the command", this::checkPermission);
         checks.await("status: it counts the worlds and the mobs with turns", LIMIT, this::countsWorlds);
+        // It covers the time since the last status, in which no mob may have had a turn.
+        checks.await("status: it says how long turns waited", LIMIT, () -> WAITS.matcher(this.status()).find());
 
         checks.then("status: hold a turn", () -> {
             this.heldOwner = Objects.requireNonNull(pool().admit(TurnPriority.ORDINARY, 0, this.held));

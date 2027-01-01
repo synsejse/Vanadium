@@ -458,7 +458,7 @@ final class HubBenchRun {
         JsonObject generation = new JsonObject();
         generation.addProperty("newNetherChunks", to.exploredChunks - from.exploredChunks);
         json.add("generation", generation);
-        this.observer.report(mobs, machines, generation);
+        this.observer.report(json);
         json.add("usage", to.usage.since(from.usage));
         return json;
     }

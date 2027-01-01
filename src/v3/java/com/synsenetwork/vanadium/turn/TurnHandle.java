@@ -21,6 +21,9 @@ public final class TurnHandle {
         RETIRED
     }
 
+    /** For {@link #waitingSince}: no turn is due, or it has begun. */
+    static final long NOT_WAITING = -1;
+
     private final TurnPool pool;
     private final TurnShard shard;
     private final int home;
@@ -32,6 +35,13 @@ public final class TurnHandle {
 
     /** In nanoseconds since the pool's start, or {@link TimerWheel#NONE}. */
     private final AtomicLong deadline = new AtomicLong(TimerWheel.NONE);
+
+    /**
+     * Since when it waits for a worker, in nanoseconds since the pool's start. Whoever makes it ready writes this
+     * before the ready bit, and the worker that takes the bit clears it. So a time seen here is never that of a turn
+     * that has begun.
+     */
+    private final AtomicLong readySince = new AtomicLong(NOT_WAITING);
 
     TurnHandle(TurnPool pool, TurnShard shard, int home, int slot, TurnPriority priority, Turn turn) {
         this.pool = pool;
@@ -71,6 +81,7 @@ public final class TurnHandle {
             switch (current) {
                 case IDLE -> {
                     if (this.state.compareAndSet(State.IDLE, State.READY)) {
+                        this.readySince.setOpaque(this.pool.now());
                         this.shard.publish(this);
                         this.pool.parking.wake(this.home);
                         return true;
@@ -151,6 +162,23 @@ public final class TurnHandle {
         }
     }
 
+    /**
+     * Since when the owner has waited for a worker, in nanoseconds since the pool's start, or {@link #NOT_WAITING}.
+     * For reports, from any thread: one that has retired waits for nothing, whether or not its ready bit is out.
+     */
+    long waitingSince() {
+        // Before the state: one that is ready after this was not retired when the time was read.
+        long since = this.readySince.getAcquire();
+        return this.state.get() == State.READY ? since : NOT_WAITING;
+    }
+
+    /** For the worker that took the ready bit, before {@link #begin}. Returns since when the owner waited. */
+    long endWait() {
+        long since = this.readySince.getOpaque();
+        this.readySince.setOpaque(NOT_WAITING);
+        return since;
+    }
+
     /** For the worker that took the ready bit: whether there is a turn to run. If not, the owner has retired. */
     boolean begin() {
         if (!this.state.compareAndSet(State.READY, State.RUNNING)) {
@@ -162,12 +190,18 @@ public final class TurnHandle {
         return true;
     }
 
-    /** After the turn. Returns whether the owner is ready again; its worker sees to it that someone is awake for it. */
-    boolean end() {
+    /**
+     * After the turn. Returns whether the owner is ready again; its worker sees to it that someone is awake for it.
+     * Signals during the turn could not have been served before, so the wait for the next one begins here.
+     *
+     * @param now when the turn ended, in nanoseconds since the pool's start
+     */
+    boolean end(long now) {
         if (this.state.compareAndSet(State.RUNNING, State.IDLE)) {
             return false;
         }
         if (this.state.compareAndSet(State.RUNNING_SIGNALLED, State.READY)) {
+            this.readySince.setOpaque(now);
             this.shard.publish(this);
             return true;
         }

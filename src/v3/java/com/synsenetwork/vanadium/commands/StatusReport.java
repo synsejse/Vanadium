@@ -19,6 +19,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
+import org.jspecify.annotations.Nullable;
 
 import java.util.List;
 import java.util.Locale;
@@ -48,8 +49,9 @@ final class StatusReport {
         List<Component> lines = List.of(
                 workers(pool, recent, since),
                 turns(recent),
+                waits(recent),
                 running(pool.runningTurns(), tickNanos),
-                waiting(pool),
+                waiting(pool, tickNanos),
                 serverThread(server.getAverageTickTimeNanos(), tickNanos),
                 worlds(server),
                 results(server),
@@ -82,6 +84,17 @@ final class StatusReport {
                 recent.turnsPerSecond(TurnPriority.ORDINARY), recent.turnsPerSecond(TurnPriority.BACKGROUND)));
     }
 
+    /** What 99 of 100 turns that began lately did not exceed. Who still waits is missing: see {@link #waiting}. */
+    static Component waits(PoolUsage recent) {
+        return Component.literal("Wait before a turn, p99: connections " + wait(recent, TurnPriority.SESSION)
+                + ", players " + wait(recent, TurnPriority.PLAYER) + ", others " + wait(recent, TurnPriority.ORDINARY)
+                + ", long work " + wait(recent, TurnPriority.BACKGROUND));
+    }
+
+    private static String wait(PoolUsage recent, TurnPriority priority) {
+        return recent.begunTurns(priority) == 0 ? "none began" : duration(recent.delayQuantile(priority, 0.99));
+    }
+
     /** Names the turn that has run for longest. One that isn't long work stands out once it takes over a tick. */
     static Component running(List<TurnPool.RunningTurn> turns, long tickNanos) {
         if (turns.isEmpty()) {
@@ -102,12 +115,43 @@ final class StatusReport {
         return Component.literal("Running now: " + turns.size() + " · ").append(owner);
     }
 
-    static Component waiting(TurnPool pool) {
+    /**
+     * Names the owner that has waited for longest. Long work may wait for its part of the workers, so it is only named
+     * if nobody else waits, and only others stand out once they wait for over a tick.
+     */
+    static Component waiting(TurnPool pool, long tickNanos) {
         int longWork = pool.waitingOwners(TurnPriority.BACKGROUND);
         int others = pool.waitingOwners(TurnPriority.SESSION) + pool.waitingOwners(TurnPriority.PLAYER)
                 + pool.waitingOwners(TurnPriority.ORDINARY);
-        return Component.literal("Waiting for a worker: " + others + ", and " + longWork + " with long work · "
-                + pool.ownerCount() + " admitted");
+        MutableComponent line = Component.literal("Waiting for a worker: " + others + ", and " + longWork
+                + " with long work · " + pool.ownerCount() + " admitted");
+
+        TurnPool.WaitingOwner longest = longestWaiting(pool);
+        if (longest == null) {
+            return line;
+        }
+        // Its turn may have begun meanwhile, so an owner describes itself only by what any thread may read.
+        MutableComponent owner = Component.literal("longest " + duration(longest.nanos()) + ": "
+                + TurnFailure.describeOwner(longest.handle()));
+        if (longest.nanos() > tickNanos && longest.handle().priority() != TurnPriority.BACKGROUND) {
+            owner.withStyle(ChatFormatting.YELLOW);
+        }
+        return line.append(" · ").append(owner);
+    }
+
+    private static TurnPool.@Nullable WaitingOwner longestWaiting(TurnPool pool) {
+        TurnPool.WaitingOwner longest = null;
+        for (TurnPriority priority : TurnPriority.values()) {
+            if (priority == TurnPriority.BACKGROUND) {
+                continue;
+            }
+
+            TurnPool.WaitingOwner waiting = pool.longestWaiting(priority);
+            if (waiting != null && (longest == null || waiting.nanos() > longest.nanos())) {
+                longest = waiting;
+            }
+        }
+        return longest == null ? pool.longestWaiting(TurnPriority.BACKGROUND) : longest;
     }
 
     private static Component serverThread(long averageNanos, long tickNanos) {

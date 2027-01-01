@@ -76,7 +76,9 @@ check timer delivery and exercise rate changes and shutdown.
 slot reuse, counter saturation and arbitrary interleavings against a plain set.
 The `runtime` tests cover Linux CPU sets, the worker budget, changing the simulation clock, stale plans, watchdog
 reports and collector detection. A live launch exercises the actual Fabric events.
-`PoolUsageTest` checks successive samples. `StatusChecks` dispatches `/vanadium status` with and
+`PoolUsageTest` checks successive samples. `TurnDelayTest` holds workers and checks which owner waits
+longest, timers, repeated signals and retirement. `TurnObserverTest` checks the time window in the hub report.
+`StatusChecks` dispatches `/vanadium status` with and
 without permission, holds an owner, checks the worker and duration and sees another owner's turns.
 The `terrain` and `column` tests cover negative boundaries, step heights, collision rounding, missing sections
 and invalidation. The live `ColumnChecks` compare a directory of their own with real chunks, including a moving

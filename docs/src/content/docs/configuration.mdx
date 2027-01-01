@@ -31,6 +31,8 @@ work completed, generation jobs and Vanadium's own output queues. The random tic
 precipitation sites. A missed chunk tick means the chunk ran out of room for overdue work.
 The hopper totals count installed transfers, refused transfers and pauses that ended when space
 became available in a hopper's queue.
+Each priority reports the 99th percentile of the wait before a turn began. A separate line names the
+owner waiting longest right now. It prefers connections, players and ordinary work over background work.
 The rates and average number of
 busy workers cover the time since the last status from any operator, or since startup on the first
 call. Reloading commands resets that window. Busy time includes time paused inside a turn.

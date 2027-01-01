@@ -56,6 +56,7 @@ V3 has its own entry point and resources in `src/v3/` and its tests in `src/v3Te
 - `turn/` in `src/v3/java/`: v3's `TurnPool` owns the servers' per-worker shards. A `TurnHandle` has at most
   one running turn. Any worker may take ready work or timers from another shard. `TurnClock` supplies game slots.
   `ReadySlots` indexes each priority's nonempty words. Announce a word after every signal that sets its bit.
+  `PoolUsage` collects each worker's counts, time in turns and distribution of waits by priority.
 - `runtime/` in `src/v3/java/`: `VanadiumServer` owns the server's workers and publications. `RunPolicy` controls
   the clock, `CpuBudget` sizes the pool and `TurnWatchdog` reports turns that do not return.
 - `commands/` in `src/v3/java/`: `VanadiumCommand` reads `PoolUsage` and the levels for `/vanadium status`.

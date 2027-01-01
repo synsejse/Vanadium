@@ -51,6 +51,18 @@ final class StatusReportTest {
         }
     }
 
+    /** An owner that only has a name. */
+    private record Named(String name) implements Turn {
+        @Override
+        public void run(TurnHandle handle, int worker) {
+        }
+
+        @Override
+        public String toString() {
+            return this.name;
+        }
+    }
+
     private static TurnPool pool() {
         return new TurnPool(2, 128, 1, (_, _) -> {
         });
@@ -92,8 +104,40 @@ final class StatusReportTest {
                 })).signal();
             }
 
-            assertEquals("Waiting for a worker: 3, and 1 with long work · 6 admitted",
-                    StatusReport.waiting(pool).getString());
+            String line = StatusReport.waiting(pool, TICK_NANOS).getString();
+            assertTrue(line.startsWith("Waiting for a worker: 3, and 1 with long work · 6 admitted · longest "), line);
+        }
+    }
+
+    /** Long work has waited for longer, but is only named while nobody else waits. */
+    @Test
+    void namesWhoWaitsForLongest() {
+        try (TurnPool pool = pool(); Stall first = new Stall(); Stall second = new Stall()) {
+            begin(pool, first);
+            begin(pool, second);
+            assertEquals("Waiting for a worker: 0, and 0 with long work · 2 admitted",
+                    StatusReport.waiting(pool, TICK_NANOS).getString());
+
+            Objects.requireNonNull(pool.admit(TurnPriority.BACKGROUND, 0, new Named("a search"))).signal();
+            String longWork = StatusReport.waiting(pool, TICK_NANOS).getString();
+            assertTrue(longWork.matches("Waiting for a worker: 0, and 1 with long work · 3 admitted · "
+                    + "longest \\d+\\.\\d m?s: a search \\(BACKGROUND, home worker 1\\)"), longWork);
+
+            Objects.requireNonNull(pool.admit(TurnPriority.PLAYER, 1, new Named("a player"))).signal();
+            String player = StatusReport.waiting(pool, TICK_NANOS).getString();
+            assertTrue(player.matches("Waiting for a worker: 1, and 1 with long work · 4 admitted · "
+                    + "longest \\d+\\.\\d m?s: a player \\(PLAYER, home worker 2\\)"), player);
+        }
+    }
+
+    @Test
+    void saysHowLongTurnsWaited() {
+        try (TurnPool pool = pool(); Stall stall = new Stall()) {
+            begin(pool, stall);
+
+            String line = StatusReport.waits(pool.usage()).getString();
+            assertTrue(line.matches("Wait before a turn, p99: connections none began, players none began, "
+                    + "others \\d+\\.\\d m?s, long work none began"), line);
         }
     }
 

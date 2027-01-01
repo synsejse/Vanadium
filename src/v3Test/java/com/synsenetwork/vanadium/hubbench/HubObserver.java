@@ -35,8 +35,12 @@ interface HubObserver {
     /** The measured time is over. */
     void end();
 
-    /** Adds what was counted in the measured time to what every server has there. */
-    void report(JsonObject mobs, JsonObject machines, JsonObject generation);
+    /**
+     * Adds what was counted in the measured time.
+     *
+     * @param result has {@code mobs}, {@code machines} and {@code generation}, with what is counted on every server
+     */
+    void report(JsonObject result);
 
     /**
      * Fails if the animals, the explorer's terrain or what only this server counts stood still in the measured time.

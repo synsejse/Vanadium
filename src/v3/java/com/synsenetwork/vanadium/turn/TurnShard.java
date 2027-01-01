@@ -78,6 +78,31 @@ final class TurnShard {
         return this.ready[priority.ordinal()].bits.count();
     }
 
+    /**
+     * The owner of a priority that has waited for a worker for longest, for reports; null if none does.
+     *
+     * @param now when the caller began to look, in nanoseconds since the pool's start. Who is ready later doesn't count
+     */
+    TurnPool.@Nullable WaitingOwner longestWaiting(TurnPriority priority, long now) {
+        AtomicBits bits = this.ready[priority.ordinal()].bits;
+        TurnHandle longest = null;
+        long longestSince = Long.MAX_VALUE;
+        for (int slot = bits.next(0, bits.size()); slot >= 0; slot = bits.next(slot + 1, bits.size())) {
+            TurnHandle handle = this.handles.get(slot);
+            // The slot may have another owner than the one that was ready.
+            if (handle == null || handle.priority() != priority) {
+                continue;
+            }
+
+            long since = handle.waitingSince();
+            if (since != TurnHandle.NOT_WAITING && since <= now && since < longestSince) {
+                longest = handle;
+                longestSince = since;
+            }
+        }
+        return longest == null ? null : new TurnPool.WaitingOwner(longest, now - longestSince);
+    }
+
     /** How many slots are taken, for reports. */
     int owners() {
         return this.free.size() - this.free.count();

@@ -1039,6 +1039,11 @@ Workers count completed turns by priority and the wall time spent inside them. O
 its counters. `/vanadium status` reads the counters and ready bits while the workers continue, so the
 figures describe slightly different instants. See [configuration](configuration) for the time window.
 
+The worker starting a turn records how long it has been ready. A signal during a turn counts from the
+end of that turn. A timer counts from when a worker notices that it is due. Repeated signals do not
+restart the wait. Each worker writes its own `DelayBuckets` histogram and counts turns taken away from
+their home worker. The upper edge of a bucket can overstate the wait by up to one eighth.
+
 `VanadiumServer` starts one pool before the levels load. The first server tick releases simulation owners. Each worker
 publishes through its own `Publisher`. The host has one more for lifecycle changes. `RunPolicy` gives plans a
 strict input for rate changes and freezes. On shutdown it closes admission to simulation, then the pool finishes

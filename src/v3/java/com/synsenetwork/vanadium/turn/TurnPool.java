@@ -26,6 +26,10 @@ public final class TurnPool implements AutoCloseable {
     public record RunningTurn(int worker, TurnHandle handle, long nanos, Thread thread) {
     }
 
+    /** An owner that could have a turn, if a worker had time for it. The wait began when it became ready. */
+    public record WaitingOwner(TurnHandle handle, long nanos) {
+    }
+
     /** What {@link System#nanoTime} was when the pool started: its timers count from here. */
     final long startNanos = System.nanoTime();
 
@@ -131,13 +135,17 @@ public final class TurnPool implements AutoCloseable {
     public PoolUsage usage() {
         long[] busyNanos = new long[this.workers.length];
         long[] turns = new long[PRIORITIES.length];
+        long[] awayTurns = new long[PRIORITIES.length];
+        long[][] delays = new long[PRIORITIES.length][DelayBuckets.COUNT];
         for (int i = 0; i < this.workers.length; i++) {
             busyNanos[i] = this.workers[i].busyNanos();
             for (TurnPriority priority : PRIORITIES) {
                 turns[priority.ordinal()] += this.workers[i].endedTurns(priority);
+                awayTurns[priority.ordinal()] += this.workers[i].awayTurns(priority);
+                this.workers[i].addDelays(priority, delays[priority.ordinal()]);
             }
         }
-        return new PoolUsage(this.now(), busyNanos, turns);
+        return new PoolUsage(this.now(), busyNanos, turns, awayTurns, delays);
     }
 
     /** How many owners of a priority wait for a worker at this moment. It looks at every slot, so only for reports. */
@@ -147,6 +155,27 @@ public final class TurnPool implements AutoCloseable {
             waiting += shard.waiting(priority);
         }
         return waiting;
+    }
+
+    /**
+     * The owner of a priority that has waited for a worker for longest, or null if none waits or the pool is closed.
+     * One whose turn runs doesn't wait, also if it was signalled again, nor does one with a timer that no worker has
+     * seen go off. It looks at every slot, so only for reports.
+     */
+    public @Nullable WaitingOwner longestWaiting(TurnPriority priority) {
+        if (this.closed) {
+            return null;
+        }
+
+        long now = this.now();
+        WaitingOwner longest = null;
+        for (TurnShard shard : this.shards) {
+            WaitingOwner waiting = shard.longestWaiting(priority, now);
+            if (waiting != null && (longest == null || waiting.nanos() > longest.nanos())) {
+                longest = waiting;
+            }
+        }
+        return longest;
     }
 
     /** How many owners are admitted at this moment. It looks at every slot, so only for reports. */
