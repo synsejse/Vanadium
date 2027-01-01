@@ -81,6 +81,7 @@ public final class MobTurns implements AutoCloseable {
     private final TurnPool pool;
     private final GroundTable ground = GroundTable.ofRegisteredBlocks();
     private final MobProjection projection;
+    private final MobMaintenance maintenance;
     private final AnimalChores chores;
     private final HostileMobs hostiles;
     private final MobSimulation simulation;
@@ -95,8 +96,8 @@ public final class MobTurns implements AutoCloseable {
     private final Neighbourhoods<Entity> neighbourhoods;
     private final NearbyPlayers<ServerPlayer> players;
 
-    /** The mob with turns whose {@code baseTick} runs, or null. */
-    private @Nullable AdoptedMob ticking;
+    /** The mob with turns whose {@code baseTick} runs, as {@link MobMaintenance} isn't enough for it, or null. */
+    private @Nullable Mob ticking;
 
     /** The level's, from the first tick of a suitable mob on. */
     private WorldBorder border;
@@ -115,6 +116,7 @@ public final class MobTurns implements AutoCloseable {
         this.level = level;
         this.columns = columns;
         this.projection = new MobProjection(level, new CurrentTerrain(server.publications(), columns::view));
+        this.maintenance = new MobMaintenance(this.projection);
         this.chores = new AnimalChores(level);
         this.hostiles = new HostileMobs(level);
         this.pool = server.turns();
@@ -227,20 +229,17 @@ public final class MobTurns implements AutoCloseable {
 
     /** Whether this is the {@code baseTick} of a mob with turns, and not vanilla's tick of an entity. */
     public boolean isTicking(Entity entity) {
-        return this.ticking != null && entity == this.ticking.mob;
-    }
-
-    /**
-     * Whether this is the {@code baseTick} of a mob that is still where its turn has found no fluid around it and no
-     * block at its eyes, and nothing has changed there, so that vanilla needn't look for them.
-     */
-    public boolean isOnProvenLand(Entity entity) {
-        return this.ticking != null && entity == this.ticking.mob && this.projection.isProven(this.ticking);
+        return entity == this.ticking;
     }
 
     /** For tests: whether the server thread can do without vanilla's searches where the mob is now. */
     boolean isProven(AdoptedMob known) {
         return this.projection.isProven(known);
+    }
+
+    /** For tests: what stands in for vanilla's {@code baseTick}. */
+    MobMaintenance maintenance() {
+        return this.maintenance;
     }
 
     /** For tests: what the turns of a mob look like, or null if vanilla ticks it. */
@@ -428,9 +427,16 @@ public final class MobTurns implements AutoCloseable {
         }
 
         // After the pose: whatever these do to the mob is found in the next tick.
-        this.ticking = known;
-        mob.baseTick();
-        this.ticking = null;
+        if (this.maintenance.isRoutine(known)) {
+            this.maintenance.tick(mob);
+        } else {
+            this.ticking = mob;
+            try {
+                mob.baseTick();
+            } finally {
+                this.ticking = null;
+            }
+        }
         if (this.isGone(mob)) {
             return;
         }

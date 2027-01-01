@@ -112,6 +112,7 @@ V3 has its own entry point and resources in `src/v3/` and its tests in `src/v3Te
   `MobChores` keeps a sheep's meals and a chicken's eggs. `AnimalChores` settles them against the live level.
   `ProjectionSurvey` checks ordinary ground on the worker. `MobProjection` uses the result while the mob and
   the sections it crossed still match, then asks `DryLand` or vanilla again.
+  `MobMaintenance` keeps the pose, swing and ambient sounds of a mob on ordinary ground.
   `Neighbourhoods` shares the host's search for unowned neighbours across nearby animals in a tick.
   `NearbyPlayers` shares the players around a mob. `HeldFood` caches which species follow the item in one hand.
 - `vehicle/` in `src/v3/java/`: `VehicleTurns` adopts a boat and claims its riders. `BoatMotion` moves

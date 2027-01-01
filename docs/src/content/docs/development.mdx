@@ -150,6 +150,9 @@ of equipment. The player leaves and peaceful difficulty removes the zombies.
 `MobHostChecks` keeps an animal with vanilla to check that adopted cows still push it. It adds and removes
 a boat to check handback and adoption, then puts cows together to check cramming damage.
 
+`MobMaintenanceChecks` compares a cow's fields, save data and next random draw with Minecraft's after
+a quiet tick and one with a sound. It tests cooldowns, combat memories, leashes, water and death.
+
 `VehicleTurnTest` covers passenger claims, moving a held boat and dismounting. `BoatSurroundingsTest`
 compares currents with Minecraft. `VehicleChecks` holds one boat while a neighbour moves. It checks
 seats and passenger tick counts, removes a rider and a boat, and unloads a chunk during a turn.

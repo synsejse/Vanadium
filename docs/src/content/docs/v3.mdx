@@ -1339,6 +1339,10 @@ On a miss the host checks support and block effects against captured terrain. Un
 sections keep Minecraft's searches. So do active blocks, fluid left from a previous tick and debugging
 of block intersections for the checks they affect.
 
+With that evidence, `MobMaintenance` advances the arm swing, records position, speed and angles, and
+draws for the ambient sound. A mob with a cooldown, recent attacker, leash data, effects, equipment or
+an unfinished portal goes through Minecraft's whole `baseTick`. No timer changes owners on handback.
+
 The host filters small box queries in a crowded `EntitySection` with `CrowdGrid`. The grid appears at 32
 members. A bit per member in each cell preserves list order. A box change updates all the cells it covers,
 even without a move. The query checks each candidate's live box and type. Sparse sections, large queries
