@@ -69,6 +69,9 @@ piston. They explicitly signal edits and unloads to that directory.
 The `generation` tests hold a job while other chunks finish, fill the background workers while an ordinary
 owner runs, fail jobs and race submissions with shutdown. The worker scan stops at the call into Minecraft's
 future task. A separate bytecode check limits that exception to the one call.
+`FirstPublishedTest` holds a miss open while another thread finds and inserts keys in the same bucket.
+`DensityCompilerTest` uses Minecraft's unmodified compiler as the reference for four concurrent callers
+across the Overworld, Nether and End. It checks volume and point samples as well as the number of caches.
 The `inventory` tests race a player and a hopper for one stack, submit a pickup twice and count the items in
 each in-memory save cut during concurrent transfers. The tests include partial stacks, named items and tools.
 

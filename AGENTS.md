@@ -60,6 +60,8 @@ V3 has its own entry point and resources in `src/v3/` and its tests in `src/v3Te
   has its own `MotionSolver`. Only the host captures and updates loaded chunks in a level's `ColumnDirectory`.
 - `generation/` in `src/v3/java/`: `GenerationTurns` schedules Minecraft's biome and terrain jobs on the
   background workers. Hand waiting and later jobs to Minecraft before closing the pool.
+  `FirstPublished` shares immutable noises, random factories and samplers. `DensityCompiler` assigns one
+  cache number per input across all the samplers of a random state.
 - `world/` and `mob/` in `src/v3/java/`: `WorldSimulation` belongs to one level. `MobTurns` adopts eligible
   animals and projects their poses. `MobTurn` computes its next body from immutable inputs on any turn worker.
   `MobCells` changes membership in the body's plan. `MobContacts` reads nearby bodies and pushes only its own.

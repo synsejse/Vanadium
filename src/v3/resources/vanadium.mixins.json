@@ -14,7 +14,9 @@
     "world.level.block.entity.HopperBlockEntityMixin",
     "world.level.chunk.ChunkGeneratorMixin",
     "world.level.chunk.LevelChunkMixin",
-    "world.level.levelgen.NoiseBasedChunkGeneratorMixin"
+    "world.level.levelgen.NoiseBasedChunkGeneratorMixin",
+    "world.level.levelgen.RandomStateMixin",
+    "world.level.levelgen.densityfunction.DensityFunctionCompilerMixin"
   ],
   "injectors": {
     "defaultRequire": 1

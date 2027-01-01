@@ -35,6 +35,7 @@ if (modBuild == ModBuild.V3) {
                 shared(
                     "src/test/java", *sharedPackages,
                     "com/synsenetwork/vanadium/live/Checks.java",
+                    "com/synsenetwork/vanadium/live/Reflection.java",
                     "com/synsenetwork/vanadium/live/Threads.java"
                 )
             )

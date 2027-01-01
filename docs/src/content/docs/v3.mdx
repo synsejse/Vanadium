@@ -1005,6 +1005,13 @@ turn. Generation can run during startup and `/tick freeze`. The number of active
 background worker budget. Minecraft's outstanding chunk requests determine the queue size. Shutdown hands
 waiting and later jobs to Minecraft before closing the pool.
 
+`FirstPublished` shares the noises, positional random factories and density samplers of each `RandomState`.
+Each lookup reads one bucket. Threads missing the same key can build equivalent results in parallel and
+keep the first one published. These tables grow with the world settings and data packs, independently of
+the number of chunks. `DensityCompiler` applies Minecraft's rewrite rules. Two samplers using the same cache
+input share a number. The compiler assigns numbers by publishing a copy of the input map when it sees a
+new cache. Numbering can depend on the order of compilation. The samples must agree with vanilla.
+
 Minecraft still owns the generation functions, their continuations, chunk tickets, status dependencies,
 features, lighting and chunk I/O. Those functions operate on chunks under construction and may acquire vanilla
 locks. The simulation's bytecode check stops at the call into the future task.
