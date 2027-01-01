@@ -209,6 +209,8 @@ classes. It alternates pieces on one thread, stops one attempt in the middle of 
 four generators together. The layouts include strongholds that have to start over. The checks also exercise
 the block selectors of strongholds and jungle temples. `PieceAssemblyTest` repeats the interleaving with
 unmodified classes and requires it to disturb the layouts.
+`RingPositionsTest` controls when the searches finish. `RingPositionChecks` holds a stronghold search
+while another job on the same dispatcher completes, then checks the chunk, positions and a locate.
 
 `ChunkFilesTest` checks reads during writes, failed encoders, writes and flushes, closing, external
 chunks and damaged files. In `runTerrain`, `StorageChecks` edits four adjacent chunks in four region files.

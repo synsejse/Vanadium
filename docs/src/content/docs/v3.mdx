@@ -979,7 +979,7 @@ cover a subset of the target machine.
 | `action`      | Checking simple plant breaks and acknowledging a connection's actions in order.                                                    |
 | `session`     | Packet groups, flow control, play routes and ordered prediction receipts.                                                          |
 | `tracking`    | One motion publisher per adoption, with a single outstanding update per viewer.                                                    |
-| `structure`   | Per-start counts and choices for strongholds and Nether fortresses, and per-box block selectors.                                   |
+| `structure`   | Stronghold searches, per-start counts and choices for strongholds and Nether fortresses, and per-box block selectors.              |
 | `blast`       | Turns that trace the blocks reached by ordinary primed TNT, and the final check for changes to its path.                           |
 | `projectile`  | Independent traces for arrows in flight and checks against their current motion and terrain.                                       |
 | `poi`         | Path probes for a villager's bed, job site or meeting place and the checks before claiming it.                                     |
@@ -1049,6 +1049,10 @@ also keeps the remaining candidates, their total weight and the next required pi
 starts fresh. The random draws follow Minecraft's order. Strongholds and jungle temples choose the blocks for
 a box with a private selector. This covers assembly and block selection. Placing parts of one structure into
 different chunks can still share mutable state, including the flags for chests and spawners.
+
+`RingPositions` lets a chunk's structure starts wait for the level's stronghold searches. The generation
+dispatcher can run other tasks meanwhile. Loading a generated chunk skips this wait. The startup loop
+keeps doing work until the searches finish in all three dimensions, before players can use `/locate`.
 
 Minecraft still owns the generation functions, their continuations, chunk tickets, status dependencies,
 features, lighting and chunk I/O. Those functions operate on chunks under construction and may acquire vanilla
