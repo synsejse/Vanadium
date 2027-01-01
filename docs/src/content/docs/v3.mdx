@@ -1043,6 +1043,8 @@ running turns before vanilla saves. A failed turn stops the server and records t
 one capture for all interested owners. Only the host reads a live chunk, and only if it is already loaded.
 `MotionSolver` checks the swept box against immutable shapes, tries stepping and reports missing sections,
 entity-dependent shapes and oversized sweeps to its caller. The caller handles other entities and the world border.
+Each section records whether any collision shape extends past the block that owns it. Where none
+does, the solver can skip the blocks just outside the sweep.
 
 `PlayerDemand` replaces the loading and spawning distance searches for players. Players in one chunk
 share a source. Each source's turn computes the difference from the area installed for it, with new

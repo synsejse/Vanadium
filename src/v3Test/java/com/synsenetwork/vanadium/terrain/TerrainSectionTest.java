@@ -1,5 +1,6 @@
 package com.synsenetwork.vanadium.terrain;
 
+import net.minecraft.world.phys.shapes.Shapes;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -105,5 +106,20 @@ final class TerrainSectionTest {
         TerrainSection mined = stone.withBlock(1, 2, 3, TerrainBlock.AIR);
         assertTrue(mined.isCollisionFree());
         assertSame(air.page(1, 2, 3), mined.page(1, 2, 3));
+    }
+
+    @Test
+    void shapesThatReachOutOfTheirBlockAreNotedUntilTheLastIsGone() {
+        TerrainBlock fence = new TerrainBlock(3,
+                CollisionShape.of(Shapes.box(0.375, 0.0, 0.375, 0.625, 1.5, 0.625)), ShapeDependence.NONE);
+        TerrainSection stone = TerrainSection.fill(-1, -1, -1, (x, y, z) -> STONE);
+        assertFalse(TerrainSection.air(-1, -1, -1).hasLargeShapes());
+        assertFalse(stone.hasLargeShapes());
+
+        TerrainSection fenced = stone.withBlock(-1, -1, -1, fence).withBlock(-16, -16, -16, fence);
+        assertTrue(fenced.hasLargeShapes());
+        assertTrue(fenced.withBlock(-1, -1, -1, STONE).hasLargeShapes());
+        assertFalse(fenced.withBlock(-1, -1, -1, STONE).withBlock(-16, -16, -16, STONE).hasLargeShapes());
+        assertTrue(TerrainSection.fill(-1, -1, -1, (x, y, z) -> fence).hasLargeShapes());
     }
 }

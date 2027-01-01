@@ -154,9 +154,13 @@ public final class MotionSolver {
 
                     int indexX = SectionPos.blockToSectionCoord(x) - SectionPos.blockToSectionCoord(firstX);
                     TerrainSection section = this.sections[(indexX * sectionsY + indexY) * sectionsZ + indexZ];
-                    if (section.isCollisionFree()) {
+                    // The blocks beside the sweep are most of them, and matter only where a shape reaches out of one.
+                    if (section.isCollisionFree() || outerYZ > 0 && !section.hasLargeShapes()) {
                         // On to the section's last block.
                         x |= SectionPos.SECTION_MASK;
+                        continue;
+                    }
+                    if (outerX && !section.hasLargeShapes()) {
                         continue;
                     }
 
@@ -211,15 +215,22 @@ public final class MotionSolver {
                 || SectionPos.sectionToBlockCoord(section) == last;
     }
 
-    /** @param outer whether the block is beside the sweep, where only a large shape reaches into it */
+    /**
+     * @param outer whether the block is beside the sweep, where only a large shape reaches into it and the block's
+     *              dependence doesn't count
+     */
     private void addCollider(TerrainBlock block, int x, int y, int z, AABB sweep, boolean outer) {
-        if (block.dependence().compareTo(this.dependence) > 0
+        CollisionShape shape = block.shape();
+        if (outer && !shape.isLarge()) {
+            return;
+        }
+
+        if (!outer && block.dependence().compareTo(this.dependence) > 0
                 && sweep.intersects(x, y, z, x + 1.0, y + 1.0, z + 1.0)) {
             this.dependence = block.dependence();
         }
 
-        CollisionShape shape = block.shape();
-        if (shape.isEmpty() || outer && !shape.isLarge()
+        if (shape.isEmpty()
                 || !shape.intersects(sweep.minX - x, sweep.minY - y, sweep.minZ - z,
                         sweep.maxX - x, sweep.maxY - y, sweep.maxZ - z)) {
             return;

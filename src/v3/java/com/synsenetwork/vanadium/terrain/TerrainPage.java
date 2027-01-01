@@ -17,16 +17,20 @@ final class TerrainPage {
     private final byte @Nullable [] indices;
 
     private final boolean collisionFree;
+    private final boolean largeShapes;
 
     private TerrainPage(TerrainBlock[] palette, byte @Nullable [] indices) {
         this.palette = palette;
         this.indices = indices;
 
         boolean collisionFree = true;
+        boolean largeShapes = false;
         for (TerrainBlock block : palette) {
             collisionFree &= block.isCollisionFree();
+            largeShapes |= block.shape().isLarge();
         }
         this.collisionFree = collisionFree;
+        this.largeShapes = largeShapes;
     }
 
     /** @param blocks a block for each position, which the page doesn't keep */
@@ -73,6 +77,10 @@ final class TerrainPage {
 
     boolean isCollisionFree() {
         return this.collisionFree;
+    }
+
+    boolean hasLargeShapes() {
+        return this.largeShapes;
     }
 
     /** A block's position in its page, from its block coordinates in any frame that is aligned to pages. */

@@ -3,6 +3,7 @@ package com.synsenetwork.vanadium.terrain;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.SectionPos;
+import net.minecraft.util.Mth;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.BooleanOp;
@@ -16,6 +17,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
+import java.util.TreeSet;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -190,6 +192,79 @@ final class MotionSolverTest {
         assertEquals(ShapeDependence.NONE, this.dependence(box.move(1.0, 0.0, 0.0), new Vec3(0.1, 0.0, 0.0)));
     }
 
+    /** A section with a fence has the blocks beside the sweep looked at, which must not change what counts. */
+    @Test
+    void onlyBlocksInTheSweepMakeItDependOnTheEntity() {
+        this.terrain.put(-32, -80, -32, FENCE_POST);
+        this.terrain.put(-18, -66, -18, new TerrainBlock(3, CollisionShape.EMPTY, ShapeDependence.ANY_ENTITY));
+        Vec3 displacement = new Vec3(0.0, -0.25, 0.0);
+
+        // The sweep ends at the block's top, and then goes past it by less than the tolerance.
+        AABB touching = new AABB(-17.875, -64.75, -17.875, -17.125, -63.0, -17.125);
+        assertEquals(ShapeDependence.NONE, this.dependence(touching, displacement));
+        assertEquals(ShapeDependence.ANY_ENTITY, this.dependence(touching.move(0.0, -0.5E-7, 0.0), displacement));
+        assertEquals(ShapeDependence.NONE, this.dependence(touching.move(0.0, 0.5, 0.0), displacement));
+    }
+
+    /** What a large shape of an entity-dependent block beside the sweep does to it counts, but not the dependence. */
+    @Test
+    void aLargeShapeBesideTheSweepStopsTheBoxWithoutItsDependence() {
+        this.terrain.put(-17, -65, -17,
+                new TerrainBlock(3, CollisionShape.of(FENCE_POST), ShapeDependence.ANY_ENTITY));
+        AABB box = body(-16.5, -63.25, -16.5);
+
+        assertMoved(0.0, -0.25, 0.0, this.move(box, new Vec3(0.0, -0.375, 0.0), false));
+        assertEquals(ShapeDependence.NONE, this.dependence(box, new Vec3(0.0, -0.375, 0.0)));
+    }
+
+    /**
+     * On ground where eight sections meet, of which only some have shapes that reach out of their blocks. The boxes'
+     * faces lie on the shapes' borders, or beside them by less or more than the tolerance.
+     */
+    @Test
+    void stepsAcrossSectionBordersEndWhereVanillasDo() {
+        VoxelShape[] shapes = {Shapes.block(), SLAB, Shapes.or(SLAB, Shapes.box(0.5, 0.5, 0.0, 1.0, 1.0, 1.0))};
+        VoxelShape[] largeShapes = {
+            FENCE_POST, Shapes.box(-0.25, 0.0, 0.0, 0.75, 1.0, 1.0), Shapes.box(0.0, -0.25, -0.25, 1.0, 1.0, 1.0)
+        };
+        double[] offsets = {0.0, 0.5E-7, -0.5E-7, 3.0E-7, -3.0E-7};
+        Random random = new Random(54321);
+
+        for (int round = 0; round < 50; round++) {
+            TestTerrain terrain = new TestTerrain();
+            Map<BlockPos, VoxelShape> blocks = new HashMap<>();
+            int fencedSections = random.nextInt(256);
+            for (BlockPos pos : BlockPos.betweenClosed(-21, -69, -21, -11, -59, -11)) {
+                int section = (pos.getX() < -16 ? 1 : 0) + (pos.getY() < -64 ? 2 : 0) + (pos.getZ() < -16 ? 4 : 0);
+                VoxelShape shape = pos.getY() < -64 ? Shapes.block() : null;
+                if (random.nextInt(6) == 0) {
+                    boolean large = (fencedSections >> section & 1) != 0 && random.nextBoolean();
+                    shape = large ? largeShapes[random.nextInt(largeShapes.length)]
+                            : shapes[random.nextInt(shapes.length)];
+                }
+                if (shape != null) {
+                    blocks.put(pos.immutable(), shape);
+                    terrain.put(pos.getX(), pos.getY(), pos.getZ(), shape);
+                }
+            }
+
+            for (int motion = 0; motion < 200; motion++) {
+                double minX = -16.0 + random.nextInt(-16, 9) / 8.0 + offsets[random.nextInt(offsets.length)];
+                double minY = -64.0 + random.nextInt(0, 5) / 4.0 + offsets[random.nextInt(offsets.length)];
+                double minZ = -16.0 + random.nextInt(-16, 9) / 8.0 + offsets[random.nextInt(offsets.length)];
+                AABB box = new AABB(minX, minY, minZ, minX + 0.875, minY + 1.375, minZ + 0.875);
+                Vec3 displacement = new Vec3(random.nextInt(-16, 17) / 16.0, random.nextInt(-4, 2) / 16.0,
+                        random.nextInt(-16, 17) / 16.0);
+                boolean onGround = random.nextBoolean();
+
+                MotionResult result = this.solver.solve(terrain, box, displacement, STEP_HEIGHT, onGround);
+                Vec3 expected = vanillaStep(blocks, box, displacement, onGround);
+                assertEquals(new MotionResult.Moved(expected, ShapeDependence.NONE), result,
+                        () -> box + " by " + displacement + ", on ground: " + onGround);
+            }
+        }
+    }
+
     /** Also with boxes that start inside a shape, which vanilla lets out but not further in. */
     @Test
     void motionsEndWhereVanillasShapesStopThem() {
@@ -229,15 +304,66 @@ final class MotionSolverTest {
 
     /** What {@code Entity.collideBoundingBox} does, which needs a level. */
     private static Vec3 vanillaMotion(Map<BlockPos, VoxelShape> blocks, AABB box, Vec3 displacement) {
-        AABB sweep = box.expandTowards(displacement);
+        return vanillaMotion(vanillaColliders(blocks, box.expandTowards(displacement)), box, displacement);
+    }
+
+    /** What {@code Entity.collide} does for an entity that steps up {@link #STEP_HEIGHT}. */
+    private static Vec3 vanillaStep(Map<BlockPos, VoxelShape> blocks, AABB box, Vec3 displacement, boolean onGround) {
+        Vec3 moved = vanillaMotion(blocks, box, displacement);
+        boolean landed = displacement.y < 0.0 && moved.y != displacement.y;
+        if (!landed && !onGround || moved.x == displacement.x && moved.z == displacement.z) {
+            return moved;
+        }
+
+        AABB grounded = landed ? box.move(0.0, moved.y, 0.0) : box;
+        AABB sweep = grounded.expandTowards(displacement.x, STEP_HEIGHT, displacement.z);
+        if (!landed) {
+            sweep = sweep.expandTowards(0.0, -1.0E-5F, 0.0);
+        }
+        List<VoxelShape> colliders = vanillaColliders(blocks, sweep);
+        TreeSet<Float> heights = new TreeSet<>();
+        for (VoxelShape collider : colliders) {
+            for (double border : collider.getCoords(Direction.Axis.Y)) {
+                float height = (float) (border - grounded.minY);
+                if (height >= 0.0F && height <= STEP_HEIGHT && height != (float) moved.y) {
+                    heights.add(height);
+                }
+            }
+        }
+
+        for (float height : heights) {
+            Vec3 stepped = vanillaMotion(colliders, grounded, new Vec3(displacement.x, height, displacement.z));
+            if (stepped.horizontalDistanceSqr() > moved.horizontalDistanceSqr()) {
+                return stepped.subtract(0.0, box.minY - grounded.minY, 0.0);
+            }
+        }
+        return moved;
+    }
+
+    /** What {@code BlockCollisions} finds, but from all blocks within two of the sweep, wherever they lie. */
+    private static List<VoxelShape> vanillaColliders(Map<BlockPos, VoxelShape> blocks, AABB sweep) {
         VoxelShape sweepShape = Shapes.create(sweep);
         List<VoxelShape> colliders = new ArrayList<>();
-        for (BlockPos pos : BlockPos.betweenClosed(-6, -6, -6, 6, 6, 6)) {
+        for (BlockPos pos : BlockPos.betweenClosed(
+                Mth.floor(sweep.minX) - 2, Mth.floor(sweep.minY) - 2, Mth.floor(sweep.minZ) - 2,
+                Mth.floor(sweep.maxX) + 2, Mth.floor(sweep.maxY) + 2, Mth.floor(sweep.maxZ) + 2)) {
             VoxelShape shape = blocks.get(pos);
-            if (shape != null && Shapes.joinIsNotEmpty(shape.move(pos), sweepShape, BooleanOp.AND)) {
+            if (shape == null) {
+                continue;
+            }
+
+            boolean overlaps = shape == Shapes.block()
+                    ? sweep.intersects(pos.getX(), pos.getY(), pos.getZ(),
+                            pos.getX() + 1.0, pos.getY() + 1.0, pos.getZ() + 1.0)
+                    : Shapes.joinIsNotEmpty(shape.move(pos), sweepShape, BooleanOp.AND);
+            if (overlaps) {
                 colliders.add(shape.move(pos));
             }
         }
+        return colliders;
+    }
+
+    private static Vec3 vanillaMotion(List<VoxelShape> colliders, AABB box, Vec3 displacement) {
         if (colliders.isEmpty()) {
             return displacement;
         }

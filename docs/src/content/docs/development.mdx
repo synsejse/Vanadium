@@ -81,6 +81,8 @@ without permission, holds an owner, checks the worker and duration and sees anot
 The `terrain` and `column` tests cover negative boundaries, step heights, collision rounding, missing sections
 and invalidation. The live `ColumnChecks` compare a directory of their own with real chunks, including a moving
 piston. They explicitly signal edits and unloads to that directory.
+`MotionSolverTest` compares step heights and clipping near the corner of eight sections with
+Minecraft, including fences and shapes that reach across a section boundary.
 `SlotsTest` and `PublishedColumnsTest` check the number of bytes allocated on hits, concurrent
 creation, retirement and reads in different dimensions near zero and the world border.
 The `generation` tests hold a job while other chunks finish, fill the background workers while an ordinary

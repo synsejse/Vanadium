@@ -26,6 +26,7 @@ public final class TerrainSection {
     private final int sectionZ;
     private final TerrainPage[] pages;
     private final boolean collisionFree;
+    private final boolean largeShapes;
 
     private TerrainSection(int sectionX, int sectionY, int sectionZ, TerrainPage[] pages) {
         this.sectionX = sectionX;
@@ -34,10 +35,13 @@ public final class TerrainSection {
         this.pages = pages;
 
         boolean collisionFree = true;
+        boolean largeShapes = false;
         for (TerrainPage page : pages) {
             collisionFree &= page.isCollisionFree();
+            largeShapes |= page.hasLargeShapes();
         }
         this.collisionFree = collisionFree;
+        this.largeShapes = largeShapes;
     }
 
     /**
@@ -140,6 +144,11 @@ public final class TerrainSection {
     /** Whether no entity collides with anything in it. */
     public boolean isCollisionFree() {
         return this.collisionFree;
+    }
+
+    /** Whether any of its shapes {@linkplain CollisionShape#isLarge reaches out of its block}. */
+    boolean hasLargeShapes() {
+        return this.largeShapes;
     }
 
     /** The page with the block at absolute block coordinates. For tests, which check what sections share. */
