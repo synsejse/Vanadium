@@ -981,7 +981,7 @@ In that test v2 uses less CPU and answers players sooner. The
 | `action`      | Checking simple plant breaks and acknowledging a connection's actions in order.                                                    |
 | `session`     | Packet groups, flow control, play routes and ordered prediction receipts.                                                          |
 | `tracking`    | One motion publisher per adoption, with a single outstanding update per viewer.                                                    |
-| `structure`   | Structure starts, stronghold searches, per-start choices for strongholds and Nether fortresses, and per-box block selectors.       |
+| `structure`   | Structure starts, stronghold searches, choices in strongholds, fortresses and End cities, and block selectors.                     |
 | `blast`       | Turns that trace the blocks reached by ordinary primed TNT, and the final check for changes to its path.                           |
 | `projectile`  | Independent traces for arrows in flight and checks against their current motion and terrain.                                       |
 | `poi`         | Path probes for a villager's bed, job site or meeting place and the checks before claiming it.                                     |
@@ -1107,8 +1107,9 @@ announcement back to the dispatcher before the next step can read the chunk. A f
 step without announcing it. After shutdown begins, Minecraft's background executor takes new and
 waiting jobs. The first lookup of a template can still wait for a file.
 
-End cities share a flag for their ships and stay on the dispatcher. Unknown generators, biome sources
-or structure parts can keep a level's starts on the dispatcher too. The log names the obstacle.
+Each End city attempt keeps its own record of whether a bridge has a ship. A nested attempt gets
+a fresh record and restores the outer one on return or failure. Unknown generators, biome sources
+or structure parts can keep a level's starts on the dispatcher. The log names the obstacle.
 The dispatcher still manages references and the placement of structure blocks.
 
 `OreAssembly` computes ordinary Overworld veins for a single destination. It uses the seed, feature

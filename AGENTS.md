@@ -74,7 +74,7 @@ V3 has its own entry point and resources in `src/v3/` and its tests in `src/v3Te
   cache number per input across all the samplers of a random state.
   `DensityPools` lends the state's scratch buffers to one generator at a time per pool.
 - `structure/` in `src/v3/java/`: `StrongholdChoices` and the fortress start own the counts for one attempt.
-  A box gets a private copy of its block selector.
+  A box gets a private copy of its block selector. `EndCityShip` keeps the ship flag of one city.
   `RingPositions` resumes the structure step once the level knows the positions of its strongholds.
   `StructureStarts` checks candidate chunks. `StartCreation` sends a worker's result to the dispatcher.
 - `decoration/` in `src/v3/java/`: `OreAssembly` computes veins from a 3 × 3 area for one destination.

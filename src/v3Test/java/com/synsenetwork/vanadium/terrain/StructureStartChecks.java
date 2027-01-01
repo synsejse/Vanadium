@@ -33,7 +33,6 @@ import net.minecraft.world.level.levelgen.structure.StructureSet;
 import net.minecraft.world.level.levelgen.structure.StructureStart;
 import net.minecraft.world.level.levelgen.structure.pieces.StructurePieceSerializationContext;
 import net.minecraft.world.level.levelgen.structure.placement.RandomSpreadStructurePlacement;
-import net.minecraft.world.level.levelgen.structure.structures.EndCityStructure;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplateManager;
 import net.minecraft.world.level.storage.LevelStorageSource;
 import org.jspecify.annotations.Nullable;
@@ -236,8 +235,7 @@ final class StructureStartChecks {
      */
     private void compareTogether() {
         List<Holder.Reference<Structure>> structures = this.server.registryAccess()
-                .lookupOrThrow(Registries.STRUCTURE).listElements()
-                .filter(structure -> !(structure.value() instanceof EndCityStructure)).toList();
+                .lookupOrThrow(Registries.STRUCTURE).listElements().toList();
         StructureTemplateManager known = this.server.getStructureTemplateManager();
         List<List<CompoundTag>> expected = new ArrayList<>();
         int valid = 0;

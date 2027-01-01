@@ -52,16 +52,13 @@ import java.util.TreeSet;
 public final class StructureStarts {
     private static final Logger LOGGER = LogManager.getLogger("Vanadium");
 
-    /**
-     * An attempt at one of these only changes its own pieces and random source. {@link EndCityStructure} is missing,
-     * because all cities share the field that says whether they have a ship.
-     */
+    /** An attempt at one of these only changes its own pieces, choices and random source. */
     private static final Set<Class<? extends Structure>> PRIVATE_STRUCTURES = Set.of(
-            BuriedTreasureStructure.class, DesertPyramidStructure.class, IglooStructure.class, JigsawStructure.class,
-            JungleTempleStructure.class, MineshaftStructure.class, NetherFortressStructure.class,
-            NetherFossilStructure.class, OceanMonumentStructure.class, OceanRuinStructure.class,
-            RuinedPortalStructure.class, ShipwreckStructure.class, StrongholdStructure.class, SwampHutStructure.class,
-            WoodlandMansionStructure.class);
+            BuriedTreasureStructure.class, DesertPyramidStructure.class, EndCityStructure.class, IglooStructure.class,
+            JigsawStructure.class, JungleTempleStructure.class, MineshaftStructure.class,
+            NetherFortressStructure.class, NetherFossilStructure.class, OceanMonumentStructure.class,
+            OceanRuinStructure.class, RuinedPortalStructure.class, ShipwreckStructure.class,
+            StrongholdStructure.class, SwampHutStructure.class, WoodlandMansionStructure.class);
 
     /** What the structures ask for heights and biomes. */
     private static final Set<Class<?>> KNOWN_GENERATORS =
@@ -102,12 +99,8 @@ public final class StructureStarts {
         for (Holder<StructureSet> set : state.possibleStructureSets()) {
             boolean arePrivate = true;
             for (StructureSet.StructureSelectionEntry entry : set.value().structures()) {
-                Structure structure = entry.structure().value();
-                if (isPrivate(structure)) {
-                    continue;
-                }
-                arePrivate = false;
-                if (structure.getClass() != EndCityStructure.class) {
+                if (!isPrivate(entry.structure().value())) {
+                    arePrivate = false;
                     unknown.add(entry.structure().getRegisteredName());
                 }
             }

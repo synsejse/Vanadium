@@ -4,13 +4,14 @@ import com.synsenetwork.vanadium.live.Reflection;
 import net.minecraft.core.HolderSet;
 import net.minecraft.world.level.levelgen.structure.Structure;
 import net.minecraft.world.level.levelgen.structure.StructurePiece;
+import net.minecraft.world.level.levelgen.structure.structures.EndCityPieces;
 
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
 
 /**
- * Strongholds and fortresses as vanilla's class files have them, next to the game's own, which the mixins have
+ * Strongholds, fortresses and End cities as vanilla's class files have them, next to those that the mixins have
  * changed. These have static fields of their own, too. All other classes are the game's.
  */
 final class VanillaStructures extends ClassLoader {
@@ -43,6 +44,11 @@ final class VanillaStructures extends ClassLoader {
     }
 
     private static boolean isCopied(String name) {
+        String city = EndCityPieces.class.getName();
+        if (name.equals(city) || name.startsWith(city + "$")) {
+            return true;
+        }
+
         for (PieceAssembly.Kind kind : PieceAssembly.Kind.values()) {
             if (name.equals(kind.structureClass()) || name.equals(kind.piecesClass())
                     || name.startsWith(kind.piecesClass() + "$")) {

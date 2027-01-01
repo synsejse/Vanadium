@@ -141,6 +141,8 @@
     "world.level.levelgen.densityfunction.DensityFunctionCompilerMixin",
     "world.level.levelgen.structure.BlockSelectorMixin",
     "world.level.levelgen.structure.StructurePieceMixin",
+    "world.level.levelgen.structure.structures.EndCityBridgeMixin",
+    "world.level.levelgen.structure.structures.EndCityPiecesMixin",
     "world.level.levelgen.structure.structures.NetherFortressStartPieceMixin",
     "world.level.levelgen.structure.structures.PieceWeightMixin",
     "world.level.levelgen.structure.structures.StrongholdPiecesAccessor",

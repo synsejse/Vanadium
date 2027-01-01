@@ -35,11 +35,11 @@ final class StructureStartsTest {
         assertTrue(StructureStarts.isPrivate(new StrongholdStructure(SETTINGS)));
         assertTrue(StructureStarts.isPrivate(new NetherFortressStructure(SETTINGS)));
         assertTrue(StructureStarts.isPrivate(new WoodlandMansionStructure(SETTINGS)));
+        assertTrue(StructureStarts.isPrivate(new EndCityStructure(SETTINGS)));
     }
 
     @Test
-    void sharedAndUnknownOnesStay() {
-        assertFalse(StructureStarts.isPrivate(new EndCityStructure(SETTINGS)));
+    void unknownOnesStay() {
         assertFalse(StructureStarts.isPrivate(new ModdedStronghold()));
     }
 

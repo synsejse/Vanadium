@@ -41,6 +41,7 @@ public final class ServerTerrainChecks implements DedicatedServerModInitializer 
             decoration.schedule(checks);
             overworld.schedule(checks);
             new StructureChecks(server).schedule(checks);
+            new EndCityChecks(server).schedule(checks);
             starts.schedule(checks);
             storage.schedule(checks);
             blending.schedule(checks);
