@@ -82,6 +82,9 @@ liveRuns.keys.forEach { fixture ->
         destinationDirectory = layout.buildDirectory.dir("test-mods")
         from(testOutput) {
             include("com/synsenetwork/vanadium/${fixture.packageDirectory()}/**", "com/synsenetwork/vanadium/live/**")
+            if (modBuild == ModBuild.V3 && fixture == LiveFixture.INTEGRATION) {
+                include("com/synsenetwork/vanadium/mob/StrollTrace*.class")
+            }
             // Unit tests of fixture helpers stay in the test task.
             exclude("**/*Test.class", "**/*Test$*.class")
         }

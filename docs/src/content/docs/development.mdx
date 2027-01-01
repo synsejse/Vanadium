@@ -93,6 +93,9 @@ slots, concurrent movement and distant cells with the same low coordinate bits.
 
 `MobNavigationTest` and `WalkableStepsTest` cover obstacles, drops, climbing, partial routes, missing sections
 and a wall placed across an active path. They repeat a turn on a worker that handled other bodies in between.
+`NavigationChecks` sets an idle cow's destination behind a wall two blocks high. Its own turns have to
+find and walk a detour. Both clients have to see the detour and the end of the walk. The check compares
+each movement they see with the positions the workers published.
 
 `GenerationChecks` holds all the background workers, asks for distant chunks in the Nether and the End and
 checks that another owner and the server tick keep moving. It freezes the simulation, releases the jobs and

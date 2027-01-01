@@ -77,6 +77,7 @@ V3 has its own entry point and resources in `src/v3/` and its tests in `src/v3Te
   `EntityMotion` opens a pairing per viewer. A worker offers the pose and Netty validates the pairing at write.
 - `live/` and `integration/` in `src/v3Test/java/`: `TestClient` logs in over TCP. `TickedChecks` runs the live
   checks as their conditions become true. `HeldMobTurn` gates a private move for the independence checks.
+  `StrollTrace` sets a destination on one idle cow and records its route for `NavigationChecks`.
 - `terrain/` in `src/v3Test/java/`: `runTerrain` checks noise, features, light and saving across chunk borders
   in an ordinary Overworld. Use `-Pvanadium.v3=true` and the same live prerequisites as `runIntegration`.
 - `hubbench/` in `src/v3Test/java/`: `runHubBench` measures v3 in a survival hub. `MobStalls` holds a private
