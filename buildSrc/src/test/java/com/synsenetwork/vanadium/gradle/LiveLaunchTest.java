@@ -171,7 +171,7 @@ final class LiveLaunchTest {
 
     @Test
     void v3RunsOnlyItsOwnSuiteWithoutSettingsForTheModsOfV2() throws IOException {
-        assertEquals(List.of(LiveFixture.INTEGRATION, LiveFixture.TERRAIN),
+        assertEquals(List.of(LiveFixture.INTEGRATION, LiveFixture.HUB_BENCH, LiveFixture.TERRAIN),
                 LiveFixture.of(ModBuild.V3));
         assertEquals(List.of(LiveFixture.INTEGRATION, LiveFixture.FEATURE_BENCH, LiveFixture.MIXED_BENCH,
                 LiveFixture.CROWD_BENCH), LiveFixture.of(ModBuild.V2));
@@ -192,6 +192,11 @@ final class LiveLaunchTest {
 
     @Test
     void v3sOptInFixturesHaveTheirOwnTasksAndMods() {
+        assertEquals("runHubBench", LiveFixture.HUB_BENCH.runTask());
+        assertEquals("hubbench", LiveFixture.HUB_BENCH.packageDirectory());
+        assertEquals("hub-bench", LiveFixture.HUB_BENCH.modName());
+        assertEquals("benchmark", LiveFixture.HUB_BENCH.group());
+
         assertEquals("runTerrain", LiveFixture.TERRAIN.runTask());
         assertEquals("terrain", LiveFixture.TERRAIN.packageDirectory());
         assertEquals("terrain", LiveFixture.TERRAIN.modName());
@@ -199,10 +204,25 @@ final class LiveLaunchTest {
     }
 
     @Test
+    void hubBenchRunsOnTheFlatWorldWithoutSettingsForTheModsOfV2() throws IOException {
+        Path run = this.directory.resolve("run");
+        Task task = this.task();
+        LiveLaunch launch = LiveLaunch.resolve(ModBuild.V3, LiveFixture.HUB_BENCH, Map.of("hub.players", "9")::get);
+        this.prepare(run, task.getProject(), launch).execute(task);
+
+        List<String> properties = Files.readAllLines(run.resolve("server.properties"));
+        assertTrue(properties.containsAll(List.of("server-ip=127.0.0.1", "level-seed=12345",
+                "level-type=minecraft:flat", "online-mode=false", "max-players=9", "view-distance=6",
+                "simulation-distance=4")));
+        assertFalse(Files.exists(run.resolve("config/vanadium.toml")));
+        assertFalse(Files.exists(run.resolve("config/c2me.toml")));
+    }
+
+    @Test
     void terrainRunsOnVanillasNoiseWithAFixedSeed() throws IOException {
         // A malformed property of another fixture is none of its business.
         LiveLaunch launch = LiveLaunch.resolve(ModBuild.V3, LiveFixture.TERRAIN,
-                Map.of("live.jfr", "true", "crowd.players", "none")::get);
+                Map.of("live.jfr", "true", "hub.players", "none")::get);
         assertTrue(launch.jfr());
         assertEquals(Map.of("vanadium.live.mode", "terrain", "vanadium.live.jfr", "true"),
                 launch.systemProperties());

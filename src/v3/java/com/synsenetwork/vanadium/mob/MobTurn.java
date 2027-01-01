@@ -76,11 +76,13 @@ final class MobTurn implements Turn {
             return;
         }
         plan.update(image, next);
-        this.simulation.gate().drafted(this.mob, current.pose().position(), next.pose().position());
+        TurnGate gate = this.simulation.gate();
+        gate.drafted(this.mob, current.pose().position(), next.pose().position());
 
         if (worker.publisher().publish(plan) == PublishResult.RETRY) {
             handle.schedule(System.nanoTime() + RETRY_NANOS);
         } else if (!next.handedBack()) {
+            gate.published(this.mob);
             MobPose pose = next.pose();
             this.motion.publish(pose.position(), pose.yRot(), pose.xRot(), pose.onGround());
             handle.scheduleSlot(this.simulation.clock(), slot + 1);

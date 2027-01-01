@@ -51,6 +51,50 @@ The first two are durations of work. A completion gap, the time between two tick
 
 `./gradlew runIntegration -Plive.jfr=true` captures the isolated live suite with 100 µs monitor thresholds. `./gradlew runFeatureBench` writes separate on/off JFR recordings and paired timing/allocation CSV files. See [Development](development) for filters and scale. Feature timing samples exclude active JFR and are subsystem measurements rather than multiplayer TPS or p99 latency. Published chart inputs and workload limits are documented in [Performance evidence](performance).
 
+## V3 hub benchmark
+
+Run the same workload with and without a slow animal. Both commands need the
+[live prerequisites](development#live-server-integration-tests) and start a fresh disposable world.
+
+```sh title="In the Nix shell"
+./gradlew -Pvanadium.v3=true runHubBench -Phub.stallMillis=0
+./gradlew -Pvanadium.v3=true runHubBench -Phub.stallMillis=100
+```
+
+The flat Overworld has a fenced square, pigs, cows, 32 hoppers and five observer clocks. TCP clients walk
+in circles, break grass and attack animals within reach. With exploration enabled the last player flies over
+the Nether roof while the others stay in the hub. The explorer waits for terrain two chunks ahead. Both
+dimensions use seed 12345. View distance is six chunks and simulation distance four.
+
+| Property               | Default | What it sets                                                                  |
+| ---------------------- | ------- | ----------------------------------------------------------------------------- |
+| `hub.players`          | 4       | TCP clients including the explorer, 2 to 128.                                 |
+| `hub.mobs`             | 256     | Animals, 4 to 20,000. The square grows with the population.                   |
+| `hub.explore`          | `true`  | Reserve one player for the Nether.                                            |
+| `hub.warmupSeconds`    | 15      | Warm-up before the first hold, 1 to 300 seconds.                              |
+| `hub.seconds`          | 30      | Measured time, 3 to 1,800 seconds.                                            |
+| `hub.stallMillis`      | 100     | Time to hold a worker before publication, 0 to 5,000 ms. Zero disables holds. |
+| `hub.stallEveryMillis` | 1,000   | Minimum interval between hold starts, 100 to 60,000 ms.                       |
+| `hub.heap`             | `3g`    | Fixed ZGC heap, 1 to 64 GiB.                                                  |
+| `live.jfr`             | `false` | Record `live.jfr` from startup through shutdown.                              |
+
+`hub.json` in the run directory records the settings, machine, JVM, versions, worker budget, process and
+thread CPU times, collections and work completed. The thread totals omit work by threads that exit between
+samples. The host reports Minecraft's tick duration, the interval between tick ends and the time spent by the
+fixture after the tick. Compare all three. The clients report the gap between observations of movement and the
+time from a block action to its acknowledgement. Check the client polling interval and any missing answers.
+
+`mobs.drafts` counts plans, including retries. `mobs.turns` counts published states, even if the animal stood
+still, and excludes handbacks to vanilla. `turnCoverage` divides that count by clock slots and configured
+population. The counters are sampled independently at each end of the run. Combat can return an animal to
+vanilla. Check hits, broken grass, hopper transfers, observer changes and terrain jobs before comparing runs.
+
+The slow turn sleeps after planning, before taking any claims. This ties up one worker without spending a core
+on the delay. `stalls` reports durations, other published turns and progress during the holds. A client starts
+counting movement from other animals after the first 20 ms of a hold to reduce the effect of packets already
+in flight. Each client counts its own observations. For a test with the host stopped, see
+[the live checks](development#the-v3-build).
+
 ## Mixed whole-server benchmark
 
 `./gradlew runMixedBench` starts a fresh dedicated server (with the pinned C2ME and Lithium) in `.vanadium/runs/mixedBench-UUID/` and measures a workload shaped like a small survival server. It is manual only: it needs the accepted `.vanadium/eula.txt`, takes several minutes, and is never part of `build` or `runIntegration`.

@@ -57,6 +57,19 @@ final class StrictPropertiesTest {
     }
 
     @Test
+    void aHeapStaysWithinItsLimitsInEitherUnit() {
+        for (String size : List.of("1g", "1024m", "6144M", "64G", "65536m")) {
+            assertEquals(size, properties(Map.of("hub.heap", size)).heap("hub.heap", "3g", 1, 64));
+        }
+        for (String size : List.of("1023m", "65g", "65537m", "99999999999999999999g")) {
+            assertRefused("hub.heap must be in 1g..64g, not '" + size + "'",
+                    () -> properties(Map.of("hub.heap", size)).heap("hub.heap", "3g", 1, 64));
+        }
+        assertRefused("hub.heap must look like 4g or 6144m, not '3'",
+                () -> properties(Map.of("hub.heap", "3")).heap("hub.heap", "3g", 1, 64));
+    }
+
+    @Test
     void invalidValuesAreRefused() {
         assertRefused("crowd.radius must be an integer in 4..128, not '129'",
                 () -> properties(Map.of("crowd.radius", "129")).integer("crowd.radius", 24, 4, 128));

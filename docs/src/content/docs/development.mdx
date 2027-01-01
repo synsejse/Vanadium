@@ -111,6 +111,9 @@ This tests clean shutdown and removal. It cannot rule out partial writes after a
 These fixtures share the live-server lock with v2. Add `-Plive.jfr=true` for a recording. The v2 benchmark tasks
 only exist in the default build. The gate tests progress without imposing a speed threshold.
 
+The opt-in [v3 hub benchmark](profiling#v3-hub-benchmark) uses `runHubBench` and writes `hub.json` in
+the fresh run directory. The build checks its settings, pass marker and result file. It has no timing threshold.
+
 ### The v2 build
 
 `build` compiles the mod, validates the access widener, runs JUnit 5 tests, and produces release/source jars in `build/libs/`. Its `checkModDependencies` step fails when a hand-written `depends` minimum in `fabric.mod.json` differs from the version pinned in `gradle.properties` (or the Java toolchain): the minima are the pins on purpose, since only the pins are built and tested, so a pin change updates the manifest in the same commit. Test reports are in `build/reports/tests/test/`. All Java lint warnings fail compilation. Keep unavoidable Mixin generic casts and fastutil accessor overrides documented with local suppressions.

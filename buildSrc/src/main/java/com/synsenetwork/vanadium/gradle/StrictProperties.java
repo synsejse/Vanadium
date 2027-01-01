@@ -96,6 +96,19 @@ final class StrictProperties {
         return size;
     }
 
+    /** {@link #heap(String, String)} within limits, which are included. */
+    String heap(String name, String fallback, int minGigabytes, int maxGigabytes) {
+        String size = this.heap(name, fallback);
+        int unit = size.length() - 1;
+        double amount = Double.parseDouble(size.substring(0, unit));
+        double gigabytes = Character.toLowerCase(size.charAt(unit)) == 'g' ? amount : amount / 1_024;
+        if (gigabytes < minGigabytes || gigabytes > maxGigabytes) {
+            throw new IllegalArgumentException(
+                    name + " must be in " + minGigabytes + "g.." + maxGigabytes + "g, not '" + size + "'");
+        }
+        return size;
+    }
+
     /** Entries written as {@code key=value,key=value}, none by default. */
     Map<String, String> assignments(String name) {
         Map<String, String> assignments = new LinkedHashMap<>();

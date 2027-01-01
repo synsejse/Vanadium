@@ -20,4 +20,8 @@ public interface TurnGate {
      * @param planned   where the turn would put it, which nobody sees before it is published
      */
     void drafted(UUID mob, Vec3 published, Vec3 planned);
+
+    /** A completed simulation turn, excluding refused plans and handbacks to vanilla. On the same worker. */
+    default void published(UUID mob) {
+    }
 }

@@ -16,6 +16,7 @@ public enum LiveFixture {
             "Manual realistic whole-server benchmark (one mode per run; see docs/src/content/docs/profiling.mdx)"),
     CROWD_BENCH("crowdBench", "Manual benchmark of many connected players and mobs in one small area "
             + "(see docs/src/content/docs/profiling.mdx)"),
+    HUB_BENCH("hubBench", "Manual benchmark of a crowded hub with one slow mob and an explorer"),
     TERRAIN("terrain", "Check generation, light and reloads in a normal Overworld without clients");
 
     private final String runName;
@@ -30,7 +31,7 @@ public enum LiveFixture {
     public static List<LiveFixture> of(ModBuild build) {
         return switch (build) {
             case V2 -> List.of(INTEGRATION, FEATURE_BENCH, MIXED_BENCH, CROWD_BENCH);
-            case V3 -> List.of(INTEGRATION, TERRAIN);
+            case V3 -> List.of(INTEGRATION, HUB_BENCH, TERRAIN);
         };
     }
 
@@ -61,7 +62,7 @@ public enum LiveFixture {
     public String group() {
         return switch (this) {
             case INTEGRATION, TERRAIN -> "verification";
-            case FEATURE_BENCH, MIXED_BENCH, CROWD_BENCH -> "benchmark";
+            case FEATURE_BENCH, MIXED_BENCH, CROWD_BENCH, HUB_BENCH -> "benchmark";
         };
     }
 

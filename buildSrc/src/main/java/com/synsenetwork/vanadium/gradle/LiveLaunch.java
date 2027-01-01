@@ -19,8 +19,8 @@ import java.util.function.Function;
 /**
  * Everything one live fixture launches with and must leave behind, resolved from its {@code -P} properties in one
  * place. The build reads it lazily: Loom resolves run configurations only for a run that executes, so a malformed
- * {@code mixed.*} or {@code crowd.*} value fails that run and never an unrelated task. (The run directory is not part
- * of it: Loom finalises run directories during configuration.)
+ * {@code mixed.*}, {@code crowd.*} or {@code hub.*} value fails that run and never an unrelated task. (The run
+ * directory is not part of it: Loom finalises run directories during configuration.)
  *
  * @param mode             the run's name, which its server writes down once everything has passed
  * @param jfr              whether the run is recorded
@@ -41,6 +41,7 @@ public record LiveLaunch(String mode, boolean jfr, Map<String, String> systemPro
             case FEATURE_BENCH -> FeatureBenchSettings.of(properties);
             case MIXED_BENCH -> MixedBenchSettings.of(properties);
             case CROWD_BENCH -> CrowdBenchSettings.of(properties);
+            case HUB_BENCH -> HubBenchSettings.of(properties);
             case TERRAIN -> TerrainSettings.of();
         };
 

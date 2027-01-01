@@ -65,9 +65,10 @@ final class DistributionTest {
     void releaseHasNeitherFixturesNorClassesOfV2() throws IOException {
         try (ZipFile jar = release()) {
             List<String> names = jar.stream().map(ZipEntry::getName).toList();
-            for (String folder : List.of("integration", "live", "compat", "tick", "stage")) {
+            for (String folder : List.of("integration", "hubbench", "live", "removal", "compat", "tick", "stage")) {
                 assertTrue(names.stream().noneMatch(name -> name.startsWith(ROOT + folder + "/")), folder);
             }
+            assertTrue(names.stream().noneMatch(name -> name.endsWith("/ServerTerrainChecks.class")));
             assertTrue(names.stream().noneMatch(name -> name.endsWith("Test.class")
                     || name.endsWith("VanadiumMixinPlugin.class")));
         }

@@ -1050,6 +1050,8 @@ in input order. Vanilla still sends the block acknowledgements in the live test.
 The [live checks](development#the-v3-build) hold one pig inside its ordinary turn while a neighbour moves
 and two players observe the world. Hopper turns in two dimensions must finish before release. The test proves
 that these operations can finish during that turn. It does not show how much work one server can sustain.
+The [hub benchmark](profiling#v3-hub-benchmark) measures published turns and what the clients see with
+and without injected delays.
 
 `runRemoval` reopens a copy of the saved world with the stock server and checks the animals, block edits and
 container contents before saving again. The test only covers a clean stop. Minecraft still writes separate files.
