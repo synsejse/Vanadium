@@ -1152,6 +1152,8 @@ vanilla locks. The simulation's bytecode check stops at the future task. A separ
 private ore random, heights and vein geometry.
 `runTerrain` checks generation and light across a column border on each side of the origin, then checks the
 edits after writing and loading those chunks.
+The [generation order check](development#generation-order) compares two fresh worlds with the same
+seed. It checks which chunk finishes first at each step and reports differences across the border.
 
 `DueColumn` collects scheduled block or fluid ticks for one column. Once sealed, a batch of more than
 eight ticks gets a turn to put them in order. A frozen game can still prepare batches. A tree of next

@@ -43,7 +43,7 @@ public record LiveLaunch(String mode, boolean jfr, Map<String, String> systemPro
             case CROWD_BENCH -> CrowdBenchSettings.of(properties);
             case HUB_BENCH -> HubBenchSettings.of(properties);
             case HUB_BENCH_V2, HUB_BENCH_FABRIC -> HubBenchSettings.ofBaseline(properties);
-            case TERRAIN -> TerrainSettings.of();
+            case TERRAIN -> TerrainSettings.of(properties);
             case SAVE_FAILURES -> SaveFailuresSettings.of();
         };
 

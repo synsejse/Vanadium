@@ -6,6 +6,7 @@ import com.synsenetwork.vanadium.live.LiveServer;
 import com.synsenetwork.vanadium.live.TickedChecks;
 import net.fabricmc.api.DedicatedServerModInitializer;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
+import net.minecraft.server.MinecraftServer;
 
 /** Live checks of v3 in a world with vanilla's terrain, without clients; packaged only by {@code terrainJar}. */
 public final class ServerTerrainChecks implements DedicatedServerModInitializer {
@@ -15,6 +16,12 @@ public final class ServerTerrainChecks implements DedicatedServerModInitializer 
         WorkerBoundary.watch();
         if (Boolean.getBoolean("vanadium.live.jfr")) {
             LiveServer.record();
+        }
+
+        String order = System.getProperty("vanadium.terrain.order");
+        if (!order.equals("off")) {
+            ServerLifecycleEvents.SERVER_STARTED.register(server -> checkOrder(server, order));
+            return;
         }
 
         ServerLifecycleEvents.SERVER_STARTED.register(server -> {
@@ -47,5 +54,13 @@ public final class ServerTerrainChecks implements DedicatedServerModInitializer 
             blending.schedule(checks);
             checks.start(() -> LiveServer.finish(overworld::checkSettled));
         });
+    }
+
+    /** Only this, in a world of its own: other checks would generate chunks between those of the order. */
+    private static void checkOrder(MinecraftServer server, String order) {
+        GenerationOrderChecks generation = new GenerationOrderChecks(server.overworld(), order);
+        TickedChecks checks = new TickedChecks(server, generation::removeTickets);
+        generation.schedule(checks);
+        checks.start(() -> LiveServer.finish(generation::checkSettled));
     }
 }

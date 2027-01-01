@@ -1,5 +1,6 @@
 import com.synsenetwork.vanadium.gradle.BuildFeaturesAccess
 import com.synsenetwork.vanadium.gradle.CheckModDependencies
+import com.synsenetwork.vanadium.gradle.CompareTerrainOrder
 import com.synsenetwork.vanadium.gradle.DownloadRuntimeMod
 import com.synsenetwork.vanadium.gradle.InstallRuntimeMods
 import com.synsenetwork.vanadium.gradle.LiveFixture
@@ -231,6 +232,15 @@ liveRuns.forEach { (fixture, run) ->
 }
 
 if (modBuild == ModBuild.V3) {
+    // Starts no server: runTerrain has to have run before, once with each -Pterrain.order.
+    tasks.register<CompareTerrainOrder>("compareTerrainOrder") {
+        group = "verification"
+        description = "Compares two terrain runs with opposite orders, given by -Pterrain.forward and -Pterrain.reversed"
+        forwardRun.set(layout.projectDirectory.dir(providers.gradleProperty("terrain.forward")))
+        reversedRun.set(layout.projectDirectory.dir(providers.gradleProperty("terrain.reversed")))
+        report.set(layout.buildDirectory.file("reports/terrain-order.txt"))
+    }
+
     val savedRun = liveRuns.getValue(LiveFixture.INTEGRATION)
     val vanillaRun = file("${savedRun.directory.asFile.path}-vanilla")
     // Loom has the server as Mojang publishes it, beside the merged jar that it compiles against.

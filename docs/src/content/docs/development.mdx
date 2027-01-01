@@ -392,6 +392,30 @@ separate noise calculation. At full status it checks ore and sky light. It place
 border, checks that a sea lantern lights the other chunk, unloads and flushes the chunks and checks every
 block, the biomes and the light after reloading. The final steps undo the edits and remove the tickets.
 
+#### Generation order
+
+Set `-Pterrain.order=forward` or `-Pterrain.order=reversed` to run `GenerationOrderChecks` on its own.
+The default `off` runs the regular terrain suite. Each order uses a fresh world and records
+`terrain-order.tsv` in its run directory. Keep both runs on the same build. Pass their directories
+to `compareTerrainOrder`, using the names printed by the two runs.
+
+```sh title="In the Nix shell"
+./gradlew -Pvanadium.v3=true runTerrain -Pterrain.order=forward
+./gradlew -Pvanadium.v3=true runTerrain -Pterrain.order=reversed
+./gradlew -Pvanadium.v3=true compareTerrainOrder \
+  -Pterrain.forward=.vanadium/runs/terrain-FIRST -Pterrain.reversed=.vanadium/runs/terrain-SECOND
+```
+
+The pairs cross the x and z axes, a village and a mineshaft. Terrain, features and full status
+must finish in opposite orders at every pair. Each run also checks its blocks, biomes and loot
+after a save and reload. The comparison fails for a changed biome or a change to blocks, ore
+decisions or structure pieces before decoration. It reports differences in blocks, pieces and
+loot after decoration in `build/v3/reports/terrain-order.txt`. A block inside the box of a piece
+counts with the structure even if another feature placed it. The comparison leaves out entities,
+light, heightmaps, scheduled ticks and block entities without loot tables.
+
+#### Structures and generation jobs
+
 `StructureChecks` compares strongholds and Nether fortresses with separate copies of Minecraft's original
 classes. It alternates pieces on one thread, stops one attempt in the middle of choosing a piece and runs
 four generators together. The layouts include strongholds that have to start over. The checks also exercise

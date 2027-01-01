@@ -240,8 +240,8 @@ final class LiveLaunchTest {
         LiveLaunch launch = LiveLaunch.resolve(ModBuild.V3, LiveFixture.TERRAIN,
                 Map.of("live.jfr", "true", "hub.players", "none")::get);
         assertTrue(launch.jfr());
-        assertEquals(Map.of("vanadium.live.mode", "terrain", "vanadium.live.jfr", "true"),
-                launch.systemProperties());
+        assertEquals(Map.of("vanadium.live.mode", "terrain", "vanadium.live.jfr", "true",
+                "vanadium.terrain.order", "off"), launch.systemProperties());
         assertEquals(List.of("-Xms2g", "-Xmx2g", "-XX:+UseZGC"), launch.settings().jvmArgs());
         assertEquals(10, launch.settings().timeoutMinutes());
         assertEquals(Map.of(), launch.settings().outputs());
@@ -254,6 +254,21 @@ final class LiveLaunchTest {
                 "level-type=minecraft:normal")));
         assertFalse(Files.exists(run.resolve("config/vanadium.toml")));
         assertFalse(Files.exists(run.resolve("config/c2me.toml")));
+    }
+
+    @Test
+    void terrainInAnOrderLeavesACaptureOfTheSameWorld() {
+        LiveLaunch usual = LiveLaunch.resolve(ModBuild.V3, LiveFixture.TERRAIN, Map.<String, String>of()::get);
+        for (String order : List.of("forward", "reversed")) {
+            LiveLaunch launch =
+                    LiveLaunch.resolve(ModBuild.V3, LiveFixture.TERRAIN, Map.of("terrain.order", order)::get);
+            assertEquals("terrain", launch.mode());
+            assertEquals(order, launch.systemProperties().get("vanadium.terrain.order"));
+            assertEquals(Map.of("terrain-order.tsv", 9_216L), launch.settings().outputs());
+            assertEquals(usual.settings().serverSettings(), launch.settings().serverSettings());
+        }
+        assertThrows(IllegalArgumentException.class, () ->
+                LiveLaunch.resolve(ModBuild.V3, LiveFixture.TERRAIN, Map.of("terrain.order", "backwards")::get));
     }
 
     @Test

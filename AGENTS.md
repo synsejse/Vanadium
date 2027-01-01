@@ -192,6 +192,8 @@ V3 has its own entry point and resources in `src/v3/` and its tests in `src/v3Te
   `StrollTrace` sets a destination on one idle cow and records its route for `NavigationChecks`.
 - `terrain/` in `src/v3Test/java/`: `runTerrain` checks noise, features, light and saving across chunk borders
   in an ordinary Overworld. Use `-Pvanadium.v3=true` and the same live prerequisites as `runIntegration`.
+  `GenerationOrderChecks` records each step for `-Pterrain.order=forward` or `reversed`. `compareTerrainOrder`
+  compares the two captures in `buildSrc`.
 - `hubbench/` in `src/v3Test/java/`: `runHubBench` measures v3 in a survival hub. `MobStalls` holds a private
   draft and counts the turns that publish while it is held. `HubPlayers` drives TCP clients and records replies.
   `Survival` runs the village, monsters, quarry and autosave. `ExplorerProgress` records one client's route.
