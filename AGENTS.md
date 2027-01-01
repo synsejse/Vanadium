@@ -158,6 +158,7 @@ V3 has its own entry point and resources in `src/v3/` and its tests in `src/v3Te
   `HubBaseline` runs the same clients and hub on v2 (`runHubBenchV2`) and Fabric API (`runHubBenchFabric` with
   `-Pvanadium.v3=true`). Neither baseline takes a hold. Keep `hubBaseline` independent of both release jars.
 - `removal/` in `src/v3Test/java/`: `VanillaServerChecks` controls an unmodified server over its console.
+  `SavedWorld` reads the files between runs. `PlayerConnection` logs a player in for `SavedSceneChecks`.
 - `boundary/` in `src/v3Test/java/`: `TurnBoundaryTest` follows calls in the release jar to check worker access
   to the live world, monitors and blocking operations. Keep its positive controls when changing the roots.
   `WorkerBoundary` guards live Minecraft calls in the integration and terrain fixtures. Its mixins stay out

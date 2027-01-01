@@ -329,10 +329,19 @@ must finish while the neighbouring one waits. Once the file is released, the new
 the old one's distinctive biome along the border.
 
 `runRemoval` includes `runIntegration`. It checks the world for unexpected files and opens a copy in a sibling
-directory ending in `-vanilla`. The task checks Mojang's server jar against the version manifest and launches it
-without Fabric. Console commands check the placed stone, the mined grass, the diamond in the barrel and the
-presence of a pig and a cow. Minecraft must save the world again and stop cleanly. The console may warn about
-Fabric's missing built-in data packs. An unknown block, entity or saved data warning fails the run.
+directory ending in `-vanilla`. `RemovalStateChecks` leaves a player, a circuit, scheduled ticks, a villager
+with a job site, a boat with passengers and items in both dimensions. `SavedWorld` reads the region files,
+saved data and player files before starting Minecraft. It checks identifiers, chunk and tick fields, the
+saved light and the pixels of a locked map. It reads the fixture's default region compression.
+
+The task checks Mojang's server jar against the version manifest and launches it without Fabric.
+`SavedSceneChecks` logs the same player in over TCP. Console commands check the inventory, statistics,
+advancement and level, as well as animals, block edits, container contents, light, score and biome.
+The server runs the pending ticks, changes the circuit and releases the job site. It must save the
+world again and stop cleanly. The checks read the files again. The console may warn about
+Fabric's missing built-in data packs. If the test player disconnects during a connection tick, vanilla
+can notice the closed connection again on the next tick. The check accepts that warning once after
+logout. An unknown block, entity or saved data warning fails the run.
 This tests clean shutdown and removal. It cannot rule out partial writes after a crash.
 
 These fixtures share the live-server lock with v2. Add `-Plive.jfr=true` for a recording. The v2 benchmark tasks

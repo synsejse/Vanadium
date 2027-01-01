@@ -25,10 +25,15 @@ import java.util.stream.Stream;
  * own evidence stays as it was, and neither mods nor their configuration.
  */
 public final class PrepareVanillaRun implements Action<Task> {
-    /** Every file that Minecraft 26.3 itself has in a world, relative to it. */
+    /** The name of a player's file. A longer one is of a write that didn't finish. */
+    private static final String PLAYER = "[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}";
+
+    /** Every file that Minecraft 26.3 itself has in a world once it has stopped, relative to it. */
     private static final Pattern VANILLA_FILE = Pattern.compile("level\\.dat|level\\.dat_old|session\\.lock|icon\\.png"
-            + "|players/(data|stats|advancements)/[^/]+|data/minecraft/.+"
-            + "|dimensions/minecraft/[^/]+/(data/minecraft/.+|(region|entities|poi)/(r\\..+\\.mca|c\\..+\\.mcc))");
+            + "|players/data/" + PLAYER + "\\.dat(_old)?|players/(stats|advancements)/" + PLAYER + "\\.json"
+            + "|data/minecraft/.+\\.dat"
+            + "|dimensions/minecraft/[^/]+/(data/minecraft/.+\\.dat"
+            + "|(region|entities|poi)/(r\\..+\\.mca|c\\..+\\.mcc))");
 
     private final Path savedRun;
     private final Path run;

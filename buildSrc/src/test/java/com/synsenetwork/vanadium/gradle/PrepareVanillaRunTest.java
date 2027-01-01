@@ -93,8 +93,9 @@ final class PrepareVanillaRunTest {
         Path world = this.saved.resolve("world");
         assertEquals(List.of(), PrepareVanillaRun.foreignFiles(world));
 
-        List<String> foreign = List.of("data/fabric/attachments.dat", "data/minecraft/vanadium_turns.dat",
-                "dimensions/minecraft/overworld/region/r.0.0.journal", "vanadium/journal.bin");
+        List<String> foreign = List.of("data/fabric/attachments.dat", "data/minecraft/raids.dat.tmp",
+                "data/minecraft/vanadium_turns.dat", "dimensions/minecraft/overworld/region/r.0.0.journal",
+                "players/data/069a79f4-44e9-4726-a5be-fca90e38aaf5-123.dat", "vanadium/journal.bin");
         for (String file : foreign) {
             this.write(world.resolve(file));
         }

@@ -1,22 +1,32 @@
 package com.synsenetwork.vanadium.removal;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Properties;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.zip.ZipFile;
 
 import static com.synsenetwork.vanadium.live.Checks.check;
 
 /**
- * Opens the world that the integration run saved on the unmodified Minecraft server, in a JVM of its own without Fabric
- * or any class of ours, and asks over its console whether what was saved is there. Needs nothing but the JDK itself.
+ * Looks through the files of the world that the integration run saved. Then opens it on the unmodified Minecraft
+ * server, in a JVM of its own without Fabric or any class of ours, and asks over its console whether what was saved is
+ * there and goes on. Needs nothing but the JDK itself.
  */
 public final class VanillaServerChecks {
     /** The byte of the live-server lock that belongs to the server, as in the integration run. */
     private static final long SERVER_PART = 1;
+
+    /** In the {@code version.json} of Mojang's jar. */
+    private static final Pattern PROTOCOL_VERSION = Pattern.compile("\"protocol_version\"\\s*:\\s*(\\d+)");
 
     /** The fixture and a margin for the two animals. The test only changes a copy of the world. */
     private static final String PLAYED_AREA = "-16 -16 63 63";
@@ -50,6 +60,9 @@ public final class VanillaServerChecks {
                 StandardOpenOption.WRITE);
         turn.lock(SERVER_PART, 1, false);
 
+        SavedSceneChecks scene = new SavedSceneChecks(new SavedWorld(Path.of("world")));
+        scene.checkFiles();
+
         List<String> command = new ArrayList<>();
         command.add(Path.of(System.getProperty("java.home"), "bin", "java").toString());
         command.addAll(List.of(args));
@@ -61,13 +74,36 @@ public final class VanillaServerChecks {
                 server.outputWriter(StandardCharsets.UTF_8));
         console.await("Done (");
         checkWorld(console);
+        scene.checkServer(console);
+        scene.checkPlayer(console, serverPort(), protocolVersion(args));
+        scene.checkProgress(console);
         saveAndStop(console);
 
         int exitCode = server.waitFor();
         check(exitCode == 0, "the server ended with exit code " + exitCode);
+        scene.checkSavedAgain();
         turn.close();
         System.out.println("Minecraft reopened the world without Vanadium; evidence retained in "
                 + Path.of("").toAbsolutePath());
+    }
+
+    private static int serverPort() throws IOException {
+        Properties properties = new Properties();
+        try (InputStream input = Files.newInputStream(Path.of("server.properties"))) {
+            properties.load(input);
+        }
+        return Integer.parseInt(properties.getProperty("server-port"));
+    }
+
+    /** @param args as for {@link #main}, with the server's jar behind {@code -jar} */
+    private static int protocolVersion(String[] args) throws IOException {
+        String jar = args[List.of(args).indexOf("-jar") + 1];
+        try (ZipFile files = new ZipFile(jar);
+             InputStream input = files.getInputStream(files.getEntry("version.json"))) {
+            Matcher version = PROTOCOL_VERSION.matcher(new String(input.readAllBytes(), StandardCharsets.UTF_8));
+            check(version.find(), "the server's jar doesn't say which protocol it has");
+            return Integer.parseInt(version.group(1));
+        }
     }
 
     /** Vanilla replaces a chunk that it can't read by a fresh one, which has nothing of what was saved. */

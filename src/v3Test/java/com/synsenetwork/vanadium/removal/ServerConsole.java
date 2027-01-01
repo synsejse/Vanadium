@@ -20,6 +20,9 @@ final class ServerConsole {
 
     /** What vanilla's messages about a command that it can't parse end with. */
     private static final String SYNTAX_ERROR = "<--[HERE]";
+
+    /** What it says instead of an answer when a command is about a single entity. */
+    private static final String NO_ENTITY = "No entity was found";
     private static final String SYSTEM_CHAT = "System chat: ";
 
     /** The beginnings of warnings that say nothing about the world's contents. */
@@ -35,6 +38,9 @@ final class ServerConsole {
 
     private final BufferedReader log;
     private final Writer commands;
+
+    /** A socket closed during Connection.tick can be noticed there and again when the next tick removes it. */
+    private boolean playerLeft;
 
     ServerConsole(BufferedReader log, Writer commands) {
         this.log = log;
@@ -57,13 +63,21 @@ final class ServerConsole {
             if (message.endsWith(SYNTAX_ERROR)) {
                 throw new IllegalStateException("The server does not understand the command: " + message);
             }
+            if (message.equals(NO_ENTITY)) {
+                throw new IllegalStateException("The server misses the entity of the last command");
+            }
         }
         throw new IllegalStateException("The server ended before it said '" + String.join("' or '", beginnings) + "'");
     }
 
     /** @param condition what follows {@code /execute if}; its position has to be loaded */
     boolean passes(String condition) throws IOException {
-        this.send("execute if " + condition);
+        return this.test("if " + condition);
+    }
+
+    /** @param subcommands what follows {@code /execute}, with a condition at the end, and for one entity at most */
+    boolean test(String subcommands) throws IOException {
+        this.send("execute " + subcommands);
         return this.await("Test passed", "Test failed").startsWith("Test passed");
     }
 
@@ -88,6 +102,14 @@ final class ServerConsole {
         }
 
         String message = parts.group(2);
+        if (parts.group(1).equals("INFO") && message.equals(SYSTEM_CHAT + SavedScene.PLAYER + " left the game")) {
+            this.playerLeft = true;
+        }
+        if (this.playerLeft && parts.group(1).equals("WARN") && message.equals("handleDisconnection() called twice")) {
+            this.playerLeft = false;
+            return message;
+        }
+
         boolean unexpected = switch (parts.group(1)) {
             case "ERROR", "FATAL" -> true;
             case "WARN" -> EXPECTED_WARNINGS.stream().noneMatch(message::startsWith);

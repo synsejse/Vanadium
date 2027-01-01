@@ -43,6 +43,17 @@ final class ServerConsoleTest {
     }
 
     @Test
+    void vanillaCanNoticeTheLostConnectionTwiceOnlyAfterThePlayerLeaves() throws IOException {
+        String left = info("System chat: " + SavedScene.PLAYER + " left the game");
+        String twice = warning("handleDisconnection() called twice");
+        this.console(left, twice).awaitEnd();
+
+        assertThrows(IllegalStateException.class, () -> this.console(twice).awaitEnd());
+        assertThrows(IllegalStateException.class, () -> this.console(left, twice, twice).awaitEnd());
+        assertThrows(IllegalStateException.class, () -> this.console(left, warning("Unknown entity")).awaitEnd());
+    }
+
+    @Test
     void expectedWarningsAndTheLinesOfTheJvmAreNoObjection() throws IOException {
         this.console("Unpacking 26.3/server-26.3.jar", warning("Missing data pack fabric-convention-tags-v2"),
                 warning("**** SERVER IS RUNNING IN OFFLINE/INSECURE MODE!"), info("Done (1s)!")).await("Done (");
@@ -67,5 +78,7 @@ final class ServerConsoleTest {
         ServerConsole console = this.console(info("Incorrect argument for command"),
                 info("execute if blok<--[HERE]"), info("Test passed"));
         assertThrows(IllegalStateException.class, () -> console.passes("blok"));
+        ServerConsole withoutEntity = this.console(info("System chat: No entity was found"), info("Test passed"));
+        assertThrows(IllegalStateException.class, () -> withoutEntity.test("as Nobody if entity @s"));
     }
 }
