@@ -2,10 +2,10 @@
 title: 'Vanadium v3 design'
 nav: 'V3 design'
 order: 6
-summary: 'How a crowded survival hub can keep playing while a villager spends 100 ms finding a path and other players generate terrain. A proposed replacement for the server simulation on two Xeon E5-2699 v3 processors.'
+summary: 'How a crowded survival hub can keep playing while one mob takes 100 ms and other players generate terrain. The design, implemented systems and remaining work for a server with two Xeon E5-2699 v3 processors.'
 meta:
   [
-    'Design proposal · no v3 measurements',
+    'Experimental build · disposable worlds only',
     'Minecraft 26.3 · Java 25 · Fabric',
     '36 cores · 72 threads · two NUMA nodes',
   ]
@@ -957,8 +957,9 @@ survival world and a separate normal Overworld. No test establishes that an exis
 The dedicated entry point in `src/v3/` loads without v2's mixins, Lithium or C2ME. **Adult pigs, cows, sheep
 and chickens on ordinary dry ground** can run movement and simple behaviour independently. Workers also check player movement.
 Combat, final player movement and most other gameplay still run on the Minecraft server thread.
-The [first hub measurements](performance#v3-hub-with-one-slow-animal)
-cover a subset of the target machine.
+The [hub comparison](performance#the-same-hub-on-fabric-api-v2-and-v3) covers eight cores on one socket.
+In that test v2 uses less CPU and answers players sooner. The
+[slow mob test](performance#v3-hub-with-one-slow-animal) measures how much other work completes during a stall.
 
 | Package       | What it owns                                                                                                                       |
 | ------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
@@ -1255,6 +1256,16 @@ For adopted animals, `MotionPublisher` offers a new absolute pose to the viewers
 still determines who sees the animal and sends its spawn, metadata and removal. Each pairing keeps only its
 latest pose and at most one queued update. Netty checks the pairing and play phase at the write. A respawn or
 removal invalidates older updates. Handing control back to vanilla resets the base for relative moves.
+
+`PacketStream` puts ordinary play packets, groups of published moves, receipts and flushes in order on
+each connection's event loop. A flush schedules work for that connection if none is already queued.
+Several viewers of one broadcast can share the encoded body. Listeners, bundles, large packets and
+packets with a codec that asks about the client use Minecraft's pipeline in the same order.
+
+A stalled viewer can hold up its own connection. The stream charges estimated packet sizes against a
+128 MiB limit together with bytes in Netty's outgoing buffer. Exceeding it closes that connection.
+A packet waiting for compression or carrying block entity data can take more heap than its charge.
+The limit is a choice for testing, and the total memory cost with many slow clients is unmeasured.
 
 `PacketOutput` limits the queued packet count, retained bytes and work per event loop turn. Space wakes a
 sender that was refused. A stalled client has its own disconnect timer.

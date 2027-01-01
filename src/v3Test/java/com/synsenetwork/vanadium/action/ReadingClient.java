@@ -14,10 +14,9 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Queue;
-import java.util.concurrent.Executor;
 
 /** A connection whose event loop the test runs by hand, on its own thread. Vanilla's packets and ours go through it. */
-final class ReadingClient implements PacketTransport, Executor {
+final class ReadingClient implements PacketTransport {
     /** What vanilla tells of a block. */
     record BlockSent(BlockPos pos, boolean isBroken) implements Packet<PacketListener> {
         private static final PacketType<BlockSent> TYPE =

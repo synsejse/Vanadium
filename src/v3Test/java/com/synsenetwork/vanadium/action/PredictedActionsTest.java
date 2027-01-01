@@ -115,7 +115,7 @@ final class PredictedActionsTest {
 
         Player(OutputLimits limits) {
             this.output = PacketOutput.open(this.client, limits);
-            this.actions = new PredictedActions(this.output, this.client, Level.OVERWORLD, this,
+            this.actions = new PredictedActions(this.output, Level.OVERWORLD, this,
                     new BreakTurn(publications, pool, 0), ready);
             players.add(this);
         }

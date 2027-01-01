@@ -109,7 +109,8 @@ V3 has its own entry point and resources in `src/v3/` and its tests in `src/v3Te
   captured containers. `HopperMirrors` installs it if both sides are still current.
 - `session/` and `tracking/` in `src/v3/java/`: `PacketOutput` bounds a connection's queued groups.
   `EntityMotion` opens a pairing per viewer. A worker offers the pose and Netty validates the pairing at write.
-  `SharedPacket` holds encoded motion for all its viewers. `FrameBatch` frames and gathers it for one channel.
+  `PacketStream` orders these groups, ordinary play packets, flushes and receipts on the event loop.
+  `SharedPacket` holds encoded broadcasts for all viewers. `FrameBatch` frames and gathers them for one channel.
 - `interest/` in `src/v3/java/`: `ChunkInterest` indexes the entities of a level by chunk. `InterestIndex`
   keeps the counts each connection sees and skips groups whose visibility cannot have changed.
   A sent batch brings only its chunks' entities into view, even when the player stands still.

@@ -18,11 +18,11 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Gathers the frames of {@link SharedPacket}s for one connection in one buffer, and writes that below vanilla's
- * encoder, compression and prepender, whose work it already contains. Vanilla allocates a buffer in each of the three
- * and an entry in the channel's queue for every packet. Encryption comes below and stays vanilla's.
+ * Gathers the frames of {@link SharedPacket}s for one {@link PacketStream} in one buffer, and writes that below
+ * vanilla's encoder, compression and prepender, whose work it already contains. Vanilla allocates a buffer in each of
+ * the three and an entry in the channel's queue for every packet. Encryption comes below and stays vanilla's.
  *
- * <p>It owns the buffer until {@link #write} or {@link #release}. The event loop's, except for {@link #fits}.
+ * <p>It owns the buffer until {@link #write}. The event loop's, except for {@link #fits}.
  */
 final class FrameBatch {
     /** The channel only counts what was written against its limit, so a batch is smaller than that. */
@@ -72,9 +72,13 @@ final class FrameBatch {
         return true;
     }
 
-    /** Adds the packet's frame. False, with nothing added, for one that vanilla has to compress or refuse. */
+    /** Adds the packet's frame. False, with nothing added, for one that vanilla has to encode, compress or refuse. */
     boolean add(SharedPacket<?> packet) {
         byte[] body = packet.body(this.protocol);
+        if (body == null) {
+            return false;
+        }
+
         boolean hasCompressionField = this.compressionThreshold >= 0;
         if (hasCompressionField && body.length >= this.compressionThreshold) {
             return false;
@@ -114,19 +118,11 @@ final class FrameBatch {
         this.frames = null;
         this.capacity = Math.clamp(written.readableBytes() + written.readableBytes() / 4, MIN_BYTES, MAX_BYTES);
         ChannelHandlerContext prepender = this.channel.pipeline().context(HandlerNames.PREPENDER);
-        if (prepender == null) {
-            // A closed channel has lost its handlers.
+        if (prepender == null || !this.channel.isOpen()) {
+            // A closed channel loses its handlers, and takes nothing any more.
             written.release();
             return;
         }
         prepender.write(written, prepender.voidPromise());
-    }
-
-    /** Drops what is not written. */
-    void release() {
-        if (this.frames != null) {
-            this.frames.release();
-            this.frames = null;
-        }
     }
 }

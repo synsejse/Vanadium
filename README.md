@@ -57,7 +57,7 @@ or read the pages directly:
 [Performance](docs/src/content/docs/performance.mdx) ·
 [Profiling](docs/src/content/docs/profiling.mdx) ·
 [Development](docs/src/content/docs/development.mdx) ·
-[V3 design proposal](docs/src/content/docs/v3.mdx)
+[V3 design and implementation](docs/src/content/docs/v3.mdx)
 
 Originally derived from [JMT-MCMT](https://github.com/jediminer543/JMT-MCMT) through
 [MCMTFabric](https://github.com/himekifee/MCMTFabric). Licensed under [GPLv3](LICENSE).

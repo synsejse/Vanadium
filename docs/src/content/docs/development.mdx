@@ -108,6 +108,9 @@ handback to vanilla and releases a stale turn after removal.
 keeps receiving motion, returns an animal to Minecraft and checks a viewer leaving and coming back.
 The session tests compare packet bytes, order, compression framing and encryption against Minecraft.
 They cover the gathering timer, urgent packets and cleanup after a failed write.
+`PacketStreamTest` mixes ordinary play packets with groups, listeners and flushes and checks the end of play.
+`PlayOutputChecks` interleaves broadcasts with block updates that have write listeners. Both clients must see
+the same order and the cow's last motion before its removal.
 
 `InterestIndexTest` compares changing viewer sets with a search of every pair. `InterestChecks` adds a
 visitor to the two observers. The checks cover a herd visible in full, the edge of tracking range, a

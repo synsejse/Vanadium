@@ -22,8 +22,6 @@ import org.jspecify.annotations.Nullable;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.Executor;
-import java.util.concurrent.RejectedExecutionException;
 
 /**
  * The block actions of one connection that the client has predicted, and their acknowledgements. An instant break can
@@ -63,7 +61,7 @@ public final class PredictedActions implements AutoCloseable {
     private static final PacketGroup RESET = PacketGroup.ofSmall(new ClientboundBlockChangedAckPacket(0));
 
     private final PredictionReceipts receipts;
-    private final Executor eventLoop;
+    private final PacketOutput output;
     private final ActionHost host;
     private final BreakTurn turn;
     private final ReadySession session;
@@ -108,10 +106,9 @@ public final class PredictedActions implements AutoCloseable {
 
     private long ticks;
 
-    /** @param eventLoop the connection's, on which vanilla's packets are written in the order they were sent */
-    PredictedActions(PacketOutput output, Executor eventLoop, ResourceKey<Level> dimension, ActionHost host,
+    PredictedActions(PacketOutput output, ResourceKey<Level> dimension, ActionHost host,
                      BreakTurn turn, ReadyActions ready) {
-        this.eventLoop = eventLoop;
+        this.output = output;
         this.dimension = dimension;
         this.host = host;
         this.turn = turn;
@@ -121,15 +118,14 @@ public final class PredictedActions implements AutoCloseable {
     }
 
     /** For a listener whose player is about to join. Null if no Vanadium runs. */
-    public static @Nullable PredictedActions of(ServerGamePacketListenerImpl listener, PacketOutput output,
-                                                Executor eventLoop) {
+    public static @Nullable PredictedActions of(ServerGamePacketListenerImpl listener, PacketOutput output) {
         VanadiumServer server = VanadiumServer.instance();
         if (server == null) {
             return null;
         }
 
         int home = Math.floorMod(listener.player.getUUID().hashCode(), server.turns().workerCount());
-        return new PredictedActions(output, eventLoop, listener.player.level().dimension(),
+        return new PredictedActions(output, listener.player.level().dimension(),
                 new LiveActions(listener), new BreakTurn(server.publications(), server.turns(), home),
                 ((ReadyActionsAccess) server.server()).vanadium$readyActions());
     }
@@ -423,19 +419,11 @@ public final class PredictedActions implements AutoCloseable {
 
         List<PredictedAction> actions = List.copyOf(this.finished);
         this.finished.clear();
-        this.runOnEventLoop(() -> {
+        this.output.afterPackets(() -> {
             for (PredictedAction action : actions) {
                 this.receipts.complete(action, PacketGroup.EMPTY);
             }
         });
-    }
-
-    private void runOnEventLoop(Runnable task) {
-        try {
-            this.eventLoop.execute(task);
-        } catch (RejectedExecutionException _) {
-            // The event loop is shut down, and nobody is left to tell.
-        }
     }
 
     /**
@@ -468,7 +456,7 @@ public final class PredictedActions implements AutoCloseable {
                 new SessionRoute(SESSION_LIFE, this.route.playerLife() + 1, this.route.viewLife() + 1);
         this.route = nextRoute;
         // Vanilla's packet is the next task there. What the client hasn't read by then is for its old level.
-        this.runOnEventLoop(() -> this.receipts.forgetBefore(nextRoute));
+        this.output.afterPackets(() -> this.receipts.forgetBefore(nextRoute));
         this.resetRoute();
     }
 

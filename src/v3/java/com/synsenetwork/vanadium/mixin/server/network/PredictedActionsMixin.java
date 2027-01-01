@@ -4,7 +4,6 @@ import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.synsenetwork.vanadium.action.PredictedActions;
 import com.synsenetwork.vanadium.action.PredictedActionsAccess;
-import com.synsenetwork.vanadium.mixin.network.ConnectionChannelAccessor;
 import com.synsenetwork.vanadium.session.ConnectionAccess;
 import com.synsenetwork.vanadium.session.PacketOutput;
 import net.minecraft.network.Connection;
@@ -57,8 +56,7 @@ public abstract class PredictedActionsMixin implements PredictedActionsAccess {
         this.vanadium$server = server;
         PacketOutput output = ((ConnectionAccess) connection).vanadium$output();
         if (output != null) {
-            this.vanadium$actions = PredictedActions.of((ServerGamePacketListenerImpl) (Object) this, output,
-                    ((ConnectionChannelAccessor) connection).vanadium$channel().eventLoop());
+            this.vanadium$actions = PredictedActions.of((ServerGamePacketListenerImpl) (Object) this, output);
         }
     }
 

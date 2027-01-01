@@ -14,7 +14,7 @@ public interface PacketTransport {
     /**
      * Runs a turn later, never inside this call.
      *
-     * @throws java.util.concurrent.RejectedExecutionException if nothing will run any more
+     * @throws java.util.concurrent.RejectedExecutionException if the turn will never run
      */
     void execute(Runnable turn);
 

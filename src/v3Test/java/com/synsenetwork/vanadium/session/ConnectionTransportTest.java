@@ -5,17 +5,13 @@ import com.synsenetwork.vanadium.session.PacketOutput.Admission;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.ByteBufUtil;
 import io.netty.buffer.UnpooledByteBufAllocator;
-import io.netty.channel.Channel;
-import io.netty.channel.ChannelFutureListener;
 import io.netty.channel.ChannelHandlerContext;
-import io.netty.channel.ChannelInitializer;
 import io.netty.channel.ChannelOutboundHandlerAdapter;
 import io.netty.channel.ChannelPromise;
 import io.netty.channel.embedded.EmbeddedChannel;
 import net.minecraft.network.CipherDecoder;
 import net.minecraft.network.CompressionDecoder;
 import net.minecraft.network.Connection;
-import net.minecraft.network.ConnectionProtocol;
 import net.minecraft.network.DisconnectionDetails;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.HandlerNames;
@@ -23,10 +19,7 @@ import net.minecraft.network.PacketDecoder;
 import net.minecraft.network.ProtocolInfo;
 import net.minecraft.network.Varint21FrameDecoder;
 import net.minecraft.network.protocol.Packet;
-import net.minecraft.network.protocol.PacketFlow;
 import net.minecraft.network.protocol.PacketType;
-import net.minecraft.network.protocol.ProtocolInfoBuilder;
-import net.minecraft.network.protocol.SimpleUnboundProtocol;
 import net.minecraft.network.protocol.game.ClientGamePacketListener;
 import net.minecraft.network.protocol.game.ClientboundBlockChangedAckPacket;
 import net.minecraft.network.protocol.game.ClientboundEntityPositionSyncPacket;
@@ -38,8 +31,6 @@ import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
-import java.lang.reflect.Field;
-import java.lang.reflect.Method;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -60,14 +51,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 final class ConnectionTransportTest {
     /** Every packet is compressed. */
     private static final int COMPRESSION_THRESHOLD = 1;
-
-    /** Of the play phase only what the tests send, as the rest needs Minecraft's registries. */
-    private static final SimpleUnboundProtocol<ClientGamePacketListener, FriendlyByteBuf> PROTOCOL =
-            ProtocolInfoBuilder.clientboundProtocol(ConnectionProtocol.PLAY, builder -> builder
-                    .addPacket(GamePacketTypes.CLIENTBOUND_BLOCK_CHANGED_ACK,
-                            ClientboundBlockChangedAckPacket.STREAM_CODEC)
-                    .addPacket(GamePacketTypes.CLIENTBOUND_ENTITY_POSITION_SYNC,
-                            ClientboundEntityPositionSyncPacket.STREAM_CODEC));
 
     /** Vanilla's default. Nothing here is that long. */
     private static final int USUAL_THRESHOLD = 256;
@@ -102,74 +85,6 @@ final class ConnectionTransportTest {
         }
     }
 
-    /** Reaches vanilla's private members by reflection where {@code ConnectionMixin} does as part of the class. */
-    private static final class PlayConnection extends Connection
-            implements ConnectionAccess, MotionOutputAccess {
-        private @Nullable ProtocolInfo<?> outboundProtocol;
-        private int countedFrames;
-
-        private PlayConnection() {
-            super(PacketFlow.SERVERBOUND);
-        }
-
-        @Override
-        public void setupOutboundProtocol(ProtocolInfo<?> protocol) {
-            this.outboundProtocol = protocol;
-            super.setupOutboundProtocol(protocol);
-        }
-
-        @Override
-        public @Nullable ProtocolInfo<?> vanadium$outboundProtocol() {
-            return this.outboundProtocol;
-        }
-
-        @Override
-        public void vanadium$countFrame() {
-            this.countedFrames++;
-        }
-
-        @Override
-        public @Nullable PacketOutput vanadium$output() {
-            return null;
-        }
-
-        @Override
-        public void vanadium$write(Packet<?> packet) {
-            try {
-                Method write = Connection.class.getDeclaredMethod("doSendPacket", Packet.class,
-                        ChannelFutureListener.class, boolean.class);
-                write.setAccessible(true);
-                write.invoke(this, packet, null, false);
-            } catch (ReflectiveOperationException e) {
-                throw new AssertionError(e);
-            }
-        }
-
-        @Override
-        public void vanadium$setDisconnectionDetails(DisconnectionDetails details) {
-            try {
-                field("disconnectionDetails").set(this, details);
-            } catch (ReflectiveOperationException e) {
-                throw new AssertionError(e);
-            }
-        }
-
-        /** What {@link Connection#send} locks. */
-        private Object pendingActions() {
-            try {
-                return field("pendingActions").get(this);
-            } catch (ReflectiveOperationException e) {
-                throw new AssertionError(e);
-            }
-        }
-
-        private static Field field(String name) throws NoSuchFieldException {
-            Field field = Connection.class.getDeclaredField(name);
-            field.setAccessible(true);
-            return field;
-        }
-    }
-
     /** A channel that takes its time to close, as one that lingers does. */
     private static final class SlowClose extends ChannelOutboundHandlerAdapter {
         private @Nullable ChannelHandlerContext context;
@@ -187,19 +102,10 @@ final class ConnectionTransportTest {
         }
     }
 
-    private final ProtocolInfo<ClientGamePacketListener> protocol = PROTOCOL.bind(FriendlyByteBuf::new);
+    private final ProtocolInfo<ClientGamePacketListener> protocol =
+            PlayConnection.PROTOCOL.bind(FriendlyByteBuf::new);
     private final PlayConnection connection = new PlayConnection();
-    private final EmbeddedChannel channel = openChannel(this.connection);
-
-    private static EmbeddedChannel openChannel(Connection connection) {
-        return new EmbeddedChannel(new ChannelInitializer<Channel>() {
-            @Override
-            protected void initChannel(Channel channel) {
-                Connection.configureSerialization(channel.pipeline(), PacketFlow.SERVERBOUND, false, null);
-                connection.configurePacketHandler(channel.pipeline());
-            }
-        });
-    }
+    private final EmbeddedChannel channel = this.connection.openChannel();
 
     private PacketOutput open(long stallNanos) {
         return this.open(stallNanos, COMPRESSION_THRESHOLD);
@@ -208,7 +114,7 @@ final class ConnectionTransportTest {
     private PacketOutput open(long stallNanos, int compressionThreshold) {
         this.connection.setupOutboundProtocol(this.protocol);
         this.connection.setupCompression(compressionThreshold, true);
-        return ConnectionTransport.open(this.connection, this.channel,
+        return this.connection.open(this.channel,
                 new OutputLimits(16, 1 << 20, 16, 1 << 20, stallNanos));
     }
 
@@ -307,7 +213,7 @@ final class ConnectionTransportTest {
     /** @param framed false to have another mod's handler in the pipeline, which has to see each packet */
     private String bytesOfMixed(int threshold, boolean framed) {
         PlayConnection connection = new PlayConnection();
-        EmbeddedChannel channel = openChannel(connection);
+        EmbeddedChannel channel = connection.openChannel();
         connection.setupOutboundProtocol(this.protocol);
         connection.setupCompression(threshold, true);
         List<Object> seen = new ArrayList<>();
@@ -323,7 +229,7 @@ final class ConnectionTransportTest {
 
         Motion first = Motion.of(1);
         Motion second = Motion.of(300);
-        sendMixed(ConnectionTransport.open(connection, channel, OutputLimits.DEFAULT), channel, first, second);
+        sendMixed(connection.open(channel, OutputLimits.DEFAULT), channel, first, second);
         assertEquals(framed ? 3 : 0, connection.countedFrames);
         assertEquals(framed ? List.of() : mixed(first, second), seen);
 
@@ -354,11 +260,11 @@ final class ConnectionTransportTest {
         for (int i = 0; i < 2; i++) {
             SecretKey key = Crypt.generateSecretKey();
             PlayConnection connection = new PlayConnection();
-            EmbeddedChannel channel = openChannel(connection);
+            EmbeddedChannel channel = connection.openChannel();
             connection.setEncryptionKey(cipher(Cipher.DECRYPT_MODE, key), cipher(Cipher.ENCRYPT_MODE, key));
             connection.setupOutboundProtocol(this.protocol);
             connection.setupCompression(USUAL_THRESHOLD, true);
-            sendMixed(ConnectionTransport.open(connection, channel, OutputLimits.DEFAULT), channel, first, second);
+            sendMixed(connection.open(channel, OutputLimits.DEFAULT), channel, first, second);
             assertEquals(3, connection.countedFrames);
             assertEquals(mixed(first, second), this.received(channel, USUAL_THRESHOLD, key));
             channel.finishAndReleaseAll();
@@ -392,9 +298,7 @@ final class ConnectionTransportTest {
     }
 
     @Test
-    void releasesFramesInFrontOfABrokenPacket() {
-        UnpooledByteBufAllocator allocator = new UnpooledByteBufAllocator(false);
-        this.channel.config().setAllocator(allocator);
+    void writesFramesInFrontOfABrokenPacket() {
         PacketOutput output = this.open(Long.MAX_VALUE, USUAL_THRESHOLD);
         SharedMarker broken = new SharedMarker() {
             @Override
@@ -416,7 +320,11 @@ final class ConnectionTransportTest {
         }
         this.channel.runPendingTasks();
         assertTrue(output.isClosed());
-        this.assertNothingRetained(allocator);
+
+        // Other packets can share their buffer, so they don't go with the output. The next flush is vanilla's.
+        this.channel.flush();
+        assertEquals(List.of(Motion.of(1).shared().packet()),
+                this.received(this.channel, USUAL_THRESHOLD, null));
     }
 
     private void assertNothingRetained(UnpooledByteBufAllocator allocator) {
@@ -507,7 +415,7 @@ final class ConnectionTransportTest {
     void leavesThePipelineAsItWasWhenOnlyTheOutputEnds() {
         this.connection.setupOutboundProtocol(this.protocol);
         List<String> before = this.channel.pipeline().names();
-        PacketOutput output = ConnectionTransport.open(this.connection, this.channel, OutputLimits.DEFAULT);
+        PacketOutput output = this.connection.open(this.channel, OutputLimits.DEFAULT);
         output.close();
         this.channel.runPendingTasks();
         assertTrue(this.channel.isOpen());
@@ -517,8 +425,7 @@ final class ConnectionTransportTest {
     @Test
     void rejectsTheChannelOfAnotherConnection() {
         Connection other = new PlayConnection();
-        assertThrows(IllegalArgumentException.class,
-                () -> ConnectionTransport.open(other, this.channel, OutputLimits.DEFAULT));
+        assertThrows(IllegalArgumentException.class, () -> new PacketStream(other, this.channel));
     }
 
     /** Vanilla's encoder knows nothing of an acknowledgement that waits. */

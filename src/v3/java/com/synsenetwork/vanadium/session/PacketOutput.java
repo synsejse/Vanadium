@@ -105,9 +105,18 @@ public final class PacketOutput implements Runnable, AutoCloseable {
         return output;
     }
 
+    /** Order a receipt or a change of level after the play packets already sent on this connection. Any thread. */
+    public void afterPackets(Runnable task) {
+        try {
+            this.transport.execute(task);
+        } catch (RejectedExecutionException _) {
+            // The connection is closing and the client cannot receive any more receipts.
+        }
+    }
+
     /**
      * Has {@code listener} run after a refused group when there is space again, and when the output closes. It runs in
-     * a turn of this output, or on the thread that finds the event loop shut down, so it only appends or wakes
+     * a turn of this output, or on the thread whose turn the connection refuses, so it only appends or wakes
      * somebody. Listeners stay for the life of the output. Any thread.
      */
     public void onSpace(SpaceListener listener) {
@@ -290,7 +299,8 @@ public final class PacketOutput implements Runnable, AutoCloseable {
         try {
             this.transport.execute(this);
         } catch (RejectedExecutionException _) {
-            // The event loop is shut down. This thread has the turn, and nobody is left to write for.
+            // The event loop is shut down or the connection ends. This thread has the turn, and nobody is left to
+            // write for.
             this.discard();
             this.scheduled.set(false);
             // A group can have come after the queue was cleared, from a thread that left it to this one.

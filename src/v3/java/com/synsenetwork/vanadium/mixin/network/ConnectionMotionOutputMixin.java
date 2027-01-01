@@ -14,8 +14,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
- * Motion is written as frames that go past vanilla's encoder. Whoever makes them needs its protocol, which vanilla
- * hands on and forgets, and vanilla's count of sent packets has to include them.
+ * Motion and other broadcasts are written as frames that go past vanilla's encoder. Whoever makes them needs its
+ * protocol, which vanilla hands on and forgets, and vanilla's count of sent packets has to include the motion.
  */
 @Mixin(Connection.class)
 public abstract class ConnectionMotionOutputMixin implements MotionOutputAccess {
