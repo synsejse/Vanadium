@@ -59,6 +59,8 @@ V3 has its own entry point and resources in `src/v3/` and its tests in `src/v3Te
   has its own `MotionSolver`. Only the host captures and updates loaded chunks in a level's `ColumnDirectory`.
 - `world/` and `mob/` in `src/v3/java/`: `WorldSimulation` belongs to one level. `MobTurns` adopts eligible
   animals and projects their poses. `MobTurn` computes its next body from immutable inputs on any turn worker.
+- `inventory/` in `src/v3/java/`: `ItemIdentities` captures the item and components at the host. `Pickup`
+  and `HopperTransfer` stage both sides of each transfer in the same plan.
 - `live/` and `integration/` in `src/v3Test/java/`: `TestClient` logs in over TCP. `TickedChecks` runs the live
   checks as their conditions become true. `HeldMobTurn` gates a private move for the independence checks.
 - `removal/` in `src/v3Test/java/`: `VanillaServerChecks` controls an unmodified server over its console.
