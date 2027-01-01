@@ -258,6 +258,11 @@ against changing stacks. A partner that moves between two cell reads can only co
 participants and races merges with a player and a hopper. It checks totals and removals.
 The count displayed by a client has no live check.
 
+`ItemMotionChecks` holds an item in midair while another falls. It pushes, teleports, collects and merges
+items, lets a hopper take one and checks age, expiry and pickup delay. It changes a block tag and calls
+the same refresh that follows a reload while an item has an unfinished turn. This test does not run the
+`/reload` command. `DropMotionTest` checks dry sliding and falling against the movement rules.
+
 `ClickRulesTest` covers primary, secondary and shift clicks. `ClickResultTest` compares a shift click
 with a second search after edits to the destination slots. `PublishedMenusTest` races two viewers,
 changes slots between clicks and checks item totals. `MenuChecks` compares with a real chest menu, races

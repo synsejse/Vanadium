@@ -65,6 +65,7 @@ public abstract class ServerLevelMixin implements WorldSimulationAccess {
         if (simulation != null) {
             simulation.mobs().remove(passenger);
             simulation.arrows().remove(passenger);
+            simulation.drops().remove(passenger);
         }
     }
 }

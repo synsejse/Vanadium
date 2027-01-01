@@ -44,6 +44,7 @@ public final class ServerIntegrationChecks implements DedicatedServerModInitiali
             new MotionCadenceChecks(server, independence).schedule(checks);
             new PickupChecks(server, independence).schedule(checks);
             new MergeChecks(server, independence).schedule(checks);
+            new ItemMotionChecks(server, independence).schedule(checks);
             new CombatChecks(server, independence).schedule(checks);
             new MenuChecks(server, independence).schedule(checks);
             new MenuNetworkChecks(server, independence).schedule(checks);

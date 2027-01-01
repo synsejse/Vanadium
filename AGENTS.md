@@ -61,6 +61,7 @@ V3 has its own entry point and resources in `src/v3/` and its tests in `src/v3Te
 - `commands/` in `src/v3/java/`: `VanadiumCommand` reads `PoolUsage` and the levels for `/vanadium status`.
 - `terrain/` and `column/` in `src/v3/java/`: `TerrainSection` and `CollisionShape` are immutable. Each worker
   has its own `MotionSolver`. Only the host captures and updates loaded chunks in a level's `ColumnDirectory`.
+  `BlockMethods` checks which block methods an item or a mob can skip when moving.
 - `demand/` in `src/v3/java/`: `PlayerDemand` owns the player counts and loading tickets of a level.
   Each `DemandSource` has one turn to plan which chunks enter or leave when players move.
 - `streaming/` in `src/v3/java/`: `StreamingTurns` shares `RecordedSections` of a live chunk across viewers.
@@ -136,6 +137,8 @@ V3 has its own entry point and resources in `src/v3/` and its tests in `src/v3Te
   their results in order after `LivePickup` rechecks both participants. The tentative copies stay out of saves.
 - `merging/` in `src/v3/java/`: `MergeCells` groups drops by position, item and owner. `MergeTurn` reserves
   whole stacks. `PublishedMerges` rechecks and combines them on the host after pickups.
+- `drop/` in `src/v3/java/`: `DropTurn` advances an item's pose and timers. `DropTurns` installs them
+  and leaves its live stack to pickups and merges. `DropGround` checks the supporting blocks.
 - `menu/` in `src/v3/java/`: `ViewerTurn` stages clicks against the player's slots and the containers
   shared by the viewers. `PublishedMenus` orders the clicks. `LiveClick` installs them on the host.
 - `combat/` in `src/v3/java/`: `CombatTurns` owns a level's strikes. `AttackerTurn` stages one blow with

@@ -1,16 +1,11 @@
 package com.synsenetwork.vanadium.mob;
 
+import com.synsenetwork.vanadium.terrain.BlockMethods;
 import net.minecraft.core.BlockPos;
-import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.InsideBlockEffectApplier;
-import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.EmptyBlockGetter;
-import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
-import net.minecraft.world.level.block.state.BlockBehaviour;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
-import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.shapes.VoxelShape;
 
 import java.util.List;
@@ -39,27 +34,14 @@ final class BlockResponses {
     static BlockResponses ofRegisteredBlocks() {
         int states = Block.BLOCK_STATE_REGISTRY.size();
         BlockResponses responses = new BlockResponses(new float[states], new boolean[states], new boolean[states]);
-        // All the states of a single block have consecutive ids. Inspect its methods only once.
-        Class<?> previous = null;
-        boolean fixed = false;
-        boolean ignoresTouch = false;
-        boolean ignoresStep = false;
         for (int id = 0; id < states; id++) {
             BlockState state = Block.stateById(id);
-            Class<?> block = state.getBlock().getClass();
-            if (block != previous) {
-                fixed = inherits(block, BlockBehaviour.class, "getCollisionShape", BlockState.class,
-                        BlockGetter.class, BlockPos.class, CollisionContext.class);
-                ignoresTouch = inherits(block, BlockBehaviour.class, "entityInside", BlockState.class, Level.class,
-                        BlockPos.class, Entity.class, InsideBlockEffectApplier.class, boolean.class);
-                ignoresStep = inherits(block, Block.class, "stepOn", Level.class, BlockPos.class,
-                        BlockState.class, Entity.class);
-                previous = block;
-            }
-            responses.tops[id] = fixed && !state.getBlock().hasDynamicShape() ? top(state) : UNKNOWN_TOP;
+            BlockMethods methods = BlockMethods.of(state.getBlock());
+            boolean isFixed = methods.keepsShape() && !state.getBlock().hasDynamicShape();
+            responses.tops[id] = isFixed ? top(state) : UNKNOWN_TOP;
             // Vanilla doesn't ask air, whatever its class.
-            responses.ignoresTouch[id] = state.getFluidState().isEmpty() && (state.isAir() || ignoresTouch);
-            responses.ignoresStep[id] = ignoresStep;
+            responses.ignoresTouch[id] = state.getFluidState().isEmpty() && (state.isAir() || methods.ignoresTouch());
+            responses.ignoresStep[id] = methods.ignoresStep();
         }
         return responses;
     }
@@ -75,22 +57,6 @@ final class BlockResponses {
                 && box.maxX == 1.0 && box.maxZ == 1.0;
         float top = (float) box.maxY;
         return wholeFloor && top <= 1.0F && top == box.maxY ? top : UNKNOWN_TOP;
-    }
-
-    /** Whether a block's class leaves the method of {@code owner}, one of its superclasses, as it is. */
-    private static boolean inherits(Class<?> block, Class<?> owner, String method, Class<?>... parameters) {
-        for (Class<?> type = block; type != owner; type = type.getSuperclass()) {
-            try {
-                type.getDeclaredMethod(method, parameters);
-                return false;
-            } catch (NoSuchMethodException _) {
-                // Its superclass may have it.
-            } catch (NoClassDefFoundError _) {
-                // A mod's block that mentions a class of the client can't be looked at. Vanilla handles it.
-                return false;
-            }
-        }
-        return true;
     }
 
     /**

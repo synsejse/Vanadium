@@ -1005,6 +1005,7 @@ In that test v2 uses less CPU and answers players sooner. The
 | `menu`        | Chest and barrel clicks, published per viewer across shared container slots.                                                       |
 | `vehicle`     | Boat and raft motion, rider claims and seats for groups of mob passengers.                                                         |
 | `save`        | Flushed saves, the copies still needed by a level and replies to the caller.                                                       |
+| `drop`        | Independent motion, age and pickup delay for ordinary dropped items on dry ground.                                                 |
 
 `Plan.require` pins a specific image. `Publisher.publish` tries the changed slots in key order and checks the
 remaining inputs against their exact heads. Readers can use the last committed value during a claim. A competing
@@ -1408,6 +1409,17 @@ pickup can take the items while the merge waits. A changed participant invalidat
 A merge can land a tick later. The largest stack survives. The drops must all reach the one that
 asked but may be too far from the survivor to have merged directly with it. Only whole stacks that
 fit within 64 items merge, including for items whose maximum stack size is higher.
+
+`DropTurn` advances a dropped item's position, velocity, age and pickup delay on the turn clock.
+The host checks for nearby solid entities and installs the latest completed state. It checks the
+surrounding blocks again when their sections change. Pickup, merging and hoppers keep using the
+live stack. An external push, teleport or timer change invalidates pending motion. A reload replaces
+the copies of block tags and starts fresh turns from live items.
+
+An item advances at most once per slot and skips missed slots. The last of several landings between
+host ticks makes the landing event. Solid entities can move between checks. Water, special surfaces,
+riding, speeds above three blocks per slot and positions close to the world border can return the
+item to Minecraft. A save contains the state last installed on the item.
 
 `ViewerTurn` works out left, right and shift clicks on ordinary stacks in chests and barrels. Each
 half of a double chest has its own slots, shared by every viewer. The player's inventory and cursor
