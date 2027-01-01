@@ -195,6 +195,11 @@ each live inventory, the remainder and the pickup and removal packets at both cl
 two players breaking the same block, a changed block, a teleport and a refusal out of reach. Each drop
 and mined block counts once. The check compares both clients' block updates with the acknowledgements.
 The unit tests also stall the output through successive changes of dimension and the end of play.
+
+`MeleeRulesTest` covers cooldowns, damage and knockback. `PublishedCombatTest` races two attackers
+and tests stale targets, a held strike, refusal and departure. `CombatChecks` checks health, wear and
+statistics for two clients with a shared target. It changes the target and weapon before landing and
+holds one attack while the other lands. Sprinting, critical and sweeping blows have no live check.
 `ReceiptChecks` repeats plant breaks with two clients between ticks. It checks a preceding move, a
 teleport, two players targeting one flower, a replacement and a slower break. Both clients must see
 the changes before the acknowledgement. The tests of `PredictedActions` cover a held connection,

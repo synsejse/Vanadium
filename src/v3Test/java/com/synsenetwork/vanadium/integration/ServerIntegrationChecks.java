@@ -41,6 +41,7 @@ public final class ServerIntegrationChecks implements DedicatedServerModInitiali
             new ContactChecks(server, independence).schedule(checks);
             new NavigationChecks(server, independence).schedule(checks);
             new PickupChecks(server, independence).schedule(checks);
+            new CombatChecks(server, independence).schedule(checks);
             ReceiptChecks receipts = new ReceiptChecks(server, independence);
             receipts.scheduleWithoutEarlyBreaks(checks, () -> new ActionChecks(server, independence).schedule(checks));
             receipts.schedule(checks);

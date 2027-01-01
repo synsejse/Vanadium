@@ -196,6 +196,10 @@ final class TurnBoundaryTest {
         BoundaryScan due = this.scan(this.classes.declared(ROOT + "due/DueRun", "run"));
         assertReaches(due, "due/DueRun", "inOrder");
 
+        BoundaryScan combat = this.scan(this.classes.declared(ROOT + "combat/AttackerTurn", "run"));
+        assertReaches(combat, "combat/MeleeRules", "decide");
+        assertReaches(combat, "publication/Publisher", "publish");
+
         BoundaryScan demand = this.scan(this.classes.declared(ROOT + "demand/DemandTurn", "run"));
         assertReaches(demand, "demand/DemandRequest", "plan");
 

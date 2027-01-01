@@ -956,7 +956,7 @@ Use the [v3 build](development#the-v3-build) only with disposable worlds. The li
 survival world and a separate normal Overworld. No test establishes that an existing world is safe.
 The dedicated entry point in `src/v3/` loads without v2's mixins, Lithium or C2ME. **Adult pigs, cows, sheep
 and chickens on ordinary dry ground** can run movement and simple behaviour independently. Workers also check player movement.
-Combat, final player movement and most other gameplay still run on the Minecraft server thread.
+Some survival attacks use turns. Final damage, player movement and much of gameplay still run on the host.
 The [hub comparison](performance#the-same-hub-on-fabric-api-v2-and-v3) covers eight cores on one socket.
 In that test v2 uses less CPU and answers players sooner. The
 [slow mob test](performance#v3-hub-with-one-slow-animal) measures how much other work completes during a stall.
@@ -991,6 +991,7 @@ In that test v2 uses less CPU and answers players sooner. The
 | `decoration`  | Ordinary ore proposals and the layer of changes for one chunk's own terrain.                                                       |
 | `demand`      | Player loading and spawning distances, one source per occupied chunk and changes to loading tickets.                               |
 | `streaming`   | Shared section bytes for chunk batches and refusal of stale encodings.                                                             |
+| `combat`      | Survival strikes, their participants and the recheck of a blow at landing.                                                         |
 
 `Plan.require` pins a specific image. `Publisher.publish` tries the changed slots in key order and checks the
 remaining inputs against their exact heads. Readers can use the last committed value during a claim. A competing
@@ -1233,6 +1234,17 @@ permissions, drop and inventory again before installing the result. If one side 
 transfer and later transfers based on it. The next touch starts from live state. Players keep their places in
 the pickup order independently. Two transfers from the same drop install in the order of its revisions.
 Only the live objects enter a world save. Player motion and the discovery of touches still run on the host.
+
+`CombatTurns` handles ordinary survival attacks with bare hands, blocks or plain unenchanted items
+against adult pigs, cows, sheep and chickens without equipment or effects. The click spends the charge.
+A turn computes the damage, cooldown, sprint, critical, sweep and knockback and publishes a blow with
+both participants. A competing strike reads the result and tries again.
+
+The host checks the same player, weapon, target and reach. A dead, missing or distant target or a
+different item cancels the hit. Knockback uses the positions at the click. Changes to health or armour,
+another action that needs the hand or a late answer can give the attack back to Minecraft. A pending
+hit can wait until the third pass before entities tick. Sweep neighbours, actual damage, death and loot
+stay on the host. Player targets, enchanted weapons and the other living types keep Minecraft's attacks.
 
 `MachineTurns` runs an enabled hopper that faces a hopper, a single chest, a barrel, a dispenser or a dropper.
 The hopper can take items from another such container above it. A double chest, an unopened loot table or

@@ -3,6 +3,7 @@ package com.synsenetwork.vanadium.world;
 import com.synsenetwork.vanadium.VanadiumServer;
 import com.synsenetwork.vanadium.blast.BlastTurns;
 import com.synsenetwork.vanadium.column.ColumnDirectory;
+import com.synsenetwork.vanadium.combat.CombatTurns;
 import com.synsenetwork.vanadium.demand.PlayerDemand;
 import com.synsenetwork.vanadium.due.DueTurns;
 import com.synsenetwork.vanadium.light.LightTurns;
@@ -35,6 +36,7 @@ public final class WorldSimulation {
     private final LightTurns light;
     private final PlayerDemand demand;
     private final StreamingTurns streaming;
+    private final CombatTurns combat;
 
     /** Set before the mobs are settled for the last time. */
     private boolean closing;
@@ -53,6 +55,7 @@ public final class WorldSimulation {
         this.light = LightTurns.start(server.turns(), server.lightSolvers(), level);
         this.demand = PlayerDemand.start(server.turns(), level);
         this.streaming = new StreamingTurns(server, level);
+        this.combat = new CombatTurns(server, level, dimension);
     }
 
     /** The level's, or null before it starts and after it has closed. */
@@ -96,6 +99,10 @@ public final class WorldSimulation {
         return this.probes;
     }
 
+    public CombatTurns combat() {
+        return this.combat;
+    }
+
     public StreamingTurns streaming() {
         return this.streaming;
     }
@@ -120,6 +127,7 @@ public final class WorldSimulation {
             this.mobs.remove(entity);
             this.arrows.remove(entity);
             this.pickups.remove(entity);
+            this.combat.remove(entity);
         }
     }
 
@@ -128,7 +136,7 @@ public final class WorldSimulation {
         this.checkHost();
         this.closing = true;
         try (this.light; this.due; this.columns; this.blasts; this.arrows; this.probes; this.mobs; this.machines;
-                this.demand; this.streaming) {
+                this.demand; this.streaming; this.combat) {
             this.pickups.close();
         }
     }
