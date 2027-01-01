@@ -57,7 +57,9 @@ final class PoiProbe implements Turn {
         if (!this.done && this.running.test(this.plan)) {
             this.done = this.search.advance(this.terrain.apply(this.plan, handle));
             if (this.done) {
-                this.gate.answered(this.villager);
+                if (this.search.way() != null) {
+                    this.gate.found(this.villager);
+                }
                 this.answered.add(this);
             } else if (!this.search.isWaiting()) {
                 handle.signal();

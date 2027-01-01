@@ -183,8 +183,9 @@ and checks that all 150 in a pile explode once. Unit tests cover missing terrain
 arrow while a second lands and a third hits a cow. A block placed across the held path must stop the arrow.
 A target killed before the worker returns must let the shot through to the wall behind it.
 
-`PoiProbeTest` covers missing terrain, blocked ways, doors, jumps and the work per turn. `PoiChecks` holds
-one villager's answer while another claims a bed, then breaks or replaces beds and removes a villager.
+`PoiProbeTest` covers missing terrain, blocked ways, doors, jumps and the work per turn. It checks that
+only a search that found a route stops at the test gate. `PoiChecks` holds one villager's route while
+another claims a bed, then breaks or replaces beds and removes a villager.
 A stale answer must leave the ticket free.
 
 `SpawningChecks` compares local caps and totals with Minecraft's scan. It removes a pack during a

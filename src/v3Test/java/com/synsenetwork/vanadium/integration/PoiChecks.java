@@ -69,7 +69,7 @@ final class PoiChecks {
     /** Before {@link VanadiumMod#STOP_TURNS}, which waits for the held turn. */
     private static final Identifier RELEASE = Identifier.fromNamespaceAndPath("vanadium_poi_checks", "release");
 
-    /** Holds the first answer for one villager, and lets all others pass. */
+    /** Holds the first way that is found for one villager, and lets all others pass. */
     private static final class HeldAnswer implements ProbeGate {
         private final UUID villager;
         private final AtomicReference<@Nullable Thread> worker = new AtomicReference<>();
@@ -80,7 +80,7 @@ final class PoiChecks {
         }
 
         @Override
-        public void answered(UUID villager) {
+        public void found(UUID villager) {
             if (!villager.equals(this.villager) || !this.worker.compareAndSet(null, Thread.currentThread())) {
                 return;
             }
@@ -235,7 +235,7 @@ final class PoiChecks {
     }
 
     private void awaitHeld(TickedChecks checks, String part) {
-        checks.await(part + ": the answer for the villager is held", LIMIT, () -> this.hold.worker.get() != null);
+        checks.await(part + ": a way for the villager is held", LIMIT, () -> this.hold.worker.get() != null);
         checks.then(part + ": a worker of Vanadium has found it", () -> {
             VanadiumServer vanadium = Objects.requireNonNull(VanadiumServer.instance(), "Vanadium has no server");
             check(vanadium.turns().runningTurns().stream().anyMatch(turn -> turn.thread() == this.hold.worker.get()),
@@ -249,6 +249,9 @@ final class PoiChecks {
             ProbeProgress now = this.probes().progress();
             if (now.refused() == this.before.refused()) {
                 check(homeOf(this.villager) == null, "the villager got a bed from an old answer");
+                // The released probe is the only one. If it ends in another way, no refusal follows.
+                check(now.unreachable() == this.before.unreachable() && now.dropped() == this.before.dropped(),
+                        () -> "the held way was not refused: " + this.before + " became " + now);
                 return false;
             }
             check(now.claimed() == this.before.claimed(), "a bed was claimed with an old answer");

@@ -80,6 +80,30 @@ final class PoiProbeTest {
         assertNotNull(first.way());
     }
 
+    /** A test that holds a villager's probe relies on a way: an answer without one is no stale claim later. */
+    @Test
+    void gateHoldsNoProbeWithoutWay() {
+        CountDownLatch held = new CountDownLatch(1);
+        ProbeGate gate = _ -> {
+            held.countDown();
+            Threads.await(this.release);
+        };
+        this.terrain.putWalls(START, WALL_RADIUS, 2, PoiTerrain.STONE);
+        PoiProbe enclosed = this.begin(BED, gate);
+        assertSame(enclosed, this.awaitAnswer());
+        assertNull(enclosed.way());
+        assertEquals(1, held.getCount(), "the gate was called without a way");
+
+        this.terrain.putWalls(START, WALL_RADIUS, 2, PoiTerrain.AIR);
+        PoiProbe free = this.begin(BED, gate);
+        Threads.await(held);
+        assertTrue(this.answers.isEmpty(), "the held probe has answered");
+
+        this.release.countDown();
+        assertSame(free, this.awaitAnswer());
+        assertLeadsTo(BED, free.way());
+    }
+
     @Test
     void probeGoesOnWhenMissingTerrainIsThere() {
         this.terrain.setMissingFrom(1);
