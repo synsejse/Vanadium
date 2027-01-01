@@ -29,6 +29,7 @@ import net.minecraft.core.Direction;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientboundBlockChangedAckPacket;
 import net.minecraft.network.protocol.game.ServerboundClientTickEndPacket;
+import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
 import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket;
 import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket.Action;
 import net.minecraft.network.protocol.game.ServerboundPunchPacket;
@@ -111,6 +112,9 @@ final class PredictedActionsTest {
         final List<String> done = new ArrayList<>();
         int inventoriesSent;
         boolean teleporting;
+
+        /** Moves that a turn has worked out and that are not handled yet. */
+        int readyMoves;
         Runnable duringBreak = () -> { };
 
         Player(OutputLimits limits) {
@@ -202,6 +206,11 @@ final class PredictedActionsTest {
         }
 
         @Override
+        public boolean hasReadyMove() {
+            return this.readyMoves > 0;
+        }
+
+        @Override
         public void handle(Packet<?> packet) {
             switch (packet) {
                 case ServerboundPlayerActionPacket action -> {
@@ -210,6 +219,10 @@ final class PredictedActionsTest {
                     }
                 }
                 case ServerboundUseItemPacket use -> this.useItem(use.sequence());
+                case ServerboundMovePlayerPacket move -> {
+                    this.readyMoves--;
+                    this.done.add("move " + move.getX(0.0));
+                }
                 default -> this.done.add(packet.type().id().getPath());
             }
         }
@@ -248,6 +261,10 @@ final class PredictedActionsTest {
 
     private static Packet<?> there(BlockPos pos) {
         return new BlockSent(pos, false);
+    }
+
+    private static Packet<?> move(double x) {
+        return new ServerboundMovePlayerPacket.Pos(x, 0.0, 0.0, true, false);
     }
 
     private static BlockPos plant(int index) {
@@ -945,6 +962,78 @@ final class PredictedActionsTest {
             sleeping.runNext();
         }
         assertEquals(List.of("break 1"), player.done);
+    }
+
+    /** Each in its own client tick, which vanilla insists on. The third isn't worked out, so its tick takes it. */
+    @Test
+    void movesThatAreWorkedOutNeedNoTick() {
+        Player player = this.join();
+        for (int x = 1; x <= 3; x++) {
+            player.arrive(move(x));
+            player.arrive(ServerboundClientTickEndPacket.INSTANCE);
+        }
+        player.readyMoves = 2;
+        player.actions.readyMoves().announce();
+        this.ready.runNext();
+        List<String> early = List.of("move 1.0", "client_tick_end", "move 2.0");
+        assertEquals(early, player.done);
+
+        player.handleQueue();
+        assertEquals(List.of("move 1.0", "client_tick_end", "move 2.0", "client_tick_end", "move 3.0",
+                "client_tick_end"), player.done);
+    }
+
+    /** The worker that owes the one player an answer keeps neither the other nor the tick. */
+    @Test
+    void aPlayerWhoseMoveIsNotWorkedOutHoldsNobodyElse() {
+        Player held = this.join();
+        Player other = this.join();
+        held.arrive(move(1));
+        other.arrive(move(2));
+        other.readyMoves = 1;
+        other.actions.readyMoves().announce();
+        this.ready.runNext();
+        assertEquals(List.of(), held.done);
+        assertEquals(List.of("move 2.0"), other.done);
+
+        held.handleQueue();
+        assertEquals(List.of("move 1.0"), held.done);
+    }
+
+    @Test
+    void aMoveDoesNotOvertakeWhatHasToWaitForTheTick() {
+        Player player = this.join();
+        player.arrive(move(1));
+        player.arrive(new ServerboundUseItemPacket(InteractionHand.MAIN_HAND, 1, 0.0F, 0.0F));
+        player.arrive(move(2));
+        player.readyMoves = 2;
+        player.actions.readyMoves().announce();
+        this.ready.runNext();
+        assertEquals(List.of("move 1.0"), player.done);
+
+        player.handleQueue();
+        assertEquals(List.of("move 1.0", "use 1", "move 2.0"), player.done);
+    }
+
+    /** The break is checked against the live player once more, who must not have gone on by then. */
+    @Test
+    void aMoveWaitsForTheBreakBeforeItAndGoesOnWithItsVerdict() {
+        this.captureTerrain();
+        this.holdWorkers();
+        Player player = this.join();
+        player.arriveBreak(1, plant(0));
+        player.arrive(move(1));
+        player.readyMoves = 1;
+        player.actions.readyMoves().announce();
+        this.ready.runNext();
+        assertEquals(List.of(), player.done);
+
+        this.release.countDown();
+        Threads.await(() -> {
+            this.ready.runNext();
+            return player.done.size() == 2;
+        }, "the move did not go on behind the break");
+        assertEquals(List.of("break 1", "move 1.0"), player.done);
     }
 
     /** The server thread must not be kept from its tick by one client. */

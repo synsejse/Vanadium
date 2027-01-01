@@ -1469,8 +1469,10 @@ in input order using the captured sections. There is room for 64 outstanding mov
 host is paused the worker can finish a walk. Only the host accepts positions and sends corrections.
 
 `PlayerMovement` uses a result for the same player, life, box, movement and terrain. It checks entities and the
-border on the host. Walls, changes of pose, other obstructions, late answers and excess moves leave Minecraft
-to do the collision checks. Speed, flight, teleport and fall checks remain in the normal packet handler.
+border on the host. Workers can solve moves against walls, fences, slabs and stairs. If a step depends
+on whether the player is standing, Minecraft decides the move. An uncertain destination leaves the
+last collision check to Minecraft. A stale answer or a changed pose can require both checks again.
+Speed, flight, teleport and fall checks remain in the normal packet handler.
 The distance check starts at the login position. A teleport shifts the start by the same amount as the
 player, so distance already travelled in the tick still counts. A correction leaves the start in place.
 This lets a client confirm its position before the connection's first tick.
@@ -1545,9 +1547,10 @@ checks the live block again before running the normal handler, which checks perm
 The host can settle an outstanding break itself when the next action needs it or after two ticks. A changed
 block gets a correction. Unloaded targets are refused without loading a chunk.
 
-A break or a worker's answer wakes the host. `ReadyActions` advances one connection between tasks or
-after an entity tick. Earlier moves and inputs can run first. Other packets, including attacks, can
-keep a break waiting for the normal packet queue. A break whose terrain has yet to be captured can
+A break or a worker's answer wakes the host. `ReadyActions` advances up to 32 packets of one
+connection between tasks or after an entity tick. A move whose terrain is missing can hold up the
+next move. A pending break holds later moves until its result is known. Attacks, item use and menu
+clicks can keep a move or break waiting for the normal queue. A break without captured terrain can
 go to Minecraft at once. The host sends pending changes around the break before acknowledging it.
 An item use in the same tick holds the acknowledgement until the end of the tick. Long stretches of
 chunk work, tracking or saving can still delay a break.

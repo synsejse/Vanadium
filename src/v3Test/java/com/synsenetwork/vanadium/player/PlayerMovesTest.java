@@ -19,6 +19,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static com.synsenetwork.vanadium.live.Threads.await;
@@ -36,12 +37,17 @@ final class PlayerMovesTest {
     private static final EntityDimensions PLAYER = EntityDimensions.scalable(0.6F, 1.8F);
     private static final Vec3 START = new Vec3(0.5, 0.0, 0.5);
     private static final double STEP = 0.125;
+    private static final float STEP_HEIGHT = 0.6F;
 
     private final AtomicReference<@Nullable Throwable> failure = new AtomicReference<>();
-    private final TurnPool pool = new TurnPool(1, 64, 1, (_, thrown) -> this.failure.set(thrown));
+    private final TurnPool pool = new TurnPool(2, 64, 1, (_, thrown) -> this.failure.set(thrown));
     private final WalkTerrain terrain = new WalkTerrain();
-    private final PlayerMoves moves = new PlayerMoves(new UUID(1, 1), new Publications(1, 8, 64).newPlan(),
-            WalkTerrain.changingShapes());
+    private final Publications publications = new Publications(1, 8, 64);
+
+    /** How often the turns have announced something. */
+    private final AtomicInteger announced = new AtomicInteger();
+    private final PlayerMoves moves = new PlayerMoves(new UUID(1, 1), this.publications.newPlan(),
+            WalkTerrain.changingShapes(), this.announced::incrementAndGet);
     private final TurnHandle handle =
             Objects.requireNonNull(this.pool.admit(TurnPriority.PLAYER, 0, this.moves));
     private final CountDownLatch released = new CountDownLatch(1);
@@ -57,7 +63,7 @@ final class PlayerMovesTest {
     }
 
     private static MoveBase base(long life, long after, Vec3 position, TerrainView terrain) {
-        return new MoveBase(life, after, position, PLAYER, terrain);
+        return new MoveBase(life, after, position, PLAYER, STEP_HEIGHT, terrain);
     }
 
     private PlayerMove submit(@Nullable Vec3 position) {
@@ -126,7 +132,7 @@ final class PlayerMovesTest {
         assertEquals(first, walked.get(0).answer());
         assertEquals(2, answer(walked.get(1)).life());
         assertEquals(PLAYER.makeBoundingBox(elsewhere), answer(walked.get(1)).from());
-        assertFalse(second.answers(2, second.from(), second.movement()));
+        assertFalse(second.answers(2, second.from(), second.movement(), STEP_HEIGHT));
         assertEquals(2, answer(walked.get(2)).life());
     }
 
@@ -201,10 +207,10 @@ final class PlayerMovesTest {
         assertNotNull(move.answer());
     }
 
-    /** Vanilla handles the wall, and the turns go on from behind it if it lets the player through. */
+    /** Vanilla handles the water, and the turns go on from behind it if it lets the player through. */
     @Test
     void whatIsLeftToVanillaIsNotTriedAgain() {
-        this.terrain.put(1, 0, 0, WalkTerrain.STONE);
+        this.terrain.put(1, 0, 0, WalkTerrain.WATER);
         this.moves.setBase(base(1, 0, START, this.terrain));
         PlayerMove blocked = this.submit(START.add(0.5, 0.0, 0.0));
         this.runTurn();
@@ -212,6 +218,92 @@ final class PlayerMovesTest {
 
         assertNull(blocked.answer());
         assertEquals(1, this.moves.left());
+        assertEquals(1, this.moves.ready());
+    }
+
+    /** What only turns the head needs no answer, and a move from before that has one. */
+    @Test
+    void movesAreAnnouncedInTheirOrder() {
+        this.moves.setBase(base(1, 0, START, this.terrain));
+        this.submit(START.add(STEP, 0.0, 0.0));
+        this.submit(null);
+        this.runTurn();
+        assertEquals(2, this.moves.ready());
+        assertEquals(1, this.announced.get());
+
+        // Nothing is left to go on with.
+        this.moves.finish(2);
+        this.runTurn();
+        assertEquals(1, this.announced.get());
+    }
+
+    /** The server thread can begin with those that one turn has worked out, while the next turn goes on. */
+    @Test
+    void aLongWalkIsAnnouncedInParts() {
+        this.moves.setBase(base(1, 0, START, this.terrain));
+        this.walk(20);
+        this.handle.signal();
+        await(() -> this.moves.ready() == 20 && this.announced.get() == 2, "the walk was not announced twice");
+    }
+
+    /** A move whose end is known has its answer, but may not be made before the one that waits for terrain. */
+    @Test
+    void nothingIsAnnouncedBehindAMoveThatMissesTerrain() {
+        TerrainSection missing = this.terrain.remove(1, 0, 0);
+        assertNotNull(missing);
+        Vec3 atBorder = new Vec3(14.0, 0.0, 0.5);
+        this.moves.setBase(base(1, 0, atBorder, this.terrain));
+        PlayerMove first = this.submit(atBorder.add(1.0, 0.0, 0.0));
+        PlayerMove second = this.submit(atBorder);
+        PlayerMove third = this.submit(atBorder.subtract(1.0, 0.0, 0.0));
+        this.runTurn();
+        assertNull(first.answer());
+        assertNull(second.answer());
+        assertNotNull(third.answer());
+        assertEquals(0, this.moves.ready());
+        assertEquals(0, this.announced.get());
+
+        this.terrain.add(missing);
+        this.runTurn();
+        assertEquals(3, this.moves.ready());
+        assertEquals(1, this.announced.get());
+    }
+
+    @Test
+    void withoutABaseNothingIsAnnounced() {
+        this.submit(START.add(STEP, 0.0, 0.0));
+        this.runTurn();
+        assertEquals(0, this.moves.ready());
+        assertEquals(0, this.announced.get());
+    }
+
+    /** One player's turn is held with a worker, and another's moves are worked out and announced all the same. */
+    @Test
+    void aHeldPlayerHoldsNobodyElse() {
+        CountDownLatch entered = new CountDownLatch(1);
+        this.moves.setGate(_ -> {
+            entered.countDown();
+            await(this.released, "the turn was not released");
+        });
+        this.moves.setBase(base(1, 0, START, this.terrain));
+        PlayerMove held = this.submit(START.add(STEP, 0.0, 0.0));
+        this.handle.signal();
+        await(entered, "the turn did not come");
+
+        AtomicInteger otherAnnounced = new AtomicInteger();
+        PlayerMoves other = new PlayerMoves(new UUID(2, 2), this.publications.newPlan(),
+                WalkTerrain.changingShapes(), otherAnnounced::incrementAndGet);
+        TurnHandle otherHandle = Objects.requireNonNull(this.pool.admit(TurnPriority.PLAYER, 0, other));
+        other.setBase(base(1, 0, START, this.terrain));
+        other.submit(new PlayerMove(1, START.add(0.0, 0.0, STEP)));
+        otherHandle.signal();
+        await(() -> otherAnnounced.get() > 0, "the other player's move was not announced");
+        assertEquals(1, other.ready());
+        assertNull(held.answer());
+        assertEquals(0, this.moves.ready());
+
+        this.released.countDown();
+        await(() -> this.moves.ready() == 1, "the held move was not worked out after its release");
     }
 
     @Test

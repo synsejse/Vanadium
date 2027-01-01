@@ -1,9 +1,11 @@
 package com.synsenetwork.vanadium.action;
 
+import com.synsenetwork.vanadium.player.ReadyMoves;
+
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /** One connection's place in {@link ReadyActions}, which it has once at most. */
-final class ReadySession {
+final class ReadySession implements ReadyMoves {
     private final ReadyActions ready;
     private final PredictedActions actions;
     private final AtomicBoolean announced = new AtomicBoolean();
@@ -14,7 +16,8 @@ final class ReadySession {
     }
 
     /** Once there is something to find. Any thread. */
-    void announce() {
+    @Override
+    public void announce() {
         if (this.announced.compareAndSet(false, true)) {
             this.ready.add(this);
         }

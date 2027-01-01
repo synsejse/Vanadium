@@ -2,6 +2,7 @@ package com.synsenetwork.vanadium.action;
 
 import com.synsenetwork.vanadium.VanadiumServer;
 import com.synsenetwork.vanadium.action.BreakRequest.Verdict;
+import com.synsenetwork.vanadium.player.ReadyMoves;
 import com.synsenetwork.vanadium.session.PacketGroup;
 import com.synsenetwork.vanadium.session.PacketOutput;
 import com.synsenetwork.vanadium.session.PredictedAction;
@@ -11,6 +12,7 @@ import com.synsenetwork.vanadium.session.SessionRoute;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientboundBlockChangedAckPacket;
+import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
 import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket;
 import net.minecraft.network.protocol.game.ServerboundUseItemOnPacket;
 import net.minecraft.network.protocol.game.ServerboundUseItemPacket;
@@ -34,7 +36,8 @@ import java.util.List;
  *
  * <p>A break doesn't wait for a tick. Its arrival and its verdict each wake the server thread, which goes on with this
  * connection alone ({@link #advance}): with its packets up to the break, in their order, and then with the changed
- * blocks and the acknowledgement. What can't be done then is left to the tick.
+ * blocks and the acknowledgement. What can't be done then is left to the tick. The player's moves take the same way
+ * once a turn has worked them out, and so keep their place among the actions.
  *
  * <p>Vanilla sends the changes and corrections itself, past our {@link PacketOutput} and without regard to a client
  * that reads slowly. So none of them goes into the output, where it could get old and bring back a block that is gone.
@@ -130,6 +133,11 @@ public final class PredictedActions implements AutoCloseable {
                 ((ReadyActionsAccess) server.server()).vanadium$readyActions());
     }
 
+    /** Where the turns of this connection's moves announce them. Any thread. */
+    public ReadyMoves readyMoves() {
+        return this.session;
+    }
+
     /** Notes a packet that vanilla is about to queue for the next tick. Event loop. */
     public void arrive(Packet<?> packet) {
         this.arrived.add(packet);
@@ -143,7 +151,7 @@ public final class PredictedActions implements AutoCloseable {
         return this.arrived.begin(packet);
     }
 
-    /** Goes as far as it can with the breaks before the next tick, when {@link ReadyActions} gets to them. */
+    /** Goes as far as it can with the breaks and moves before the next tick, when {@link ReadyActions} gets to them. */
     void advance() {
         if (this.closed) {
             return;
@@ -159,11 +167,19 @@ public final class PredictedActions implements AutoCloseable {
         this.acknowledgeNow();
     }
 
-    /** Ends behind the last break, as nobody waits for the rest, or at what has to wait for its tick. */
+    /**
+     * Ends behind the last break and the last move that is worked out, as nobody waits for the rest, or at what has to
+     * wait for its tick.
+     */
     private void handleArrived() {
         for (int i = 0; i < MAX_ADVANCED; i++) {
             Packet<?> next = this.arrived.next();
-            if (this.closed || next == null || !this.arrived.hasBreak() || !this.host.canHandleNow(next)) {
+            if (this.closed || next == null || !this.arrived.hasBreak() && !this.host.hasReadyMove()
+                    || !this.host.canHandleNow(next)) {
+                return;
+            }
+            if (next instanceof ServerboundMovePlayerPacket && !this.open.isEmpty()) {
+                // The break belongs to where the player was. Its verdict brings the server thread back.
                 return;
             }
             this.arrived.takeNext();

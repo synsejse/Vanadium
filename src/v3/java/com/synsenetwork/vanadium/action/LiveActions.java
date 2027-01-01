@@ -1,5 +1,7 @@
 package com.synsenetwork.vanadium.action;
 
+import com.synsenetwork.vanadium.player.PlayerMovement;
+import com.synsenetwork.vanadium.player.PlayerMovementAccess;
 import com.synsenetwork.vanadium.world.WorldSimulation;
 import net.minecraft.ReportedException;
 import net.minecraft.core.BlockPos;
@@ -8,9 +10,11 @@ import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.PacketUtils;
 import net.minecraft.network.protocol.game.ClientboundBlockUpdatePacket;
 import net.minecraft.network.protocol.game.ServerGamePacketListener;
+import net.minecraft.network.protocol.game.ServerboundChunkBatchReceivedPacket;
 import net.minecraft.network.protocol.game.ServerboundClientTickEndPacket;
 import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
 import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket;
+import net.minecraft.network.protocol.game.ServerboundPlayerCommandPacket;
 import net.minecraft.network.protocol.game.ServerboundPlayerInputPacket;
 import net.minecraft.network.protocol.game.ServerboundPunchPacket;
 import net.minecraft.server.level.ServerLevel;
@@ -72,12 +76,16 @@ record LiveActions(ServerGamePacketListenerImpl listener) implements ActionHost 
         return state != null && Block.getId(state) == input.stateId();
     }
 
-    /** What a client sends while it does nothing but walk, look around and dig. The rest waits for its tick. */
+    /** What a client sends while it does nothing but walk, sprint, look around and dig. The rest waits for its tick. */
     @Override
     public boolean canHandleNow(Packet<?> packet) {
         return switch (packet) {
             case ServerboundMovePlayerPacket _, ServerboundClientTickEndPacket _, ServerboundPunchPacket _,
-                    ServerboundPlayerInputPacket _ -> true;
+                    ServerboundPlayerInputPacket _, ServerboundChunkBatchReceivedPacket _ -> true;
+            case ServerboundPlayerCommandPacket command -> switch (command.getAction()) {
+                case START_SPRINTING, STOP_SPRINTING -> true;
+                default -> false;
+            };
             case ServerboundPlayerActionPacket action -> this.canActNow(action);
             default -> false;
         };
@@ -94,6 +102,12 @@ record LiveActions(ServerGamePacketListenerImpl listener) implements ActionHost 
                     && ((DiggingAccess) player.gameMode).vanadium$canFinish(packet.getPos());
             default -> false;
         };
+    }
+
+    @Override
+    public boolean hasReadyMove() {
+        PlayerMovement movement = ((PlayerMovementAccess) this.listener).vanadium$movement();
+        return movement != null && movement.hasReadyMove();
     }
 
     /** The way a queued packet takes, with its check for a connection that ends and its handling of errors. */

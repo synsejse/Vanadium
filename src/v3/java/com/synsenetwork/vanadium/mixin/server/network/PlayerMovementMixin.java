@@ -3,8 +3,11 @@ package com.synsenetwork.vanadium.mixin.server.network;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import com.synsenetwork.vanadium.action.PredictedActions;
+import com.synsenetwork.vanadium.action.PredictedActionsAccess;
 import com.synsenetwork.vanadium.player.PlayerMovement;
 import com.synsenetwork.vanadium.player.PlayerMovementAccess;
+import com.synsenetwork.vanadium.player.ReadyMoves;
 import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
@@ -25,8 +28,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import java.util.Set;
 
 /**
- * Hands each move to the player's turns as it arrives, and asks for their answer when vanilla handles it. Vanilla
- * keeps its order of packets and its checks, and only skips the search for blocks.
+ * Hands each move to the player's turns as it arrives, and asks for their answer when vanilla handles it, which can be
+ * before the next tick. Vanilla keeps its order of packets and its checks, and only skips the search for blocks.
  *
  * <p>Vanilla measures how far a player has gone in a tick from where that tick of the connection found them. It sets
  * that place only in the tick, so a teleport that is confirmed before the next one looks like a move of the player.
@@ -110,7 +113,11 @@ public abstract class PlayerMovementMixin implements PlayerMovementAccess {
         }
         if (!movement.isServerThread()) {
             movement.receive(packet);
-            original.call(packet);
+            try {
+                original.call(packet);
+            } finally {
+                movement.submit(packet);
+            }
             return;
         }
 
@@ -139,7 +146,9 @@ public abstract class PlayerMovementMixin implements PlayerMovementAccess {
     private void vanadium$followTick(CallbackInfo ci) {
         PlayerMovement movement = this.vanadium$movement;
         if (movement == null) {
-            movement = PlayerMovement.open(this.player);
+            PredictedActions actions = ((PredictedActionsAccess) this).vanadium$actions();
+            movement = PlayerMovement.open(this.player,
+                    actions == null ? ReadyMoves.UNUSED : actions.readyMoves());
             this.vanadium$movement = movement;
         }
         if (movement != null) {

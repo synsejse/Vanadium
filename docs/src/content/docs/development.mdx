@@ -311,6 +311,10 @@ a wall is placed and ignore the third after a teleport. The checks include the c
 connection ticks. It also checks stale confirmations, excessive moves, corrections and a walk into a wall.
 Neither a refused move nor a teleport may give the player extra movement in the same tick.
 
+`OrderedMoveChecks` holds one player's move while another player walks. The clients send a click
+between moves and cross a slab. The check adds a wall after a worker has answered, checks the single
+correction and reconnects. `PredictedActionsTest` checks that a move cannot pass an unresolved break.
+
 `PortalChecks` removes a pig and disconnects a player while a search is pending. A second pig gets a
 portal while the player waits. The player reconnects, uses that portal and returns. The trips cross
 negative coordinates and one includes a moving border. Vehicles, falling blocks, a sudden border

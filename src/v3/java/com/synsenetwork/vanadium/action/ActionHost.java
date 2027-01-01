@@ -24,6 +24,9 @@ interface ActionHost {
      */
     boolean canHandleNow(Packet<?> packet);
 
+    /** Whether a turn has worked out a move that hasn't been handled yet. */
+    boolean hasReadyMove();
+
     /** Has vanilla handle a packet of this connection as its queue does, with all its checks. */
     void handle(Packet<?> packet);
 

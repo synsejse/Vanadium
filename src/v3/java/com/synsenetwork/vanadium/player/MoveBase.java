@@ -12,7 +12,9 @@ import net.minecraft.world.phys.Vec3;
  * @param after      the sequence of the last move that the position includes
  * @param position   in block coordinates
  * @param dimensions of the player in their pose
+ * @param stepHeight the most that the player steps up, in blocks
  * @param terrain    of the level, to be read by the session's turns only
  */
-record MoveBase(long life, long after, Vec3 position, EntityDimensions dimensions, TerrainView terrain) {
+record MoveBase(long life, long after, Vec3 position, EntityDimensions dimensions, float stepHeight,
+                TerrainView terrain) {
 }

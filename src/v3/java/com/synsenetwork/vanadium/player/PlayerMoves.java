@@ -16,8 +16,9 @@ import java.util.concurrent.atomic.LongAdder;
 
 /**
  * The moves of one session, in the order in which they arrived. A turn works each one out from where the one before it
- * ends, without waiting for the server thread to get there. {@link PlayerMovement} gives it the moves and has the last
- * word: an answer only counts if the player turns out to be where the turn assumed.
+ * ends, without waiting for the server thread to get there. Once the next moves have their answers it announces them,
+ * and the server thread makes them without waiting for a tick. {@link PlayerMovement} gives it the moves and has the
+ * last word: an answer only counts if the player turns out to be where the turn assumed.
  *
  * <p>Whoever gives it something has to signal its handle. Knows nothing of a live world, so that tests need none.
  */
@@ -30,6 +31,7 @@ final class PlayerMoves implements Turn {
 
     private final UUID player;
     private final MoveSolver solver;
+    private final ReadyMoves readyMoves;
 
     /** What the terrain of the bases is read with. Only for that: the server thread checks the sections themselves. */
     private final Plan plan;
@@ -43,6 +45,11 @@ final class PlayerMoves implements Turn {
     /** Both are written by the server thread. The base is null while vanilla has to do everything. */
     private volatile @Nullable MoveBase base;
     private volatile long handled;
+
+    /** Written by the turn: it owes nothing to any move up to this one. The server thread needn't have handled them. */
+    private volatile long ready;
+
+    private volatile MoveGate gate = MoveGate.OPEN;
 
     private final LongAdder received = new LongAdder();
     private final LongAdder refused = new LongAdder();
@@ -64,11 +71,13 @@ final class PlayerMoves implements Turn {
     /**
      * @param plan           the one that the terrain of all bases is read with. The turns clear it
      * @param changingShapes as for {@link MoveSolver}
+     * @param readyMoves     is told when the server thread can go on
      */
-    PlayerMoves(UUID player, Plan plan, BitSet changingShapes) {
+    PlayerMoves(UUID player, Plan plan, BitSet changingShapes, ReadyMoves readyMoves) {
         this.player = player;
         this.plan = plan;
         this.solver = new MoveSolver(changingShapes);
+        this.readyMoves = readyMoves;
     }
 
     /** One thread, the connection's event loop. A move for which there is no room never gets an answer. */
@@ -90,6 +99,16 @@ final class PlayerMoves implements Turn {
     /** Server thread, once it is done with all moves up to this one. */
     void finish(long sequence) {
         this.handled = sequence;
+    }
+
+    /** For tests: every move that is worked out from now on passes this gate. Any thread. */
+    void setGate(MoveGate gate) {
+        this.gate = gate;
+    }
+
+    /** Any thread. The last move that, with all before it, waits for nothing but the server thread. */
+    long ready() {
+        return this.ready;
     }
 
     /** Any thread. Moves that were given to the turns. */
@@ -130,6 +149,8 @@ final class PlayerMoves implements Turn {
 
         Vec3 from = this.start;
         long last = this.startSequence;
+        long ready = this.ready;
+        boolean inOrder = true;
         int attempts = 0;
         for (PlayerMove move : this.pending) {
             if (move.sequence() <= last) {
@@ -141,13 +162,23 @@ final class PlayerMoves implements Turn {
             if (follows && to != null && move.settledFor != base && move.sequence() > this.handled) {
                 if (attempts == MOVES_PER_TURN) {
                     handle.signal();
-                    return;
+                    break;
                 }
                 attempts++;
                 this.solve(move, base, from, to);
+                // Without its terrain it stays open, and nobody hurries to what comes after it.
+                inOrder &= move.settledFor == base;
+            }
+            if (inOrder) {
+                ready = Math.max(ready, move.sequence());
             }
             from = end(move, last, from);
             last = move.sequence();
+        }
+
+        this.ready = ready;
+        if (ready > this.handled) {
+            this.readyMoves.announce();
         }
     }
 
@@ -191,6 +222,7 @@ final class PlayerMoves implements Turn {
             // Otherwise it keeps the terrain alive that it read.
             this.plan.clear();
         }
+        this.gate.solved(this.player);
 
         switch (result) {
             case SolvedMove answer -> {

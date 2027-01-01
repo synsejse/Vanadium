@@ -205,6 +205,8 @@ final class TurnBoundaryTest {
         BoundaryScan player = this.scan(this.classes.declared(ROOT + "player/PlayerMoves", "run"));
         assertReaches(player, "player/MoveSolver", "solve");
         assertReaches(player, "terrain/MotionSolver", "solve");
+        assertReaches(player, "action/ReadySession", "announce");
+        assertReaches(player, "action/ReadyActions", "add");
 
         BoundaryScan breaks = this.scan(this.classes.declared(ROOT + "action/BreakTurn", "run"));
         assertReaches(breaks, "action/BreakTurn", "answer");

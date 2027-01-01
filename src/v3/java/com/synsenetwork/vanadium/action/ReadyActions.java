@@ -5,10 +5,10 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.locks.LockSupport;
 
 /**
- * The connections of one server whose block actions can go on before the next tick: an action has arrived, or a turn
- * has checked one. Any thread adds a connection and wakes the server thread. That goes on with one connection at each
- * place where it is between two things, such as the ticks of two entities or two looks for other work while it waits
- * for a tick. It never waits for a connection here.
+ * The connections of one server that can go on before the next tick: a block action has arrived, or a turn has checked
+ * one or worked out a move. Any thread adds a connection and wakes the server thread. That goes on with one connection
+ * at each place where it is between two things, such as the ticks of two entities or two looks for other work while it
+ * waits for a tick. It never waits for a connection here.
  */
 public final class ReadyActions implements AutoCloseable {
     private final Thread serverThread;

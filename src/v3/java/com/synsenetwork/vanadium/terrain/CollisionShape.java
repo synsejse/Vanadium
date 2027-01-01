@@ -14,7 +14,7 @@ import java.util.Arrays;
  */
 public final class CollisionShape {
     /** Vanilla's tolerance: overlaps up to this size don't count, in blocks. */
-    static final double TOLERANCE = 1.0E-7;
+    public static final double TOLERANCE = 1.0E-7;
 
     public static final CollisionShape EMPTY = new CollisionShape(new double[3][0], new boolean[0]);
     public static final CollisionShape FULL_BLOCK = new CollisionShape(
@@ -93,9 +93,12 @@ public final class CollisionShape {
 
     /**
      * Whether it overlaps a box, given relative to the block's corner. As in vanilla, a full block counts from the
-     * smallest overlap and any other shape from one larger than {@link #TOLERANCE}.
+     * smallest overlap and any other shape from one larger than {@link #TOLERANCE} along every axis. It sees all of the
+     * shape, also what reaches out of the block, and a box that lies inside it. Vanilla adds the corner to the shape
+     * instead of subtracting it from the box, so far from the origin the two can differ by the rounding of a
+     * coordinate. Who may not miss an overlap has to ask with a box that is larger by more than that and the tolerance.
      */
-    boolean intersects(double minX, double minY, double minZ, double maxX, double maxY, double maxZ) {
+    public boolean intersects(double minX, double minY, double minZ, double maxX, double maxY, double maxZ) {
         if (this == FULL_BLOCK) {
             return minX < 1.0 && maxX > 0.0 && minY < 1.0 && maxY > 0.0 && minZ < 1.0 && maxZ > 0.0;
         }

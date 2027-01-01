@@ -25,10 +25,11 @@ import java.util.concurrent.atomic.LongAdder;
 
 /**
  * Lets the moves of one connection's player be checked against the blocks in turns of their own. The event loop hands
- * each move to {@link PlayerMoves} as it arrives. Vanilla still handles the packet when its place in the queue has
- * come, after every action that was sent before it, and with all of its checks of speed, teleports, flight and falls.
- * Only where it would search the blocks it gets the turn's answer, if the player and the terrain are still as the turn
- * had them. Otherwise, or if there is none yet, it searches itself. Nobody waits for an answer.
+ * each move to {@link PlayerMoves} as it arrives. Vanilla still handles the packet after every action that was sent
+ * before it, and with all of its checks of speed, teleports, flight and falls. It does so once the turn is done with
+ * the move, or when the tick's queue gets there, whichever is first. Only where it would search the blocks it gets the
+ * turn's answer, if the player and the terrain are still as the turn had them. Otherwise, or if there is none yet, it
+ * searches itself. Nobody waits for an answer.
  *
  * <p>So the live player stays the authority on where they are. One per connection in the play phase, across respawns
  * and travel, closed when the player leaves. Server thread, except where it says otherwise.
@@ -80,27 +81,30 @@ public final class PlayerMovement {
     /** The move whose packet vanilla is handling, and how far that has got. */
     private @Nullable PlayerMove handling;
     private @Nullable SolvedMove usedAnswer;
-    private boolean targetConfirmed;
 
-    private PlayerMovement(VanadiumServer server, ServerPlayer player) {
+    private PlayerMovement(VanadiumServer server, ServerPlayer player, ReadyMoves readyMoves) {
         this.server = server.server();
         this.turnPlan = server.publications().newPlan();
         this.hostPlan = server.publications().newPlan();
-        this.moves = new PlayerMoves(player.getUUID(), this.turnPlan, CHANGING_SHAPES);
+        this.moves = new PlayerMoves(player.getUUID(), this.turnPlan, CHANGING_SHAPES, readyMoves);
         int home = Math.floorMod(player.getUUID().hashCode(), server.turns().workerCount());
         this.handle = server.turns().admit(TurnPriority.PLAYER, home, this.moves);
         this.closed = this.handle == null;
     }
 
-    /** Null if there is nothing to simulate the player with, now or any more. */
-    public static @Nullable PlayerMovement open(ServerPlayer player) {
+    /**
+     * Null if there is nothing to simulate the player with, now or any more.
+     *
+     * @param readyMoves of the player's connection
+     */
+    public static @Nullable PlayerMovement open(ServerPlayer player, ReadyMoves readyMoves) {
         VanadiumServer server = VanadiumServer.instance();
         if (server == null || server.turns().isClosed() || player.isRemoved()
                 || WorldSimulation.of(player.level()) == null) {
             return null;
         }
 
-        PlayerMovement movement = new PlayerMovement(server, player);
+        PlayerMovement movement = new PlayerMovement(server, player, readyMoves);
         if (movement.closed) {
             LOGGER.warn("There is no room for Vanadium to check the moves of {}: Minecraft does that itself",
                     player.getPlainTextName());
@@ -127,14 +131,30 @@ public final class PlayerMovement {
         return this.server.isSameThread();
     }
 
+    /** For tests: every move that is worked out from now on passes this gate. Any thread. */
+    public void setGate(MoveGate gate) {
+        this.moves.setGate(gate);
+    }
+
     /** Event loop, before vanilla queues the packet. */
     public void receive(ServerboundMovePlayerPacket packet) {
-        PlayerMove move = PlayerMove.of(++this.lastSequence, packet);
-        ((PlayerMoveAccess) packet).vanadium$setMove(move);
-        this.moves.submit(move);
+        ((PlayerMoveAccess) packet).vanadium$setMove(PlayerMove.of(++this.lastSequence, packet));
+    }
+
+    /**
+     * Event loop, once vanilla has queued the packet. A turn that was done before that would announce a move that the
+     * server thread can't find yet.
+     */
+    public void submit(ServerboundMovePlayerPacket packet) {
+        this.moves.submit(Objects.requireNonNull(((PlayerMoveAccess) packet).vanadium$move()));
         if (this.handle != null) {
             this.handle.signal();
         }
+    }
+
+    /** Whether a turn is done with a move that the live player has still to make. */
+    public boolean hasReadyMove() {
+        return !this.closed && this.base != null && this.moves.ready() > this.handled;
     }
 
     /** After each tick of the connection, which may have put the player elsewhere or changed their pose. */
@@ -166,7 +186,7 @@ public final class PlayerMovement {
             return null;
         }
         AABB box = player.getBoundingBox();
-        if (!answer.answers(this.life, box, movement) || !this.isCurrent(player, answer)) {
+        if (!answer.answers(this.life, box, movement, player.maxUpStep()) || !this.isCurrent(player, answer)) {
             this.stale.increment();
             return null;
         }
@@ -188,7 +208,8 @@ public final class PlayerMovement {
      */
     public boolean isTargetFree(ServerPlayer player, double x, double y, double z) {
         SolvedMove answer = this.usedAnswer;
-        if (answer == null || answer.to().x != x || answer.to().y != y || answer.to().z != z
+        AABB target = answer == null ? null : answer.target();
+        if (target == null || answer.to().x != x || answer.to().y != y || answer.to().z != z
                 || !this.isCurrent(player, answer)) {
             return false;
         }
@@ -196,13 +217,11 @@ public final class PlayerMovement {
         // the turn checked in full, including the margin vanilla ignores at the destination.
         AABB current = player.getBoundingBox().move(x - player.getX(), y - player.getY(), z - player.getZ())
                 .deflate(1.0E-5F);
-        AABB target = answer.target();
         if (current.minX < target.minX || current.minY < target.minY || current.minZ < target.minZ
                 || current.maxX > target.maxX || current.maxY > target.maxY || current.maxZ > target.maxZ) {
             return false;
         }
-        this.targetConfirmed = player.level().getEntityCollisions(player, answer.target()).isEmpty();
-        return this.targetConfirmed;
+        return player.level().getEntityCollisions(player, target).isEmpty();
     }
 
     /** After vanilla has handled a move, or failed to. */
@@ -213,7 +232,6 @@ public final class PlayerMovement {
         }
         this.handling = null;
         this.usedAnswer = null;
-        this.targetConfirmed = false;
         this.follow(player);
     }
 
@@ -229,7 +247,7 @@ public final class PlayerMovement {
         this.expectedBox = this.base.dimensions().makeBoundingBox(move.position());
         if (!player.getBoundingBox().equals(this.expectedBox)) {
             this.corrected.increment();
-        } else if (this.targetConfirmed) {
+        } else if (this.usedAnswer != null) {
             this.applied.increment();
         }
     }
@@ -260,7 +278,9 @@ public final class PlayerMovement {
         }
         AABB box = player.getBoundingBox();
         boolean sameLife = player == this.player && simulation == this.simulation;
-        if (sameLife && this.base != null && box.equals(this.expectedBox)) {
+        float stepHeight = player.maxUpStep();
+        if (sameLife && this.base != null && box.equals(this.expectedBox)
+                && this.base.stepHeight() == stepHeight) {
             return;
         }
 
@@ -280,7 +300,7 @@ public final class PlayerMovement {
             this.turnTerrain = simulation.columns().view(this.turnPlan, handle);
         }
         this.expectedBox = box;
-        this.base = new MoveBase(this.life, this.handled, position, dimensions,
+        this.base = new MoveBase(this.life, this.handled, position, dimensions, stepHeight,
                 Objects.requireNonNull(this.turnTerrain));
         this.moves.setBase(this.base);
         handle.signal();

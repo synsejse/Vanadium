@@ -1,5 +1,6 @@
 package com.synsenetwork.vanadium.player;
 
+import com.synsenetwork.vanadium.terrain.CollisionShape;
 import com.synsenetwork.vanadium.terrain.MotionResult;
 import com.synsenetwork.vanadium.terrain.MotionSolver;
 import com.synsenetwork.vanadium.terrain.ShapeDependence;
@@ -18,8 +19,10 @@ import java.util.List;
 
 /**
  * Answers for captured terrain what vanilla's {@code handlePlayerPositionChange} asks the blocks about a move: how far
- * the player gets, and whether they would end up in a block. It only answers where the result is beyond doubt, which
- * is ordinary walking and jumping on and between full blocks, and leaves walls, steps, slabs and water to vanilla.
+ * the player gets, and whether they would end up in a block. It only answers where the result is beyond doubt: among
+ * blocks whose shape is the same for everyone. Water, scaffolding and moving pistons are left to vanilla. So is a step
+ * up that depends on whether the player stands on something, which only the live player knows. Where a block is in the
+ * box at the end it finds how far the player gets, and vanilla looks whether they were in that block before.
  *
  * <p>Keeps its buffers between calls: one per session, used by its turns.
  */
@@ -29,9 +32,13 @@ final class MoveSolver {
 
     /**
      * Vanilla doesn't look at the outermost 1.0E-5 blocks of the box at the end of a move. This is less by more than
-     * the coordinates round, so that no block is missed that vanilla finds.
+     * the coordinates round and {@link CollisionShape#intersects} tolerates, so that no block is missed that vanilla
+     * finds.
      */
-    private static final double TARGET_MARGIN = 9.9E-6;
+    private static final double TARGET_MARGIN = 9.8E-6;
+
+    /** How far below a standing player vanilla looks for the blocks to step up from, in blocks. */
+    private static final double STEP_GROUND_DEPTH = 1.0E-5F;
 
     /** By block state id: those that can get another shape while the state stays, which captured terrain misses. */
     private final BitSet changingShapes;
@@ -42,6 +49,9 @@ final class MoveSolver {
     /** Of the move that is being solved. */
     private @Nullable TerrainView terrain;
     private final List<TerrainSection> sections = new ArrayList<>();
+
+    /** Whether no block that {@link #findObstacle} has looked at is in the box at the end. */
+    private boolean targetFree;
 
     /** @param changingShapes nobody may change it any more */
     MoveSolver(BitSet changingShapes) {
@@ -61,6 +71,7 @@ final class MoveSolver {
         }
 
         this.terrain = base.terrain();
+        this.targetFree = true;
         try {
             return this.solve(base, from, to, movement);
         } finally {
@@ -72,39 +83,58 @@ final class MoveSolver {
     private MoveResult solve(MoveBase base, Vec3 from, Vec3 to, Vec3 movement) {
         AABB start = base.dimensions().makeBoundingBox(from);
         AABB target = base.dimensions().makeBoundingBox(to).deflate(TARGET_MARGIN);
-        MoveResult obstacle = this.findObstacle(start.expandTowards(movement), target);
+        AABB sweep = start.expandTowards(movement);
+        MoveResult obstacle = this.findObstacle(sweep, target);
         if (obstacle != null) {
             return obstacle;
         }
 
-        // Without a step height: where one would matter, something is in the way.
-        return switch (this.motion.solve(this.noted, start, movement, 0.0F, false)) {
+        float stepHeight = base.stepHeight();
+        MotionResult motion = this.motion.solve(this.noted, start, movement, 0.0F, false);
+        if (stepHeight > 0.0F && motion instanceof MotionResult.Moved(Vec3 flat, _)
+                && (flat.x != movement.x || flat.z != movement.z)) {
+            obstacle = this.findObstacle(sweep.expandTowards(0.0, stepHeight, 0.0)
+                    .expandTowards(0.0, -STEP_GROUND_DEPTH, 0.0), target);
+            if (obstacle != null) {
+                return obstacle;
+            }
+
+            // Who lands steps up in any case. Otherwise only who stands on something does, which also depends on their
+            // ticks. Where nobody gets further by stepping, as against a wall, that doesn't matter.
+            motion = this.motion.solve(this.noted, start, movement, stepHeight, true);
+            boolean landed = movement.y < 0.0 && flat.y != movement.y;
+            if (!landed && motion instanceof MotionResult.Moved(Vec3 standing, _) && !standing.equals(flat)) {
+                return MoveResult.Unsolved.LEFT_TO_VANILLA;
+            }
+        }
+
+        return switch (motion) {
             case MotionResult.MissingTerrain _ -> MoveResult.Unsolved.MISSING_TERRAIN;
             case MotionResult.SweepTooLarge _ -> MoveResult.Unsolved.LEFT_TO_VANILLA;
             case MotionResult.Moved moved -> {
-                Vec3 displacement = moved.displacement();
-                if (moved.dependence() != ShapeDependence.NONE
-                        || displacement.x != movement.x || displacement.z != movement.z) {
+                if (moved.dependence() != ShapeDependence.NONE) {
                     yield MoveResult.Unsolved.LEFT_TO_VANILLA;
                 }
-                yield new SolvedMove(base.life(), start, movement, displacement, to, target,
-                        List.copyOf(this.sections));
+                yield new SolvedMove(base.life(), start, movement, stepHeight, moved.displacement(), to,
+                        this.targetFree ? target : null, List.copyOf(this.sections));
             }
         };
     }
 
     /**
      * Looks at the blocks in the sweep and, as vanilla does, at those beside it, whose shapes may reach out of them.
+     * Also notes whether one is in the target.
      *
+     * @param target the box at the end, which the sweep contains
      * @return why there is no answer, or null if there may be one
      */
     private @Nullable MoveResult findObstacle(AABB sweep, AABB target) {
-        int firstX = Mth.floor(sweep.minX) - 1;
-        int firstY = Mth.floor(sweep.minY) - 1;
-        int firstZ = Mth.floor(sweep.minZ) - 1;
-        int lastX = Mth.floor(sweep.maxX) + 1;
-        int lastY = Mth.floor(sweep.maxY) + 1;
-        int lastZ = Mth.floor(sweep.maxZ) + 1;
+        int firstX = Mth.floor(sweep.minX - CollisionShape.TOLERANCE) - 1;
+        int firstY = Mth.floor(sweep.minY - CollisionShape.TOLERANCE) - 1;
+        int firstZ = Mth.floor(sweep.minZ - CollisionShape.TOLERANCE) - 1;
+        int lastX = Mth.floor(sweep.maxX + CollisionShape.TOLERANCE) + 1;
+        int lastY = Mth.floor(sweep.maxY + CollisionShape.TOLERANCE) + 1;
+        int lastZ = Mth.floor(sweep.maxZ + CollisionShape.TOLERANCE) + 1;
 
         boolean missing = false;
         for (int sectionX = SectionPos.blockToSectionCoord(firstX);
@@ -128,7 +158,8 @@ final class MoveSolver {
 
     /**
      * Looks at the part of a range of blocks that lies in the section, also where that is free of collisions: a moving
-     * piston may have had no shape when it was captured.
+     * piston may have had no shape when it was captured. A fluid only matters in the sweep itself, where
+     * {@link MotionSolver} reports it: no fluid's surface reaches out of its block.
      */
     private boolean hasObstacle(TerrainSection section, AABB target, int firstX, int firstY, int firstZ,
                                 int lastX, int lastY, int lastZ) {
@@ -142,13 +173,12 @@ final class MoveSolver {
             for (int z = Math.max(firstZ, minZ); z <= endZ; z++) {
                 for (int x = Math.max(firstX, minX); x <= endX; x++) {
                     TerrainBlock block = section.block(x, y, z);
-                    if (this.changingShapes.get(block.stateId()) || block.dependence() != ShapeDependence.NONE) {
+                    if (this.changingShapes.get(block.stateId()) || block.dependence() == ShapeDependence.ANY_ENTITY) {
                         return true;
                     }
-                    if (!block.shape().isEmpty() && (block.shape().isLarge()
-                            || target.intersects(x, y, z, x + 1.0, y + 1.0, z + 1.0))) {
-                        return true;
-                    }
+                    this.targetFree = this.targetFree && !block.shape().intersects(
+                            target.minX - x, target.minY - y, target.minZ - z,
+                            target.maxX - x, target.maxY - y, target.maxZ - z);
                 }
             }
         }
