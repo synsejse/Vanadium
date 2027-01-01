@@ -296,6 +296,12 @@ block during a fill and leaves a gap in the loaded chunks. It checks a function,
 `MachineChecks` powers one hopper while another runs, changes a barrel after capture and races two hoppers
 for the last space. Every step checks the item totals. Successful transfers have to come from workers.
 
+`FurnaceChecks` holds one furnace while a neighbour smelts. It changes fuel, input and blocks, checks
+hoppers, a comparator, lava, wet sponges, XP and the saved contents, and unloads a working furnace.
+`FurnaceStateTest` compares timer changes with Minecraft's rules. `FurnaceMirrorsTest` races changes to
+the slots, the block and the recipes. A data pack reload and a player clicking in the furnace menu
+during a held turn have no live check.
+
 `PlayerMovementChecks` sends three walks of 17 moves each from one client. Workers have to solve each walk
 while the server thread is paused. The host has to use the first set of answers, reject the second after
 a wall is placed and ignore the third after a teleport. The checks include the corrections the client sees.

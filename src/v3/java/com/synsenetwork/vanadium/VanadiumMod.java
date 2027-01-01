@@ -57,6 +57,7 @@ public final class VanadiumMod implements DedicatedServerModInitializer {
             WorldSimulation simulation = WorldSimulation.of(level);
             if (simulation != null) {
                 simulation.machines().endTick();
+                simulation.furnaces().endTick();
                 simulation.due().endTick();
                 simulation.blasts().endTick();
                 simulation.probes().tick();

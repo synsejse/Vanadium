@@ -145,6 +145,8 @@ V3 has its own entry point and resources in `src/v3/` and its tests in `src/v3Te
   both participants and `PublishedCombat` installs it after checking the live attacker and target.
 - `machine/` in `src/v3/java/`: `MachineTurns` owns a level's hoppers. `HopperTurn` publishes a transfer from
   captured containers. `HopperMirrors` installs it if both sides are still current.
+- `furnace/` in `src/v3/java/`: `FurnaceTurn` advances fuel and cooking timers to the next event.
+  `FurnaceMirrors` checks and applies the changes. `FurnaceTurns` wakes furnaces whose contents change.
 - `session/` and `tracking/` in `src/v3/java/`: `PacketOutput` bounds a connection's queued groups.
   `EntityMotion` opens a pairing per viewer. A worker offers the pose and Netty validates the pairing at write.
   `TrackingRounds` passes trackers with changes to Minecraft for the rest of the update.

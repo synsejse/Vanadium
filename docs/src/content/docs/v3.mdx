@@ -1006,6 +1006,7 @@ In that test v2 uses less CPU and answers players sooner. The
 | `vehicle`     | Boat and raft motion, rider claims and seats for groups of mob passengers.                                                         |
 | `save`        | Flushed saves, the copies still needed by a level and replies to the caller.                                                       |
 | `drop`        | Independent motion, age and pickup delay for ordinary dropped items on dry ground.                                                 |
+| `furnace`     | Fire, cooking time and sleeping tickers for furnaces, smokers and blast furnaces.                                                  |
 
 `Plan.require` pins a specific image. `Publisher.publish` tries the changed slots in key order and checks the
 remaining inputs against their exact heads. Readers can use the last committed value during a claim. A competing
@@ -1452,6 +1453,16 @@ a loose item in the intake leaves the work to vanilla. A turn proposes a push an
 that share a container wait for its pending transfer. Other hoppers keep going. The host checks block entities,
 facing, power and slot contents before installation. While the host stalls, each hopper can finish at most one
 pending transfer. Vanilla continues to save the live items and cooldowns.
+
+A furnace, blast furnace or smoker has one `FurnaceTurn` while working. It advances the fire and
+cooking timers to the next change of fuel, finished ingredient or end of the fire. Between events the
+host keeps the menu timers current. A cold furnace with nothing to cook sleeps until its contents
+change. A recipe change also wakes furnaces waiting for a usable recipe.
+
+The host installs completed work only if the required items still exist, the output fits and the
+recipes still match. A hopper can add or take items in the meantime. Minecraft handles unsupported
+recipes, fuels and leftovers. The turn clock can differ from a tick sprint. A result can arrive a
+tick later. Removal, unload and shutdown retain the contents and timers installed on the live block.
 
 `PlayerMoves` starts a collision check as soon as the connection receives a move. One turn can solve 16 moves
 in input order using the captured sections. There is room for 64 outstanding moves per client. While the

@@ -198,6 +198,10 @@ final class TurnBoundaryTest {
         assertReaches(hopper, "inventory/HopperTransfer", "move");
         assertReaches(hopper, "publication/Publisher", "publish");
 
+        BoundaryScan furnace = this.scan(this.classes.declared(ROOT + "furnace/FurnaceTurn", "run"));
+        assertReaches(furnace, "furnace/FurnaceState", "next");
+        assertReaches(furnace, "publication/Publisher", "publish");
+
         BoundaryScan player = this.scan(this.classes.declared(ROOT + "player/PlayerMoves", "run"));
         assertReaches(player, "player/MoveSolver", "solve");
         assertReaches(player, "terrain/MotionSolver", "solve");
