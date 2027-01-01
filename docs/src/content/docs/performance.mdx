@@ -278,6 +278,66 @@ In the last run on `b53bd19`, `ChunkMap.move` appeared in 18 of 2,409 host execu
 `TrackedEntity.updatePlayer` in 19 and `MobTurns.tick` in 895. Samples cover the whole recording,
 including setup. The benchmark does not isolate the effect of any one of the four changes.
 
+### The same hub on Fabric API, v2 and v3
+
+The [shared benchmark](profiling#v3-hub-benchmark) runs with 1,024 animals, 15 survival players
+and one Nether explorer on [5d1c0c4](https://github.com/synsejse/Vanadium/commit/5d1c0c4f53e3ac752c17614b701fe970bc10c6af).
+These six runs on 1 January 2027 use a fresh server and a fresh world with seed 12345 each time.
+View distance is six chunks, simulation distance four. The warmup lasts 10 s, the measurement
+20 s. There is no injected delay on any server.
+
+The shared Xeon E5-2699 v3 host allows these JVMs eight physical cores and 16 threads on one socket.
+All use Java 25.0.4.1, a fixed 2 GiB ZGC heap, JFR with the 100 µs monitor threshold, Minecraft 26.3,
+Fabric Loader 0.20.1 and Fabric API 0.165.2+26.3. The Fabric control loads the fixture alone with
+Fabric API. V2 uses Vanadium 2.1.0, Lithium 0.26.3 and C2ME 0.4.2-alpha.0.116, eight threads, isolation
+two and C2ME parallelism four. V3 uses eight workers, including up to two for background work, and
+loads neither Lithium nor C2ME.
+
+| In run order                       |       Fabric |           v2 |           v3 |           v3 |           v2 |       Fabric |
+| ---------------------------------- | -----------: | -----------: | -----------: | -----------: | -----------: | -----------: |
+| Host ticks                         |          151 |          401 |          444 |          464 |          401 |          151 |
+| Host ticks per second              |          7.5 |         20.0 |         22.2 |         23.2 |         20.0 |          7.5 |
+| Host tick mean                     |     109.6 ms |       8.5 ms |      33.6 ms |      34.8 ms |       8.0 ms |     109.7 ms |
+| Host tick p99                      |     163.6 ms |      16.5 ms |      57.7 ms |      63.4 ms |      16.0 ms |     169.9 ms |
+| Interval between tick ends p99     |     186.6 ms |      59.8 ms |      68.2 ms |      71.3 ms |      59.2 ms |     190.8 ms |
+| Client movement gap p99            |     180.4 ms |      61.3 ms |      49.3 ms |      48.2 ms |      57.1 ms |     184.5 ms |
+| Block acknowledgement median       |     180.4 ms |       5.2 ms |       5.2 ms |       7.9 ms |       5.2 ms |     186.6 ms |
+| Block acknowledgement p99          |     302.0 ms |      15.5 ms |      37.2 ms |      40.9 ms |      15.3 ms |     318.8 ms |
+| Block actions sent                 |          300 |          300 |          299 |          300 |          300 |          302 |
+| Block acknowledgements             |          300 |          300 |          299 |          300 |          300 |          302 |
+| Attacks sent                       |          111 |          300 |          300 |          300 |          300 |          111 |
+| Hits                               |          111 |          298 |          300 |          300 |          299 |          111 |
+| Changes to redstone clocks         |          250 |          670 |          740 |          775 |          665 |          255 |
+| Movement packets observed          |    1,497,604 |    1,891,942 |    5,391,328 |    5,466,107 |    1,881,267 |    1,525,040 |
+| Distance flown by explorer         | 195.5 blocks | 195.5 blocks | 191.5 blocks | 192.0 blocks | 195.5 blocks | 196.0 blocks |
+| New Nether chunks                  |          225 |          180 |          206 |          233 |          180 |          223 |
+| CPU time on server network threads |       62.9 s |        2.9 s |       52.9 s |       56.1 s |        2.8 s |       65.0 s |
+| CPU time on the host               |       20.0 s |        5.4 s |       15.7 s |       16.9 s |        5.2 s |       20.1 s |
+| CPU time on test clients           |       12.1 s |       11.4 s |       25.7 s |       25.6 s |        9.5 s |       12.7 s |
+| CPU time for the whole process     |      121.1 s |       66.9 s |      142.4 s |      156.4 s |       62.6 s |      125.6 s |
+
+V2 uses the least CPU and answers block actions fastest in both runs. The v3 clients see movement
+more often. They receive about 2.9 times the movement packets they receive on v2. The movement gap
+measures silence across **all** the entities a player observes. It cannot say how quickly one
+particular mob appears to move. The clients share the server process, so extra output costs CPU
+on both sides.
+
+The host is catching up after startup in both v3 windows. Its count above 20 ticks per second
+includes ticks owed before measurement. The simulation clock advances by 401 slots in each window.
+Of the possible animal turns, 96.7% and 96.8% publish on workers. Some animals return to Minecraft.
+On the first v3 recording, 639 of 868 Netty Java execution samples include Minecraft's
+`Connection.doSendPacket`. Only 108 include `PacketOutput.run`, the path that batches movement.
+These samples include setup and shutdown.
+
+All 1,801 block actions receive answers. No client reports a correction or a missing observation
+during measurement. Both Fabric controls log repeated `moved too quickly` warnings during setup
+(11,430 and 34,490). None occur during measurement. No surviving animal misses the whole window.
+
+The workloads differ in other ways. Targets are chosen on host ticks, so the Fabric clients make
+fewer attacks. The seeds match but each world generates separately. V2 and Fabric count hopper
+cooldown restarts. V3 counts installed transfers. Those counts cannot establish a relative transfer
+rate. The two runs per platform do not predict performance on the full dual-socket machine.
+
 ## JVM flags
 
 **Run Generational ZGC (`-XX:+UseZGC`) on every machine.** It is the only collector Vanadium supports: its parallel workers allocate heavily across cores, and a stop-the-world collector pauses every one of them at once. Vanadium prints a prominent startup warning when ZGC is not active.
@@ -331,7 +391,9 @@ On this host the difference depended on its power state: in a slower state the s
 
 ## Environment and limits
 
-The [v3 design proposal](v3#the-dual-xeon-release-test) combines a crowded survival hub with simultaneous exploration. That workload has not run on the dual Xeons. There are no v3 measurements.
+The [v3 release test](v3#the-dual-xeon-release-test) combines a crowded survival hub with simultaneous
+exploration. Only the smaller hub scenarios above have run, with eight cores on one socket. The other
+sections describe v2.
 
 What was measured on 2026-12-31 comes from the machine named under [Players in a crowd](#players-in-a-crowd), everything else from this one: dual Xeon E5-2699 v3 (2.3 GHz; about 3.3 GHz with one busy core, 2.7 GHz with all busy) running Proxmox. The benchmarks run in a KVM guest with 72 vCPUs (two sockets × 18 cores × two threads), each pinned 1:1 to a host CPU, two NUMA nodes bound to the host's, 15 GiB of memory, NixOS, transparent huge pages `madvise`. Other VMs share the host; guest steal time stays below 1%. OpenJDK 25.0.4.1, fixed 4 GiB heap and no other JVM flags unless a section says so. These sweeps predate ZGC as the only supported collector (they ran on G1) and the [frame](architecture#the-frame) that ticks all levels together; they are to be repeated. Minecraft 26.3, Fabric Loader 0.20.1, Fabric API 0.165.2+26.3, Fabric Language Kotlin 1.14.2, Cloth Config 26.3.159, Lithium 0.26.3, C2ME 0.4.2-alpha.0.116 with global parallelism four.
 
