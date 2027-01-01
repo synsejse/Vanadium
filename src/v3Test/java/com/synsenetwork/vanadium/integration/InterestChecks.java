@@ -182,13 +182,22 @@ final class InterestChecks {
                     this.minerPlayer) && this.herdSeenBy(this.miner) > 0 && this.herdSeenBy(this.miner) < HERD;
         });
 
+        // A teleport can arrive before the first batch of chunks. Until then the watcher can't see a cow moved there.
+        Vec3 destination = this.far.add(2, 0, 0);
+        BlockPos block = BlockPos.containing(destination);
+        ChunkPos chunk = ChunkPos.containing(block);
+        checks.await("interest: the watcher has the destination chunk", LIMIT, () ->
+                this.level.isPositionEntityTicking(block)
+                        && this.level.getChunkSource().chunkMap.isChunkTracked(this.watcherPlayer,
+                                chunk.x(), chunk.z()));
+
         // One moves out of sight within its chunk, and one over to the watcher.
         checks.then("interest: two cows move", () -> {
             List<Mob> near = this.herd.stream()
                     .filter(cow -> this.shouldSee(this.minerPlayer, cow)).limit(2).toList();
             check(near.size() == 2, "the miner sees fewer than two cows");
             near.getFirst().setPos(this.middle.add(MIDDLE - 1, 0, 0));
-            near.getLast().setPos(this.far.add(2, 0, 0));
+            near.getLast().setPos(destination);
             this.compareAll();
             check(!this.shouldSee(this.minerPlayer, near.getFirst())
                             && this.shouldSee(this.watcherPlayer, near.getLast()),
