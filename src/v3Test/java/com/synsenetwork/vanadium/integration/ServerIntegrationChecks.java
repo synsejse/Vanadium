@@ -40,6 +40,7 @@ public final class ServerIntegrationChecks implements DedicatedServerModInitiali
             new ActionChecks(server, independence).schedule(checks);
             new MachineChecks(server, independence).schedule(checks);
             new PlayerMovementChecks(server, independence).schedule(checks);
+            new TeleportChecks(server).schedule(checks);
             new GenerationChecks(server).schedule(checks);
             new ScheduledChecks(server).schedule(checks);
             new ProjectionChecks(server).schedule(checks);

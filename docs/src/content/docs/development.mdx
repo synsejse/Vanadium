@@ -160,6 +160,10 @@ for the last space. Every step checks the item totals. Successful transfers have
 while the server thread is paused. The host has to use the first set of answers, reject the second after
 a wall is placed and ignore the third after a teleport. The checks include the corrections the client sees.
 
+`TeleportChecks` connects a third client. It confirms the login and a distant teleport before the
+connection ticks. It also checks stale confirmations, excessive moves, corrections and a walk into a wall.
+Neither a refused move nor a teleport may give the player extra movement in the same tick.
+
 `runTerrain` starts a normal Overworld with seed 12345 and no clients. It requests two pairs of distant chunks
 across the x = 0 border. At the terrain step it compares every biome and samples caves and fluids against a
 separate noise calculation. At full status it checks ore and sky light. It places blocks on both sides of each

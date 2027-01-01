@@ -1179,6 +1179,9 @@ host is paused the worker can finish a walk. Only the host accepts positions and
 `PlayerMovement` uses a result for the same player, life, box, movement and terrain. It checks entities and the
 border on the host. Walls, changes of pose, other obstructions, late answers and excess moves leave Minecraft
 to do the collision checks. Speed, flight, teleport and fall checks remain in the normal packet handler.
+The distance check starts at the login position. A teleport shifts the start by the same amount as the
+player, so distance already travelled in the tick still counts. A correction leaves the start in place.
+This lets a client confirm its position before the connection's first tick.
 
 For adopted animals, `MotionPublisher` offers a new absolute pose to the viewers after publication. Vanilla
 still determines who sees the animal and sends its spawn, metadata and removal. Each pairing keeps only its

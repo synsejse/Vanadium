@@ -25,9 +25,9 @@ final class IntegrationSettings {
 
     /** Of v3's suite, which has no options of its own: no other mod runs beside it, and it provokes no errors. */
     static FixtureSettings ofV3() {
-        // Lets two clients in over loopback.
+        // Two observers stay connected while a third client logs in and confirms teleports.
         ServerSettings server = new ServerSettings(
-                Map.of("online-mode", "false", "white-list", "false", "max-players", "2"), Map.of(), null);
+                Map.of("online-mode", "false", "white-list", "false", "max-players", "3"), Map.of(), null);
         return new FixtureSettings(5, FixtureSettings.jvmArgs("2g"), server, Map.of());
     }
 }
