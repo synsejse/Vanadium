@@ -48,6 +48,9 @@ for the entire Gradle invocation. Both use the same pinned Java, Minecraft, Fabr
 ```
 
 The v3 mod lives in `src/v3/` and its tests in `src/v3Test/`. The jars are in `build/v3/libs/`.
+Only `Checks`, `Threads` and `Reflection` are shared with the v2 tests. If the checkout has build
+outputs from before the `turn` and `publication` packages moved, run `./gradlew clean` once before
+building either version. An incremental v2 build can otherwise keep the old class files.
 The distribution tests open the release jar, check the dedicated entry point and mixins and reject v2's runtime
 and test fixtures. The v3 server runs without Lithium or C2ME. Its manifest rejects both. It has no nested jars.
 Use disposable worlds only. Interactive v3 runs default to `.vanadium/run-v3/`.
