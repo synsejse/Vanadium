@@ -12,6 +12,7 @@ import com.synsenetwork.vanadium.mob.MobTurns;
 import com.synsenetwork.vanadium.pickup.PickupTurns;
 import com.synsenetwork.vanadium.poi.PoiProbes;
 import com.synsenetwork.vanadium.projectile.ArrowTurns;
+import com.synsenetwork.vanadium.spawning.SpawnCounts;
 import com.synsenetwork.vanadium.streaming.StreamingTurns;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
@@ -37,6 +38,7 @@ public final class WorldSimulation {
     private final PlayerDemand demand;
     private final StreamingTurns streaming;
     private final CombatTurns combat;
+    private final SpawnCounts spawnCounts;
 
     /** Set before the mobs are settled for the last time. */
     private boolean closing;
@@ -56,6 +58,7 @@ public final class WorldSimulation {
         this.demand = PlayerDemand.start(server.turns(), level);
         this.streaming = new StreamingTurns(server, level);
         this.combat = new CombatTurns(server, level, dimension);
+        this.spawnCounts = new SpawnCounts(server, level, dimension);
     }
 
     /** The level's, or null before it starts and after it has closed. */
@@ -99,6 +102,10 @@ public final class WorldSimulation {
         return this.probes;
     }
 
+    public SpawnCounts spawnCounts() {
+        return this.spawnCounts;
+    }
+
     public CombatTurns combat() {
         return this.combat;
     }
@@ -136,7 +143,7 @@ public final class WorldSimulation {
         this.checkHost();
         this.closing = true;
         try (this.light; this.due; this.columns; this.blasts; this.arrows; this.probes; this.mobs; this.machines;
-                this.demand; this.streaming; this.combat) {
+                this.demand; this.streaming; this.combat; this.spawnCounts) {
             this.pickups.close();
         }
     }

@@ -185,6 +185,10 @@ A target killed before the worker returns must let the shot through to the wall 
 one villager's answer while another claims a bed, then breaks or replaces beds and removes a villager.
 A stale answer must leave the ticket free.
 
+`SpawningChecks` compares local caps and totals with Minecraft's scan. It removes a pack during a
+held count, checks the End counts independently and changes persistence. Natural spawning stays off
+in this fixture. The unit tests cover changes of column, arrivals, overlapping caps and spawn costs.
+
 `LightInputsTest` checks how each state dims light and how pairs of faces close a path.
 `LightSolverTest` lights a small world with both `LightSolver` and Minecraft's light engine and
 compares every block in the inner sections. It includes a lamp removed at a corner, open and closed

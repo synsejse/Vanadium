@@ -994,6 +994,7 @@ In that test v2 uses less CPU and answers players sooner. The
 | `streaming`   | Shared section bytes for chunk batches and refusal of stale encodings.                                                             |
 | `combat`      | Survival strikes, their participants and the recheck of a blow at landing.                                                         |
 | `commands`    | Operator reports on the pool, work by level, generation and output.                                                                |
+| `spawning`    | Natural mob totals by column, local caps and the cost of spawning near other mobs.                                                 |
 
 `Plan.require` pins a specific image. `Publisher.publish` tries the changed slots in key order and checks the
 remaining inputs against their exact heads. Readers can use the last committed value during a claim. A competing
@@ -1144,6 +1145,17 @@ The host checks that the same villager and brain still need the same record, the
 the world border and the ticket is still free. Only then does it take the ticket and write the memory.
 The search treats dynamic shapes conservatively and uses block tags from level startup. Walking the route,
 breeding and the other behaviours that look for points of interest still run in Minecraft.
+
+`SpawnCounts` follows additions, removals and moves between columns. The host checks up to 256 mobs
+per tick for changes to persistence and spawn cost. A turn per level processes changed columns and
+counts local caps for groups of players. It keeps nearby spawn charges separate and combines distant
+charges by 64-block square. Changes to persistence can take a full pass over the mobs to show up.
+
+The host uses the latest completed count and arrivals since that count. Player moves can take a count
+to reach the local caps. Natural spawning pauses while the first answer is pending, when more than 512
+arrivals are missing or after a wait over 40 ticks. Other simulation proceeds. Actual spawn attempts,
+placement and collision tests still belong to Minecraft. A large update can take time to copy and a
+worker rebuilds the charge field in one turn.
 
 `LightSolver` computes block or sky light for one section. It reads up to 27 packed sections and, for
 sky light, nine columns of source heights. A missing input leaves the result undecided unless the solver

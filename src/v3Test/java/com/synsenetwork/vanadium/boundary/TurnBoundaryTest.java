@@ -199,6 +199,11 @@ final class TurnBoundaryTest {
         BoundaryScan due = this.scan(this.classes.declared(ROOT + "due/DueRun", "run"));
         assertReaches(due, "due/DueRun", "inOrder");
 
+        BoundaryScan spawning = this.scan(this.classes.declared(ROOT + "spawning/CountTurn", "run"));
+        assertReaches(spawning, "spawning/PlayerCaps", "countNext");
+        assertReaches(spawning, "spawning/PlayerCaps", "noteRoom");
+        assertReaches(spawning, "spawning/ChargeField", "of");
+
         BoundaryScan combat = this.scan(this.classes.declared(ROOT + "combat/AttackerTurn", "run"));
         assertReaches(combat, "combat/MeleeRules", "decide");
         assertReaches(combat, "publication/Publisher", "publish");
@@ -307,6 +312,7 @@ final class TurnBoundaryTest {
                 this.classes.declared(ROOT + "column/ColumnDirectory", "pump").getFirst(),
                 this.classes.declared(ROOT + "terrain/TerrainSection", "capture").getFirst(),
                 this.classes.declared(ROOT + "mob/MobTurns", "tick").getFirst(),
+                this.classes.declared(ROOT + "spawning/SpawnCounts", "createState").getFirst(),
                 this.classes.declared(ROOT + "inventory/HeldStack", "toItemStack").getFirst())) {
             boolean live = false;
             for (Breach breach : this.scan(List.of(host)).breaches()) {
