@@ -34,6 +34,8 @@ final class IntegrationSettings {
         byte[] name = "OfflinePlayer:StalledSave".getBytes(StandardCharsets.UTF_8);
         String player = UUID.nameUUIDFromBytes(name).toString();
         List<String> expectedErrors = List.of(player + ".dat could ", player + ".json could ",
+                // RespawnChecks removes the tickets of a player waiting to respawn.
+                "can't respawn, because the chunks there can't be loaded",
                 // LevelFileChecks stops the write before it reaches the disk.
                 "level.dat could not be written. Its content is kept in memory until the next save",
                 // SaveFlushChecks puts a folder in the scoreboard's place, and fails a chunk as SaveClientsChecks does.

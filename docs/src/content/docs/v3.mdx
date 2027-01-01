@@ -1534,13 +1534,23 @@ place again, builds at most one portal for travellers who can share it, and perf
 Each source level starts up to 64 journeys at once. More wait in order. The host spends about 1 ms
 per level tick copying terrain, with a minimum of one section. Looking for a portal can still scan
 289 chunks on the host. A waiting non-player stops ticking, including its timers and passengers.
-Player vehicles keep moving and can drive through too soon. End portals, gateways and respawning
-still belong to Minecraft.
+Player vehicles keep moving and can drive through too soon. End portals and gateways still belong to Minecraft.
 
 A moving border leaves a valid destination alone. A traveller can arrive near an earlier border
 as the world expands. A rapidly shrinking border can force repeated searches. When a portal has
 to clear space, the final check distinguishes solid, obstructed and open cells. Replacing a block
 with another of the same kind can still let the portal clear it.
+
+`PlayerRespawn` holds one request per connection. While the destination loads, the player remains
+dead and others keep playing. The host checks a bed or an anchor again just before Minecraft performs
+the respawn and spends any charge. Changing the destination restarts preparation. Departure releases
+the tickets.
+
+Minecraft looks around the world spawn if the player has no usable respawn point. `SpawnSearch` keeps
+each candidate's chunks loaded through the collision check. If the result is obstructed before arrival,
+the search gets up to three attempts in all. The final attempt can move the player vertically in the
+same column, even outside a very small border. A failed load or a blocked final position disconnects
+that player with a reason. The player can rejoin to try again.
 
 For adopted mobs and boats, `MotionPublisher` offers an absolute pose to viewers after publication. Vanilla
 still determines who sees the entity and sends its spawn, metadata and removal. Each pairing keeps only its

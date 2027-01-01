@@ -22,6 +22,7 @@ import net.minecraft.network.HashedPatchMap;
 import net.minecraft.network.HashedStack;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ServerboundAttackPacket;
+import net.minecraft.network.protocol.game.ServerboundClientCommandPacket;
 import net.minecraft.network.protocol.game.ServerboundClientTickEndPacket;
 import net.minecraft.network.protocol.game.ServerboundContainerClickPacket;
 import net.minecraft.network.protocol.game.ServerboundContainerClosePacket;
@@ -113,6 +114,13 @@ public final class TestClient implements AutoCloseable {
             this.view.moveOwnPlayer(new PositionMoveRotation(to, Vec3.ZERO, yaw, pitch));
             this.send(new ServerboundMovePlayerPacket.PosRot(to, yaw, pitch, onGround, false));
         });
+    }
+
+    /** Asks for a respawn, as the button on the death screen and the end of the credits do. */
+    public synchronized void respawn() {
+        this.checkReady();
+        this.run(() -> this.send(new ServerboundClientCommandPacket(
+                ServerboundClientCommandPacket.Action.PERFORM_RESPAWN)));
     }
 
     /** Hits the entity with this network ID, as a click does: with the attack and the punch. */

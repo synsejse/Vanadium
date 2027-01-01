@@ -1,6 +1,7 @@
 package com.synsenetwork.vanadium;
 
 import com.synsenetwork.vanadium.commands.VanadiumCommand;
+import com.synsenetwork.vanadium.travel.PlayerRespawn;
 import com.synsenetwork.vanadium.world.WorldSimulation;
 import net.fabricmc.api.DedicatedServerModInitializer;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
@@ -66,6 +67,7 @@ public final class VanadiumMod implements DedicatedServerModInitializer {
         });
         ServerLifecycleEvents.SERVER_STOPPING.addPhaseOrdering(STOP_TURNS, Event.DEFAULT_PHASE);
         ServerLifecycleEvents.SERVER_STOPPING.register(STOP_TURNS, _ -> withServer(VanadiumServer::stopTurns));
+        ServerLifecycleEvents.SERVER_STOPPING.register(PlayerRespawn::closeAll);
         ServerLifecycleEvents.SERVER_STOPPING.register(_ -> withServer(vanadium -> vanadium.worlds().close()));
         ServerLifecycleEvents.SERVER_STOPPED.register(_ -> VanadiumServer.stop());
     }

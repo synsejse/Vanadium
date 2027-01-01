@@ -344,6 +344,11 @@ portal while the player waits. The player reconnects, uses that portal and retur
 negative coordinates and one includes a moving border. Vehicles, falling blocks, a sudden border
 change and restarts during a journey remain untested.
 
+`RespawnChecks` holds generation while a dead player waits and another plays. It changes a respawn
+point, removes tickets, reconnects the player and races two players for an anchor's last charge.
+`SpawnSearchTest` checks cancellation, late callbacks and overlapping searches at negative chunk edges.
+`RespawnWaitTest` changes beds and blocks while a player waits for the destination.
+
 `runTerrain` starts a normal Overworld with seed 12345 and no clients. It requests two pairs of distant chunks
 across the x = 0 border. At the terrain step it compares every biome and samples caves and fluids against a
 separate noise calculation. At full status it checks ore and sky light. It places blocks on both sides of each
