@@ -502,6 +502,86 @@ position corrections or skipped observations. Each of the 15 hub clients sees an
 move during every hold. A hold need not contain a block action. The last run also spends
 about 30 seconds saving the Overworld at shutdown, outside the measurement window.
 
+## Survival hub with four explorers
+
+On [981069e6](https://github.com/synsejse/Vanadium/commit/981069e6f1e3f28967e406a0dcae4c431697d275),
+all eleven players at the hub saw other animals move during each of 60 holds. In the median hold,
+seven other workers completed 2,047 animal turns between them and the host finished two ticks.
+In all, 66 block actions both started and got a reply within a hold.
+
+V2 used less host time and had shorter gaps between tick ends at p99. The gap between movements seen
+by a client at p99 was shorter on v3. Both kept up with the block actions, with all replies received.
+The bottom percentile for steps per surviving animal was lower on v3. A step here is a published turn
+on v3 and a tick on the other two builds. A turn covers only the part of the animal's behaviour that the owner simulates.
+The [survival workload](profiling#v3-hub-benchmark) includes a village, crops, furnace lines, a
+quarry, a dark room, a visitor and an autosave. One run per column gives little evidence about how
+often the worst delays recur.
+
+| In run order                      |             V3 |             V2 |     Fabric API |    V3 · 100 ms |
+| --------------------------------- | -------------: | -------------: | -------------: | -------------: |
+| Host ticks per second             |           20.2 |           20.0 |            9.2 |           19.9 |
+| Mean host tick                    |        43.4 ms |        15.3 ms |        90.5 ms |        44.2 ms |
+| Host tick p99                     |        72.4 ms |        33.0 ms |       146.8 ms |        75.5 ms |
+| Largest host tick                 |       177.9 ms |        41.0 ms |       475.4 ms |       170.8 ms |
+| Interval between tick ends p99    |        76.5 ms |        66.6 ms |       180.4 ms |        82.8 ms |
+| Movement gap p99                  |        50.3 ms |        66.6 ms |       163.6 ms |        50.3 ms |
+| Block reply median                |         5.2 ms |         5.1 ms |       148.9 ms |         5.2 ms |
+| Block reply p99                   |        26.0 ms |        25.7 ms |       293.6 ms |        26.0 ms |
+| Block actions sent                |            658 |            659 |            659 |            658 |
+| Block replies received            |            658 |            659 |            659 |            658 |
+| Player corrections                |              0 |              0 |              0 |              0 |
+| Mob steps per survivor at p1      |            991 |          1,199 |            553 |            983 |
+| Mob steps per survivor at median  |          1,201 |          1,201 |            553 |          1,200 |
+| Survivors without a step          |              0 |              0 |              0 |              0 |
+| Attacks sent                      |            657 |            658 |            308 |            650 |
+| Hits on mobs                      |            656 |            655 |            308 |            647 |
+| Hits on players                   |             65 |             48 |             22 |             60 |
+| Grass broken                      |            659 |            659 |            660 |            658 |
+| Hopper cooldown restarts          |          4,802 |          4,816 |          2,208 |          4,800 |
+| Redstone clock changes            |          2,020 |          2,005 |            920 |          1,985 |
+| Items cooked                      |             48 |             48 |             24 |             48 |
+| Crop growth stages                |             19 |             27 |              8 |             24 |
+| Crops replanted                   |              1 |              2 |              2 |              4 |
+| Distance walked by villagers      |   167.7 blocks |   160.8 blocks |    55.3 blocks |   171.1 blocks |
+| Natural spawns                    |          1,656 |          1,293 |            854 |          1,574 |
+| Fills completed                   |             10 |             10 |              7 |              9 |
+| Explosions completed              |             10 |              9 |              6 |             10 |
+| Logins completed                  |             10 |             10 |             10 |             10 |
+| Finished logins at recorded place |             10 |             10 |             10 |             10 |
+| Arrival time p99                  |       338.7 ms |       155.1 ms |       390.0 ms |       332.1 ms |
+| Autosave of levels on host        |        79.8 ms |        12.0 ms |       292.9 ms |        86.9 ms |
+| Distance flown by four explorers  | 2,326.0 blocks | 2,340.0 blocks | 2,346.0 blocks | 2,324.0 blocks |
+| Flight accepted by server         | 2,324.0 blocks | 2,341.5 blocks | 2,346.0 blocks | 2,326.0 blocks |
+| Steps without terrain ahead       |              0 |              0 |              0 |              0 |
+| Corrections on explorer routes    |              0 |              0 |              0 |              0 |
+| New Nether chunks                 |          2,836 |          2,267 |          1,266 |          2,852 |
+| Server network CPU                |         30.6 s |         10.1 s |         84.4 s |         30.5 s |
+| Host CPU                          |         55.8 s |         27.2 s |         59.7 s |         55.9 s |
+| Test client CPU                   |         38.6 s |         21.4 s |         34.3 s |         39.1 s |
+| Process CPU                       |        402.2 s |        379.7 s |        331.1 s |        407.5 s |
+
+Measured 2027-01-01 on a shared Xeon E5-2699 v3 host, Linux x86-64, eight physical cores on one
+socket with both threads of each core available. Java 25.0.4.1, `-Xms2g -Xmx2g -XX:+UseZGC`,
+JFR at a 100 µs monitor threshold, Minecraft 26.3, Fabric Loader 0.20.1 and Fabric API 0.165.2+26.3.
+V3 3.0.0-alpha.1+26.3 used eight workers, up to two for background work, with no region isolation.
+V2 2.1.0+26.3 used eight threads and two chunks of isolation with Lithium 0.26.3+mc26.3 and
+C2ME 0.4.2-alpha.0.116+26.3 with four workers. Fabric API ran without the three mods.
+
+Each run had ten seconds of warmup and 60 seconds of measurement. Flat world, seed 12345, view
+distance six, simulation distance four, 1,024 animals in a square extending 23 blocks from its centre and 16 TCP clients.
+The four explorers flew in different directions in the Nether. Only the last run held a mob
+for 100 ms once a second. Catching up after warmup can put a short measurement over 20 TPS.
+The flight counts at the clients and at the server use different ends of the connection.
+The visitor returned to the saved place on all ten visits per run. Ten visits make the arrival p99
+the longest one. The autosave time covers the host's work on levels, excluding player files and
+asynchronous writes still in flight. Process CPU includes the local clients. Per-thread CPU can miss
+a visitor thread that has already exited.
+
+In the two v3 recordings, `NaturalSpawner` was on the stack in 1,487 of 5,017 and 1,451 of 4,996
+host execution samples in the measured window. The count includes work called by the spawner.
+The three builds made different numbers of new chunks, spawns and hits. These runs do not measure
+scaling across both sockets.
+
 ## Packing chunk sections in v3
 
 On 1 January 2027, `runIntegration -Plive.jfr=true` runs on `eb2db2c` and `4705a89` with
