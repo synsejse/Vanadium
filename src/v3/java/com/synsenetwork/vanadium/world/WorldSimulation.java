@@ -20,6 +20,7 @@ import com.synsenetwork.vanadium.spawning.NaturalSpawns;
 import com.synsenetwork.vanadium.spawning.SpawnCounts;
 import com.synsenetwork.vanadium.streaming.StreamingTurns;
 import com.synsenetwork.vanadium.travel.PortalTravel;
+import com.synsenetwork.vanadium.vehicle.VehicleTurns;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
 import org.jspecify.annotations.Nullable;
@@ -51,6 +52,7 @@ public final class WorldSimulation {
     private final FluidTurns fluids;
     private final MergeTurns merges;
     private final MenuTurns menus;
+    private final VehicleTurns vehicles;
 
     /** Set before the mobs are settled for the last time. */
     private boolean closing;
@@ -77,6 +79,7 @@ public final class WorldSimulation {
         this.fluids = new FluidTurns(server, level, this.columns);
         this.merges = new MergeTurns(server, level, dimension);
         this.menus = new MenuTurns(server, level, dimension);
+        this.vehicles = new VehicleTurns(server, level, this.columns);
     }
 
     /** The level's, or null before it starts and after it has closed. */
@@ -118,6 +121,10 @@ public final class WorldSimulation {
 
     public PoiProbes probes() {
         return this.probes;
+    }
+
+    public VehicleTurns vehicles() {
+        return this.vehicles;
     }
 
     public MenuTurns menus() {
@@ -162,7 +169,7 @@ public final class WorldSimulation {
      */
     public boolean tick(Entity entity) {
         this.checkHost();
-        return !this.closing && (this.mobs.tick(entity) || this.arrows.tick(entity));
+        return !this.closing && (this.mobs.tick(entity) || this.vehicles.tick(entity) || this.arrows.tick(entity));
     }
 
     /**
@@ -174,6 +181,7 @@ public final class WorldSimulation {
         // The last projection can move a mob out of the loaded chunks. Closing settles every mob by itself.
         if (!this.closing) {
             this.mobs.remove(entity);
+            this.vehicles.remove(entity);
             this.arrows.remove(entity);
             this.pickups.remove(entity);
             this.merges.remove(entity);
@@ -188,7 +196,7 @@ public final class WorldSimulation {
         this.closing = true;
         try (this.light; this.due; this.columns; this.blasts; this.arrows; this.probes; this.mobs; this.machines;
                 this.demand; this.streaming; this.combat; this.spawnCounts; this.naturalSpawns; this.travel;
-                this.redstone; this.fluids; this.merges; this.menus) {
+                this.redstone; this.fluids; this.merges; this.menus; this.vehicles) {
             this.pickups.close();
         }
     }

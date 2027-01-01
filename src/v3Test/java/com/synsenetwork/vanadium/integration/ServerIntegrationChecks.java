@@ -64,6 +64,7 @@ public final class ServerIntegrationChecks implements DedicatedServerModInitiali
             new SpatialChecks(server, independence).schedule(checks);
             new LivestockChecks(server).schedule(checks);
             new MobHostChecks(server).schedule(checks);
+            new VehicleChecks(server).schedule(checks);
             new BlastChecks(server, independence).schedule(checks);
             new ArrowChecks(server, independence).schedule(checks);
             new PoiChecks(server, independence).schedule(checks);

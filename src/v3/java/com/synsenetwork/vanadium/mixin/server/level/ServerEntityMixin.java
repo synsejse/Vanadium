@@ -16,6 +16,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.InterpolationTracker;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.PositionPath;
+import net.minecraft.world.entity.vehicle.boat.AbstractBoat;
 import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
@@ -25,7 +26,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
- * Tells a mob's {@link EntityMotion} who sees it, and keeps vanilla's moves back while turns publish them: a relative
+ * Tells an entity's {@link EntityMotion} who sees it, and keeps vanilla's moves back while turns publish them: a relative
  * one would count from a position that the client no longer has.
  */
 @Mixin(ServerEntity.class)
@@ -60,7 +61,7 @@ public abstract class ServerEntityMixin implements ServerEntityAccess {
 
     @Inject(method = "addPairing", at = @At("TAIL"))
     private void vanadium$addViewer(ServerPlayer player, CallbackInfo ci) {
-        if (this.entity instanceof Mob) {
+        if (this.entity instanceof Mob || this.entity instanceof AbstractBoat) {
             EntityMotion.of(this.entity).addViewer(player.connection, this);
         }
     }
@@ -75,7 +76,7 @@ public abstract class ServerEntityMixin implements ServerEntityAccess {
 
     /**
      * Only the move is left out, and vanilla goes on with the metadata. What it would have sent is still noted, because
-     * a client that begins to see the mob is given that position first.
+     * a client that begins to see the entity is given that position first.
      */
     @WrapMethod(method = "createMovePacket")
     private @Nullable MovementPacket<ClientGamePacketListener> vanadium$leaveOutPublishedMove(PositionPath position,

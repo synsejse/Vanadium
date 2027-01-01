@@ -250,6 +250,11 @@ final class TurnBoundaryTest {
         assertReaches(arrow, "projectile/ArrowPaths", "trace");
         assertReaches(arrow, "column/PublishedColumns", "read");
 
+        BoundaryScan boat = this.scan(this.classes.declared(ROOT + "vehicle/VehicleTurn", "run"));
+        assertReaches(boat, "vehicle/BoatMotion", "advance");
+        assertReaches(boat, "publication/Publisher", "publish");
+        assertFalse(boat.hasReached(ROOT + "vehicle/PublishedVehicles", "move"));
+
         BoundaryScan poi = this.scan(this.classes.declared(ROOT + "poi/PoiProbe", "run"));
         assertReaches(poi, "poi/WalkSearch", "advance");
         assertReaches(poi, "poi/WalkSteps", "neighbours");

@@ -114,6 +114,8 @@ V3 has its own entry point and resources in `src/v3/` and its tests in `src/v3Te
   the sections it crossed still match, then asks `DryLand` or vanilla again.
   `Neighbourhoods` shares the host's search for unowned neighbours across nearby animals in a tick.
   `NearbyPlayers` shares the players around a mob. `HeldFood` caches which species follow the item in one hand.
+- `vehicle/` in `src/v3/java/`: `VehicleTurns` adopts a boat and claims its riders. `BoatMotion` moves
+  the group from terrain and obstacle snapshots and `VehicleTurn` publishes the pose and seats together.
 - `spatial/` in `src/v3/java/`: `SectionCrowd` indexes a crowded vanilla entity section on the server thread.
   `CrowdGrid` follows every change to a member's bounding box and filters small box queries in list order.
 - `inventory/` in `src/v3/java/`: `ItemIdentities` captures the item and components at the host. `Pickup`

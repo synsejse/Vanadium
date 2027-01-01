@@ -17,6 +17,7 @@ public abstract class EntityCallbacksMixin {
             WorldSimulation simulation = WorldSimulation.of(level);
             if (simulation != null) {
                 simulation.mobs().remove(entity);
+                simulation.vehicles().remove(entity);
                 simulation.arrows().remove(entity);
             }
         }

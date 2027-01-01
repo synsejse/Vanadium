@@ -8,16 +8,16 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Who sees a mob, and who tells them where it is: vanilla, or a {@link MotionPublisher} while the mob has turns of its
- * own. Vanilla goes on deciding who sees it and sending everything else, such as its metadata, head and equipment.
+ * Tracks the viewers of one mob or boat. A {@link MotionPublisher} sends its poses while it has turns.
+ * Vanilla decides who sees it and sends everything else, such as its metadata, head rotation and equipment.
  *
  * <p>The server thread's. Turns get nothing but the publisher.
  */
 public final class EntityMotion {
-    /** Those that vanilla has sent the mob to, in the order of the publisher's pairings. */
+    /** Those that vanilla has sent the entity to, in the order of the publisher's pairings. */
     private final List<ServerPlayerConnection> viewers = new ArrayList<>();
 
-    /** The one that added the last viewer, or null before the first. A mob that is tracked again gets another. */
+    /** The one that added the last viewer, or null before the first. An entity tracked again gets another. */
     private @Nullable ServerEntityAccess tracker;
 
     /** Null while vanilla sends the motion. */
@@ -27,7 +27,7 @@ public final class EntityMotion {
     public EntityMotion() {
     }
 
-    /** The entity's, which lasts as long as the entity. Only mobs have viewers in it. */
+    /** The entity's, which lasts as long as the entity. Mobs and boats have viewers in it. */
     public static EntityMotion of(Entity entity) {
         EntityMotionAccess access = (EntityMotionAccess) entity;
         EntityMotion motion = access.vanadium$motion();
@@ -39,10 +39,10 @@ public final class EntityMotion {
     }
 
     /**
-     * Takes the motion over from vanilla, whose relative moves end with this call. The viewers hear of the mob again
+     * Takes the motion over from vanilla, whose relative moves end with this call. Viewers hear of the entity again
      * with the first pose that is published.
      *
-     * @param entityId the mob's network id
+     * @param entityId the entity's network id
      */
     public MotionPublisher begin(int entityId) {
         if (this.publisher != null) {
@@ -58,13 +58,13 @@ public final class EntityMotion {
     }
 
     /**
-     * Gives the motion back to vanilla. The viewers get the live mob's position as it is, which has to be the one that
-     * vanilla goes on from. They may have seen different poses last, and vanilla's relative moves need a common one.
+     * Gives the motion back to vanilla. Viewers may have seen different poses. They all get the live position that
+     * vanilla uses as the base for its relative moves.
      */
     public void end() {
         MotionPublisher ended = this.publisher;
         if (ended == null) {
-            throw new IllegalStateException("The mob has no publisher");
+            throw new IllegalStateException("The entity has no publisher");
         }
 
         this.publisher = null;
@@ -74,12 +74,12 @@ public final class EntityMotion {
         }
     }
 
-    /** Whether vanilla must not send where the mob is. */
+    /** Whether vanilla must not send where the entity is. */
     public boolean isPublished() {
         return this.publisher != null;
     }
 
-    /** After vanilla has sent the mob to somebody. */
+    /** After vanilla has sent the entity to somebody. */
     public void addViewer(ServerPlayerConnection viewer, ServerEntityAccess tracker) {
         this.tracker = tracker;
         this.viewers.add(viewer);
@@ -88,7 +88,7 @@ public final class EntityMotion {
         }
     }
 
-    /** Before vanilla has somebody remove the mob. */
+    /** Before vanilla has somebody remove the entity. */
     public void removeViewer(ServerPlayerConnection viewer) {
         int index = this.viewers.indexOf(viewer);
         if (index < 0) {
