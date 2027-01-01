@@ -1252,7 +1252,10 @@ Minecraft's `IOWorker` sends chunk, entity and POI data to a separate `RegionQue
 While one chunk encodes, later requests for it wait in order. Other chunks in the same file can
 still be read and written. Reads check pending writes first. A flush and a search for old chunks
 wait for the encoders of earlier stores. Closing the storage waits for them all.
-The file gives up its disk slot after one operation. The shared limit is a quarter
+Each turn writes one chunk or answers up to 64 requests in order. After 2 ms it finishes the current
+request and gives up the slot. This lets a run of reads from memory share a turn while a slow read
+still gives other files a chance. If a write is pending at the start of 16 such turns, the file writes
+one chunk on its next turn. A flush or close can take longer. The shared limit is a quarter
 of the visible processors, clamped to 4 through 16. The queues use Minecraft's IO pool and region file
 format. A storage aims to keep 256 files open. It can briefly exceed that while older ones close.
 After a file closes, its queue retires when no requests, unwritten data or unreported failures remain.

@@ -82,6 +82,7 @@ final class TestDisk implements ChunkFiles.Opener {
             this.use(pos);
             this.run(() -> {
                 TestDisk.this.operations.add("write " + pos.x() + " " + pos.z());
+                TestDisk.this.writes.merge(regionKey(pos), 1, Integer::sum);
                 Gate gate = TestDisk.this.heldWrites.remove(pos);
                 if (gate != null) {
                     gate.pass();
@@ -148,6 +149,9 @@ final class TestDisk implements ChunkFiles.Opener {
     /** Who has the file open. */
     private final Map<Long, Region> users = new ConcurrentHashMap<>();
     private final Map<Long, Integer> openings = new ConcurrentHashMap<>();
+
+    /** That have begun, also if they failed. */
+    private final Map<Long, Integer> writes = new ConcurrentHashMap<>();
     private final AtomicInteger doubleOpenings = new AtomicInteger();
 
     /** How many more fail. */
@@ -208,6 +212,17 @@ final class TestDisk implements ChunkFiles.Opener {
 
     List<String> operations() {
         return List.copyOf(this.operations);
+    }
+
+    /** How many writes have begun in all files but the chunk's. */
+    int writesToOtherFiles(ChunkPos pos) {
+        int count = 0;
+        for (Map.Entry<Long, Integer> file : this.writes.entrySet()) {
+            if (!file.getKey().equals(regionKey(pos))) {
+                count += file.getValue();
+            }
+        }
+        return count;
     }
 
     /** At a time, and of any file. */

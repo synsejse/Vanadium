@@ -6,10 +6,11 @@ import java.util.Queue;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.LongSupplier;
 
 /**
- * Bounds how many region files are read and written at a time. A file gets a slot for one operation and then goes
- * behind all others that wait, so many operations on one file don't delay those on another.
+ * Bounds how many region files are read and written at a time. A file gets a slot for one write or a short slice of
+ * requests and then goes behind all others that wait, so many operations on one file don't delay those on another.
  *
  * <p>Has no threads of its own: a slot in use is a task of the executor, and an idle one is nothing. Any thread.
  */
@@ -23,19 +24,33 @@ final class DiskSlots {
 
     private final int limit;
     private final Executor threads;
+
+    /** In nanoseconds, from any origin. */
+    private final LongSupplier clock;
     private final Queue<RegionQueue> waiting = new ConcurrentLinkedQueue<>();
     private final AtomicInteger occupied = new AtomicInteger();
 
-    /** @param limit of the operations at a time. The shared one's was chosen, not measured */
+    /** @param limit maximum number of files in use at once */
     DiskSlots(int limit, Executor threads) {
+        this(limit, threads, System::nanoTime);
+    }
+
+    /** @param clock monotonic time in nanoseconds, supplied by the test for reproducible turns */
+    DiskSlots(int limit, Executor threads, LongSupplier clock) {
         if (limit < 1) {
             throw new IllegalArgumentException("no operation could run in " + limit + " slots");
         }
         this.limit = limit;
         this.threads = threads;
+        this.clock = clock;
     }
 
-    /** Runs the file's next operation once there is a slot. Never waits. The file must not be waiting already. */
+    /** Any thread. For measuring the time spent in a slot. */
+    long nanoTime() {
+        return this.clock.getAsLong();
+    }
+
+    /** Runs the file's next turn once there is a slot. Never waits. The file must not be waiting already. */
     void submit(RegionQueue region) {
         this.waiting.add(region);
         if (!this.tryOccupy()) {

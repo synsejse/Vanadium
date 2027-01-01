@@ -30,10 +30,13 @@ import java.util.function.Predicate;
  * same chunk, and a save, a search or a close that has to see its data. The file belongs to whoever runs
  * {@link #runNext}, which {@link DiskSlots} never does twice at a time.
  *
- * <p>As in Minecraft, a store is done with as soon as its data is here, and requests go before writes. So the chunk's
- * next store replaces data that hasn't been written yet, and whoever reads it gets the newest. Data that couldn't be
+ * <p>Once a store's data is here it is available to later requests. Its future completes after the write. The next
+ * store replaces data that hasn't been written yet, and whoever reads it gets the newest. Data that couldn't be
  * written stays readable, too, and none is dropped before the storage closes. It is tried again after a delay, when a
  * save is flushed, when the storage closes and, once per delay, when another write to the file succeeds.
+ *
+ * <p>Answering a request from memory should not cost a round of slow writes to the other files. A turn answers
+ * several such requests, but gives up the slot after a slow one.
  *
  * <p>It retires once it has no file, no work and no failure to report. It takes nothing from then on, and
  * {@link ChunkFiles} makes another one when the file is needed again. As its own file is closed by then and all that it
@@ -46,11 +49,17 @@ final class RegionQueue {
 
     private static final int CHUNKS = ChunkPos.REGION_SIZE * ChunkPos.REGION_SIZE;
 
-    /** Requests that may pass a chunk that waits to be written, so that a busy file is written as well. */
-    private static final int MAX_REQUESTS_PER_WRITE = 16;
+    /** Requests that are answered in one slot, however cheap they are. Chosen, not measured. */
+    private static final int MAX_REQUESTS_PER_SLICE = 64;
 
-    /** How long the search for old chunks keeps others from the file. At least one chunk is read each time. */
-    private static final long SEARCH_SLICE_NANOS = 2_000_000;
+    /**
+     * After this long, a slice of requests begins no other one, and the search for old chunks reads no other chunk. At
+     * least one is done each time.
+     */
+    private static final long SLICE_NANOS = 2_000_000;
+
+    /** Slices that may pass a chunk that waits to be written, so that a busy file is written as well. */
+    private static final int MAX_SLICES_PER_WRITE = 16;
 
     /** In {@link #admitted}, for good. */
     private static final int RETIRED = -1;
@@ -158,7 +167,9 @@ final class RegionQueue {
 
     /** What nobody has heard of who counts on a save: data that is lost or may not have reached the device. */
     private @Nullable Throwable unreported;
-    private int requestsSinceWrite;
+
+    /** Slices that have passed the chunks in {@link #pending} since the last write. 0 if there are none. */
+    private int slicesSinceWrite;
 
     /** Whether {@link ChunkFiles#retryLater} still has to call. */
     private boolean retryScheduled;
@@ -305,17 +316,14 @@ final class RegionQueue {
         }
     }
 
-    /** Runs one operation in a slot. Returns whether it needs another slot. */
+    /** Writes one chunk or answers a slice of requests in a slot. Returns whether it needs another slot. */
     boolean runNext() {
         this.used = true;
         Request next = this.requests.peek();
-        if (!this.pending.isEmpty() && (next == null || this.requestsSinceWrite >= MAX_REQUESTS_PER_WRITE)) {
+        if (!this.pending.isEmpty() && (next == null || this.slicesSinceWrite >= MAX_SLICES_PER_WRITE)) {
             this.writeNext();
         } else if (next != null) {
-            this.requests.remove();
-            this.admitted.decrementAndGet();
-            this.requestsSinceWrite++;
-            this.answerInOrder(next);
+            this.answerSlice(next);
         }
 
         this.settled = this.file == null && this.held.isEmpty() && this.pending.isEmpty()
@@ -336,6 +344,24 @@ final class RegionQueue {
             this.schedule();
         }
         return false;
+    }
+
+    /** @param first in {@link #requests}, which has those that follow */
+    private void answerSlice(Request first) {
+        if (!this.pending.isEmpty()) {
+            this.slicesSinceWrite++;
+        }
+
+        long start = this.slots.nanoTime();
+        int answered = 0;
+        Request next = first;
+        do {
+            this.requests.remove();
+            this.admitted.decrementAndGet();
+            this.answerInOrder(next);
+            answered++;
+            next = this.requests.peek();
+        } while (next != null && answered < MAX_REQUESTS_PER_SLICE && this.slots.nanoTime() - start < SLICE_NANOS);
     }
 
     /** Answers it now, or puts it behind what its chunk waits for. */
@@ -432,7 +458,7 @@ final class RegionQueue {
     }
 
     private void writeNext() {
-        this.requestsSinceWrite = 0;
+        this.slicesSinceWrite = 0;
         long key = this.pending.firstLongKey();
         PendingWrite write = this.pending.removeFirst();
         ChunkPos pos = ChunkPos.unpack(key);
@@ -509,12 +535,12 @@ final class RegionQueue {
     }
 
     private void searchSlice(Search search, int firstIndex) {
-        long start = System.nanoTime();
+        long start = this.slots.nanoTime();
         int index = search.held.nextClearBit(firstIndex);
         while (index < CHUNKS) {
             this.searchChunk(search, index);
             index = search.held.nextClearBit(index + 1);
-            if (System.nanoTime() - start >= SEARCH_SLICE_NANOS) {
+            if (this.slots.nanoTime() - start >= SLICE_NANOS) {
                 break;
             }
         }

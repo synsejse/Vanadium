@@ -354,7 +354,9 @@ and features and checks iron, copper and redstone in finished chunks and after a
 `ChunkFilesTest` checks reads during writes, failed encoders, writes and flushes, closing, external
 chunks and damaged files. With an encoder held, its own reads wait while other chunks of the same
 file can be read, scanned, changed and deleted. A save waits for the writes before it, including
-those still encoding. In `runTerrain`, `StorageChecks` edits four adjacent chunks in four region files.
+those still encoding. With one disk slot and a controlled clock, a burst of reads or stores has to
+make progress alongside writes to other files. A slow read ends its turn and a busy file must keep
+writing. In `runTerrain`, `StorageChecks` edits four adjacent chunks in four region files.
 Minecraft reads copies of the files after a flush. A held scan must let the other three files answer
 while a later scan of its own file waits. The chunks load again with the edits intact.
 The storage tests also force a small open-file limit and race reads, stores, flushes and close with

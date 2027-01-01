@@ -39,6 +39,9 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.IntConsumer;
+import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
 
@@ -65,6 +68,9 @@ final class ChunkFilesTest {
     private static final ChunkPos ALSO_SAME_FILE = new ChunkPos(5, 6);
     private static final List<ChunkPos> OTHER_FILES =
             List.of(new ChunkPos(32, 0), new ChunkPos(-1, 0), new ChunkPos(0, -1), new ChunkPos(-33, -32));
+
+    /** Its write occupies the only slot while a test queues requests for other files. */
+    private static final ChunkPos IN_THE_SLOT = inOtherFile(0);
 
     static {
         SharedConstants.tryDetectVersion();
@@ -272,6 +278,169 @@ final class ChunkFilesTest {
         }
         writes.forEach(ChunkFilesTest::get);
         assertTrue(this.disk.mostRunning() <= SLOTS, this.disk.mostRunning() + " operations ran at a time");
+    }
+
+    /** @param clock in nanoseconds, so that a slow machine ends no slice early */
+    private void useOneSlot(Executor encoders, LongSupplier clock) throws IOException {
+        this.files.close();
+        this.files = new ChunkFiles("test", this.disk, new DiskSlots(1, this.threads, clock), encoders,
+                this.retries::add, ChunkFiles.MAX_OPEN_FILES);
+    }
+
+    /** Until the gate is released, requests for all other files only queue, in the order in which they are made. */
+    private void occupySlot(Gate gate) {
+        this.store(IN_THE_SLOT, 0);
+        Threads.await(gate.entered, "the write did not begin");
+    }
+
+    /** In the file of {@link #HELD}, by index within the region. */
+    private static ChunkPos inSameFile(int index) {
+        return new ChunkPos(index % ChunkPos.REGION_SIZE, index / ChunkPos.REGION_SIZE);
+    }
+
+    @Test
+    void aBurstOfStoresDoesNotWaitForARoundOfWritesEach() throws IOException {
+        this.assertBurstPassesOtherWriters(index -> this.store(inSameFile(index), index));
+    }
+
+    @Test
+    void aBurstOfReadsDoesNotWaitForARoundOfWritesEach() throws IOException {
+        this.assertBurstPassesOtherWriters(index -> this.files.read(inSameFile(index)));
+    }
+
+    /**
+     * Counts the writes to other files that begin before the read behind the burst is answered. With one slot and a
+     * clock that stands still, that is the same number on each machine.
+     *
+     * @param request stores the chunk with the index, or reads it while there is none
+     */
+    private void assertBurstPassesOtherWriters(IntConsumer request) throws IOException {
+        int burst = 462;
+        int writingFiles = 8;
+        int writesPerFile = 32;
+        int mostRounds = 8;
+        this.useOneSlot(Runnable::run, () -> 0);
+
+        List<CompletableFuture<Void>> otherWrites = new ArrayList<>();
+        try (Gate gate = this.disk.holdWrite(IN_THE_SLOT)) {
+            this.occupySlot(gate);
+            for (int file = 1; file <= writingFiles; file++) {
+                ChunkPos first = inOtherFile(file);
+                for (int i = 0; i < writesPerFile; i++) {
+                    otherWrites.add(this.store(new ChunkPos(first.x() + i, first.z()), i));
+                }
+            }
+            for (int i = 0; i < burst; i++) {
+                request.accept(i);
+            }
+            ChunkPos last = inSameFile(burst);
+            CompletableFuture<Integer> writesBefore =
+                    this.files.read(last).thenApply(_ -> this.disk.writesToOtherFiles(last));
+
+            gate.release();
+            int count = get(writesBefore);
+            assertTrue(count <= mostRounds * writingFiles, count + " writes to other files came before the read");
+            assertTrue(count > writingFiles, "the other files had to wait for the whole burst");
+        }
+        otherWrites.forEach(ChunkFilesTest::get);
+    }
+
+    /** The cheap request before it shares its slice, and what comes after it lets the other file go first. */
+    @Test
+    void aSlowRequestEndsItsSlice() throws IOException {
+        AtomicLong nanos = new AtomicLong();
+        this.useOneSlot(Runnable::run, nanos::get);
+        Queue<String> answers = new ConcurrentLinkedQueue<>();
+        try (Gate gate = this.disk.holdWrite(IN_THE_SLOT)) {
+            this.occupySlot(gate);
+            this.files.read(HELD).thenRun(() -> answers.add("cheap"));
+            this.files.read(HELD).thenRun(() -> {
+                answers.add("slow");
+                nanos.addAndGet(Duration.ofSeconds(1).toNanos());
+            });
+            CompletableFuture<Void> last = this.files.read(HELD).thenRun(() -> answers.add("last"));
+            this.files.read(OTHER_FILES.getFirst()).thenRun(() -> answers.add("other file"));
+
+            gate.release();
+            get(last);
+        }
+        assertEquals(List.of("cheap", "slow", "other file", "last"), List.copyOf(answers));
+    }
+
+    /** Neither the chunk that waits in the busy file nor the other file has to wait until the requests end. */
+    @Test
+    void aBusyFileAndOthersAreStillWritten() throws IOException {
+        int reads = 4096;
+        this.useOneSlot(Runnable::run, () -> 0);
+        AtomicInteger answered = new AtomicInteger();
+        try (Gate gate = this.disk.holdWrite(IN_THE_SLOT)) {
+            this.occupySlot(gate);
+            CompletableFuture<Integer> readsBeforeWrite = this.store(HELD, 1).thenApply(_ -> answered.get());
+            for (int i = 0; i < reads; i++) {
+                this.files.read(SAME_FILE).thenRun(answered::incrementAndGet);
+            }
+            CompletableFuture<Integer> readsBeforeOther =
+                    this.store(OTHER_FILES.getFirst(), 2).thenApply(_ -> answered.get());
+
+            gate.release();
+            int beforeWrite = get(readsBeforeWrite);
+            int beforeOther = get(readsBeforeOther);
+            assertTrue(beforeWrite < reads, "the busy file was not written before its last request");
+            assertTrue(beforeOther < beforeWrite, "the other file waited for the busy one");
+        }
+    }
+
+    /** Only requests share a slot. */
+    @Test
+    void filesTakeTurnsWithEachWrite() throws IOException {
+        this.useOneSlot(Runnable::run, () -> 0);
+        try (Gate gate = this.disk.holdWrite(IN_THE_SLOT)) {
+            this.occupySlot(gate);
+            for (int x = 0; x < 3; x++) {
+                this.store(new ChunkPos(x, 0), x);
+            }
+            for (int x = 32; x < 35; x++) {
+                this.store(new ChunkPos(x, 0), x);
+            }
+            CompletableFuture<Void> saved = this.files.synchronize(false);
+
+            gate.release();
+            get(saved);
+        }
+        assertEquals(List.of("write 0 64", "write 0 0", "write 32 0", "write 1 0", "write 33 0", "write 2 0",
+                "write 34 0"), this.disk.operations());
+    }
+
+    /** More requests than fit in a slice come after those of the held chunk, and only these wait. */
+    @Test
+    void aHeldChunkKeepsItsOrderAcrossSlices() throws IOException {
+        this.useOneSlot(this.threads, () -> 0);
+        try (Gate slot = this.disk.holdWrite(IN_THE_SLOT); Gate encoder = new Gate()) {
+            this.occupySlot(slot);
+            this.store(HELD, 1);
+            CompletableFuture<Optional<CompoundTag>> afterFirst = this.files.read(HELD);
+            CompletableFuture<Void> held = this.storeBehind(encoder, HELD, () -> chunk(2));
+            CompletableFuture<Optional<CompoundTag>> afterHeld = this.files.read(HELD);
+            CompletableFuture<Void> newest = this.store(HELD, 3);
+            List<CompletableFuture<Optional<CompoundTag>>> others = new ArrayList<>();
+            for (int i = 0; i < 200; i++) {
+                others.add(this.files.read(SAME_FILE));
+            }
+            CompletableFuture<Optional<CompoundTag>> afterNewest = this.files.read(HELD);
+
+            slot.release();
+            assertEquals(Optional.of(chunk(1)), get(afterFirst));
+            others.forEach(ChunkFilesTest::get);
+            assertFalse(held.isDone() || afterHeld.isDone() || newest.isDone() || afterNewest.isDone(),
+                    "a request passed the store before it");
+
+            encoder.release();
+            assertEquals(Optional.of(chunk(2)), get(afterHeld));
+            assertEquals(Optional.of(chunk(3)), get(afterNewest));
+            get(held);
+            get(newest);
+        }
+        this.assertReads(HELD, 3);
     }
 
     /** The encoder is none of the disk's business: with a single slot, another file is still written. */
