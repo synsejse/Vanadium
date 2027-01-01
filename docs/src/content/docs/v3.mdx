@@ -996,6 +996,7 @@ In that test v2 uses less CPU and answers players sooner. The
 | `commands`    | Operator reports on the pool, work by level, generation and output.                                                                |
 | `spawning`    | Natural mob totals by column, local caps and the cost of spawning near other mobs.                                                 |
 | `playerfile`  | A player's data, statistics and advancements during login, save and recovery.                                                      |
+| `travel`      | Preparation for a Nether portal, destination tickets and the search for a place to build.                                          |
 
 `Plan.require` pins a specific image. `Publisher.publish` tries the changed slots in key order and checks the
 remaining inputs against their exact heads. Readers can use the last committed value during a claim. A competing
@@ -1328,6 +1329,22 @@ to do the collision checks. Speed, flight, teleport and fall checks remain in th
 The distance check starts at the login position. A teleport shifts the start by the same amount as the
 player, so distance already travelled in the tick still counts. A correction leaves the start in place.
 This lets a client confirm its position before the connection's first tick.
+
+A Nether portal starts a `Journey` for each traveller. The host gives the destination chunks their
+own loading tickets. It looks up existing portals after the points of interest arrive and copies
+the building area in steps. `SiteTurn` checks the terrain on a worker. The host checks a proposed
+place again, builds at most one portal for travellers who can share it, and performs the teleport.
+
+Each source level starts up to 64 journeys at once. More wait in order. The host spends about 1 ms
+per level tick copying terrain, with a minimum of one section. Looking for a portal can still scan
+289 chunks on the host. A waiting non-player stops ticking, including its timers and passengers.
+Player vehicles keep moving and can drive through too soon. End portals, gateways and respawning
+still belong to Minecraft.
+
+A moving border leaves a valid destination alone. A traveller can arrive near an earlier border
+as the world expands. A rapidly shrinking border can force repeated searches. When a portal has
+to clear space, the final check distinguishes solid, obstructed and open cells. Replacing a block
+with another of the same kind can still let the portal clear it.
 
 For adopted animals, `MotionPublisher` offers a new absolute pose to the viewers after publication. Vanilla
 still determines who sees the animal and sends its spawn, metadata and removal. Each pairing keeps only its

@@ -199,6 +199,11 @@ final class TurnBoundaryTest {
         BoundaryScan due = this.scan(this.classes.declared(ROOT + "due/DueRun", "run"));
         assertReaches(due, "due/DueRun", "inOrder");
 
+        BoundaryScan travel = this.scan(this.classes.declared(ROOT + "travel/SiteTurn", "run"));
+        assertReaches(travel, "travel/SiteSearch", "find");
+        assertReaches(travel, "travel/SiteTerrain", "isGround");
+        assertReaches(travel, "travel/SiteTerrain", "isObstacle");
+
         BoundaryScan spawning = this.scan(this.classes.declared(ROOT + "spawning/CountTurn", "run"));
         assertReaches(spawning, "spawning/PlayerCaps", "countNext");
         assertReaches(spawning, "spawning/PlayerCaps", "noteRoom");

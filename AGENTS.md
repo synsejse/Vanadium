@@ -127,6 +127,8 @@ V3 has its own entry point and resources in `src/v3/` and its tests in `src/v3Te
   A sent batch brings only its chunks' entities into view, even when the player stands still.
 - `player/` in `src/v3/java/`: `PlayerMoves` prepares a session's moves on its turns. `PlayerMovement` checks
   the answer at both of vanilla's collision searches on the server thread.
+- `travel/` in `src/v3/java/`: `PortalTravel` follows each traveller through a Nether portal. A
+  `Journey` holds its destination tickets while `SiteTurn` looks for a place on captured terrain.
 - `action/` in `src/v3/java/`: `PredictedActions` owns a play connection's outstanding breaks and receipts.
   `BreakTurn` checks the captured block and reach. `LiveActions` applies or corrects the result.
   `ReadyActions` wakes the host for breaks and verdicts. `ArrivedPackets` follows the connection's packet order.
