@@ -187,7 +187,11 @@ A stale answer must leave the ticket free.
 
 `SpawningChecks` compares local caps and totals with Minecraft's scan. It removes a pack during a
 held count, checks the End counts independently and changes persistence. Natural spawning stays off
-in this fixture. The unit tests cover changes of column, arrivals, overlapping caps and spawn costs.
+for this count. The unit tests cover changes of column, arrivals, overlapping caps and spawn costs.
+
+`NaturalSpawnChecks` allows spawning in the End. It holds a search over one platform, waits for
+monsters on another, removes the first platform and checks the old answer. It repeats the search
+with the player leaving and restores the game rule and players.
 
 `LightInputsTest` checks how each state dims light and how pairs of faces close a path.
 `LightSolverTest` lights a small world with both `LightSolver` and Minecraft's light engine and

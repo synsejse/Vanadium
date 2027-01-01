@@ -86,6 +86,7 @@ V3 has its own entry point and resources in `src/v3/` and its tests in `src/v3Te
   a `PoiProbe` per path search. A claim rechecks the villager, record, route and ticket on the host.
 - `spawning/` in `src/v3/java/`: `SpawnCounts` updates level totals and sends changed columns to `CountTurn`.
   `SpawnCensus` holds local caps and charges for a completed count.
+  `NaturalSpawns` gives each area a turn to look for ground on which monsters can spawn.
 - `light/` in `src/v3/java/`: `LightMaterials` describes the registered blocks. A worker's `LightSolver`
   reads `LightSection` and `SkySources` copies and produces one `SectionLight` at a time. `LightTurns`
   groups edits on the host. The light thread installs the results between batches of Minecraft's engine.

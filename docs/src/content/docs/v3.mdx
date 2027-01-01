@@ -1153,9 +1153,20 @@ charges by 64-block square. Changes to persistence can take a full pass over the
 
 The host uses the latest completed count and arrivals since that count. Player moves can take a count
 to reach the local caps. Natural spawning pauses while the first answer is pending, when more than 512
-arrivals are missing or after a wait over 40 ticks. Other simulation proceeds. Actual spawn attempts,
-placement and collision tests still belong to Minecraft. A large update can take time to copy and a
+arrivals are missing or after a wait over 40 ticks. Other simulation proceeds. Minecraft checks live
+placement and collisions before adding each mob. A large update can take time to copy and a
 worker rebuilds the charge field in one turn.
+
+For monsters on dry land, Minecraft chooses starts and `SpawnAreas` groups them by squares of eight
+chunks on a side. Each square can have one request with up to 64 starts and a share of the remaining
+monster cap. Other squares can search while it is busy. A worker looks for ground and headroom on
+published terrain. On a later tick the host checks the chunk, nearby players, available space, light,
+biome, structure and caps again before placing any monster. It starts no more clusters after spending
+2 ms in these checks. A single cluster or a structure lookup can take longer.
+
+Attempts in busy areas, ones that need missing terrain and some attempts near the cap are lost.
+A pack starting on land stays out of fluids. It chooses the type at the first viable site and tries
+up to eight steps. Other categories, starts in fluids and custom spawners still use Minecraft.
 
 `LightSolver` computes block or sky light for one section. It reads up to 27 packed sections and, for
 sky light, nine columns of source heights. A missing input leaves the result undecided unless the solver

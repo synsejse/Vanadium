@@ -204,6 +204,10 @@ final class TurnBoundaryTest {
         assertReaches(spawning, "spawning/PlayerCaps", "noteRoom");
         assertReaches(spawning, "spawning/ChargeField", "of");
 
+        BoundaryScan scouts = this.scan(this.classes.declared(ROOT + "spawning/AreaScout", "run"));
+        assertReaches(scouts, "spawning/PackSearch", "search");
+        assertReaches(scouts, "column/CaptureRequests", "request");
+
         BoundaryScan combat = this.scan(this.classes.declared(ROOT + "combat/AttackerTurn", "run"));
         assertReaches(combat, "combat/MeleeRules", "decide");
         assertReaches(combat, "publication/Publisher", "publish");
