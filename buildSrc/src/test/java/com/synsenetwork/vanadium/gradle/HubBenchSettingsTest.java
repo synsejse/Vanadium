@@ -140,6 +140,27 @@ final class HubBenchSettingsTest {
     }
 
     @Test
+    void placementReachesV3UnderItsOwnNameWithNativeAccess() {
+        LiveLaunch placed = launch(Map.of("hub.placement", "true"));
+        Map<String, String> expected = new HashMap<>(launch(Map.of()).systemProperties());
+        expected.put("vanadium.placement", "true");
+        assertEquals(expected, placed.systemProperties());
+        assertEquals(List.of("-Xms3g", "-Xmx3g", "-XX:+UseZGC", "--enable-native-access=ALL-UNNAMED"),
+                placed.settings().jvmArgs());
+
+        assertEquals(launch(Map.of()), launch(Map.of("hub.placement", "false")));
+    }
+
+    @Test
+    void refusesPlacementThatIsNeitherOnNorOff() {
+        for (String placement : List.of("", "TRUE", "1", "yes", " true")) {
+            IllegalArgumentException refused = assertThrows(IllegalArgumentException.class,
+                    () -> launch(Map.of("hub.placement", placement)), placement);
+            assertEquals("hub.placement must be true or false, not '" + placement + "'", refused.getMessage());
+        }
+    }
+
+    @Test
     void aRunWithoutItsResultFails() throws IOException {
         Files.createDirectories(this.run.resolve("logs"));
         Files.writeString(this.run.resolve("logs/latest.log"), "[Server thread/INFO]: done\n");

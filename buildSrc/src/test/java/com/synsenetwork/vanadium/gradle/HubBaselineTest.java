@@ -78,6 +78,17 @@ final class HubBaselineTest {
     }
 
     @Test
+    void theyRefuseV3sPlacement() {
+        for (ModBuild build : ModBuild.values()) {
+            for (String placement : List.of("true", "", "yes")) {
+                assertThrows(IllegalArgumentException.class,
+                        () -> baseline(build, Map.of("hub.placement", placement)), placement);
+            }
+            assertEquals(baseline(build, Map.of()), baseline(build, Map.of("hub.placement", "false")));
+        }
+    }
+
+    @Test
     void neitherHasSettingsForItsMods() {
         for (ModBuild build : ModBuild.values()) {
             ServerSettings settings = baseline(build, Map.of()).settings().serverSettings();

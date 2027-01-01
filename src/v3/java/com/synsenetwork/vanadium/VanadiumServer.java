@@ -6,6 +6,7 @@ import com.synsenetwork.vanadium.publication.Plan;
 import com.synsenetwork.vanadium.publication.Publications;
 import com.synsenetwork.vanadium.publication.Publisher;
 import com.synsenetwork.vanadium.runtime.CpuBudget;
+import com.synsenetwork.vanadium.runtime.NumaPlacement;
 import com.synsenetwork.vanadium.runtime.RunPolicy;
 import com.synsenetwork.vanadium.runtime.TurnFailure;
 import com.synsenetwork.vanadium.runtime.TurnWatchdog;
@@ -47,6 +48,8 @@ public final class VanadiumServer {
     private final Publisher hostPublisher;
     private final TurnClock clock;
     private final RunPolicy policy;
+    /** Null if the system chooses where the workers run. */
+    private final @Nullable NumaPlacement placement;
     private final TurnPool turns;
     private final GenerationTurns generation;
     private final LightSolvers lightSolvers;
@@ -73,7 +76,13 @@ public final class VanadiumServer {
         this.policy = new RunPolicy(this.publications, this.hostPublisher, this.clock);
         this.lightSolvers = new LightSolvers(budget.workers());
 
-        this.turns = new TurnPool(budget.workers(), OWNER_CAPACITY, budget.backgroundWorkers(), this::fail);
+        this.placement = NumaPlacement.detectIfRequested(budget.workers());
+        if (this.placement == null) {
+            this.turns = new TurnPool(budget.workers(), OWNER_CAPACITY, budget.backgroundWorkers(), this::fail);
+        } else {
+            this.turns = TurnPool.placed(this.placement, OWNER_CAPACITY, budget.backgroundWorkers(), this::fail);
+            VanadiumMod.LOGGER.info("Each worker is tied to one CPU. {}", this.placement.describe());
+        }
         try {
             this.generation = new GenerationTurns(this.turns, budget.backgroundWorkers());
             this.watchdog = new TurnWatchdog(this.turns::runningTurns, VanadiumMod.LOGGER::warn);
@@ -135,6 +144,11 @@ public final class VanadiumServer {
 
     public TurnPool turns() {
         return this.turns;
+    }
+
+    /** Where the workers run, or null if the system chooses. Any thread. */
+    public @Nullable NumaPlacement placement() {
+        return this.placement;
     }
 
     public GenerationTurns generation() {

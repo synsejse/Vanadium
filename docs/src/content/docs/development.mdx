@@ -76,6 +76,9 @@ check timer delivery and exercise rate changes and shutdown.
 slot reuse, counter saturation and arbitrary interleavings against a plain set.
 The `runtime` tests cover Linux CPU sets, the worker budget, changing the simulation clock, stale plans, watchdog
 reports and collector detection. A live launch exercises the actual Fabric events.
+`PlacedPoolTest` and `WorkerLocalityTest` use simulated nodes to check worker startup, nearby work,
+visits to other nodes and measurements. On Linux x86-64, add `-Ptest.placement=true` to the v3 test task
+to enable native access and check each worker's actual CPU mask in `NumaPlacementTest`.
 `PoolUsageTest` checks successive samples. `TurnDelayTest` holds workers and checks which owner waits
 longest, timers, repeated signals and retirement. `TurnObserverTest` checks the time window in the hub report.
 `StatusChecks` dispatches `/vanadium status` with and

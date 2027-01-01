@@ -82,6 +82,7 @@ is six chunks and simulation distance four.
 | `hub.stallEveryMillis`  | 1,000     | Minimum interval between hold starts, 100 to 60,000 ms.                                 |
 | `hub.workers`           | automatic | V3 only. Set the [worker count](configuration#configuration) for this run.              |
 | `hub.backgroundWorkers` | automatic | V3 only. Set the background limit. Also supply `hub.workers` so the build can check it. |
+| `hub.placement`         | `false`   | V3 only. Bind workers on Linux x86-64. The fixture enables native access for this run.  |
 | `hub.heap`              | `3g`      | Fixed ZGC heap, 1 to 64 GiB.                                                            |
 | `live.jfr`              | `false`   | Record `live.jfr` from startup through shutdown.                                        |
 
@@ -95,6 +96,12 @@ On v3, `turnWaits` covers turns that began in the measured window. It reports th
 maximum wait for a worker in milliseconds by priority, including turns still running at the end.
 `awayShare` is the fraction served by a worker other than the owner's home. It does not measure socket
 crossings. A priority with no starts has only `turnsBegun`.
+
+With [worker placement](configuration#configuration), `environment.placement` lists `workerCpus` and
+`workerNodes` in worker order. `remoteTurns` counts starts on another NUMA node by priority during the
+same window. These counters and `turnWaits` are sampled separately. Check `Cpus_allowed_list` under
+`/proc/<pid>/task/<tid>/status` for the other threads too. A thread created by a bound worker can
+inherit its CPU mask.
 
 The two baselines require `hub.stallMillis=0`, their default. Use identical workload properties for
 all three builds. `platform` names the run in `hub.json`. The baselines count ticks per surviving

@@ -1027,8 +1027,11 @@ still needs the block's position. Only the captured pages reach the workers. Deb
 a lookup in the world for each block, since the stored section can differ from what a player sees.
 
 `TurnHandle.signal` coalesces arrivals. A signal during a turn requests one more turn after it ends. Workers can visit
-the same shard and service its timers while a turn is still running. The scheduler uses worker numbers for locality.
-It does not detect socket boundaries or move an owner's home in response to load. Pool shutdown waits for active turns.
+the same shard and service its timers while a turn is still running. By default the scheduler visits workers by number.
+With [worker placement](configuration#configuration) it spreads workers over NUMA nodes and uses one
+logical CPU on each physical core before using siblings. Workers look for work and wake helpers on
+their node first. Regular visits still cover every shard. The scheduler keeps the owner's home fixed.
+It leaves heap placement, the host and network threads to the operating system. Pool shutdown waits for active turns.
 
 Each priority in a shard has a summary bit per 64 slots. A producer sets its slot and announces the word
 even if it found other slots there. A worker that sees an empty word can remove the hint only after

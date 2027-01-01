@@ -18,6 +18,8 @@ final class TurnWorker extends Thread {
 
     private final TurnPool pool;
     private final int index;
+    /** Null if the workers have no places. */
+    private final @Nullable WorkerLocality locality;
 
     /** By priority, the time used times its cost. The lowest is next. This thread only. */
     private final long[] charged = new long[PRIORITIES.length];
@@ -44,16 +46,21 @@ final class TurnWorker extends Thread {
     private volatile long runningSince;
     private volatile @Nullable TurnHandle running;
 
-    TurnWorker(TurnPool pool, int index) {
+    TurnWorker(TurnPool pool, int index, @Nullable WorkerLocality locality) {
         super("Vanadium-Turn-" + (index + 1));
         this.pool = pool;
         this.index = index;
+        this.locality = locality;
         this.visited = index;
         this.setDaemon(true);
     }
 
     @Override
     public void run() {
+        if (!this.pool.enterPlace(this.index)) {
+            return;
+        }
+
         while (!this.pool.isClosed()) {
             TurnHandle handle = this.next();
             if (handle != null) {
@@ -83,6 +90,11 @@ final class TurnWorker extends Thread {
     /** How many turns of a priority began here although their owner has another home. Any thread. */
     long awayTurns(TurnPriority priority) {
         return this.awayTurns.getOpaque(priority.ordinal());
+    }
+
+    /** How many turns of a priority began here although their owner's home is on another NUMA node. Any thread. */
+    long remoteTurns(TurnPriority priority) {
+        return this.locality == null ? 0 : this.locality.remoteTurns(priority);
     }
 
     /** Adds how many turns of a priority began here after which delay, by {@link DelayBuckets}. Any thread. */
@@ -118,7 +130,7 @@ final class TurnWorker extends Thread {
         this.owesWake = false;
         while (!this.pool.isClosed()) {
             for (int i = 0; i < this.pool.workerCount(); i++) {
-                handle = this.takeFrom((this.index + i) % this.pool.workerCount());
+                handle = this.takeFrom(this.searched(i));
                 if (handle != null) {
                     this.pool.parking.endSearch(this.index);
                     return handle;
@@ -129,9 +141,15 @@ final class TurnWorker extends Thread {
         return null;
     }
 
+    /** Whose shard to search or whose worker to wake after trying this many others. Any thread. */
+    int searched(int step) {
+        return this.locality == null ? (this.index + step) % this.pool.workerCount() : this.locality.searched(step);
+    }
+
     private @Nullable TurnHandle takeWithoutSearch() {
         if (--this.turnsToVisit == 0) {
             this.turnsToVisit = VISIT_INTERVAL;
+            // Every worker in turn, however far: a search that finds enough on its own node never gets to the others.
             this.visited = (this.visited + 1) % this.pool.workerCount();
             TurnHandle handle = this.takeFrom(this.visited);
             if (handle != null) {
@@ -227,6 +245,9 @@ final class TurnWorker extends Thread {
         this.delays.setOpaque(delay, this.delays.getPlain(delay) + 1);
         if (handle.home() != this.index) {
             this.awayTurns.setOpaque(priority, this.awayTurns.getPlain(priority) + 1);
+            if (this.locality != null) {
+                this.locality.countAway(handle);
+            }
         }
     }
 }

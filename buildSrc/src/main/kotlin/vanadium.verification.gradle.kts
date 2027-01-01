@@ -28,6 +28,17 @@ tasks.named<Test>("test") {
     systemProperty("vanadium.releaseJar", release.get().asFile.absolutePath)
     systemProperty("vanadium.expectedVersion", project.version.toString())
     systemProperty("vanadium.expectedMinecraft", project.property("minecraft_version").toString())
+
+    // Lets NumaPlacementTest tie real threads to CPUs, which needs Linux on x86-64.
+    if (modBuild == ModBuild.V3) {
+        val text = providers.gradleProperty("test.placement").getOrElse("false")
+        val placement = text.toBooleanStrictOrNull()
+            ?: throw IllegalArgumentException("test.placement must be true or false, not '$text'")
+        if (placement) {
+            jvmArgs("--enable-native-access=ALL-UNNAMED")
+            systemProperty("vanadium.realPlacement", "true")
+        }
+    }
 }
 
 // The manifest's dependency minima are hand-written; keep them on the pins the build compiles and tests against.

@@ -1,5 +1,6 @@
 package com.synsenetwork.vanadium.hubbench;
 
+import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.synsenetwork.vanadium.VanadiumMod;
 import com.synsenetwork.vanadium.VanadiumServer;
@@ -8,7 +9,9 @@ import com.synsenetwork.vanadium.generation.GenerationTurns.Step;
 import com.synsenetwork.vanadium.hubbench.MobStalls.WorkerTurns;
 import com.synsenetwork.vanadium.mob.TurnGate;
 import com.synsenetwork.vanadium.runtime.CpuBudget;
+import com.synsenetwork.vanadium.runtime.NumaPlacement;
 import com.synsenetwork.vanadium.turn.PoolUsage;
+import com.synsenetwork.vanadium.turn.TurnPool;
 import com.synsenetwork.vanadium.turn.TurnPriority;
 import com.synsenetwork.vanadium.world.WorldSimulation;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
@@ -16,6 +19,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
 
+import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
@@ -30,10 +34,15 @@ import static com.synsenetwork.vanadium.live.Checks.check;
  * the gate and {@link #progress}.
  */
 final class TurnObserver implements HubObserver, TurnGate {
-    /** What v3 has done up to one moment. */
+    /**
+     * What v3 has done up to one moment.
+     *
+     * @param remoteTurns {@link #remoteTurns} of the server's pool
+     */
     private record Totals(long slot, long drafts, Map<WorkerTurns, Long> workerTurns, long installedTransfers,
                           long refusedTransfers, GenerationTurns.Progress structures,
-                          GenerationTurns.Progress biomes, GenerationTurns.Progress terrain, PoolUsage usage) {
+                          GenerationTurns.Progress biomes, GenerationTurns.Progress terrain, PoolUsage usage,
+                          @Nullable Map<TurnPriority, Long> remoteTurns) {
     }
 
     private final VanadiumServer vanadium;
@@ -92,6 +101,26 @@ final class TurnObserver implements HubObserver, TurnGate {
         environment.addProperty("physicalCores", budget.cores());
         environment.addProperty("workers", budget.workers());
         environment.addProperty("backgroundWorkers", budget.backgroundWorkers());
+
+        NumaPlacement placement = this.vanadium.placement();
+        if (placement != null) {
+            environment.add("placement", reportPlacement(placement));
+        }
+    }
+
+    /** The CPU and the NUMA node of each worker, in the order of the workers. */
+    private static JsonObject reportPlacement(NumaPlacement placement) {
+        JsonArray cpus = new JsonArray();
+        JsonArray nodes = new JsonArray();
+        for (int worker = 0; worker < placement.workerCount(); worker++) {
+            cpus.add(placement.cpu(worker));
+            nodes.add(placement.node(worker));
+        }
+
+        JsonObject json = new JsonObject();
+        json.add("workerCpus", cpus);
+        json.add("workerNodes", nodes);
+        return json;
     }
 
     @Override
@@ -123,7 +152,24 @@ final class TurnObserver implements HubObserver, TurnGate {
         return new Totals(this.vanadium.clock().slot(), drafts, workerTurns,
                 this.simulation.machines().installedTransfers(), this.simulation.machines().refusedTransfers(),
                 generation.progress(Step.STRUCTURES), generation.progress(Step.BIOMES),
-                generation.progress(Step.TERRAIN), this.vanadium.turns().usage());
+                generation.progress(Step.TERRAIN), this.vanadium.turns().usage(),
+                remoteTurns(this.vanadium.turns()));
+    }
+
+    /**
+     * By priority, the turns that have begun on another NUMA node than their owner's home, or null if the workers
+     * have no places. Visible for tests.
+     */
+    static @Nullable Map<TurnPriority, Long> remoteTurns(TurnPool pool) {
+        if (!pool.isPlaced()) {
+            return null;
+        }
+
+        Map<TurnPriority, Long> remoteTurns = new EnumMap<>(TurnPriority.class);
+        for (TurnPriority priority : TurnPriority.values()) {
+            remoteTurns.put(priority, pool.remoteTurns(priority));
+        }
+        return remoteTurns;
     }
 
     @Override
@@ -139,6 +185,9 @@ final class TurnObserver implements HubObserver, TurnGate {
         generation.add("biomes", reportStep(from.biomes, to.biomes));
         generation.add("terrain", reportStep(from.terrain, to.terrain));
         result.add("turnWaits", reportWaits(to.usage.since(from.usage)));
+        if (from.remoteTurns != null && to.remoteTurns != null) {
+            result.add("remoteTurns", reportRemoteTurns(from.remoteTurns, to.remoteTurns));
+        }
     }
 
     /** The coverage is the share of all turns that the animals could have had, one for each slot of the clock. */
@@ -198,6 +247,15 @@ final class TurnObserver implements HubObserver, TurnGate {
                 waits.addProperty("awayShare", Math.round(usage.awayShare(priority) * 1e3) / 1e3);
             }
             json.add(priority.name().toLowerCase(Locale.ROOT), waits);
+        }
+        return json;
+    }
+
+    /** By priority, what was added to {@link #remoteTurns} in the measured time. Visible for tests. */
+    static JsonObject reportRemoteTurns(Map<TurnPriority, Long> from, Map<TurnPriority, Long> to) {
+        JsonObject json = new JsonObject();
+        for (TurnPriority priority : TurnPriority.values()) {
+            json.addProperty(priority.name().toLowerCase(Locale.ROOT), to.get(priority) - from.get(priority));
         }
         return json;
     }

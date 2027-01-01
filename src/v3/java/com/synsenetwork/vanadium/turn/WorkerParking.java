@@ -61,9 +61,19 @@ final class WorkerParking {
             return preferred;
         }
         int size = this.workers.length;
-        for (int worker = this.parked.next(0, size); worker >= 0; worker = this.parked.next(worker + 1, size)) {
-            if (worker != keeper && this.parked.clear(worker)) {
-                return worker;
+        if (this.pool.isPlaced()) {
+            // A busy home gives the turn to another worker on its node first. Step zero was the home itself.
+            for (int step = 1; step < size; step++) {
+                int worker = this.workers[preferred].searched(step);
+                if (worker != keeper && this.parked.clear(worker)) {
+                    return worker;
+                }
+            }
+        } else {
+            for (int worker = this.parked.next(0, size); worker >= 0; worker = this.parked.next(worker + 1, size)) {
+                if (worker != keeper && this.parked.clear(worker)) {
+                    return worker;
+                }
             }
         }
         return keeper != NOBODY && this.parked.clear(keeper) ? keeper : NOBODY;

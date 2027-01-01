@@ -20,6 +20,12 @@ physical core count. `-Dvanadium.backgroundWorkers=N` lets that many workers tak
 It must leave at least one worker for other work. Either flag can be used alone. Invalid values stop
 startup. The [hub workload](profiling#v3-hub-benchmark) accepts these settings through Gradle.
 
+On Linux x86-64, `-Dvanadium.placement=true` binds each worker to an allowed logical CPU. Add
+`--enable-native-access=ALL-UNNAMED` to the JVM flags for the calls to Linux. This grants native
+access to all code on the class path. By default the operating system places the workers.
+V3 checks the CPU and NUMA topology, the number of available CPUs and each worker's affinity
+before accepting work. If it cannot apply the requested placement, startup fails.
+
 V3 follows `/tick rate` and `/tick freeze`. It warns that `/tick step` and `/tick sprint` only affect vanilla.
 The empty-server pause holds the simulation clock until the next regular tick. Connections stay open.
 The watchdog logs an owner and its stack after one second in a turn, or ten seconds for background work.

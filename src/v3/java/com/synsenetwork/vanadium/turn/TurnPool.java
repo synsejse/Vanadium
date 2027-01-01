@@ -15,6 +15,7 @@ import java.util.function.BiConsumer;
  * takes it. An owner's turns never overlap, and a turn that takes long holds up only its owner and one worker.
  *
  * <p>One per server, which closes it. Each owner has a home, the worker that runs it if it can ({@link TurnShard}).
+ * With a {@link WorkerPlacement} each worker has a place, and searches its own NUMA node for work before the others.
  * Any thread.
  */
 public final class TurnPool implements AutoCloseable {
@@ -38,6 +39,8 @@ public final class TurnPool implements AutoCloseable {
     private final TurnWorker[] workers;
     private final TurnShard[] shards;
     private final BiConsumer<TurnHandle, Throwable> failures;
+    /** Null if the system chooses where the workers run. */
+    private final @Nullable PlacementStart placement;
 
     private final int backgroundWorkers;
     private final AtomicInteger runningBackground = new AtomicInteger();
@@ -51,6 +54,11 @@ public final class TurnPool implements AutoCloseable {
      *                 must not {@link #close} the pool, but ask the server to stop
      */
     public TurnPool(int workers, int capacity, int backgroundWorkers, BiConsumer<TurnHandle, Throwable> failures) {
+        this(workers, capacity, backgroundWorkers, failures, null);
+    }
+
+    private TurnPool(int workers, int capacity, int backgroundWorkers, BiConsumer<TurnHandle, Throwable> failures,
+                     @Nullable WorkerPlacement placement) {
         if (workers < 1 || capacity < 1) {
             throw new IllegalArgumentException("a pool needs workers and capacity, not " + workers + " and "
                     + capacity);
@@ -61,12 +69,13 @@ public final class TurnPool implements AutoCloseable {
 
         this.backgroundWorkers = backgroundWorkers;
         this.failures = failures;
+        this.placement = placement == null ? null : new PlacementStart(placement);
         int slots = Math.multiplyExact(Math.ceilDiv(Math.ceilDiv(capacity, workers), Long.SIZE), Long.SIZE);
         this.shards = new TurnShard[workers];
         this.workers = new TurnWorker[workers];
         for (int i = 0; i < workers; i++) {
             this.shards[i] = new TurnShard(this, slots);
-            this.workers[i] = new TurnWorker(this, i);
+            this.workers[i] = new TurnWorker(this, i, placement == null ? null : new WorkerLocality(i, placement));
         }
         this.parking = new WorkerParking(this, this.workers);
         boolean started = false;
@@ -74,12 +83,31 @@ public final class TurnPool implements AutoCloseable {
             for (TurnWorker worker : this.workers) {
                 worker.start();
             }
+            if (this.placement != null) {
+                this.placement.await();
+            }
             started = true;
         } finally {
             if (!started) {
                 this.close();
             }
         }
+    }
+
+    /**
+     * A pool whose workers run where the placement says. All of them are there when this returns. The other parameters
+     * are the constructor's.
+     *
+     * @throws IllegalStateException if a worker could not get its place. None of the threads is left then
+     */
+    public static TurnPool placed(WorkerPlacement placement, int capacity, int backgroundWorkers,
+                                  BiConsumer<TurnHandle, Throwable> failures) {
+        return new TurnPool(placement.workerCount(), capacity, backgroundWorkers, failures, placement);
+    }
+
+    /** Whether the workers have places, so that {@link #remoteTurns} can be asked. */
+    public boolean isPlaced() {
+        return this.placement != null;
     }
 
     public int workerCount() {
@@ -146,6 +174,24 @@ public final class TurnPool implements AutoCloseable {
             }
         }
         return new PoolUsage(this.now(), busyNanos, turns, awayTurns, delays);
+    }
+
+    /**
+     * How many turns of a priority have begun on another NUMA node than their owner's home since the start, for
+     * reports.
+     *
+     * @throws IllegalStateException if the workers have no places, because nobody knows then
+     */
+    public long remoteTurns(TurnPriority priority) {
+        if (this.placement == null) {
+            throw new IllegalStateException("the workers of this pool have no NUMA nodes");
+        }
+
+        long remote = 0;
+        for (TurnWorker worker : this.workers) {
+            remote += worker.remoteTurns(priority);
+        }
+        return remote;
     }
 
     /** How many owners of a priority wait for a worker at this moment. It looks at every slot, so only for reports. */
@@ -216,6 +262,11 @@ public final class TurnPool implements AutoCloseable {
         if (interrupted) {
             Thread.currentThread().interrupt();
         }
+    }
+
+    /** For a worker before its first turn. False if it did not get its place, and has to end. */
+    boolean enterPlace(int worker) {
+        return this.placement == null || this.placement.enter(worker);
     }
 
     /** Nanoseconds since the start. */

@@ -1,5 +1,6 @@
 package com.synsenetwork.vanadium.gradle;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -7,7 +8,7 @@ import java.util.Map;
 /**
  * {@code -Phub.*} properties of v3's manual hub benchmark: connected players and mobs in one small area, something
  * that stalls at intervals, and players who explore meanwhile. Its baselines on v2 and without Vanadium take the same,
- * but no stalls and no numbers of workers.
+ * but no stalls and nothing about workers.
  */
 final class HubBenchSettings {
     /** For starting, joining, saving and stopping. */
@@ -24,6 +25,9 @@ final class HubBenchSettings {
     private static final int MIN_WORKERS = 2;
     private static final int MAX_WORKERS = 1_024;
 
+    /** What v3's {@code ThreadAffinity} needs to call Linux. Only a run with {@code hub.placement=true} has it. */
+    private static final String NATIVE_ACCESS = "--enable-native-access=ALL-UNNAMED";
+
     private HubBenchSettings() {
     }
 
@@ -31,7 +35,7 @@ final class HubBenchSettings {
         // How long each stall takes, 0 for none.
         properties.integer("hub.stallMillis", 100, 0, MAX_STALL_MILLIS);
         readWorkers(properties);
-        return workload(properties);
+        return workload(properties, readPlacement(properties) ? List.of(NATIVE_ACCESS) : List.of());
     }
 
     /** Hands v3 the numbers of workers that are set, as its own properties. Without them it decides itself. */
@@ -57,6 +61,16 @@ final class HubBenchSettings {
         }
     }
 
+    /** Whether v3 ties its workers to CPUs, which it hears as its own property. Without it the system places them. */
+    private static boolean readPlacement(StrictProperties properties) {
+        boolean placement = properties.flag("hub.placement", false);
+        properties.values().remove("hub.placement");
+        if (placement) {
+            properties.values().put("placement", "true");
+        }
+        return placement;
+    }
+
     /** Of a server without turns. A pause elsewhere would not be the one that v3 is measured with. */
     static FixtureSettings ofBaseline(StrictProperties properties) {
         if (properties.integer("hub.stallMillis", 0, 0, MAX_STALL_MILLIS) != 0) {
@@ -67,10 +81,15 @@ final class HubBenchSettings {
             throw new IllegalArgumentException(
                     "hub.workers and hub.backgroundWorkers must not be set here: they are v3's");
         }
-        return workload(properties);
+        if (properties.flag("hub.placement", false)) {
+            throw new IllegalArgumentException("hub.placement must be false here: only v3 places its workers");
+        }
+        properties.values().remove("hub.placement");
+        return workload(properties, List.of());
     }
 
-    private static FixtureSettings workload(StrictProperties properties) {
+    /** @param moreJvmArgs besides the heap and the collector */
+    private static FixtureSettings workload(StrictProperties properties, List<String> moreJvmArgs) {
         // Everyone who connects, the explorers and the survival workload's visitor among them.
         int players = properties.integer("hub.players", 4, 2, 128);
         properties.integer("hub.mobs", 256, 4, 20_000);
@@ -95,7 +114,8 @@ final class HubBenchSettings {
                     "hub.seconds must be at least " + MIN_SURVIVAL_SECONDS + " with hub.survival=true");
         }
 
-        List<String> jvmArgs = FixtureSettings.jvmArgs(properties.heap("hub.heap", "3g", 1, 64));
+        List<String> jvmArgs = new ArrayList<>(FixtureSettings.jvmArgs(properties.heap("hub.heap", "3g", 1, 64)));
+        jvmArgs.addAll(moreJvmArgs);
         // Only the JVM takes it; the fixture gets the other properties.
         properties.values().remove("hub.heap");
 
