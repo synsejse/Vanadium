@@ -161,6 +161,41 @@ Over the full recordings, `MobTurns` appeared in 332 of 1,019 and 332 of 1,028 h
 on b4aae5b and 155 of 815 and 150 of 816 on 27ce1f6. The estimated weight of host allocation samples
 under `MobTurns` fell from 525–544 MiB to 217–244 MiB. Retained heap was not measured.
 
+### A hub with 1,024 animals and 16 clients
+
+On 2027-01-01 four fresh servers ran [31ef829](https://github.com/synsejse/Vanadium/commit/31ef829edc16844fb027461ec7304ebf4d2a27d5)
+with the same machine, JVM, mod versions, JFR settings, worker count and timing as above. The square had
+a radius of 23 blocks, with 15 survival players in the hub and one explorer in the Nether. Test clients
+ran in the server JVM. The first and last runs held one animal for 100 ms once a second.
+
+| In run order                                 |      Hold |   Control |   Control |      Hold |
+| -------------------------------------------- | --------: | --------: | --------: | --------: |
+| 100 ms holds                                 |        21 |         0 |         0 |        21 |
+| Client observations of movement during holds |       315 |         — |         — |       315 |
+| Other turns during a hold, median            |     2,079 |         — |         — |     2,239 |
+| Host tick mean                               |   38.0 ms |   36.9 ms |   35.4 ms |   39.5 ms |
+| Host tick p99                                |   64.5 ms |   67.1 ms |   64.0 ms |   64.0 ms |
+| Interval between tick ends p99               |   77.6 ms |   83.9 ms |   76.5 ms |   75.5 ms |
+| Client movement gap p99                      |   47.7 ms |   48.8 ms |   48.2 ms |   49.3 ms |
+| Block acknowledgement p99                    |  120.6 ms |  122.7 ms |  119.5 ms |  119.5 ms |
+| Published animal turns                       |   396,398 |   395,918 |   397,632 |   395,928 |
+| Movement packets observed                    | 5,387,712 | 5,379,992 | 5,425,831 | 5,423,723 |
+| CPU time on server network threads           |    76.5 s |    72.9 s |    71.0 s |    71.2 s |
+| CPU time on the host                         |    18.2 s |    17.6 s |    17.6 s |    18.5 s |
+| CPU time on turn workers                     |    19.7 s |    18.3 s |    18.3 s |    18.8 s |
+| CPU time for the whole process               |   174.4 s |   167.5 s |   166.3 s |   164.3 s |
+
+All 630 observations during holds included movement by other animals. Every surviving animal had a turn.
+All block actions sent during measurement received an answer. The hub clients recorded no position corrections
+or skipped observations during measurement. The server logged repeated movement corrections during login,
+before measurement. It logged that it was behind both during setup and during the measured window
+in each of the four runs.
+
+Host tick p99 exceeded the 50 ms budget in all four runs. Server network threads used more CPU time than
+the host and turn workers combined. The client movement gap measures the time between observations of
+any movement. A single animal can still go much longer between updates. The two pairs show continued
+progress during the holds. They cannot establish a change in tail latency.
+
 ## JVM flags
 
 **Run Generational ZGC (`-XX:+UseZGC`) on every machine.** It is the only collector Vanadium supports: its parallel workers allocate heavily across cores, and a stop-the-world collector pauses every one of them at once. Vanadium prints a prominent startup warning when ZGC is not active.
