@@ -278,6 +278,50 @@ In the last run on `b53bd19`, `ChunkMap.move` appeared in 18 of 2,409 host execu
 `TrackedEntity.updatePlayer` in 19 and `MobTurns.tick` in 895. Samples cover the whole recording,
 including setup. The benchmark does not isolate the effect of any one of the four changes.
 
+### Answering block actions between host tasks
+
+On 1 January 2027 the same 2,048-animal hub ran with
+[cd0ffe3](https://github.com/synsejse/Vanadium/commit/cd0ffe35d2a3da94b1d30ab304aa45a61833a764)
+on either side of two runs with its parent
+[9bca782](https://github.com/synsejse/Vanadium/commit/9bca782a30bd603d60f1fc35cb6d7d5d90a99b09).
+The hardware and settings match the overloaded hub above, including the 100 ms hold, 15 survival
+clients, one explorer, 10 s warmup, 30 s measurement and JFR. The change lets the host take ready
+breaks and decisions between tasks, send nearby block changes and acknowledge them in order.
+
+| In run order                              |      cd0ffe3 |      9bca782 |      9bca782 |      cd0ffe3 |
+| ----------------------------------------- | -----------: | -----------: | -----------: | -----------: |
+| 100 ms holds                              |           31 |           31 |           30 |           31 |
+| Client observations with movement         |          465 |          465 |          450 |          465 |
+| Other turns during a hold, median         |        4,159 |        4,223 |        4,159 |        4,159 |
+| Host ticks                                |          564 |          569 |          568 |          570 |
+| Host ticks per second                     |         18.8 |         18.9 |         18.9 |         19.0 |
+| Host tick mean                            |      50.6 ms |      50.1 ms |      50.1 ms |      50.2 ms |
+| Host tick p99                             |      90.2 ms |      87.0 ms |      95.4 ms |      93.3 ms |
+| Interval between tick ends p99            |     101.7 ms |      91.2 ms |     101.7 ms |      97.5 ms |
+| Client movement gap p99                   |      45.1 ms |      44.6 ms |      45.1 ms |      44.6 ms |
+| Block acknowledgement median              |      10.5 ms |      79.7 ms |      77.6 ms |      11.0 ms |
+| Block acknowledgement p99                 |      58.2 ms |     144.7 ms |     157.3 ms |      64.0 ms |
+| Block actions sent                        |          449 |          450 |          450 |          449 |
+| Block acknowledgements                    |          449 |          450 |          450 |          449 |
+| Actions sent and answered within one hold |           34 |           11 |            6 |           32 |
+| Hits                                      |          421 |          423 |          425 |          424 |
+| Changes to redstone clocks                |          940 |          945 |          945 |          950 |
+| Movement packets observed                 |   16,243,192 |   16,269,493 |   16,197,003 |   16,292,365 |
+| Distance flown by explorer                | 284.5 blocks | 284.0 blocks | 284.5 blocks | 285.0 blocks |
+| New Nether chunks                         |          363 |          349 |          368 |          333 |
+| CPU time on server network threads        |       88.3 s |       94.1 s |       97.0 s |       93.8 s |
+| CPU time on the host                      |       29.0 s |       28.9 s |       29.0 s |       29.1 s |
+| Published animal turns                    |    1,210,667 |    1,212,668 |    1,208,322 |    1,211,399 |
+| CPU time for the whole process            |      273.3 s |      277.6 s |      279.1 s |      266.5 s |
+
+The mean of the two runs' p99 block reply times falls from 151 ms to 61 ms, about 60%.
+Across two runs per build, 66 actions start and finish inside a single hold on `cd0ffe3` and
+17 on the parent. All 1,798 actions receive a reply. All 1,845 client observations during
+holds include movement from other animals. Neither explorers nor hub players report corrections.
+
+The host still runs at about 19 ticks per second. Its p99 tick time exceeds 87 ms in every
+run. These results concern block reply latency. They do not establish an increase in capacity.
+
 ### The same hub on Fabric API, v2 and v3
 
 The [shared benchmark](profiling#v3-hub-benchmark) runs with 1,024 animals, 15 survival players
