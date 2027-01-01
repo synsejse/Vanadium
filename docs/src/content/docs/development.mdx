@@ -145,6 +145,11 @@ checks that another owner and the server tick keep moving. It freezes the simula
 compares the biomes and samples of the terrain with vanilla's biome source and noise columns. It repeats
 the comparison for jobs requested during the freeze and removes the tickets.
 
+`DemandRequestTest` and `PlayerDemandTest` compare moving groups with a full search and race changes
+of distance, moves and departures with held plans. `DemandChecks` joins two more clients. One keeps
+a plan on a worker while the other travels. The checks cover obsolete answers, unload, changes to
+both distances, tickets from other sources and disconnects.
+
 `ScheduledChecks` compares tick order and queue contents with vanilla across replacements, clears and
 unloads. A frozen level has 16 repeaters and 16 water shafts. Workers have to order the ticks before
 the save. Repeaters and water have to change at their due game times once the level runs. The unit tests

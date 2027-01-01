@@ -21,6 +21,7 @@
     "server.level.ChunkMapRingPositionsMixin",
     "server.level.EntityCallbacksMixin",
     "server.level.GenerationChunkHolderBlendingMixin",
+    "server.level.PlayerDemandMixin",
     "server.level.ReceiptDiggingMixin",
     "server.level.ReceiptUpdatesMixin",
     "server.level.ServerEntityMixin",

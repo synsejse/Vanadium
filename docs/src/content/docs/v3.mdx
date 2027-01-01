@@ -988,6 +988,7 @@ cover a subset of the target machine.
 | `blending`    | Old terrain searches and the biome and terrain steps waiting for them.                                                             |
 | `interest`    | Viewer counts by tracked chunk, with range checks for players and passengers.                                                      |
 | `decoration`  | Ordinary ore proposals and the layer of changes for one chunk's own terrain.                                                       |
+| `demand`      | Player loading and spawning distances, one source per occupied chunk and changes to loading tickets.                               |
 
 `Plan.require` pins a specific image. `Publisher.publish` tries the changed slots in key order and checks the
 remaining inputs against their exact heads. Readers can use the last committed value during a claim. A competing
@@ -1017,6 +1018,17 @@ running turns before vanilla saves. A failed turn stops the server and records t
 one capture for all interested owners. Only the host reads a live chunk, and only if it is already loaded.
 `MotionSolver` checks the swept box against immutable shapes, tries stepping and reports missing sections,
 entity-dependent shapes and oversized sweeps to its caller. The caller handles other entities and the world border.
+
+`PlayerDemand` replaces the loading and spawning distance searches for players. Players in one chunk
+share a source. Each source's turn computes the difference from the area installed for it, with new
+chunks ordered nearest first. The host rejects outdated requests, counts overlapping sources and
+adds tickets before it drops old ones. A move across a chunk edge needs only the strips that change.
+Spawn distance answers can lag until the source publishes. The host allows four outstanding loads
+per source and 64 per level. Memory use with many simultaneous explorers is unmeasured.
+
+The host applies whole plans, checks the loading queue and limits removals on each pass. It can run a
+plan itself if the worker pool refuses a source and reports this in the log. Simulation tickets, chunk
+promotion and tickets for forced chunks, portals and pearls still use Minecraft's rules.
 
 `GenerationTurns` takes the jobs that `ChunkGenerator.createBiomes` and
 `NoiseBasedChunkGenerator.buildTerrain` submit to `CompletableFuture.supplyAsync`. One job runs per background

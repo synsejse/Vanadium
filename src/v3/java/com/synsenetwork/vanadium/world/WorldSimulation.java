@@ -3,6 +3,7 @@ package com.synsenetwork.vanadium.world;
 import com.synsenetwork.vanadium.VanadiumServer;
 import com.synsenetwork.vanadium.blast.BlastTurns;
 import com.synsenetwork.vanadium.column.ColumnDirectory;
+import com.synsenetwork.vanadium.demand.PlayerDemand;
 import com.synsenetwork.vanadium.due.DueTurns;
 import com.synsenetwork.vanadium.light.LightTurns;
 import com.synsenetwork.vanadium.machine.MachineTurns;
@@ -31,6 +32,7 @@ public final class WorldSimulation {
     private final ArrowTurns arrows;
     private final PoiProbes probes;
     private final LightTurns light;
+    private final PlayerDemand demand;
 
     /** Set before the mobs are settled for the last time. */
     private boolean closing;
@@ -47,6 +49,7 @@ public final class WorldSimulation {
         this.arrows = new ArrowTurns(server, this.columns);
         this.probes = new PoiProbes(server, level, this.columns);
         this.light = LightTurns.start(server.turns(), server.lightSolvers(), level);
+        this.demand = PlayerDemand.start(server.turns(), level);
     }
 
     /** The level's, or null before it starts and after it has closed. */
@@ -117,7 +120,8 @@ public final class WorldSimulation {
     void close() {
         this.checkHost();
         this.closing = true;
-        try (this.light; this.due; this.columns; this.blasts; this.arrows; this.probes; this.mobs; this.machines) {
+        try (this.light; this.due; this.columns; this.blasts; this.arrows; this.probes; this.mobs; this.machines;
+                this.demand) {
             this.pickups.close();
         }
     }
