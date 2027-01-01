@@ -48,13 +48,29 @@ final class TestDisk implements ChunkFiles.Opener {
         private final RegionAccess vanilla =
                 new VanillaRegion(new RegionFileStorage(INFO, TestDisk.this.folder, false));
 
+        /** The packed region position, or null before the first operation on a chunk. */
+        private @Nullable Long key;
+
+        private void use(ChunkPos pos) {
+            if (this.key != null) {
+                return;
+            }
+            this.key = regionKey(pos);
+            TestDisk.this.openings.merge(this.key, 1, Integer::sum);
+            if (TestDisk.this.users.putIfAbsent(this.key, this) != null) {
+                TestDisk.this.doubleOpenings.incrementAndGet();
+            }
+        }
+
         @Override
         public @Nullable CompoundTag read(ChunkPos pos) throws IOException {
+            this.use(pos);
             return this.run(() -> this.vanilla.read(pos));
         }
 
         @Override
         public void scan(ChunkPos pos, StreamTagVisitor visitor) throws IOException {
+            this.use(pos);
             this.run(() -> {
                 this.vanilla.scan(pos, visitor);
                 return null;
@@ -63,6 +79,7 @@ final class TestDisk implements ChunkFiles.Opener {
 
         @Override
         public void write(ChunkPos pos, @Nullable CompoundTag data) throws IOException {
+            this.use(pos);
             this.run(() -> {
                 TestDisk.this.operations.add("write " + pos.x() + " " + pos.z());
                 Gate gate = TestDisk.this.heldWrites.remove(pos);
@@ -87,8 +104,20 @@ final class TestDisk implements ChunkFiles.Opener {
 
         @Override
         public void close() throws IOException {
-            TestDisk.this.openRegions.decrementAndGet();
-            this.vanilla.close();
+            Gate gate = this.key == null ? null : TestDisk.this.heldCloses.remove(this.key);
+            if (gate != null) {
+                gate.pass();
+            }
+
+            try {
+                this.vanilla.close();
+            } finally {
+                if (this.key != null) {
+                    TestDisk.this.users.remove(this.key, this);
+                }
+                TestDisk.this.openRegions.decrementAndGet();
+            }
+            failIfDue(this.key == null ? null : TestDisk.this.failingCloses.get(this.key), "no close");
         }
 
         private <T> @Nullable T run(Operation<T> operation) throws IOException {
@@ -113,8 +142,17 @@ final class TestDisk implements ChunkFiles.Opener {
 
     private final Map<ChunkPos, Gate> heldWrites = new ConcurrentHashMap<>();
 
+    /** By packed region position, as are all that follow with a {@code Long}. */
+    private final Map<Long, Gate> heldCloses = new ConcurrentHashMap<>();
+
+    /** Who has the file open. */
+    private final Map<Long, Region> users = new ConcurrentHashMap<>();
+    private final Map<Long, Integer> openings = new ConcurrentHashMap<>();
+    private final AtomicInteger doubleOpenings = new AtomicInteger();
+
     /** How many more fail. */
     private final Map<ChunkPos, AtomicInteger> failingWrites = new ConcurrentHashMap<>();
+    private final Map<Long, AtomicInteger> failingCloses = new ConcurrentHashMap<>();
     private final AtomicInteger failingFlushes = new AtomicInteger();
 
     private final AtomicInteger running = new AtomicInteger();
@@ -123,6 +161,10 @@ final class TestDisk implements ChunkFiles.Opener {
 
     TestDisk(Path folder) {
         this.folder = folder;
+    }
+
+    private static Long regionKey(ChunkPos pos) {
+        return ChunkPos.pack(pos.getRegionX(), pos.getRegionZ());
     }
 
     private static void failIfDue(@Nullable AtomicInteger failures, String message) throws IOException {
@@ -144,8 +186,20 @@ final class TestDisk implements ChunkFiles.Opener {
         return gate;
     }
 
+    /** Holds the next close of the chunk's file. */
+    Gate holdClose(ChunkPos pos) {
+        Gate gate = new Gate();
+        this.heldCloses.put(regionKey(pos), gate);
+        return gate;
+    }
+
     void failWrites(ChunkPos pos, int count) {
         this.failingWrites.put(pos, new AtomicInteger(count));
+    }
+
+    /** Of the chunk's file. What was written is in it nevertheless. */
+    void failCloses(ChunkPos pos, int count) {
+        this.failingCloses.put(regionKey(pos), new AtomicInteger(count));
     }
 
     void failFlushes(int count) {
@@ -163,5 +217,15 @@ final class TestDisk implements ChunkFiles.Opener {
 
     int openRegions() {
         return this.openRegions.get();
+    }
+
+    /** How often the chunk's file was opened. */
+    int openings(ChunkPos pos) {
+        return this.openings.getOrDefault(regionKey(pos), 0);
+    }
+
+    /** How often a file was opened that was open already. */
+    int doubleOpenings() {
+        return this.doubleOpenings.get();
     }
 }

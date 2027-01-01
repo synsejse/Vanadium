@@ -24,6 +24,7 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 
@@ -52,8 +53,12 @@ public final class ChunkFiles implements AutoCloseable {
     private final Opener opener;
     private final DiskSlots slots;
     private final Executor encoders;
+    private final int maxOpenFiles;
 
-    /** By packed region position. They stay, because a region without work and file is small next to its chunks. */
+    /**
+     * By packed region position. One without a file, work and failures to report retires and leaves, so these are the
+     * open files and what is busy or failed.
+     */
     private final Map<Long, RegionQueue> regions = new ConcurrentHashMap<>();
 
     /** The regions with a file, except for those that have been told to close it. Roughly the longest unused first. */
@@ -66,18 +71,20 @@ public final class ChunkFiles implements AutoCloseable {
     /** @param sync whether each write waits for the device */
     public ChunkFiles(RegionStorageInfo info, Path folder, boolean sync) {
         this(folder.toString(), () -> new VanillaRegion(new RegionFileStorage(info, folder, sync)), DiskSlots.SHARED,
-                Util.backgroundExecutor());
+                Util.backgroundExecutor(), MAX_OPEN_FILES);
     }
 
     /**
-     * @param name     for messages
-     * @param encoders run the suppliers of chunk data
+     * @param name         for messages
+     * @param encoders     run the suppliers of chunk data
+     * @param maxOpenFiles at least 2. Fewer than {@link #MAX_OPEN_FILES} only in tests
      */
-    ChunkFiles(String name, Opener opener, DiskSlots slots, Executor encoders) {
+    ChunkFiles(String name, Opener opener, DiskSlots slots, Executor encoders, int maxOpenFiles) {
         this.name = name;
         this.opener = opener;
         this.slots = slots;
         this.encoders = encoders;
+        this.maxOpenFiles = maxOpenFiles;
     }
 
     /**
@@ -94,17 +101,17 @@ public final class ChunkFiles implements AutoCloseable {
         // A level's chunks wait for their encoder in there, which must not take a slot from other files.
         CompletableFuture<@Nullable CompoundTag> encoded = data == IOWorker.STORE_EMPTY ? DELETED
                 : CompletableFuture.supplyAsync(data, this.encoders);
-        return this.region(pos.getRegionX(), pos.getRegionZ()).store(pos, encoded);
+        return this.ask(pos.getRegionX(), pos.getRegionZ(), region -> region.store(pos, encoded));
     }
 
     /** What it returns belongs to the caller. */
     public CompletableFuture<Optional<CompoundTag>> read(ChunkPos pos) {
-        return this.region(pos.getRegionX(), pos.getRegionZ()).read(pos);
+        return this.ask(pos.getRegionX(), pos.getRegionZ(), region -> region.read(pos));
     }
 
     /** Shows the chunk to the visitor, on another thread. If there is none, it is done without that. */
     public CompletableFuture<Void> scan(ChunkPos pos, StreamTagVisitor visitor) {
-        return this.region(pos.getRegionX(), pos.getRegionZ()).scan(pos, visitor);
+        return this.ask(pos.getRegionX(), pos.getRegionZ(), region -> region.scan(pos, visitor));
     }
 
     /**
@@ -112,7 +119,7 @@ public final class ChunkFiles implements AutoCloseable {
      * @return the indices {@code z * 32 + x} within the region. A chunk that can't be read isn't among them
      */
     public CompletableFuture<BitSet> findOldChunks(int regionX, int regionZ, Predicate<CompoundTag> isOld) {
-        return this.region(regionX, regionZ).findOldChunks(isOld);
+        return this.ask(regionX, regionZ, region -> region.findOldChunks(isOld));
     }
 
     /**
@@ -185,7 +192,7 @@ public final class ChunkFiles implements AutoCloseable {
         this.openCount.incrementAndGet();
 
         // The first round may find all of them used, and the second one doesn't, except for those used meanwhile.
-        for (int i = 0; i < 2 * MAX_OPEN_FILES && this.openCount.get() > MAX_OPEN_FILES; i++) {
+        for (int i = 0; i < 2 * this.maxOpenFiles && this.openCount.get() > this.maxOpenFiles; i++) {
             RegionQueue candidate = this.open.poll();
             if (candidate == null) {
                 return;
@@ -210,6 +217,30 @@ public final class ChunkFiles implements AutoCloseable {
 
     void forgetUnwritten(int count) {
         this.unwritten.addAndGet(-count);
+    }
+
+    /** For one that has retired. Does nothing if another one has its place already. */
+    void forget(int regionX, int regionZ, RegionQueue retired) {
+        this.regions.remove(ChunkPos.pack(regionX, regionZ), retired);
+    }
+
+    /** How many regions it keeps something about. Only for tests. */
+    int regionCount() {
+        return this.regions.size();
+    }
+
+    /** @param request returns null if the region has retired, and then another one is asked */
+    private <T> CompletableFuture<T> ask(int regionX, int regionZ,
+            Function<RegionQueue, @Nullable CompletableFuture<T>> request) {
+        while (true) {
+            RegionQueue region = this.region(regionX, regionZ);
+            CompletableFuture<T> answer = request.apply(region);
+            if (answer != null) {
+                return answer;
+            }
+            // Its last thread does that, too, but nobody waits for it here.
+            this.forget(regionX, regionZ, region);
+        }
     }
 
     private RegionQueue region(int regionX, int regionZ) {

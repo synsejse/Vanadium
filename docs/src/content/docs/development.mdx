@@ -216,6 +216,8 @@ while another job on the same dispatcher completes, then checks the chunk, posit
 chunks and damaged files. In `runTerrain`, `StorageChecks` edits four adjacent chunks in four region files.
 Minecraft reads copies of the files after a flush. A held scan must let the other three files answer
 while a later scan of its own file waits. The chunks load again with the edits intact.
+The storage tests also force a small open-file limit and race reads, stores, flushes and close with
+queue retirement. They check the same file never opens twice and failures survive eviction.
 
 `OldTerrainTest` exercises shared searches, failure, eviction, cancellation and a step that asks about
 the wrong chunk. `BlendingChecks` in `runTerrain` holds a file containing an old chunk. A distant chunk

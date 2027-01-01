@@ -53,6 +53,9 @@ final class ChunkFilesTest {
     private static final Duration LIMIT = Duration.ofSeconds(30);
     private static final int SLOTS = 2;
 
+    /** So that the next file to be opened makes another one retire. */
+    private static final int FEW_FILES = 2;
+
     /** Two in one region, and others in regions on all sides of the origin. */
     private static final ChunkPos HELD = new ChunkPos(3, 4);
     private static final ChunkPos SAME_FILE = new ChunkPos(31, 0);
@@ -81,11 +84,38 @@ final class ChunkFilesTest {
     void close() throws IOException {
         this.files.close();
         this.threads.shutdownNow();
+        assertEquals(0, this.disk.doubleOpenings(), "a file was open twice at a time");
     }
 
     /** @param encoders run at once in most tests, so that the order in which a file gets to its work is known */
     private ChunkFiles files(int slots, Executor encoders) {
-        return new ChunkFiles("test", this.disk, new DiskSlots(slots, this.threads), encoders);
+        return this.files(slots, encoders, ChunkFiles.MAX_OPEN_FILES);
+    }
+
+    private ChunkFiles files(int slots, Executor encoders, int maxOpenFiles) {
+        return new ChunkFiles("test", this.disk, new DiskSlots(slots, this.threads), encoders, maxOpenFiles);
+    }
+
+    private void keepFewFiles(int maxOpenFiles) throws IOException {
+        this.files.close();
+        this.files = this.files(SLOTS, Runnable::run, maxOpenFiles);
+    }
+
+    /** In a file that none of the constants is in, and another one for each index. */
+    private static ChunkPos inOtherFile(int index) {
+        return new ChunkPos(index * ChunkPos.REGION_SIZE, 2 * ChunkPos.REGION_SIZE);
+    }
+
+    /** One after the other, which closes the files that were used before once nothing else is asked of them. */
+    private void useOtherFiles(int firstIndex, int count) {
+        for (int i = firstIndex; i < firstIndex + count; i++) {
+            get(this.store(inOtherFile(i), i));
+        }
+    }
+
+    private void awaitRegions(int count) {
+        Threads.await(() -> this.files.regionCount() == count,
+                () -> this.files.regionCount() + " regions are kept instead of " + count);
     }
 
     private static CompoundTag chunk(int value) {
@@ -495,5 +525,209 @@ final class ChunkFilesTest {
             this.assertReads(new ChunkPos(i * ChunkPos.REGION_SIZE, 0), i);
         }
         Threads.await(() -> this.disk.openRegions() <= ChunkFiles.MAX_OPEN_FILES, "too many files stay open");
+    }
+
+    @Test
+    void usedFilesStayOpenWhileUnusedOnesRetire() throws IOException {
+        int maxOpenFiles = 4;
+        this.keepFewFiles(maxOpenFiles);
+        this.useOtherFiles(0, 1);
+        get(this.store(HELD, 1));
+        this.useOtherFiles(1, 3);
+        this.assertReads(HELD, 1);
+        this.useOtherFiles(4, 2);
+
+        this.assertReads(HELD, 1);
+        assertEquals(1, this.disk.openings(HELD));
+        this.awaitRegions(maxOpenFiles);
+        assertEquals(maxOpenFiles, this.disk.openRegions());
+    }
+
+    @Test
+    void aRetiredFileIsUsedAgain() throws IOException {
+        this.keepFewFiles(FEW_FILES);
+        get(this.store(HELD, 1));
+        this.useOtherFiles(0, 2);
+        this.awaitRegions(FEW_FILES);
+
+        this.assertReads(HELD, 1);
+        get(this.store(HELD, 2));
+        assertEquals(2, this.disk.openings(HELD));
+
+        this.useOtherFiles(2, 20);
+        this.awaitRegions(FEW_FILES);
+        this.files.close();
+        assertEquals(chunk(2), this.readWithMinecraft(HELD));
+    }
+
+    /** It is told to close its file meanwhile, and what comes after that is still answered in order. */
+    @Test
+    void aHeldFileStaysWhileOthersRetire() throws IOException {
+        this.keepFewFiles(FEW_FILES);
+        try (Gate gate = this.disk.holdWrite(HELD)) {
+            CompletableFuture<Void> held = this.store(HELD, 1);
+            Threads.await(gate.entered, "the write did not begin");
+            this.useOtherFiles(0, 20);
+            this.awaitRegions(FEW_FILES + 1);
+
+            CompletableFuture<Optional<CompoundTag>> read = this.files.read(HELD);
+            CompletableFuture<Void> sameFile = this.store(SAME_FILE, 2);
+            assertFalse(held.isDone() || read.isDone() || sameFile.isDone());
+
+            gate.release();
+            get(held);
+            assertEquals(Optional.of(chunk(1)), get(read));
+            get(sameFile);
+        }
+        this.assertReads(SAME_FILE, 2);
+        this.awaitRegions(FEW_FILES);
+    }
+
+    /** All of these come after it was decided to close the file, and before it can retire. */
+    @Test
+    void requestsDuringTheLastCloseKeepTheirOrder() throws IOException {
+        this.keepFewFiles(FEW_FILES);
+        get(this.store(HELD, 1));
+        try (Gate gate = this.disk.holdClose(HELD)) {
+            this.useOtherFiles(0, 2);
+            Threads.await(gate.entered, "the file was not closed");
+
+            CompletableFuture<Optional<CompoundTag>> before = this.files.read(HELD);
+            CompletableFuture<Void> stored = this.store(HELD, 2);
+            CompletableFuture<Optional<CompoundTag>> after = this.files.read(HELD);
+            CompletableFuture<Void> saved = this.files.synchronize(true);
+            assertFalse(before.isDone() || stored.isDone() || after.isDone() || saved.isDone());
+
+            gate.release();
+            assertEquals(Optional.of(chunk(1)), get(before));
+            assertEquals(Optional.of(chunk(2)), get(after));
+            get(saved);
+            assertTrue(stored.isDone(), "the save did not wait for the write");
+        }
+
+        // The save used the others, too, and while it does, none of them has to retire.
+        this.useOtherFiles(2, 20);
+        this.awaitRegions(FEW_FILES);
+    }
+
+    @Test
+    void closingWaitsForAFileThatIsAboutToRetire() throws IOException {
+        this.keepFewFiles(FEW_FILES);
+        get(this.store(HELD, 1));
+        try (Gate gate = this.disk.holdClose(HELD)) {
+            this.useOtherFiles(0, 2);
+            Threads.await(gate.entered, "the file was not closed");
+            CompletableFuture<Void> stored = this.store(HELD, 2);
+
+            CompletableFuture<Void> closing = CompletableFuture.runAsync(() -> {
+                try {
+                    this.files.close();
+                } catch (IOException e) {
+                    throw new CompletionException(e);
+                }
+            }, this.threads);
+            Threads.await(this.files::isClosed, "the close did not begin");
+            assertFalse(closing.isDone());
+
+            gate.release();
+            get(closing);
+            assertTrue(stored.isDone(), "the close did not wait for the write");
+        }
+
+        this.awaitRegions(0);
+        assertEquals(0, this.disk.openRegions());
+        assertInstanceOf(IOException.class, failure(this.store(HELD, 3)));
+        assertEquals(chunk(2), this.readWithMinecraft(HELD));
+    }
+
+    /** Without a file, its region still has the only copy of the chunk. */
+    @Test
+    void aFailedWriteKeepsItsRegionUntilItSucceeds() throws IOException {
+        this.keepFewFiles(FEW_FILES);
+        this.disk.failWrites(HELD, 1);
+        failure(this.store(HELD, 1));
+        this.useOtherFiles(0, 20);
+        Threads.await(() -> this.disk.openRegions() == FEW_FILES, "the file was not closed");
+        this.awaitRegions(FEW_FILES + 1);
+        this.assertReads(HELD, 1);
+
+        get(this.files.synchronize(true));
+        this.useOtherFiles(20, 20);
+        this.awaitRegions(FEW_FILES);
+        this.assertReads(HELD, 1);
+        this.files.close();
+        assertEquals(chunk(1), this.readWithMinecraft(HELD));
+    }
+
+    @Test
+    void aFailedCloseKeepsItsRegionUntilASaveReportsIt() throws IOException {
+        this.keepFewFiles(FEW_FILES);
+        get(this.store(HELD, 1));
+        this.disk.failCloses(HELD, 1);
+        this.useOtherFiles(0, 20);
+        Threads.await(() -> this.disk.openRegions() == FEW_FILES, "the file was not closed");
+        this.awaitRegions(FEW_FILES + 1);
+
+        assertInstanceOf(IOException.class, failure(this.files.synchronize(true)));
+        this.awaitRegions(FEW_FILES);
+        get(this.files.synchronize(true));
+        this.assertReads(HELD, 1);
+    }
+
+    @Test
+    void aFailedEncoderKeepsItsRegionUntilASaveReportsIt() {
+        IllegalStateException thrown = new IllegalStateException("a broken chunk");
+        assertEquals(thrown, failure(this.files.store(HELD, () -> {
+            throw thrown;
+        })));
+        assertEquals(1, this.files.regionCount());
+        assertEquals(thrown, failure(this.files.synchronize(true)));
+        this.awaitRegions(0);
+    }
+
+    /** As for a thread that got hold of it just before. Its slot runs on this thread, so it has retired at once. */
+    @Test
+    void aRetiredRegionTakesNothing() {
+        RegionQueue region = new RegionQueue(this.files, new DiskSlots(1, Runnable::run), 0, 0);
+        get(region.store(HELD, CompletableFuture.completedFuture(chunk(1))));
+        region.release();
+        assertEquals(0, this.disk.openRegions());
+
+        assertNull(region.store(HELD, CompletableFuture.completedFuture(chunk(2))));
+        assertNull(region.read(HELD));
+        assertNull(region.scan(HELD, new CollectFields(new FieldSelector(IntTag.TYPE, "value"))));
+        assertNull(region.findOldChunks(_ -> true));
+        get(region.synchronize(true));
+        get(region.close());
+
+        assertEquals(1, this.disk.openings(HELD));
+        this.assertReads(HELD, 1);
+    }
+
+    /** With more files in use than may stay open, they retire all the time while others ask for them. */
+    @Test
+    void threadsReadTheirOwnWritesWhileFilesRetire() throws IOException {
+        this.keepFewFiles(FEW_FILES);
+        int regions = 6;
+        int rounds = 150;
+        Threads.runTogether(4, LIMIT, index -> {
+            for (int i = 0; i < rounds; i++) {
+                ChunkPos pos = new ChunkPos(i % regions * ChunkPos.REGION_SIZE + index, -1);
+                CompletableFuture<Void> stored = this.store(pos, i);
+                this.assertReads(pos, i);
+                if (i % 10 == index) {
+                    get(this.files.synchronize(true));
+                    assertTrue(stored.isDone(), "the save did not wait for the write");
+                }
+            }
+        });
+
+        this.useOtherFiles(0, 20);
+        this.awaitRegions(FEW_FILES);
+        for (int index = 0; index < 4; index++) {
+            for (int i = rounds - regions; i < rounds; i++) {
+                this.assertReads(new ChunkPos(i % regions * ChunkPos.REGION_SIZE + index, -1), i);
+            }
+        }
     }
 }

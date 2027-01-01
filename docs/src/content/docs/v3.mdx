@@ -1116,7 +1116,9 @@ Minecraft's `IOWorker` sends chunk, entity and POI data to a separate `RegionQue
 A file waits for its own encoders and serves reads from pending writes before looking on disk. It gives
 up its disk slot after one operation or when its next encoder is unfinished. The shared limit is a quarter
 of the visible processors, clamped to 4 through 16. The queues use Minecraft's IO pool and region file
-format. Metadata for a visited region stays until that storage closes.
+format. A storage aims to keep 256 files open. It can briefly exceed that while older ones close.
+After a file closes, its queue retires when no requests, unwritten data or unreported failures remain.
+A racing request either keeps that queue alive or asks a fresh queue for the same file.
 
 A failed write stays available to readers and retries on a later write or save. Each storage keeps up to
 512 failed writes. Beyond that limit it reports lost changes in the log and fails the save. An encoder

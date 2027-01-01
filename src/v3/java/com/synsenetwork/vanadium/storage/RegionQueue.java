@@ -18,6 +18,7 @@ import java.util.Queue;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Predicate;
 
 /**
@@ -28,6 +29,10 @@ import java.util.function.Predicate;
  * next store replaces data that hasn't been written yet, and whoever reads it gets the newest. Data that couldn't be
  * written stays readable, too, and is tried again when a save is flushed, when the storage closes and when another
  * write to the file succeeds.
+ *
+ * <p>It retires once it has no file, no work and no failure to report. It takes nothing from then on, and
+ * {@link ChunkFiles} makes another one when the file is needed again. As its own file is closed by then and all that it
+ * took is done, the two can't get in each other's way.
  *
  * <p>Requests come from any thread and never wait.
  */
@@ -41,6 +46,9 @@ final class RegionQueue {
 
     /** How long the search for old chunks keeps others from the file. At least one chunk is read each time. */
     private static final long SEARCH_SLICE_NANOS = 2_000_000;
+
+    /** In {@link #admitted}, for good. */
+    private static final int RETIRED = -1;
 
     /** What it throws goes to who asked. */
     @FunctionalInterface
@@ -81,7 +89,13 @@ final class RegionQueue {
 
     private final Queue<Request> requests = new ConcurrentLinkedQueue<>();
 
-    /** Whether it waits for a slot, has one, or waits for what the next request needs. */
+    /**
+     * How many requests are in the queue or about to be added to it, or {@link #RETIRED}. Who counts up is sure that
+     * the request will be run, and who runs it can only retire it at 0.
+     */
+    private final AtomicInteger admitted = new AtomicInteger();
+
+    /** Whether it waits for a slot, has one, or waits for what the next request needs. Stays set when it retires. */
     private final AtomicBoolean scheduled = new AtomicBoolean();
 
     /** Whether there was nothing to write, flush or report when it was last run. */
@@ -111,67 +125,74 @@ final class RegionQueue {
 
     /**
      * @param encoded the chunk's data, or null in it to delete the chunk
-     * @return done once this or newer data is in the file
+     * @return done once this or newer data is in the file. Null if this has retired
      */
-    CompletableFuture<Void> store(ChunkPos pos, CompletableFuture<@Nullable CompoundTag> encoded) {
+    @Nullable CompletableFuture<Void> store(ChunkPos pos, CompletableFuture<@Nullable CompoundTag> encoded) {
         CompletableFuture<Void> done = new CompletableFuture<>();
-        this.ask(new Request(encoded, done, () -> this.accept(pos.pack(), encoded.join(), done)));
-        return done;
+        Request request = new Request(encoded, done, () -> this.accept(pos.pack(), encoded.join(), done));
+        return this.ask(request) ? done : null;
     }
 
-    /** What it returns belongs to the caller. */
-    CompletableFuture<Optional<CompoundTag>> read(ChunkPos pos) {
+    /** What is in it belongs to the caller. Returns null if this has retired. */
+    @Nullable CompletableFuture<Optional<CompoundTag>> read(ChunkPos pos) {
         CompletableFuture<Optional<CompoundTag>> done = new CompletableFuture<>();
-        this.ask(new Request(READY, done, () -> {
+        Request request = new Request(READY, done, () -> {
             PendingWrite write = this.notInFile(pos);
             if (write == null) {
                 done.complete(Optional.ofNullable(this.file().read(pos)));
             } else {
                 done.complete(Optional.ofNullable(write.data).map(CompoundTag::copy));
             }
-        }));
-        return done;
+        });
+        return this.ask(request) ? done : null;
     }
 
-    CompletableFuture<Void> scan(ChunkPos pos, StreamTagVisitor visitor) {
+    /** Returns null if this has retired. */
+    @Nullable CompletableFuture<Void> scan(ChunkPos pos, StreamTagVisitor visitor) {
         CompletableFuture<Void> done = new CompletableFuture<>();
-        this.ask(new Request(READY, done, () -> {
+        Request request = new Request(READY, done, () -> {
             this.scanNow(pos, visitor);
             done.complete(null);
-        }));
-        return done;
+        });
+        return this.ask(request) ? done : null;
     }
 
     /**
      * Looks through the whole region, in slices between which others get at the file.
      *
      * @param isOld gets a chunk's {@code DataVersion} and {@code blending_data}
-     * @return the indices {@code z * 32 + x} within the region. A chunk that can't be read isn't among them
+     * @return the indices {@code z * 32 + x} within the region. A chunk that can't be read isn't among them. Null if
+     *         this has retired
      */
-    CompletableFuture<BitSet> findOldChunks(Predicate<CompoundTag> isOld) {
+    @Nullable CompletableFuture<BitSet> findOldChunks(Predicate<CompoundTag> isOld) {
         CompletableFuture<BitSet> done = new CompletableFuture<>();
-        this.ask(new Request(READY, done, () -> this.searchSlice(0, new BitSet(CHUNKS), isOld, done)));
-        return done;
+        Request request = new Request(READY, done, () -> this.searchSlice(0, new BitSet(CHUNKS), isOld, done));
+        return this.ask(request) ? done : null;
     }
 
     /**
-     * Done once all that was stored before is in the file, and fails if some of it isn't.
+     * Done once all that was stored before is in the file, and fails if some of it isn't. If this has retired, that is
+     * so already: closing the file flushed it.
      *
      * @param flush whether the device has to have it, too
      */
     CompletableFuture<Void> synchronize(boolean flush) {
         CompletableFuture<Void> done = new CompletableFuture<>();
-        this.ask(new Request(READY, done, () -> {
+        boolean isAdmitted = this.ask(new Request(READY, done, () -> {
             this.retryUnwritten();
             CompletableFuture<?>[] writes = this.pending.values().stream().map(write -> write.done)
                     .toArray(CompletableFuture<?>[]::new);
+            // Runs here or in the last of these writes, and this can't retire before either has returned.
             CompletableFuture.allOf(writes).whenComplete((_, failure) ->
                     this.enqueue(new Request(READY, done, () -> this.endSynchronize(flush, failure, done))));
         }));
+        if (!isAdmitted) {
+            done.complete(null);
+        }
         return done;
     }
 
-    /** Closes the file until it is needed again. */
+    /** Closes the file until it is needed again. If nothing else is left to do, this retires. */
     void release() {
         this.ask(new Request(READY, new CompletableFuture<>(), () -> {
             RegionAccess released = this.file;
@@ -183,7 +204,9 @@ final class RegionQueue {
     /** Writes everything that was stored before, and closes the file for good. Later requests fail. */
     CompletableFuture<Void> close() {
         CompletableFuture<Void> done = new CompletableFuture<>();
-        this.enqueue(new Request(READY, done, () -> this.end(done)));
+        if (!this.enqueue(new Request(READY, done, () -> this.end(done)))) {
+            done.complete(null);
+        }
         return done;
     }
 
@@ -200,18 +223,25 @@ final class RegionQueue {
         return wasUsed;
     }
 
-    private void ask(Request request) {
-        // Who sees this false before close() sets it is in time: the region is in the map that close() goes through.
+    /** Returns false if this has retired. Otherwise the request is or will be done, or has failed. */
+    private boolean ask(Request request) {
+        // Who sees this false before close() sets it is in time: the region is in the map that close() goes through,
+        // or has retired.
         if (this.files.isClosed()) {
             request.done.completeExceptionally(this.files.closedFailure());
-            return;
+            return true;
         }
-        this.enqueue(request);
+        return this.enqueue(request);
     }
 
-    private void enqueue(Request request) {
+    /** Returns false if this has retired, which it can't have for who runs it. */
+    private boolean enqueue(Request request) {
+        if (this.admitted.getAndUpdate(count -> count == RETIRED ? RETIRED : count + 1) == RETIRED) {
+            return false;
+        }
         this.requests.add(request);
         this.schedule();
+        return true;
     }
 
     private void schedule() {
@@ -229,6 +259,7 @@ final class RegionQueue {
             this.writeNext();
         } else if (isReady) {
             this.requests.remove();
+            this.admitted.decrementAndGet();
             this.requestsSinceWrite++;
             this.answer(next);
         } else if (next != null) {
@@ -241,6 +272,12 @@ final class RegionQueue {
                 && this.unreported == null;
         if (!this.requests.isEmpty() || !this.pending.isEmpty()) {
             return true;
+        }
+
+        // If it fails, a request is on its way, and this is run again for it.
+        if (this.settled && this.admitted.compareAndSet(0, RETIRED)) {
+            this.files.forget(this.regionX, this.regionZ, this);
+            return false;
         }
 
         this.scheduled.set(false);
