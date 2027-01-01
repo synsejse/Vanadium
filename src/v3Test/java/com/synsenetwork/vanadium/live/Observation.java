@@ -18,8 +18,12 @@ public sealed interface Observation {
             implements Observation {
     }
 
-    /** An entity went to this position, sent either relative to the last one or as it is. Turning alone is no move. */
-    record EntityMoved(int entity, Vec3 position, boolean onGround) implements Observation {
+    /**
+     * An entity went to this position. Turning alone is no move.
+     *
+     * @param absolute whether the position was sent as it is, and not relative to the last one
+     */
+    record EntityMoved(int entity, Vec3 position, boolean onGround, boolean absolute) implements Observation {
     }
 
     /** The server set an entity down somewhere else, with a packet for teleports. */

@@ -2,6 +2,7 @@ package com.synsenetwork.vanadium.mob;
 
 import com.synsenetwork.vanadium.VanadiumServer;
 import com.synsenetwork.vanadium.column.ColumnDirectory;
+import com.synsenetwork.vanadium.tracking.EntityMotion;
 import com.synsenetwork.vanadium.turn.TurnHandle;
 import com.synsenetwork.vanadium.turn.TurnPool;
 import com.synsenetwork.vanadium.turn.TurnPriority;
@@ -130,7 +131,11 @@ public final class MobTurns implements AutoCloseable {
         this.settling.remove(entity.getId());
         AdoptedMob known = this.adopted.get(entity.getId());
         if (known != null && known.mob == entity) {
-            this.release(known);
+            // Inside a section callback it is unsafe to call setPos, even to give the last published pose.
+            this.adopted.remove(entity.getId());
+            known.handle.retire();
+            this.published.retire(known.turn);
+            EntityMotion.of(entity).end();
         }
     }
 
@@ -145,13 +150,8 @@ public final class MobTurns implements AutoCloseable {
         for (AdoptedMob known : List.copyOf(this.adopted.values())) {
             // What is published goes with the server, whose publisher may be of no use any more.
             known.handle.retire();
-            known.collectPushes();
-            MobBody body = known.body();
-            boolean alone = !known.mob.isPassenger() && !known.mob.isVehicle();
-            boolean follows = !this.isGone(known.mob) && alone && !known.wasMoved() && !this.missedTicks(known);
-            if (body != null && follows) {
-                this.give(known, body);
-            }
+            this.giveLastPose(known);
+            EntityMotion.of(known.mob).end();
         }
         this.adopted.clear();
         this.settling.clear();
@@ -199,7 +199,8 @@ public final class MobTurns implements AutoCloseable {
         long random = HashCommon.mix(uuid.getMostSignificantBits() ^ uuid.getLeastSignificantBits()) + lastTurn;
         MobBody body = MobBody.adopted(MobTraits.of(mob), MobPose.of(mob), random, lastTurn);
         HostInput input = new HostInput(Vec3.ZERO, isIdle(mob), onlookers.eyes(), mob.getX(), mob.getZ());
-        MobTurn turn = this.published.create(this.simulation, uuid, body, input);
+        EntityMotion motion = EntityMotion.of(mob);
+        MobTurn turn = this.published.create(this.simulation, uuid, body, input, motion, mob.getId());
         if (turn == null) {
             return null;
         }
@@ -208,6 +209,7 @@ public final class MobTurns implements AutoCloseable {
         TurnHandle handle = this.pool.admit(TurnPriority.ORDINARY, home, turn);
         if (handle == null) {
             this.published.retire(turn);
+            motion.end();
             if (!this.warnedOfFullPool && !this.pool.isClosed()) {
                 this.warnedOfFullPool = true;
                 LOGGER.warn("There are too many mobs for Vanadium to simulate: Minecraft ticks the others itself");
@@ -272,11 +274,26 @@ public final class MobTurns implements AutoCloseable {
         return true;
     }
 
-    /** The vanilla mob stays where it is: clients have seen nothing of what its turns did since. */
+    /** Give vanilla and all viewers the same starting position before vanilla sends relative moves. */
     private void release(AdoptedMob known) {
-        known.handle.retire();
-        this.published.retire(known.turn);
+        // A final position can take the entity out of ticking range, which calls remove again.
         this.adopted.remove(known.mob.getId());
+        known.handle.retire();
+        this.giveLastPose(known);
+        this.published.retire(known.turn);
+        EntityMotion.of(known.mob).end();
+    }
+
+    private void giveLastPose(AdoptedMob known) {
+        Animal mob = known.mob;
+        if (this.isGone(mob) || mob.isPassenger() || mob.isVehicle() || known.wasMoved() || this.missedTicks(known)) {
+            return;
+        }
+        known.collectPushes();
+        MobBody body = known.body();
+        if (body != null) {
+            this.give(known, body);
+        }
     }
 
     /** A tick of the vanilla mob, whose behaviour and motion are already published. */

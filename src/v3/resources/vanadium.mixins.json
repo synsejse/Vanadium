@@ -4,9 +4,12 @@
   "package": "com.synsenetwork.vanadium.mixin",
   "compatibilityLevel": "JAVA_25",
   "server": [
+    "network.ConnectionMixin",
     "server.MinecraftServerMixin",
     "server.level.EntityCallbacksMixin",
+    "server.level.ServerEntityMixin",
     "server.level.ServerLevelMixin",
+    "world.entity.EntityMixin",
     "world.entity.item.ItemEntityMixin",
     "world.level.block.entity.HopperBlockEntityMixin",
     "world.level.chunk.LevelChunkMixin"

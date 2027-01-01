@@ -271,7 +271,7 @@ public final class ClientView {
                     Vec3 position = sync.position().endPosition();
                     this.entities.put(sync.id(),
                             entity.movedTo(position, sync.yRot(), sync.xRot(), sync.onGround()));
-                    this.record(new EntityMoved(sync.id(), position, sync.onGround()));
+                    this.record(new EntityMoved(sync.id(), position, sync.onGround(), true));
                 }
             }
             case ClientboundTeleportEntityPacket teleport -> {
@@ -333,7 +333,7 @@ public final class ClientView {
         codec.setBase(entity.base());
         Vec3 position = move.getPositionDelta().decode(codec).endPosition();
         this.entities.put(entity.id(), entity.movedTo(position, yaw, pitch, move.isOnGround()));
-        this.record(new EntityMoved(entity.id(), position, move.isOnGround()));
+        this.record(new EntityMoved(entity.id(), position, move.isOnGround(), false));
     }
 
     private static int movedEntity(ClientboundMoveEntityPacket move) {

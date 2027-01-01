@@ -7,6 +7,7 @@ import com.synsenetwork.vanadium.publication.PublishResult;
 import com.synsenetwork.vanadium.publication.Publisher;
 import com.synsenetwork.vanadium.publication.Slot;
 import com.synsenetwork.vanadium.publication.SlotKey;
+import com.synsenetwork.vanadium.tracking.EntityMotion;
 import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
 
@@ -42,7 +43,8 @@ final class PublishedMobs {
     }
 
     /** Publishes a mob and makes its turns, which nobody has admitted to a pool yet. Null if that has to wait. */
-    @Nullable MobTurn create(MobSimulation simulation, UUID mob, MobBody body, HostInput input) {
+    @Nullable MobTurn create(MobSimulation simulation, UUID mob, MobBody body, HostInput input,
+                             EntityMotion motion, int entityId) {
         long high = mob.getMostSignificantBits();
         long low = mob.getLeastSignificantBits();
         for (int attempt = 0; attempt < ATTEMPTS; attempt++) {
@@ -55,7 +57,8 @@ final class PublishedMobs {
             this.plan.create(this.plan.require(bodySlot), body);
             this.plan.create(this.plan.require(inputSlot), input);
             if (this.publish()) {
-                return new MobTurn(simulation, mob, bodySlot, inputSlot, bodySlot.observe().life());
+                return new MobTurn(simulation, mob, bodySlot, inputSlot, bodySlot.observe().life(),
+                        motion.begin(entityId));
             }
         }
         return null;

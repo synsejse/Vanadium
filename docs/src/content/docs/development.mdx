@@ -75,6 +75,10 @@ receive an acknowledgement, and hoppers in the Overworld and the End must transf
 The pig remains at its published position and cannot start another turn. After release both clients see it move.
 The suite checks the final positions and UUIDs in the saved vanilla entity regions after shutdown.
 
+`HostPauseChecks` holds the server thread while an observer releases one cow's turns. Both clients must see two
+successive committed positions before the host resumes. The test also checks the first relative move after a
+handback to vanilla and releases a stale turn after removal.
+
 `PickupChecks` gives one player space for one of five items. It moves, removes and shrinks drops after a touch,
 changes a slot before installation and lets both players race for one drop. It checks worker and host counts,
 each live inventory, the remainder and the pickup and removal packets at both clients.

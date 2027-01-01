@@ -1,6 +1,7 @@
 package com.synsenetwork.vanadium.mob;
 
 import com.synsenetwork.vanadium.publication.Publications;
+import com.synsenetwork.vanadium.tracking.EntityMotion;
 import com.synsenetwork.vanadium.turn.TurnClock;
 import com.synsenetwork.vanadium.turn.TurnHandle;
 import com.synsenetwork.vanadium.turn.TurnPool;
@@ -156,7 +157,8 @@ final class MobTurnTest {
     void aStoppedPolicyKeepsTurnsFromAdvancing() {
         MobSimulation stopped = new MobSimulation(this.publications, WORKERS, this.clock, _ -> false,
                 (_, _) -> this.terrain, FlatTerrain.GROUND);
-        MobTurn mob = this.mobs.create(stopped, this.uuid, start(), FlatTerrain.idle(Vec3.ZERO));
+        MobTurn mob = this.mobs.create(stopped, this.uuid, start(), FlatTerrain.idle(Vec3.ZERO),
+                new EntityMotion(), 1);
         assertNotNull(mob);
         // In this thread, which no worker's turn meets here.
         TurnHandle handle = this.pool.admit(TurnPriority.ORDINARY, 0, mob);
@@ -167,7 +169,8 @@ final class MobTurnTest {
     }
 
     private MobTurn create(UUID uuid) {
-        MobTurn mob = this.mobs.create(this.simulation, uuid, start(), FlatTerrain.idle(Vec3.ZERO));
+        MobTurn mob = this.mobs.create(this.simulation, uuid, start(), FlatTerrain.idle(Vec3.ZERO),
+                new EntityMotion(), 1);
         return Objects.requireNonNull(mob);
     }
 

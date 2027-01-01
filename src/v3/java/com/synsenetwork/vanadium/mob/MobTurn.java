@@ -4,6 +4,7 @@ import com.synsenetwork.vanadium.publication.Image;
 import com.synsenetwork.vanadium.publication.Plan;
 import com.synsenetwork.vanadium.publication.PublishResult;
 import com.synsenetwork.vanadium.publication.Slot;
+import com.synsenetwork.vanadium.tracking.MotionPublisher;
 import com.synsenetwork.vanadium.turn.Turn;
 import com.synsenetwork.vanadium.turn.TurnHandle;
 import org.jspecify.annotations.Nullable;
@@ -24,15 +25,18 @@ final class MobTurn implements Turn {
     private final UUID mob;
     private final Slot<MobBody> body;
     private final Slot<HostInput> input;
+    private final MotionPublisher motion;
 
     /** The body's. A later one at the same key belongs to another turn. */
     private final long life;
 
-    MobTurn(MobSimulation simulation, UUID mob, Slot<MobBody> body, Slot<HostInput> input, long life) {
+    MobTurn(MobSimulation simulation, UUID mob, Slot<MobBody> body, Slot<HostInput> input, long life,
+            MotionPublisher motion) {
         this.simulation = simulation;
         this.mob = mob;
         this.body = body;
         this.input = input;
+        this.motion = motion;
         this.life = life;
     }
 
@@ -77,6 +81,8 @@ final class MobTurn implements Turn {
         if (worker.publisher().publish(plan) == PublishResult.RETRY) {
             handle.schedule(System.nanoTime() + RETRY_NANOS);
         } else if (!next.handedBack()) {
+            MobPose pose = next.pose();
+            this.motion.publish(pose.position(), pose.yRot(), pose.xRot(), pose.onGround());
             handle.scheduleSlot(this.simulation.clock(), slot + 1);
         }
     }

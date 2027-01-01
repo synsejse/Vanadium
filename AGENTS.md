@@ -66,6 +66,8 @@ V3 has its own entry point and resources in `src/v3/` and its tests in `src/v3Te
   their results in order after `LivePickup` rechecks both participants. The tentative copies stay out of saves.
 - `machine/` in `src/v3/java/`: `MachineTurns` owns a level's hoppers. `HopperTurn` publishes a transfer from
   captured containers. `HopperMirrors` installs it if both sides are still current.
+- `session/` and `tracking/` in `src/v3/java/`: `PacketOutput` bounds a connection's queued groups.
+  `EntityMotion` opens a pairing per viewer. A worker offers the pose and Netty validates the pairing at write.
 - `live/` and `integration/` in `src/v3Test/java/`: `TestClient` logs in over TCP. `TickedChecks` runs the live
   checks as their conditions become true. `HeldMobTurn` gates a private move for the independence checks.
 - `removal/` in `src/v3Test/java/`: `VanillaServerChecks` controls an unmodified server over its console.

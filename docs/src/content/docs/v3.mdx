@@ -969,6 +969,8 @@ gameplay still run on the Minecraft server thread. There is no v3 performance re
 | `inventory`   | Immutable stacks, pickup receipts and two-sided transfers for players and hoppers.                                                 |
 | `pickup`      | One turn owner per player for item touches, ordered results and live inventory checks.                                             |
 | `machine`     | Eligible hoppers, shared container images, cooldowns and host installation.                                                        |
+| `session`     | Packet groups, flow control, play routes and ordered prediction receipts.                                                          |
+| `tracking`    | One motion publisher per adoption, with a single outstanding update per viewer.                                                    |
 
 `Plan.require` pins a specific image. `Publisher.publish` tries the changed slots in key order and checks the
 remaining inputs against their exact heads. Readers can use the last committed value during a claim. A competing
@@ -1000,8 +1002,8 @@ Generation, lighting and chunk I/O still belong to Minecraft.
 and tries to publish it. A held turn occupies one worker. Neighbours may read the previous pose. Pushes
 accumulate separately. A teleport replaces the body and invalidates a turn drafted from the old pose.
 
-The host still ticks base effects, applies pushes, handles cramming and projects the latest pose for tracking
-and saves. It returns control to vanilla for breeding, panic, vehicles, leashes, equipment, fluids, special blocks
+The host still ticks base effects, applies pushes, handles cramming and projects the latest pose for live
+interactions and saves. It returns control to vanilla for breeding, panic, vehicles, leashes, equipment, fluids, special blocks
 and long falls. Other species stay with vanilla. Unloading uses the last projected pose. At shutdown the host
 applies the final published pose unless an external move or a change of ownership supersedes it.
 
@@ -1022,6 +1024,15 @@ a loose item in the intake leaves the work to vanilla. A turn proposes a push an
 that share a container wait for its pending transfer. Other hoppers keep going. The host checks block entities,
 facing, power and slot contents before installation. While the host stalls, each hopper can finish at most one
 pending transfer. Vanilla continues to save the live items and cooldowns.
+
+For adopted animals, `MotionPublisher` offers a new absolute pose to the viewers after publication. Vanilla
+still determines who sees the animal and sends its spawn, metadata and removal. Each pairing keeps only its
+latest pose and at most one queued update. Netty checks the pairing and play phase at the write. A respawn or
+removal invalidates older updates. Handing control back to vanilla resets the base for relative moves.
+
+`PacketOutput` limits the queued packet count, retained bytes and work per event loop turn. Space wakes a
+sender that was refused. A stalled client has its own disconnect timer. The output also supports action receipts
+in input order. Vanilla still sends the block acknowledgements in the live test.
 
 The [live checks](development#the-v3-build) hold one pig inside its ordinary turn while a neighbour moves
 and two players observe the world. Hopper turns in two dimensions must finish before release. The test proves
