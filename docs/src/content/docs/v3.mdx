@@ -1014,6 +1014,8 @@ a generation once its publishers leave, and retains failed writes for the next c
 `SlotTable` and the terrain request table use a fixed number of buckets with immutable chains. A reader follows
 one chain. An insertion or removal replaces only that bucket by compare-and-set. This avoids the sleeping
 resize path in JCTools. Long chains cost more comparisons, so the number of active slots still matters.
+A terrain read looks up a column and section by dimension, kind and packed coordinates. It makes
+an immutable key only when the slot is missing.
 A section request collects its waiting owners once each, even if several turns ask again before capture.
 
 `TurnHandle.signal` coalesces arrivals. A signal during a turn requests one more turn after it ends. Workers can visit

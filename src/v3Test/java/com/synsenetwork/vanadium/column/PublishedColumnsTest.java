@@ -1,6 +1,7 @@
 package com.synsenetwork.vanadium.column;
 
 import com.synsenetwork.vanadium.column.PublishedColumns.PlacedBlock;
+import com.synsenetwork.vanadium.publication.AllocatedBytes;
 import com.synsenetwork.vanadium.publication.Kind;
 import com.synsenetwork.vanadium.publication.Plan;
 import com.synsenetwork.vanadium.publication.Publications;
@@ -161,6 +162,59 @@ final class PublishedColumnsTest {
         this.columns.forgetAbsent(5, 5);
         assertTrue(reader.isCurrent());
         assertNotNull(this.current(5, 0, 5));
+    }
+
+    /** Both sides of zero and of the packed fields' signs, in two dimensions with the same coordinates. */
+    @Test
+    void everyPositionAndDimensionHasItsOwnTerrain() {
+        PublishedColumns other = new PublishedColumns(-1, this.publications, this.publications.publisher(0));
+        int[] horizontal = {-1_875_000, -1, 0, 1_874_999};
+        int[] vertical = {-128, -1, 0, 127};
+        for (int sectionX : horizontal) {
+            for (int sectionZ : horizontal) {
+                this.columns.open(sectionX, sectionZ);
+                other.open(sectionX, sectionZ);
+                for (int sectionY : vertical) {
+                    this.columns.install(TerrainSection.air(sectionX, sectionY, sectionZ));
+                    other.install(TerrainSection.air(sectionX, sectionY, sectionZ));
+                }
+            }
+        }
+
+        for (int sectionX : horizontal) {
+            for (int sectionZ : horizontal) {
+                other.close(sectionX, sectionZ);
+                for (int sectionY : vertical) {
+                    TerrainSection section = this.current(sectionX, sectionY, sectionZ);
+                    assertEquals(sectionX, section.sectionX());
+                    assertEquals(sectionY, section.sectionY());
+                    assertEquals(sectionZ, section.sectionZ());
+                    assertNull(other.read(this.publications.newPlan(), sectionX, sectionY, sectionZ));
+                }
+            }
+        }
+    }
+
+    /** As each step of a mob does, with a plan that it reuses. */
+    @Test
+    void readingCapturedTerrainAllocatesNothing() {
+        for (int sectionX = -1; sectionX <= 0; sectionX++) {
+            for (int sectionZ = -1; sectionZ <= 0; sectionZ++) {
+                this.openWithSection(sectionX, -1, sectionZ);
+                this.columns.install(TerrainSection.air(sectionX, 0, sectionZ));
+            }
+        }
+
+        Plan walk = this.publications.newPlan();
+        assertEquals(0, AllocatedBytes.least(() -> {
+            walk.clear();
+            for (int sectionX = -1; sectionX <= 0; sectionX++) {
+                for (int sectionZ = -1; sectionZ <= 0; sectionZ++) {
+                    assertNotNull(this.columns.read(walk, sectionX, -1, sectionZ));
+                    assertNotNull(this.columns.read(walk, sectionX, 0, sectionZ));
+                }
+            }
+        }));
     }
 
     @Test

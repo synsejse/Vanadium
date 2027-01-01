@@ -41,6 +41,15 @@ public final class Slots {
     }
 
     /**
+     * {@link #slot(SlotKey)} by the parts of the key, for those who look at the same slots again and again. Makes a key
+     * only together with a slot.
+     */
+    public <T> Slot<T> slot(int dimension, Kind<T> kind, long high, long low) {
+        Slot<T> found = this.find(dimension, kind, high, low);
+        return found != null ? found : this.slot(new SlotKey<>(dimension, kind, high, low));
+    }
+
+    /**
      * The slot at the key with these parts, or null if there is none, which means that nothing is at the key. Creates
      * and allocates nothing, for those who look at many keys that are mostly empty.
      */

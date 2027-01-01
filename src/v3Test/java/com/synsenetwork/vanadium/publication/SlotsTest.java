@@ -34,6 +34,10 @@ final class SlotsTest {
         return new SlotKey<>(0, COUNT, low);
     }
 
+    private Slot<Integer> slotByParts(SlotKey<Integer> key) {
+        return this.slots.slot(key.dimension(), key.kind(), key.high(), key.low());
+    }
+
     /** Equal keys are made anew each time: a lookup has to go by their value. */
     private static List<SlotKey<Integer>> mixedKeys() {
         long[] numbers = {0, 1, -1, Long.MIN_VALUE, Long.MAX_VALUE, 1L << 32, -1L << 32};
@@ -73,6 +77,41 @@ final class SlotsTest {
                 assertSame(created.get(i), found);
             }
         }
+    }
+
+    /** Whichever lookup comes first makes the slot, with the key that the other one would have given it. */
+    @Test
+    void theKeyAndItsPartsLeadToTheSameSlot() {
+        List<SlotKey<Integer>> keys = mixedKeys();
+        for (int i = 0; i < keys.size(); i++) {
+            SlotKey<Integer> key = keys.get(i);
+            Slot<Integer> created = i % 2 == 0 ? this.slotByParts(key) : this.slots.slot(key);
+            assertSame(created, this.slotByParts(key));
+            assertSame(created, this.slots.slot(key));
+
+            assertEquals(key, created.key());
+            assertEquals(key.hashCode(), created.key().hashCode());
+            assertEquals(0, key.compareTo(created.key()));
+        }
+    }
+
+    /** Terrain is looked up several times per step of every mob. */
+    @Test
+    void lookingUpSlotsByPartsAllocatesNothing() {
+        List<SlotKey<Integer>> keys = mixedKeys();
+        for (SlotKey<Integer> key : keys) {
+            this.slots.slot(key);
+        }
+
+        assertEquals(0, AllocatedBytes.least(() -> {
+            for (int i = 0; i < keys.size(); i++) {
+                this.slotByParts(keys.get(i));
+            }
+        }));
+
+        // Slots that are made and kept show that the JVM counts.
+        AtomicInteger next = new AtomicInteger();
+        assertTrue(AllocatedBytes.least(() -> this.slots.slot(2, COUNT, 0, next.incrementAndGet())) > 0);
     }
 
     /** A first lookup that made a slot would be seen by the second one. */
@@ -121,6 +160,39 @@ final class SlotsTest {
         assertFalse(replacement.isForgotten());
         assertFalse(this.slots.forget(stalled));
         assertSame(replacement, this.slots.slot(key(0)));
+
+        // And for a lookup by parts, which finds the forgotten slot first.
+        nothing = replacement.observe();
+        assertTrue(replacement.replaceHead(nothing, new Slot.Forgotten<>(nothing)));
+        Slot<Integer> last = this.slotByParts(key(0));
+        assertNotSame(replacement, last);
+        assertFalse(last.isForgotten());
+        assertFalse(this.slots.forget(replacement));
+        assertSame(last, this.slotByParts(key(0)));
+    }
+
+    /** At each key all threads are the first to ask, half of them by its parts, in a bucket that holds the others. */
+    @Test
+    void threadsThatMakeTheSameSlotTogetherGetOne() {
+        int threads = 4;
+        List<SlotKey<Integer>> keys = mixedKeys();
+        AtomicReferenceArray<Slot<Integer>> found = new AtomicReferenceArray<>(threads * keys.size());
+        CyclicBarrier barrier = new CyclicBarrier(threads);
+        Threads.runTogether(threads, LIMIT, thread -> {
+            for (int i = 0; i < keys.size(); i++) {
+                SlotKey<Integer> key = keys.get(i);
+                Threads.await(barrier);
+                found.set(i * threads + thread, thread % 2 == 0 ? this.slots.slot(key) : this.slotByParts(key));
+            }
+        });
+
+        for (int i = 0; i < keys.size(); i++) {
+            Slot<Integer> slot = this.slotByParts(keys.get(i));
+            assertEquals(keys.get(i), slot.key());
+            for (int thread = 0; thread < threads; thread++) {
+                assertSame(slot, found.get(i * threads + thread));
+            }
+        }
     }
 
     /**
@@ -143,7 +215,7 @@ final class SlotsTest {
         Threads.runTogether(threads, LIMIT, thread -> {
             for (int round = 0; round < rounds; round++) {
                 Threads.await(barrier);
-                Slot<Integer> shared = this.slots.slot(key(0));
+                Slot<Integer> shared = thread % 2 == 0 ? this.slots.slot(key(0)) : this.slotByParts(key(0));
                 found.set(round * threads + thread, shared);
                 for (int i = 0; i < lasting; i++) {
                     assertSame(stay.get(i), this.slots.slot(key(-1 - i)));
@@ -179,7 +251,8 @@ final class SlotsTest {
         Slot<Integer> neighbour = this.slots.slot(key(-1));
         Threads.runTogether(threads, LIMIT, thread -> {
             for (int round = 0; round < rounds; round++) {
-                Slot<Integer> slot = this.slots.slot(key(round % 3));
+                SlotKey<Integer> key = key(round % 3);
+                Slot<Integer> slot = thread % 2 == 0 ? this.slots.slot(key) : this.slotByParts(key);
                 assertEquals(round % 3, slot.key().low());
                 this.slots.forget(slot);
                 assertSame(neighbour, this.slots.slot(key(-1)));

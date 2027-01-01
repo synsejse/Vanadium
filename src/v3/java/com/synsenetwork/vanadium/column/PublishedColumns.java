@@ -7,7 +7,6 @@ import com.synsenetwork.vanadium.publication.Publications;
 import com.synsenetwork.vanadium.publication.PublishResult;
 import com.synsenetwork.vanadium.publication.Publisher;
 import com.synsenetwork.vanadium.publication.Slot;
-import com.synsenetwork.vanadium.publication.SlotKey;
 import com.synsenetwork.vanadium.publication.Slots;
 import com.synsenetwork.vanadium.terrain.TerrainBlock;
 import com.synsenetwork.vanadium.terrain.TerrainSection;
@@ -180,10 +179,10 @@ final class PublishedColumns {
     }
 
     private Slot<LoadedColumn> columnSlot(int chunkX, int chunkZ) {
-        return this.slots.slot(new SlotKey<>(this.dimension, COLUMN, ChunkPos.pack(chunkX, chunkZ)));
+        return this.slots.slot(this.dimension, COLUMN, 0, ChunkPos.pack(chunkX, chunkZ));
     }
 
     private Slot<TerrainSection> sectionSlot(int sectionX, int sectionY, int sectionZ) {
-        return this.slots.slot(new SlotKey<>(this.dimension, SECTION, SectionPos.asLong(sectionX, sectionY, sectionZ)));
+        return this.slots.slot(this.dimension, SECTION, 0, SectionPos.asLong(sectionX, sectionY, sectionZ));
     }
 }

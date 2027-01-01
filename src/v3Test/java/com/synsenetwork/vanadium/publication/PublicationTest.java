@@ -283,6 +283,31 @@ final class PublicationTest {
         assertEquals(7, next.observe().value());
     }
 
+    /** What comes back to a key has a slot and a life of its own, also for those who never held the key. */
+    @Test
+    void aKeyThatIsUsedAgainBeginsAnotherLife() {
+        Slots slots = this.publications.slots();
+        Slot<Integer> old = slots.slot(-1, COUNT, -1, Long.MIN_VALUE);
+        this.create(old, 1);
+        Image<Integer> first = old.observe();
+        Plan stale = this.publications.newPlan();
+        stale.update(stale.require(old), 2);
+
+        Plan end = this.publications.newPlan();
+        end.retire(end.require(old));
+        assertEquals(PublishResult.APPLIED, this.publish(0, end));
+        assertSame(old, slots.slot(-1, COUNT, -1, Long.MIN_VALUE));
+        assertTrue(slots.forget(old));
+
+        Slot<Integer> next = slots.slot(-1, COUNT, -1, Long.MIN_VALUE);
+        assertNotSame(old, next);
+        assertEquals(old.key(), next.key());
+        this.create(next, 3);
+        assertTrue(next.observe().life() > first.life());
+        assertEquals(PublishResult.RETRY, this.publish(1, stale));
+        assertEquals(3, next.observe().value());
+    }
+
     @Test
     void largeDraftCanBeAbandonedBeforePublication() {
         Publications state = new Publications(1, 32, 32);
