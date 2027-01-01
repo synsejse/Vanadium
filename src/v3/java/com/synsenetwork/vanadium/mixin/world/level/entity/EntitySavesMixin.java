@@ -6,6 +6,7 @@ import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.synsenetwork.vanadium.mixin.world.level.chunk.storage.EntityStorageAccessor;
 import com.synsenetwork.vanadium.save.EntitySavesAccess;
 import com.synsenetwork.vanadium.save.FailedSaves;
+import com.synsenetwork.vanadium.save.SaveLimitAccess;
 import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
 import it.unimi.dsi.fastutil.longs.LongIterator;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
@@ -42,10 +43,10 @@ import java.util.function.LongPredicate;
  *
  * <p>In vanilla, entities that can't be copied end the tick, or the save with all chunks after theirs. Here they stay
  * in memory, also when their chunk has left the world, and are tried again until a copy works. The other chunks are
- * saved, and the save fails at its end.
+ * saved, and the save fails at its end. With too many chunks whose entities can't be saved the server stops.
  */
 @Mixin(PersistentEntitySectionManager.class)
-public abstract class EntitySavesMixin<T extends EntityAccess> implements EntitySavesAccess {
+public abstract class EntitySavesMixin<T extends EntityAccess> implements EntitySavesAccess, SaveLimitAccess {
     @Shadow
     @Final
     private static Logger LOGGER;
@@ -69,6 +70,10 @@ public abstract class EntitySavesMixin<T extends EntityAccess> implements Entity
     /** Chunks that the save of all chunks that is running, or was the last one, had to leave out. */
     @Unique
     private LongSet vanadium$leftOut;
+
+    /** Null until the level has been created. Any thread that reads uses it. */
+    @Unique
+    private volatile @Nullable Consumer<String> vanadium$stop;
 
     /** Why the last chunk was not copied, or null if nothing failed. */
     @Unique
@@ -112,9 +117,22 @@ public abstract class EntitySavesMixin<T extends EntityAccess> implements Entity
         loading.whenComplete((_, failure) -> {
             if (failure != null) {
                 this.vanadium$unreadable.add(pos.pack());
+                // What enters such a chunk can't be saved either.
+                if (this.vanadium$unreadable.size() > FailedSaves.MAX_FAILED) {
+                    this.vanadium$stopServer("the saved entities of more than " + FailedSaves.MAX_FAILED
+                            + " chunks could not be read, so those that are there can't be saved");
+                }
             }
         });
         return loading;
+    }
+
+    @Unique
+    private void vanadium$stopServer(String reason) {
+        Consumer<String> stop = this.vanadium$stop;
+        if (stop != null) {
+            stop.accept(reason);
+        }
     }
 
     @WrapOperation(method = "storeChunkSections", at = @At(value = "INVOKE",
@@ -148,6 +166,10 @@ public abstract class EntitySavesMixin<T extends EntityAccess> implements Entity
                     ChunkPos.unpack(chunk), e);
             this.vanadium$failed.noteFailed(chunk, Util.getMillis());
             this.vanadium$leftOut.add(chunk);
+            if (this.vanadium$failed.hasTooMany()) {
+                this.vanadium$stopServer("the entities of more than " + FailedSaves.MAX_FAILED
+                        + " chunks could not be copied");
+            }
             return false;
         }
 
@@ -244,6 +266,11 @@ public abstract class EntitySavesMixin<T extends EntityAccess> implements Entity
             }
         }
         return original.call(chunksToSave);
+    }
+
+    @Override
+    public void vanadium$onTooManyKept(Consumer<String> stop) {
+        this.vanadium$stop = stop;
     }
 
     @Override

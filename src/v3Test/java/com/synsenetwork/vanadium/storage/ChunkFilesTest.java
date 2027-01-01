@@ -29,13 +29,16 @@ import java.util.ArrayList;
 import java.util.BitSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Queue;
 import java.util.Random;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
 
@@ -72,6 +75,9 @@ final class ChunkFilesTest {
     private Path folder;
 
     private final ExecutorService threads = Executors.newCachedThreadPool(Thread.ofPlatform().daemon().factory());
+
+    /** What would try failed writes again, for the test to run once the delay is over. */
+    private final Queue<Runnable> retries = new ConcurrentLinkedQueue<>();
     private TestDisk disk;
     private ChunkFiles files;
 
@@ -94,7 +100,8 @@ final class ChunkFilesTest {
     }
 
     private ChunkFiles files(int slots, Executor encoders, int maxOpenFiles) {
-        return new ChunkFiles("test", this.disk, new DiskSlots(slots, this.threads), encoders, maxOpenFiles);
+        return new ChunkFiles("test", this.disk, new DiskSlots(slots, this.threads), encoders,
+                this.retries::add, maxOpenFiles);
     }
 
     private void keepFewFiles(int maxOpenFiles) throws IOException {
@@ -311,7 +318,7 @@ final class ChunkFilesTest {
             assertEquals(chunk(1), fields.getResult());
             get(this.store(SAME_FILE, 3));
             this.assertReads(SAME_FILE, 3);
-            assertEquals(2, this.countOperations("write " + SAME_FILE.x() + " " + SAME_FILE.z()));
+            assertEquals(2, this.countWrites(SAME_FILE));
             get(this.store(ALSO_SAME_FILE, 4));
             get(this.files.store(ALSO_SAME_FILE, IOWorker.STORE_EMPTY));
             assertEquals(Optional.empty(), get(this.files.read(ALSO_SAME_FILE)));
@@ -413,6 +420,25 @@ final class ChunkFilesTest {
 
     /** The older data may still get to the file meanwhile, and never after the newer. */
     @Test
+    void aFailedWriteIsTriedAgainWhileNewerDataIsEncoded() throws IOException {
+        this.encodeOnThreads(ChunkFiles.MAX_OPEN_FILES);
+        this.disk.failWrites(HELD, 1);
+        failure(this.store(HELD, 1));
+        try (Gate gate = new Gate()) {
+            CompletableFuture<Void> newer = this.storeBehind(gate, HELD, () -> chunk(2));
+            this.runRetries();
+            Threads.await(() -> this.countWrites(HELD) == 2, "the failed write waited for the encoder");
+            assertFalse(newer.isDone());
+
+            gate.release();
+            get(newer);
+        }
+        this.assertReads(HELD, 2);
+        this.files.close();
+        assertEquals(chunk(2), this.readWithMinecraft(HELD));
+    }
+
+    @Test
     void aFailedEncoderKeepsWhatWasStoredBefore() {
         get(this.store(HELD, 1));
         IllegalStateException thrown = new IllegalStateException("a broken chunk");
@@ -482,6 +508,181 @@ final class ChunkFilesTest {
         this.files.close();
         assertNull(this.readWithMinecraft(HELD));
         assertEquals(chunk(2), this.readWithMinecraft(SAME_FILE));
+    }
+
+    private int countWrites(ChunkPos pos) {
+        return this.countOperations("write " + pos.x() + " " + pos.z());
+    }
+
+    /** As when the delay of all regions with failed writes is over. Those that fail again wait for the next one. */
+    private void runRetries() {
+        for (int left = this.retries.size(); left > 0; left--) {
+            this.retries.remove().run();
+        }
+    }
+
+    /** Spread over the four regions around the origin, and none of the constants. For fewer than 576 chunks. */
+    private static ChunkPos failing(int index) {
+        return new ChunkPos(index % 64 - 32, index / 64 * 7 - 30);
+    }
+
+    private void storeFailing(int index, int value) {
+        this.disk.failWrites(failing(index), Integer.MAX_VALUE);
+        assertInstanceOf(IOException.class, failure(this.store(failing(index), value)));
+    }
+
+    @Test
+    void aFailedWriteIsTriedAgainAfterTheDelay() throws IOException {
+        this.disk.failWrites(HELD, 2);
+        failure(this.store(HELD, 1));
+        for (int i = 0; i < OTHER_FILES.size(); i++) {
+            get(this.store(OTHER_FILES.get(i), i));
+        }
+        assertEquals(1, this.countWrites(HELD), "another file's write brought the failed one along");
+
+        this.runRetries();
+        Threads.await(() -> this.retries.size() == 1, "the second failure waits for nothing");
+        assertEquals(2, this.countWrites(HELD));
+        this.assertReads(HELD, 1);
+
+        this.runRetries();
+        Threads.await(() -> this.countWrites(HELD) == 3, "the failed write was not tried again");
+        get(this.files.synchronize(true));
+        assertEquals(3, this.countWrites(HELD), "the chunk was still taken for unwritten");
+        assertTrue(this.retries.isEmpty());
+        this.files.close();
+        assertEquals(chunk(1), this.readWithMinecraft(HELD));
+    }
+
+    /** Else each write would be followed by all that fail. */
+    @Test
+    void writesThatSucceedBringAFailedOneAlongOncePerDelay() throws IOException {
+        this.disk.failWrites(HELD, Integer.MAX_VALUE);
+        failure(this.store(HELD, 1));
+        for (int i = 0; i < 20; i++) {
+            get(this.store(SAME_FILE, i));
+        }
+        assertEquals(2, this.countWrites(HELD));
+        assertEquals(1, this.retries.size(), "a region asked for more than one retry at a time");
+
+        this.runRetries();
+        Threads.await(() -> this.retries.size() == 1, "the chunk was not tried after the delay");
+        assertEquals(3, this.countWrites(HELD));
+        assertThrows(IOException.class, this.files::close);
+    }
+
+    /** Both while it waits and while it is tried again. */
+    @Test
+    void newerDataReplacesAFailedWrite() throws IOException {
+        this.disk.failWrites(HELD, 2);
+        failure(this.store(HELD, 1));
+        failure(this.store(HELD, 2));
+        this.assertReads(HELD, 2);
+
+        try (Gate gate = this.disk.holdWrite(HELD)) {
+            this.runRetries();
+            Threads.await(gate.entered, "the failed write was not tried again");
+            CompletableFuture<Void> newest = this.store(HELD, 3);
+            gate.release();
+            get(newest);
+        }
+        this.assertReads(HELD, 3);
+        get(this.files.synchronize(true));
+        this.files.close();
+        assertEquals(chunk(3), this.readWithMinecraft(HELD));
+    }
+
+    /** In several regions, whose chunks count together, and each only once. */
+    @Test
+    void tooManyFailedWritesAreToldOnceAndNoneIsDropped() throws IOException {
+        AtomicInteger told = new AtomicInteger();
+        this.files.onSaturated(told::incrementAndGet);
+        for (int i = 0; i < ChunkFiles.MAX_UNWRITTEN; i++) {
+            this.storeFailing(i, i);
+        }
+        this.storeFailing(0, -1);
+        assertEquals(0, told.get());
+
+        this.storeFailing(ChunkFiles.MAX_UNWRITTEN, ChunkFiles.MAX_UNWRITTEN);
+        this.storeFailing(ChunkFiles.MAX_UNWRITTEN + 1, ChunkFiles.MAX_UNWRITTEN + 1);
+        assertEquals(1, told.get());
+        AtomicInteger toldLater = new AtomicInteger();
+        this.files.onSaturated(toldLater::incrementAndGet);
+        assertEquals(1, toldLater.get(), "who asks after that hears nothing");
+
+        get(this.store(HELD, 7));
+        assertInstanceOf(IOException.class, failure(this.files.synchronize(true)));
+        for (int i = 0; i < ChunkFiles.MAX_UNWRITTEN + 2; i++) {
+            this.assertReads(failing(i), i == 0 ? -1 : i);
+            this.disk.failWrites(failing(i), 0);
+        }
+
+        get(this.files.synchronize(true));
+        this.files.close();
+        assertEquals(chunk(7), this.readWithMinecraft(HELD));
+        for (int i = 0; i < ChunkFiles.MAX_UNWRITTEN + 2; i++) {
+            assertEquals(chunk(i == 0 ? -1 : i), this.readWithMinecraft(failing(i)));
+        }
+        assertEquals(1, told.get());
+    }
+
+    /** Otherwise a disk that always fails could keep more than the limit, as long as some are being tried. */
+    @Test
+    void chunksThatAreTriedAgainStillCount() throws IOException {
+        AtomicInteger told = new AtomicInteger();
+        this.files.onSaturated(told::incrementAndGet);
+        for (int i = 0; i < ChunkFiles.MAX_UNWRITTEN; i++) {
+            this.storeFailing(i, i);
+        }
+
+        try (Gate gate = this.disk.holdWrite(failing(0))) {
+            this.runRetries();
+            Threads.await(gate.entered, "the failed write was not tried again");
+            assertEquals(0, told.get());
+
+            this.disk.failWrites(HELD, Integer.MAX_VALUE);
+            failure(this.store(HELD, 1));
+            assertEquals(1, told.get());
+        }
+        assertThrows(IOException.class, this.files::close);
+    }
+
+    @Test
+    void writtenChunksMakeRoomForOthers() throws IOException {
+        AtomicInteger told = new AtomicInteger();
+        this.files.onSaturated(told::incrementAndGet);
+        for (int i = 0; i < ChunkFiles.MAX_UNWRITTEN; i++) {
+            this.storeFailing(i, i);
+        }
+
+        this.disk.failWrites(failing(0), 0);
+        get(this.store(failing(0), 1));
+        this.storeFailing(ChunkFiles.MAX_UNWRITTEN, 1);
+        assertEquals(0, told.get());
+        assertThrows(IOException.class, this.files::close);
+    }
+
+    /** With more than the limit, too: what can be written is, the rest is reported, and nothing comes after that. */
+    @Test
+    void closingASaturatedStorageEnds() throws IOException {
+        for (int i = 0; i <= ChunkFiles.MAX_UNWRITTEN; i++) {
+            this.storeFailing(i, i);
+        }
+        this.disk.failWrites(failing(1), 0);
+        CompletableFuture<Void> last = this.store(HELD, 1);
+
+        IOException failure = assertThrows(IOException.class, this.files::close);
+        assertEquals(4, failure.getSuppressed().length, "not each region reported its loss");
+        get(last);
+        assertEquals(0, this.disk.openRegions());
+
+        List<String> operations = this.disk.operations();
+        this.runRetries();
+        assertEquals(operations, this.disk.operations());
+        assertEquals(0, this.disk.openRegions());
+        assertNull(this.readWithMinecraft(failing(0)));
+        assertEquals(chunk(1), this.readWithMinecraft(failing(1)));
+        assertEquals(chunk(1), this.readWithMinecraft(HELD));
     }
 
     @Test

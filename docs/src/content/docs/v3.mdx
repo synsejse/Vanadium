@@ -1261,10 +1261,15 @@ A failed write leaves its content available for the next save, flush or close. R
 the world requires the preceding write to succeed. A direct save or restore after the world is
 unlocked fails. World conversion and the initial save before server startup use Minecraft's own path.
 
-A failed write stays available to readers and retries on a later write or save. Each storage keeps up to
-512 failed writes. Beyond that limit it reports lost changes in the log and fails the save. An encoder
-failure leaves the previous chunk intact and reaches the next save or close. A flushed save still has
-to wait for all its files. The queues do not make a change to multiple files atomic across a crash.
+A region file keeps failed writes available to readers. A later write can replace an older one. The
+queue retries after a minute or on flush or close. A retry in progress still counts as unwritten.
+An encoder failure leaves the previous chunk intact and reaches the next save or close.
+
+`SaveLimits` requests an orderly stop if one storage holds more than 512 chunks with failed writes.
+The same threshold applies separately to failed copies of entities, failed copies of points of interest
+and unreadable entity chunks. A damaged world can therefore stop again on restart. The server accepts
+the last tick's saves and retries during shutdown. The log reports any data that still cannot be saved.
+Separate files can still disagree after a crash.
 
 `WorldSaves` starts a forced save with the players, levels, scoreboard and `level.dat`. The host copies
 loaded data in the command's tick. It can still spend a long time copying a large world. A chunk in
@@ -1278,8 +1283,9 @@ On failure `KeptChunks` makes it dirty again. A flush can retry at once. Otherwi
 after one minute. Over 512 failed copies in one level trigger an orderly stop. A last change during
 unload, or repeated changes during encoding, can leave a final write without a live chunk to retry.
 An unrecoverable loss is logged. A failed entity copy keeps the entities of that chunk in memory.
-A point of interest that fails to encode stays on the retry list, even after unload. The server
-attempts the other levels when one fails. A permanent failure can still lose changes on shutdown.
+If one section's points of interest fail to encode, the file keeps the last complete copy of that chunk.
+The chunk stays on the retry list, even after unload. The server attempts the other levels when one
+fails. A permanent failure can still lose changes on shutdown.
 
 The biome and terrain steps of generation need to know about older chunks nearby. `OldTerrain` shares
 one search per region file. Only the steps that need an unfinished search wait. When all their files

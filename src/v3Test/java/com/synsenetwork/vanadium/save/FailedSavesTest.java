@@ -81,6 +81,22 @@ final class FailedSavesTest {
         assertEquals(2, this.failed.first());
     }
 
+    @Test
+    void oneTooManyIsToldAndNoneIsDropped() {
+        for (int chunk = 0; chunk < FailedSaves.MAX_FAILED; chunk++) {
+            this.failed.noteFailed(chunk, NOW);
+        }
+        this.failed.noteFailed(0, DUE);
+        assertFalse(this.failed.hasTooMany(), "a chunk that failed twice was counted twice");
+
+        this.failed.noteFailed(FailedSaves.MAX_FAILED, NOW);
+        assertTrue(this.failed.hasTooMany());
+        assertEquals(FailedSaves.MAX_FAILED + 1, this.failed.chunks().size());
+
+        this.failed.noteSaved(0);
+        assertFalse(this.failed.hasTooMany());
+    }
+
     /** Others count them, and only a copy that works may make them fewer. */
     @Test
     void theViewCannotBeChanged() {

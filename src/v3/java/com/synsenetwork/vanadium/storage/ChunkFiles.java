@@ -22,6 +22,7 @@ import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.Executor;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
@@ -32,6 +33,9 @@ import java.util.function.Supplier;
  * The region files of one kind of chunk data in one level. Each has a {@link RegionQueue}, so what takes long in one
  * file doesn't delay the others, and a chunk that is slow to encode only delays what needs it. What is in the files,
  * and how, stays Minecraft's.
+ *
+ * <p>A chunk that can't be written stays in memory until it can or the storage closes. With too many of them whoever
+ * has asked for it with {@link #onSaturated} has to end what changes the chunks.
  *
  * <p>Any thread. Only {@link #close} waits.
  */
@@ -45,8 +49,14 @@ public final class ChunkFiles implements AutoCloseable {
     /** As many as Minecraft keeps open. */
     static final int MAX_OPEN_FILES = 256;
 
-    /** Chunks that are kept in memory after a failed write. Chosen, not measured. */
-    private static final int MAX_UNWRITTEN = 512;
+    /**
+     * Chunks that are kept in memory after a failed write. With more of them the storage is saturated, and none is
+     * dropped for it. Chosen, not measured.
+     */
+    public static final int MAX_UNWRITTEN = 512;
+
+    /** From a region's first failed write to the next attempt. Each failure logs an error. Chosen, not measured. */
+    private static final long RETRY_MINUTES = 1;
 
     private static final CompletableFuture<@Nullable CompoundTag> DELETED = CompletableFuture.completedFuture(null);
 
@@ -54,6 +64,7 @@ public final class ChunkFiles implements AutoCloseable {
     private final Opener opener;
     private final DiskSlots slots;
     private final Executor encoders;
+    private final Executor retries;
     private final int maxOpenFiles;
 
     /**
@@ -66,25 +77,32 @@ public final class ChunkFiles implements AutoCloseable {
     private final Queue<RegionQueue> open = new ConcurrentLinkedQueue<>();
     private final AtomicInteger openCount = new AtomicInteger();
 
+    /** Chunks whose last write has failed, in all regions. */
     private final AtomicInteger unwritten = new AtomicInteger();
+
+    /** Done once there were too many of them, and for good. */
+    private final CompletableFuture<Void> saturated = new CompletableFuture<>();
     private final AtomicBoolean closed = new AtomicBoolean();
 
     /** @param sync whether each write waits for the device */
     public ChunkFiles(RegionStorageInfo info, Path folder, boolean sync) {
         this(folder.toString(), () -> new VanillaRegion(new RegionFileStorage(info, folder, sync)), DiskSlots.SHARED,
-                Util.backgroundExecutor(), MAX_OPEN_FILES);
+                Util.backgroundExecutor(),
+                CompletableFuture.delayedExecutor(RETRY_MINUTES, TimeUnit.MINUTES, Util.ioPool()), MAX_OPEN_FILES);
     }
 
     /**
      * @param name         for messages
      * @param encoders     run the suppliers of chunk data
+     * @param retries      runs what tries failed writes again, each after a delay
      * @param maxOpenFiles at least 2. Fewer than {@link #MAX_OPEN_FILES} only in tests
      */
-    ChunkFiles(String name, Opener opener, DiskSlots slots, Executor encoders, int maxOpenFiles) {
+    ChunkFiles(String name, Opener opener, DiskSlots slots, Executor encoders, Executor retries, int maxOpenFiles) {
         this.name = name;
         this.opener = opener;
         this.slots = slots;
         this.encoders = encoders;
+        this.retries = retries;
         this.maxOpenFiles = maxOpenFiles;
     }
 
@@ -137,6 +155,16 @@ public final class ChunkFiles implements AutoCloseable {
             }
         }
         return CompletableFuture.allOf(synchronizing.toArray(CompletableFuture<?>[]::new));
+    }
+
+    /**
+     * Has the action run once, as soon as more than {@link #MAX_UNWRITTEN} chunks are kept after failed writes. If that
+     * has happened already, it runs now. The storage still takes and keeps everything.
+     *
+     * @param action must not wait. It can run on a thread that writes
+     */
+    public void onSaturated(Runnable action) {
+        this.saturated.thenRun(action);
     }
 
     /**
@@ -207,15 +235,18 @@ public final class ChunkFiles implements AutoCloseable {
         }
     }
 
-    /** Returns false if too many are kept already. */
-    boolean tryKeepUnwritten() {
-        if (this.unwritten.incrementAndGet() <= MAX_UNWRITTEN) {
-            return true;
-        }
-        this.unwritten.decrementAndGet();
-        return false;
+    void retryLater(Runnable retry) {
+        this.retries.execute(retry);
     }
 
+    /** For a chunk whose last write had not failed. The region keeps its data already. */
+    void noteUnwritten() {
+        if (this.unwritten.incrementAndGet() > MAX_UNWRITTEN) {
+            this.saturated.complete(null);
+        }
+    }
+
+    /** For chunks that are written, or given up by a region that closes. */
     void forgetUnwritten(int count) {
         this.unwritten.addAndGet(-count);
     }

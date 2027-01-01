@@ -32,8 +32,8 @@ import java.util.function.Predicate;
  *
  * <p>As in Minecraft, a store is done with as soon as its data is here, and requests go before writes. So the chunk's
  * next store replaces data that hasn't been written yet, and whoever reads it gets the newest. Data that couldn't be
- * written stays readable, too, and is tried again when a save is flushed, when the storage closes and when another
- * write to the file succeeds.
+ * written stays readable, too, and none is dropped before the storage closes. It is tried again after a delay, when a
+ * save is flushed, when the storage closes and, once per delay, when another write to the file succeeds.
  *
  * <p>It retires once it has no file, no work and no failure to report. It takes nothing from then on, and
  * {@link ChunkFiles} makes another one when the file is needed again. As its own file is closed by then and all that it
@@ -107,7 +107,10 @@ final class RegionQueue {
         /** Once the newest data is in the file, or could not be written. */
         private final CompletableFuture<Void> done = new CompletableFuture<>();
 
-        /** Why it is in {@link RegionQueue#unwritten}, or null. */
+        /**
+         * Why the chunk's last write failed, or null if it didn't. It counts for {@link ChunkFiles#noteUnwritten} until
+         * this or newer data is in the file, also while it is tried again.
+         */
         private final @Nullable Throwable failure;
 
         private PendingWrite(@Nullable CompoundTag data, @Nullable Throwable failure) {
@@ -156,6 +159,12 @@ final class RegionQueue {
     /** What nobody has heard of who counts on a save: data that is lost or may not have reached the device. */
     private @Nullable Throwable unreported;
     private int requestsSinceWrite;
+
+    /** Whether {@link ChunkFiles#retryLater} still has to call. */
+    private boolean retryScheduled;
+
+    /** Whether a write that succeeded has brought the failed ones along since the last delay. */
+    private boolean retriedEarly;
 
     /** Of a {@link #close} that waits until nothing is held, or null. */
     private @Nullable CompletableFuture<Void> closing;
@@ -395,13 +404,10 @@ final class RegionQueue {
     }
 
     private void accept(long pos, @Nullable CompoundTag data, CompletableFuture<Void> done) {
-        if (this.unwritten.remove(pos) != null) {
-            this.files.forgetUnwritten(1);
-        }
-
         PendingWrite write = this.pending.get(pos);
         if (write == null) {
-            write = new PendingWrite(data, null);
+            PendingWrite failed = this.unwritten.remove(pos);
+            write = new PendingWrite(data, failed == null ? null : failed.failure);
             this.pending.put(pos, write);
         } else {
             write.data = data;
@@ -433,35 +439,48 @@ final class RegionQueue {
         try {
             this.file().write(pos, write.data);
         } catch (Throwable t) {
+            this.keepUnwritten(pos, write, t);
             this.reopen();
-            this.keepUnwritten(pos, write.data, t);
             write.done.completeExceptionally(t);
             return;
         }
 
-        // The disk works again.
-        this.retryUnwritten();
+        if (write.failure != null) {
+            this.files.forgetUnwritten(1);
+        }
+        if (!this.unwritten.isEmpty() && !this.retriedEarly) {
+            // The disk may work again. If it only does for some chunks, the others must not fail after each of them.
+            this.retriedEarly = true;
+            this.retryUnwritten();
+        }
         write.done.complete(null);
     }
 
-    private void keepUnwritten(ChunkPos pos, @Nullable CompoundTag data, Throwable failure) {
-        if (this.files.tryKeepUnwritten()) {
-            this.unwritten.put(pos.pack(), new PendingWrite(data, failure));
-            LOGGER.error("Chunk {} could not be written to {}. It is kept in memory, and the next flushed save tries "
-                    + "again", pos, this, failure);
-        } else {
-            this.noteUnreported(failure);
-            LOGGER.error("Chunk {} could not be written to {}, and its changes are lost: too many others are kept in "
-                    + "memory already", pos, this, failure);
+    private void keepUnwritten(ChunkPos pos, PendingWrite failed, Throwable failure) {
+        this.unwritten.put(pos.pack(), new PendingWrite(failed.data, failure));
+        LOGGER.error("Chunk {} could not be written to {}. It is kept in memory and tried again", pos, this, failure);
+
+        if (!this.retryScheduled && !this.files.isClosed()) {
+            this.retryScheduled = true;
+            this.files.retryLater(this::retryAfterDelay);
+        }
+        if (failed.failure == null) {
+            this.files.noteUnwritten();
         }
     }
 
+    /** Any thread. Does nothing if this has retired, which it only does without failed writes. */
+    private void retryAfterDelay() {
+        this.ask(new Request(new CompletableFuture<>(), () -> {
+            this.retryScheduled = false;
+            this.retriedEarly = false;
+            this.retryUnwritten();
+        }));
+    }
+
     private void retryUnwritten() {
-        if (!this.unwritten.isEmpty()) {
-            this.files.forgetUnwritten(this.unwritten.size());
-            this.pending.putAll(this.unwritten);
-            this.unwritten.clear();
-        }
+        this.pending.putAll(this.unwritten);
+        this.unwritten.clear();
     }
 
     private @Nullable PendingWrite notInFile(ChunkPos pos) {
@@ -564,11 +583,15 @@ final class RegionQueue {
         this.file = null;
         this.closeFile(last);
 
-        for (PendingWrite write : this.unwritten.values()) {
-            this.noteUnreported(write.failure);
+        if (!this.unwritten.isEmpty()) {
+            LOGGER.error("{} is closed without the last changes of {} chunks, which could not be written and are lost",
+                    this, this.unwritten.size());
+            for (PendingWrite write : this.unwritten.values()) {
+                this.noteUnreported(write.failure);
+            }
+            this.files.forgetUnwritten(this.unwritten.size());
+            this.unwritten.clear();
         }
-        this.files.forgetUnwritten(this.unwritten.size());
-        this.unwritten.clear();
         this.ended = true;
         Throwable failure = this.unreported;
         this.unreported = null;

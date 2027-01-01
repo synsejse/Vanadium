@@ -9,7 +9,7 @@ import java.util.concurrent.TimeUnit;
 /**
  * The chunks of one storage whose newest data could not be copied for the disk, and when to try each again. Who saves
  * everything tries them at once. In between, one that fails again keeps the others waiting for a moment, so thousands
- * of them can't take a tick.
+ * of them can't take a tick. With too many of them the server has to stop.
  *
  * <p>Chunks are packed positions, and times are of {@code Util.getMillis}. Knows nothing of the live world, so that it
  * can be tested without it. Server thread.
@@ -20,6 +20,9 @@ public final class FailedSaves {
 
     /** From any failure to the next attempt of another chunk that has failed before. One tick. */
     static final long SPACING_MILLIS = 50;
+
+    /** Chunks that are kept after a failure. With more of them the server has to stop. Chosen, not measured. */
+    public static final int MAX_FAILED = 512;
 
     /** From when on each may be tried again. The one that failed first is first. */
     private final Long2LongLinkedOpenHashMap retryMillis = new Long2LongLinkedOpenHashMap();
@@ -34,6 +37,11 @@ public final class FailedSaves {
 
     public void noteSaved(long chunk) {
         this.retryMillis.remove(chunk);
+    }
+
+    /** None is dropped for it. */
+    public boolean hasTooMany() {
+        return this.retryMillis.size() > MAX_FAILED;
     }
 
     /** Whether the chunk has not failed, or its next attempt is due. */

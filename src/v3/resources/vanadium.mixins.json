@@ -48,6 +48,7 @@
     "server.level.ReceiptDiggingMixin",
     "server.level.ReceiptUpdatesMixin",
     "server.level.RedstoneTurnsMixin",
+    "server.level.SaveLimitsMixin",
     "server.level.ServerChunkCacheInvoker",
     "server.level.ServerEntityMixin",
     "server.level.ServerLevelMixin",

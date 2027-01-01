@@ -10,12 +10,14 @@ import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLevelEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Holder;
 import net.minecraft.core.SectionPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.ai.village.poi.PoiManager;
+import net.minecraft.world.entity.ai.village.poi.PoiRecord;
 import net.minecraft.world.entity.ai.village.poi.PoiSection;
 import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.level.ChunkPos;
@@ -26,15 +28,19 @@ import net.minecraft.world.level.storage.ValueOutput;
 import org.jspecify.annotations.Nullable;
 
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
+import java.util.function.Consumer;
 
 import static com.synsenetwork.vanadium.live.Checks.check;
 
 /**
- * Points of interest and entities that throw when they are copied for the disk. The server goes on ticking, every save
- * reports them until a copy works, and both outlast that their chunk leaves. Once they can be copied, they are in the
+ * Points of interest and entities that throw when they are copied for the disk, and points of interest that can't be
+ * encoded. The server goes on ticking, every save reports them until a copy works, and both outlast that their chunk
+ * leaves. Until then the file keeps the last complete points of interest. Once they can be copied, they are in the
  * files. A server that stops closes all its levels although neither can be copied.
  */
 final class PoiSaveChecks {
@@ -54,6 +60,9 @@ final class PoiSaveChecks {
         private final Runnable setDirty;
         private boolean isFailing = true;
 
+        /** Whether a failing copy works and has a point of interest that can't be encoded, instead of throwing. */
+        private boolean isUnencodable;
+
         /** Failed ones. */
         private int attempts;
 
@@ -64,11 +73,21 @@ final class PoiSaveChecks {
 
         @Override
         public PoiSection.Packed pack() {
-            if (this.isFailing) {
-                this.attempts++;
+            PoiSection.Packed packed = super.pack();
+            if (!this.isFailing) {
+                return packed;
+            }
+            this.attempts++;
+            if (!this.isUnencodable) {
                 throw new IllegalStateException("the checks fail these points of interest");
             }
-            return super.pack();
+
+            // The others can be encoded, so there is a part of the section that could be written.
+            List<PoiRecord.Packed> records = new ArrayList<>(packed.records());
+            PoiRecord.Packed first = records.getFirst();
+            records.add(new PoiRecord.Packed(first.pos(), Holder.direct(first.poiType().value()),
+                    first.freeTickets()));
+            return new PoiSection.Packed(packed.isValid(), records);
         }
     }
 
@@ -104,12 +123,18 @@ final class PoiSaveChecks {
     private final PointSavesAccess pointSaves;
     private final EntitySavesAccess entitySaves;
     private final BlockPos lectern;
+
+    /** In the same section as the lectern. */
+    private final BlockPos barrel;
     private final BlockPos standPos;
 
     private SaveListener listener = new SaveListener();
     private @Nullable UnsavableSection section;
     private @Nullable UnsavableStand stand;
     private @Nullable CompletableFuture<Optional<CompoundTag>> reading;
+
+    /** What the file had before the copies failed. */
+    private @Nullable CompoundTag completePoints;
     private int sectionAttemptsBefore;
     private int standAttemptsBefore;
     private boolean finished;
@@ -122,6 +147,7 @@ final class PoiSaveChecks {
         this.entitySaves = ((LevelEntitiesAccess) this.level).vanadium$entitySaves();
         int groundY = this.level.getMinY() + GROUND_LAYERS;
         this.lectern = POINTS.getBlockAt(4, groundY, 4);
+        this.barrel = POINTS.getBlockAt(6, groundY, 4);
         this.standPos = ENTITIES.getBlockAt(8, groundY, 8);
 
         ServerLifecycleEvents.SERVER_STOPPING.register(_ -> this.beginStop());
@@ -149,12 +175,36 @@ final class PoiSaveChecks {
                 "the lectern was not placed"));
         checks.await("unsaved points: it is a point of interest", LIMIT,
                 () -> this.points.getType(this.lectern).isPresent());
+        checks.then("unsaved points: save while they can be copied", this::flush);
+        checks.await("unsaved points: the first save succeeds", LIMIT, () -> this.listener.hasSucceeded());
+        this.scheduleRead(checks, "unsaved points: the file is complete", this.pointSaves.vanadium$files(), POINTS,
+                tag -> {
+                    checkContains(tag, "minecraft:librarian");
+                    this.completePoints = tag;
+                });
+
         // From here on the level's own tick tries to copy them.
         checks.then("unsaved points: change some that can't be copied", this::replaceSection);
         checks.await("unsaved points: the tick survives the attempt", LIMIT, () -> this.section().attempts > 0
                 && this.pointSaves.vanadium$incomplete().contains(POINTS.pack()));
+        checks.then("unsaved points: place a barrel", () -> check(
+                this.level.setBlockAndUpdate(this.barrel, Blocks.BARREL.defaultBlockState()),
+                "the barrel was not placed"));
+        checks.await("unsaved points: it is one more point of interest", LIMIT,
+                () -> this.points.getType(this.barrel).isPresent());
         checks.then("unsaved points: save", this::flush);
         checks.await("unsaved points: the save fails", LIMIT, () -> this.listener.hasFailed(CHUNKS_PART));
+        this.scheduleUnchangedRead(checks, "unsaved points: a failed copy leaves the file as it was");
+
+        checks.then("unsaved points: save some that can't be encoded", () -> {
+            this.section().isUnencodable = true;
+            this.sectionAttemptsBefore = this.section().attempts;
+            this.flush();
+        });
+        checks.await("unsaved points: that save fails, too", LIMIT, () -> this.listener.hasFailed(CHUNKS_PART));
+        checks.then("unsaved points: it has tried to encode them", () ->
+                check(this.section().attempts > this.sectionAttemptsBefore, "the save did not try them again"));
+        this.scheduleUnchangedRead(checks, "unsaved points: no part of them is in the file");
 
         checks.then("unsaved points: let the chunk go", () -> this.force(POINTS, false));
         checks.await("unsaved points: the chunk leaves", LIMIT, () -> !this.isLoaded(POINTS));
@@ -168,14 +218,18 @@ final class PoiSaveChecks {
         checks.then("unsaved points: that save has tried them", () ->
                 check(this.section().attempts > this.sectionAttemptsBefore, "the save did not try them again"));
         checks.then("unsaved points: saves that wait or don't flush fail, too", this::checkOwnSavesFail);
+        this.scheduleUnchangedRead(checks, "unsaved points: the file outlasts that the chunk has left");
 
-        checks.then("unsaved points: save when they can be copied", () -> {
+        checks.then("unsaved points: save when they can be copied again", () -> {
             this.section().isFailing = false;
             this.flush();
         });
         checks.await("unsaved points: the save succeeds", LIMIT, () -> this.listener.hasSucceeded());
         this.scheduleRead(checks, "unsaved points: they are in the file", this.pointSaves.vanadium$files(), POINTS,
-                "minecraft:librarian");
+                tag -> {
+                    checkContains(tag, "minecraft:librarian");
+                    checkContains(tag, "minecraft:fisherman");
+                });
     }
 
     private void scheduleEntities(TickedChecks checks) {
@@ -210,23 +264,32 @@ final class PoiSaveChecks {
         });
         checks.await("unsaved entities: the save succeeds", LIMIT, () -> this.listener.hasSucceeded());
         this.scheduleRead(checks, "unsaved entities: it is in the file", this.entitySaves.vanadium$files(), ENTITIES,
-                "minecraft:armor_stand");
+                tag -> checkContains(tag, "minecraft:armor_stand"));
         checks.then("unsaved entities: let it go", () -> this.force(ENTITIES, false));
         checks.await("unsaved entities: it leaves", LIMIT, () -> this.stand().isRemoved());
     }
 
     /** Reads through the level's storage. After a flushed save nothing waits to be written, so this is the file. */
     private void scheduleRead(TickedChecks checks, String label, SimpleRegionStorage files, ChunkPos pos,
-            String content) {
+            Consumer<CompoundTag> checkContent) {
         checks.then(label + ": read it", () -> this.reading = files.read(pos));
         checks.await(label, LIMIT, () -> {
             CompletableFuture<Optional<CompoundTag>> read = Objects.requireNonNull(this.reading);
             if (!read.isDone()) {
                 return false;
             }
-            check(read.join().orElseThrow().toString().contains(content), () -> content + " is not in the file");
+            checkContent.accept(read.join().orElseThrow());
             return true;
         });
+    }
+
+    private void scheduleUnchangedRead(TickedChecks checks, String label) {
+        this.scheduleRead(checks, label, this.pointSaves.vanadium$files(), POINTS, tag ->
+                check(tag.equals(this.completePoints), () -> "the complete points of interest were replaced: " + tag));
+    }
+
+    private static void checkContains(CompoundTag tag, String content) {
+        check(tag.toString().contains(content), () -> content + " is not in the file");
     }
 
     /** What an autosave, the management server and mods ask for. */
@@ -304,6 +367,7 @@ final class PoiSaveChecks {
         this.standAttemptsBefore = this.stand().attempts;
         this.sectionAttemptsBefore = this.section().attempts;
         this.section().isFailing = true;
+        this.section().isUnencodable = false;
         this.section().setDirty.run();
     }
 

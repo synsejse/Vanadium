@@ -12,8 +12,8 @@ public interface PointSavesAccess {
     void vanadium$writeAll();
 
     /**
-     * The packed positions of chunks that could not be copied when they were last tried, or only without a section that
-     * could not be encoded. Also of those that have left the world since.
+     * The packed positions of chunks that could not be copied completely when they were last tried. Nothing was written
+     * for them then. Also of those that have left the world since.
      */
     LongSet vanadium$incomplete();
 

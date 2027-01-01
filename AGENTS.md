@@ -106,6 +106,7 @@ V3 has its own entry point and resources in `src/v3/` and its tests in `src/v3Te
 - `save/` in `src/v3/java/`: `WorldSaves` starts a forced save. `WorldFlush` follows the copies and file writes.
   `KeptChunks` keeps unloading chunks until encoding ends. `SaveFailures` records which part failed.
   `LevelFile` writes `level.dat` in order. `LevelFileChecks` holds and fails its writes.
+  `SaveLimits` asks the server to stop when too many chunks cannot be saved.
   `ClientCalls` closes pending calls on stop. `ManagementSaves` orders requests on one management connection.
 - `savefailures/` in `src/v3Test/java/`: `ServerSaveFailureChecks` runs the copy failure and unreadable
   region checks on a disposable server whose shutdown save fails.

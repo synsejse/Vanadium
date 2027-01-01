@@ -1,6 +1,7 @@
 package com.synsenetwork.vanadium.mixin.world.level.chunk.storage;
 
 import com.synsenetwork.vanadium.blending.OldTerrainAccess;
+import com.synsenetwork.vanadium.save.SaveLimitAccess;
 import com.synsenetwork.vanadium.storage.ChunkFiles;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.StreamTagVisitor;
@@ -22,6 +23,7 @@ import java.nio.file.Path;
 import java.util.BitSet;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 /**
@@ -30,7 +32,7 @@ import java.util.function.Supplier;
  * open no file. {@link IOWorkerBlendingMixin} keeps what the search for old chunks finds.
  */
 @Mixin(IOWorker.class)
-public abstract class IOWorkerMixin {
+public abstract class IOWorkerMixin implements SaveLimitAccess {
     @Shadow
     @Final
     private static Logger LOGGER;
@@ -106,5 +108,11 @@ public abstract class IOWorkerMixin {
             // As in vanilla: if this threw, the level would not close its other storages.
             LOGGER.error("Failed to close storage", e);
         }
+    }
+
+    @Override
+    public void vanadium$onTooManyKept(Consumer<String> stop) {
+        this.vanadium$files.onSaturated(() -> stop.accept("more than " + ChunkFiles.MAX_UNWRITTEN
+                + " chunks could not be written to " + this.vanadium$files));
     }
 }
