@@ -56,6 +56,10 @@ V3 has its own entry point and resources in `src/v3/` and its tests in `src/v3Te
   the clock, `CpuBudget` sizes the pool and `TurnWatchdog` reports turns that do not return.
 - `terrain/` and `column/` in `src/v3/java/`: `TerrainSection` and `CollisionShape` are immutable. Each worker
   has its own `MotionSolver`. Only the host captures and updates loaded chunks in a level's `ColumnDirectory`.
+- `world/` and `mob/` in `src/v3/java/`: `WorldSimulation` belongs to one level. `MobTurns` adopts eligible
+  animals and projects their poses. `MobTurn` computes its next body from immutable inputs on any turn worker.
+- `live/` and `integration/` in `src/v3Test/java/`: `TestClient` logs in over TCP. `TickedChecks` runs the live
+  checks as their conditions become true. `HeldMobTurn` gates a private move for the independence checks.
 
 The v2 paths below are relative to `com/synsenetwork/vanadium/` under `src/main/java/`.
 [architecture.mdx](docs/src/content/docs/architecture.mdx) explains how the parts work; the rules below are the invariants.

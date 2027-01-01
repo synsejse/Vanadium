@@ -953,9 +953,9 @@ save only after every required write succeeds. Test the actual files with an unm
 ### Implementation status
 
 Use the [v3 build](development#the-v3-build) on a disposable flat world. It refuses to open other world types.
-The dedicated entry point in `src/v3/`
-loads without v2's mixins, Lithium or C2ME. The live fixture in `src/v3Test/` checks that boundary, block editing
-and a flushed shutdown. Vanilla still runs the simulation. There is no v3 performance result.
+The dedicated entry point in `src/v3/` loads without v2's mixins, Lithium or C2ME. **Adult pigs and cows on
+ordinary dry ground** can run movement and simple behaviour independently. Players, combat and most other
+gameplay still run on the Minecraft server thread. There is no v3 performance result.
 
 | Package       | What it owns                                                                                                                       |
 | ------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
@@ -964,6 +964,8 @@ and a flushed shutdown. Vanilla still runs the simulation. There is no v3 perfor
 | `runtime`     | A server's worker budget, clock policy, watchdog and failure reports.                                                              |
 | `terrain`     | Immutable sections, palettes of 4 × 4 × 4 blocks, captured collision shapes and a motion solver per worker.                        |
 | `column`      | Loaded column lives, section requests and host publication of terrain edits.                                                       |
+| `world`       | One simulation per level and hooks for loading, ticking, block changes and unloading.                                              |
+| `mob`         | Autonomous movement, looking and strolling, and the handoff between published state and the live animal.                           |
 
 `Plan.require` pins a specific image. `Publisher.publish` tries the changed slots in key order and checks the
 remaining inputs against their exact heads. Readers can use the last committed value during a claim. A competing
@@ -984,6 +986,20 @@ one capture for all interested owners. Only the host reads a live chunk, and onl
 `MotionSolver` checks the swept box against immutable shapes, tries stepping and reports missing sections,
 entity-dependent shapes and oversized sweeps to its caller. The caller handles other entities and the world border.
 Generation, lighting and chunk I/O still belong to Minecraft.
+
+`MobTurns` lets a suitable animal settle before taking over `ServerLevel.tickNonPassenger`. A worker runs
+`MobTurn` against terrain images, privately computes acceleration, gravity, step-up, friction and a next pose,
+and tries to publish it. A held turn occupies one worker. Neighbours may read the previous pose. Pushes
+accumulate separately. A teleport replaces the body and invalidates a turn drafted from the old pose.
+
+The host still ticks base effects, applies pushes, handles cramming and projects the latest pose for tracking
+and saves. It returns control to vanilla for breeding, panic, vehicles, leashes, equipment, fluids, special blocks
+and long falls. Other species stay with vanilla. Unloading uses the last projected pose. At shutdown the host
+applies the final published pose unless an external move or a change of ownership supersedes it.
+
+The [live checks](development#the-v3-build) hold one pig inside its ordinary turn while a neighbour moves
+and two players observe the world. Hoppers and player actions in that test still use vanilla. The test proves
+that these operations can finish during that turn. It does not show how much work one server can sustain.
 
 ### Keeping vanilla outside a turn
 

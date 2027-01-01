@@ -26,8 +26,8 @@ final class IntegrationSettings {
     /** Of v3's suite, which has no options of its own: no other mod runs beside it, and it provokes no errors. */
     static FixtureSettings ofV3() {
         // Lets two clients in over loopback.
-        ServerSettings server =
-                new ServerSettings(Map.of("online-mode", "false", "max-players", "2"), Map.of(), null);
+        ServerSettings server = new ServerSettings(
+                Map.of("online-mode", "false", "white-list", "false", "max-players", "2"), Map.of(), null);
         return new FixtureSettings(5, FixtureSettings.jvmArgs("2g"), server, Map.of());
     }
 }

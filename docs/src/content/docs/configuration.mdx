@@ -16,7 +16,7 @@ keeps at least two workers. When the topology is unknown it starts from two thir
 Background turns can use a quarter of the workers, with at least one.
 
 V3 follows `/tick rate` and `/tick freeze`. It warns that `/tick step` and `/tick sprint` only affect vanilla.
-While Minecraft pauses an empty server, its tick callbacks stop and the v3 clock keeps its previous rate.
+The empty-server pause holds the simulation clock until the next regular tick. Connections stay open.
 The watchdog logs an owner and its stack after one second in a turn, or ten seconds for background work.
 It reports again every thirty seconds and when the worker becomes free.
 

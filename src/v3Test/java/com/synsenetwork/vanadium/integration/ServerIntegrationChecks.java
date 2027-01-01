@@ -10,6 +10,8 @@ import net.minecraft.world.level.block.Blocks;
 
 import java.util.List;
 
+import static com.synsenetwork.vanadium.live.Checks.check;
+
 /** Live Fabric checks of v3; packaged only by {@code integrationJar}. */
 public final class ServerIntegrationChecks implements DedicatedServerModInitializer {
     /** In the air above the floor of the flat world. */
@@ -26,7 +28,13 @@ public final class ServerIntegrationChecks implements DedicatedServerModInitiali
             checkMods();
             placeBlock(server);
             ColumnChecks.run(server.overworld());
-            LiveServer.finish(() -> checkPlacedBlock(server.overworld()));
+            IndependenceChecks independence = new IndependenceChecks(server);
+            TickedChecks checks = new TickedChecks(server, independence::release);
+            independence.schedule(checks);
+            checks.start(() -> LiveServer.finish(() -> {
+                checkPlacedBlock(server.overworld());
+                independence.checkSettled();
+            }));
         });
     }
 
@@ -54,11 +62,5 @@ public final class ServerIntegrationChecks implements DedicatedServerModInitiali
     private static void checkPlacedBlock(ServerLevel level) {
         BlockPos block = new BlockPos(0, level.getMinY() + BLOCK_HEIGHT, 0);
         check(level.getBlockState(block).is(Blocks.STONE), "the placed block did not survive a tick");
-    }
-
-    private static void check(boolean passed, String message) {
-        if (!passed) {
-            throw new AssertionError(message);
-        }
     }
 }

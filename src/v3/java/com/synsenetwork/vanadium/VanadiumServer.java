@@ -11,6 +11,7 @@ import com.synsenetwork.vanadium.runtime.ZgcCheck;
 import com.synsenetwork.vanadium.turn.TurnClock;
 import com.synsenetwork.vanadium.turn.TurnHandle;
 import com.synsenetwork.vanadium.turn.TurnPool;
+import com.synsenetwork.vanadium.world.WorldSimulations;
 import net.minecraft.CrashReport;
 import net.minecraft.ReportType;
 import net.minecraft.server.MinecraftServer;
@@ -46,6 +47,7 @@ public final class VanadiumServer {
     private final RunPolicy policy;
     private final TurnPool turns;
     private final TurnWatchdog watchdog;
+    private final WorldSimulations worlds = new WorldSimulations(this);
 
     /** The first turn that failed, or null. Written by its worker; the log has the others. */
     private final AtomicReference<@Nullable TurnFailure> failure = new AtomicReference<>();
@@ -131,6 +133,15 @@ public final class VanadiumServer {
 
     public TurnClock clock() {
         return this.clock;
+    }
+
+    public WorldSimulations worlds() {
+        return this.worlds;
+    }
+
+    /** The empty dedicated server only services its connections. Its next real tick sets the policy again. */
+    public void pauseWhenEmpty() {
+        this.policy.sync(this.turns, true, this.server.tickRateManager().nanosecondsPerTick());
     }
 
     /**

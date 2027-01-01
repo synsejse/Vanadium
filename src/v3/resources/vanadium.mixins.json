@@ -3,7 +3,12 @@
   "minVersion": "0.8",
   "package": "com.synsenetwork.vanadium.mixin",
   "compatibilityLevel": "JAVA_25",
-  "server": [],
+  "server": [
+    "server.MinecraftServerMixin",
+    "server.level.EntityCallbacksMixin",
+    "server.level.ServerLevelMixin",
+    "world.level.chunk.LevelChunkMixin"
+  ],
   "injectors": {
     "defaultRequire": 1
   }

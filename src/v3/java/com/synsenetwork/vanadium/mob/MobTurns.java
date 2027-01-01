@@ -1,0 +1,417 @@
+package com.synsenetwork.vanadium.mob;
+
+import com.synsenetwork.vanadium.VanadiumServer;
+import com.synsenetwork.vanadium.column.ColumnDirectory;
+import com.synsenetwork.vanadium.turn.TurnHandle;
+import com.synsenetwork.vanadium.turn.TurnPool;
+import com.synsenetwork.vanadium.turn.TurnPriority;
+import it.unimi.dsi.fastutil.HashCommon;
+import it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap;
+import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.sounds.SoundEvent;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.animal.Animal;
+import net.minecraft.world.entity.animal.pig.Pig;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.gameevent.GameEvent;
+import net.minecraft.world.level.gamerules.GameRules;
+import net.minecraft.world.phys.Vec3;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
+import org.jspecify.annotations.Nullable;
+
+import java.util.List;
+import java.util.Objects;
+import java.util.UUID;
+
+/**
+ * The mobs of one level that have turns of their own ({@link OrdinaryMobs}). Their behaviour and motion run on workers,
+ * whether or not the server thread gets anywhere. In each of its ticks the vanilla mob is given the newest published
+ * pose, and the server thread does what needs the world: damage, effects of blocks, pushes, sounds and game events.
+ *
+ * <p>What the world does to the vanilla mob goes the other way. A push is added to its turns, and a teleport replaces
+ * its pose, which makes a turn under way begin again. A mob whose state its turns don't know goes back to vanilla in
+ * the same tick, from where clients last saw it.
+ *
+ * <p>One per level, which closes it once the turns have ended. Server thread, except where it says otherwise.
+ */
+public final class MobTurns implements AutoCloseable {
+    private static final Logger LOGGER = LogManager.getLogger("Vanadium");
+
+    /**
+     * A mob gets its own turns in this tick of a suitable state. Vanilla's tick before it takes over what changed last,
+     * such as equipment that was taken off.
+     */
+    private static final int SETTLING_TICKS = 2;
+    /** The same after a turn came to something that only vanilla can do, and would probably come to it again. */
+    private static final int REST_TICKS = 100;
+
+    /** Vanilla's goals don't stroll after so many ticks without a player near. */
+    private static final int IDLE_TICKS = 100;
+
+    /** How far a player's eyes move before the turns are told, in blocks. */
+    private static final double WATCH_TOLERANCE = 0.25;
+
+    /** Terrain so far around a mob is asked for before its first turn, in blocks. */
+    private static final double PREPARED_DISTANCE = 2.0;
+
+    private static final int COMBAT_CHECK_INTERVAL = 20;
+
+    /** Vanilla's distance walked per block, for steps. */
+    private static final float STEP_SCALE = 0.6F;
+    private static final float STEP_VOLUME = 0.15F;
+
+    private static final float CRAMMING_DAMAGE = 6.0F;
+
+    private final ServerLevel level;
+    private final ColumnDirectory columns;
+    private final TurnPool pool;
+    private final GroundTable ground = GroundTable.ofRegisteredBlocks();
+    private final MobSimulation simulation;
+    private final PublishedMobs published;
+
+    /** By entity id. */
+    private final Int2ObjectOpenHashMap<AdoptedMob> adopted = new Int2ObjectOpenHashMap<>();
+
+    /** By entity id, for how many ticks a mob has been suitable; below 0 while it rests. */
+    private final Int2IntOpenHashMap settling = new Int2IntOpenHashMap();
+
+    private boolean warnedOfFullPool;
+    private boolean closed;
+
+    /** Before the level ticks. */
+    public MobTurns(VanadiumServer server, ServerLevel level, ColumnDirectory columns) {
+        this.level = level;
+        this.columns = columns;
+        this.pool = server.turns();
+        this.simulation = new MobSimulation(server.publications(), this.pool.workerCount(), server.clock(),
+                server::requireRunning, columns::view, this.ground);
+        this.published = new PublishedMobs(server.publications(), server.hostPublisher(), columns.dimension());
+    }
+
+    /**
+     * In place of {@code ServerLevel.tickNonPassenger} for an entity, before its {@code commonTick}. Returns whether
+     * the tick is done; if not, vanilla has to do all of it.
+     */
+    public boolean tick(Entity entity) {
+        Animal mob = OrdinaryMobs.ofPortedType(entity);
+        if (mob == null || this.closed) {
+            return false;
+        }
+
+        this.published.retryRetirements();
+        AdoptedMob known = this.adopted.get(mob.getId());
+        if (known == null) {
+            known = this.adoptIfSettled(mob);
+            if (known == null) {
+                return false;
+            }
+        } else if (!this.keeps(known)) {
+            return false;
+        }
+
+        this.follow(known);
+        return true;
+    }
+
+    /**
+     * Ends the turns of an entity that the level no longer ticks: it is unloaded, removed or out of entity-ticking
+     * range. The vanilla entity stays as it is, so this may be called from the level's entity callbacks. Does nothing
+     * for others.
+     */
+    public void remove(Entity entity) {
+        this.settling.remove(entity.getId());
+        AdoptedMob known = this.adopted.get(entity.getId());
+        if (known != null && known.mob == entity) {
+            this.release(known);
+        }
+    }
+
+    /**
+     * Ends all turns and gives the vanilla mobs the poses that were published last, for the save. Those that somebody
+     * else has moved, mounted or removed since their last tick keep what they have. After the pool has closed, or while
+     * it runs if the level goes alone. Calling it again does nothing.
+     */
+    @Override
+    public void close() {
+        this.closed = true;
+        for (AdoptedMob known : List.copyOf(this.adopted.values())) {
+            // What is published goes with the server, whose publisher may be of no use any more.
+            known.handle.retire();
+            known.collectPushes();
+            MobBody body = known.body();
+            boolean alone = !known.mob.isPassenger() && !known.mob.isVehicle();
+            boolean follows = !this.isGone(known.mob) && alone && !known.wasMoved() && !this.missedTicks(known);
+            if (body != null && follows) {
+                this.give(known, body);
+            }
+        }
+        this.adopted.clear();
+        this.settling.clear();
+    }
+
+    /** For tests: what the turns of a mob look like, or null if vanilla ticks it. */
+    @Nullable AdoptedMob adopted(Entity entity) {
+        return this.adopted.get(entity.getId());
+    }
+
+    /** For tests, from any thread: every turn of this level that begins from now on passes this gate. */
+    public void setGate(TurnGate gate) {
+        this.simulation.setGate(gate);
+    }
+
+    /** Gives a mob its own turns after enough ticks in a suitable state, or returns null. */
+    private @Nullable AdoptedMob adoptIfSettled(Animal mob) {
+        int settled = this.settling.get(mob.getId()) + 1;
+        if (settled <= 0) {
+            this.settling.put(mob.getId(), settled);
+            return null;
+        }
+        if (!OrdinaryMobs.isSuitable(this.level, mob) || !OrdinaryMobs.canBegin(this.level, mob, this.ground)) {
+            this.settling.remove(mob.getId());
+            return null;
+        }
+        if (settled < SETTLING_TICKS) {
+            this.settling.put(mob.getId(), settled);
+            this.columns.prepare(mob.getBoundingBox().inflate(PREPARED_DISTANCE));
+            return null;
+        }
+
+        Onlookers onlookers = Onlookers.of(this.level, mob);
+        if (!OrdinaryMobs.isUndisturbed(this.level, mob, onlookers)) {
+            this.settling.remove(mob.getId());
+            return null;
+        }
+        return this.adopt(mob, onlookers);
+    }
+
+    private @Nullable AdoptedMob adopt(Animal mob, Onlookers onlookers) {
+        UUID uuid = mob.getUUID();
+        // The slot that is due is the first one's: vanilla doesn't tick the mob in this tick any more.
+        long lastTurn = this.simulation.clock().slot() - 1;
+        long random = HashCommon.mix(uuid.getMostSignificantBits() ^ uuid.getLeastSignificantBits()) + lastTurn;
+        MobBody body = MobBody.adopted(MobTraits.of(mob), MobPose.of(mob), random, lastTurn);
+        HostInput input = new HostInput(Vec3.ZERO, isIdle(mob), onlookers.eyes(), mob.getX(), mob.getZ());
+        MobTurn turn = this.published.create(this.simulation, uuid, body, input);
+        if (turn == null) {
+            return null;
+        }
+
+        int home = (HashCommon.mix(mob.getId()) >>> 1) % this.pool.workerCount();
+        TurnHandle handle = this.pool.admit(TurnPriority.ORDINARY, home, turn);
+        if (handle == null) {
+            this.published.retire(turn);
+            if (!this.warnedOfFullPool && !this.pool.isClosed()) {
+                this.warnedOfFullPool = true;
+                LOGGER.warn("There are too many mobs for Vanadium to simulate: Minecraft ticks the others itself");
+            }
+            return null;
+        }
+
+        // Nothing of what vanilla had begun may go on when it gets the mob back.
+        mob.getNavigation().stop();
+        mob.getMoveControl().setWait();
+        mob.setJumping(false);
+        mob.setXxa(0.0F);
+        mob.setSpeed(0.0F);
+
+        this.settling.remove(mob.getId());
+        AdoptedMob known = new AdoptedMob(mob, turn, handle, input);
+        this.adopted.put(mob.getId(), known);
+        handle.signal();
+        return known;
+    }
+
+    /** Tells the turns what is new, or gives the mob back to vanilla and returns false. */
+    private boolean keeps(AdoptedMob known) {
+        Animal mob = known.mob;
+        MobBody body = known.body();
+        if (body == null || body.handedBack()) {
+            this.release(known);
+            this.settling.put(mob.getId(), -REST_TICKS);
+            return false;
+        }
+        if (this.missedTicks(known) || !OrdinaryMobs.isSuitable(this.level, mob)) {
+            this.release(known);
+            return false;
+        }
+
+        Vec3 watched = known.input.watched();
+        // As often as vanilla's goals look around.
+        if ((mob.tickCount + mob.getId()) % Mob.UPDATE_GOAL_SELECTOR_EVERY_N_TICKS == 0) {
+            Onlookers onlookers = Onlookers.of(this.level, mob);
+            if (!OrdinaryMobs.isUndisturbed(this.level, mob, onlookers)) {
+                this.release(known);
+                return false;
+            }
+            Vec3 eyes = onlookers.eyes();
+            if (eyes == null || watched == null
+                    || eyes.distanceToSqr(watched) > WATCH_TOLERANCE * WATCH_TOLERANCE) {
+                watched = eyes;
+            }
+        }
+
+        known.collectPushes();
+        double centerX = known.input.centerX();
+        double centerZ = known.input.centerZ();
+        if (Math.max(Math.abs(mob.getX() - centerX), Math.abs(mob.getZ() - centerZ)) > HostInput.RANGE / 2.0) {
+            centerX = mob.getX();
+            centerZ = mob.getZ();
+        }
+        HostInput input = new HostInput(known.impulse, isIdle(mob), watched, centerX, centerZ);
+        if (!input.equals(known.input) && this.published.tell(known.turn, input)) {
+            known.input = input;
+        }
+        return true;
+    }
+
+    /** The vanilla mob stays where it is: clients have seen nothing of what its turns did since. */
+    private void release(AdoptedMob known) {
+        known.handle.retire();
+        this.published.retire(known.turn);
+        this.adopted.remove(known.mob.getId());
+    }
+
+    /** A tick of the vanilla mob, whose behaviour and motion are already published. */
+    private void follow(AdoptedMob known) {
+        Animal mob = known.mob;
+        known.lastTick = this.level.getGameTime();
+        Vec3 from = mob.position();
+        mob.commonTick();
+
+        if (!known.wasMoved() || this.acceptMove(known)) {
+            MobBody body = known.body();
+            if (body != null) {
+                this.project(known, body);
+            }
+        }
+        Vec3 to = mob.position();
+
+        // After the pose: whatever these do to the mob is found in the next tick.
+        mob.baseTick();
+        if (this.isGone(mob)) {
+            return;
+        }
+        if (mob.tickCount % COMBAT_CHECK_INTERVAL == 0) {
+            mob.getCombatTracker().recheckStatus();
+        }
+        mob.setNoActionTime(mob.getNoActionTime() + 1);
+        mob.applyEffectsFromBlocks(from, to);
+        if (!this.isGone(mob)) {
+            this.pushNeighbours(mob);
+        }
+    }
+
+    /** Lets the turns go on from where somebody put the vanilla mob. False if that has to wait for the next tick. */
+    private boolean acceptMove(AdoptedMob known) {
+        // The velocity has all pushes in it, so the turns have to know of them all.
+        if (!known.input.impulse().equals(known.impulse)
+                || !this.published.move(known.turn, MobPose.of(known.mob), known.impulse)) {
+            return false;
+        }
+        known.noteGiven();
+        return true;
+    }
+
+    /** Gives the vanilla mob the published pose, and the world what comes of it. */
+    private void project(AdoptedMob known, MobBody body) {
+        Animal mob = known.mob;
+        Vec3 displacement = body.pose().position().subtract(mob.position());
+        this.give(known, body);
+
+        // Of several landings since the last tick, only the last one counts.
+        if (body.landings() != known.landings) {
+            known.landings = body.landings();
+            // Entity.checkFallDamage uses the legacy 0.2-block offset to select the landing effect.
+            @SuppressWarnings("deprecation")
+            BlockPos below = mob.getOnPosLegacy();
+            BlockState state = this.level.getBlockState(below);
+            state.getBlock().fallOn(this.level, state, below, mob, body.landedFrom());
+            this.level.gameEvent(GameEvent.HIT_GROUND, mob.position(), GameEvent.Context.of(mob, state));
+        }
+
+        mob.moveDist += (float) displacement.horizontalDistance() * STEP_SCALE;
+        mob.flyDist += (float) displacement.length() * STEP_SCALE;
+        if (mob.moveDist > known.nextStep && mob.onGround()) {
+            BlockState state = this.level.getBlockState(mob.getOnPos());
+            if (!state.isAir()) {
+                known.nextStep = (int) mob.moveDist + 1;
+                mob.playSound(stepSound(mob), STEP_VOLUME, 1.0F);
+                this.level.gameEvent(GameEvent.STEP, mob.position(), GameEvent.Context.of(mob, state));
+            }
+        }
+    }
+
+    /** Only the pose. What the vanilla mob was pushed meanwhile stays in its velocity. */
+    private void give(AdoptedMob known, MobBody body) {
+        Animal mob = known.mob;
+        MobPose pose = body.pose();
+        Vec3 displacement = pose.position().subtract(mob.position());
+        mob.setPos(pose.position());
+        // With the pushes that no turn has used yet.
+        mob.setDeltaMovement(pose.velocity().add(known.impulse.subtract(body.impulse())));
+        mob.setYRot(pose.yRot());
+        mob.setXRot(pose.xRot());
+        mob.setYHeadRot(pose.headYRot());
+        mob.setYBodyRot(pose.yRot());
+        mob.verticalCollision = pose.onGround();
+        mob.verticalCollisionBelow = pose.onGround();
+        mob.setOnGroundWithMovement(pose.onGround(), pose.blocked(), displacement);
+        mob.fallDistance = pose.fallDistance();
+        known.noteGiven();
+    }
+
+    /** Only grown mobs have turns. */
+    private static SoundEvent stepSound(Animal mob) {
+        if (mob instanceof Pig) {
+            return Objects.requireNonNull(mob.get(DataComponents.PIG_SOUND_VARIANT)).value().adultSounds()
+                    .stepSound().value();
+        }
+        return Objects.requireNonNull(mob.get(DataComponents.COW_SOUND_VARIANT)).value().stepSound().value();
+    }
+
+    /** Vanilla's {@code LivingEntity.pushEntities}, which mods' entities and players take part in. */
+    private void pushNeighbours(Animal mob) {
+        List<Entity> neighbours = this.level.getPushableEntities(mob, mob.getBoundingBox());
+        if (neighbours.isEmpty()) {
+            return;
+        }
+
+        int maxCramming = this.level.getGameRules().get(GameRules.MAX_ENTITY_CRAMMING);
+        if (maxCramming > 0 && neighbours.size() > maxCramming - 1 && mob.getRandom().nextInt(4) == 0) {
+            int count = 0;
+            for (Entity neighbour : neighbours) {
+                if (!neighbour.isPassenger()) {
+                    count++;
+                }
+            }
+            if (count > maxCramming - 1) {
+                mob.hurtServer(this.level, mob.damageSources().cramming(), CRAMMING_DAMAGE);
+            }
+        }
+
+        for (Entity neighbour : neighbours) {
+            neighbour.push(mob);
+        }
+    }
+
+    /**
+     * Whether the level went on without this mob, as it does where a chunk is loaded but ticks no entities. Its turns
+     * may have gone on, which nobody should see. A server thread that is late misses nothing: the time stands still.
+     */
+    private boolean missedTicks(AdoptedMob known) {
+        return this.level.getGameTime() - known.lastTick > 1;
+    }
+
+    private boolean isGone(Animal mob) {
+        return mob.isRemoved() || mob.level() != this.level;
+    }
+
+    private static boolean isIdle(Animal mob) {
+        return mob.getNoActionTime() >= IDLE_TICKS;
+    }
+}

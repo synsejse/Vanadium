@@ -1,0 +1,86 @@
+package com.synsenetwork.vanadium.world;
+
+import com.synsenetwork.vanadium.VanadiumServer;
+import com.synsenetwork.vanadium.column.ColumnDirectory;
+import com.synsenetwork.vanadium.mob.MobTurns;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.Entity;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * What Vanadium simulates of one level: its terrain as turns read it, and the mobs that have turns of their own.
+ * {@link WorldSimulations} starts and closes it. A level without one is vanilla's alone.
+ *
+ * <p>The live level belongs to the server thread, and so do all methods here.
+ */
+public final class WorldSimulation {
+    private final ServerLevel level;
+    private final ColumnDirectory columns;
+    private final MobTurns mobs;
+
+    /** Set before the mobs are settled for the last time. */
+    private boolean closing;
+
+    /** @param dimension the server's number for this level in the keys of its slots */
+    WorldSimulation(VanadiumServer server, ServerLevel level, int dimension) {
+        this.level = level;
+        this.columns = new ColumnDirectory(level, dimension, server.publications(), server.hostPublisher());
+        this.mobs = new MobTurns(server, level, this.columns);
+    }
+
+    /** The level's, or null before it starts and after it has closed. */
+    public static @Nullable WorldSimulation of(ServerLevel level) {
+        return ((WorldSimulationAccess) level).vanadium$simulation();
+    }
+
+    public ServerLevel level() {
+        return this.level;
+    }
+
+    public ColumnDirectory columns() {
+        return this.columns;
+    }
+
+    public MobTurns mobs() {
+        return this.mobs;
+    }
+
+    /**
+     * In place of vanilla's tick of an entity and its passengers, which the level only asks for while the entity is
+     * neither removed nor frozen and its chunk ticks entities. False if vanilla has to do it.
+     */
+    public boolean tick(Entity entity) {
+        this.checkHost();
+        return !this.closing && this.mobs.tick(entity);
+    }
+
+    /**
+     * When an entity leaves the level's loaded entities: it died, changed the dimension or its chunk goes. Its chunk's
+     * entities aren't saved yet then.
+     */
+    public void entityUnloaded(Entity entity) {
+        this.checkHost();
+        // The last projection can move a mob out of the loaded chunks. Closing settles every mob by itself.
+        if (!this.closing) {
+            this.mobs.remove(entity);
+        }
+    }
+
+    /** Brings the live mobs up to what was published last, and then lets go of the terrain. */
+    void close() {
+        this.checkHost();
+        this.closing = true;
+        try {
+            this.mobs.close();
+        } finally {
+            this.columns.close();
+        }
+    }
+
+    private void checkHost() {
+        if (!this.level.getServer().isSameThread()) {
+            throw new IllegalStateException("only the server thread may touch a live level, not "
+                    + Thread.currentThread().getName());
+        }
+    }
+}

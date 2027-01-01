@@ -182,7 +182,8 @@ final class LiveLaunchTest {
         Task task = this.task();
         this.prepare(run, task.getProject(), launch).execute(task);
         List<String> properties = Files.readAllLines(run.resolve("server.properties"));
-        assertTrue(properties.containsAll(List.of("server-ip=127.0.0.1", "online-mode=false", "max-players=2")));
+        assertTrue(properties.containsAll(List.of("server-ip=127.0.0.1", "online-mode=false",
+                "white-list=false", "max-players=2")));
         assertFalse(Files.exists(run.resolve("config/vanadium.toml")));
         assertFalse(Files.exists(run.resolve("config/c2me.toml")));
     }

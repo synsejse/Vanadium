@@ -1,0 +1,83 @@
+package com.synsenetwork.vanadium.mob;
+
+import com.synsenetwork.vanadium.turn.TurnHandle;
+import net.minecraft.world.entity.animal.Animal;
+import net.minecraft.world.phys.Vec3;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * A vanilla mob that has turns of its own, and what the server thread has made of them: the vanilla mob follows the
+ * published one, and whatever differs from what it was given comes from somebody else. All of it is the server
+ * thread's, except {@link #body} and {@link #home}.
+ */
+final class AdoptedMob {
+    final Animal mob;
+    final MobTurn turn;
+    final TurnHandle handle;
+
+    /** The latest that is published. */
+    HostInput input;
+
+    /** All pushes so far, also those that could not be published yet. */
+    Vec3 impulse = Vec3.ZERO;
+
+    /** {@link MobBody#landings} that have been settled in the world. */
+    int landings;
+
+    /** The {@code moveDist} at which it makes its next step. */
+    float nextStep;
+
+    /** The game time of the vanilla mob's last tick. */
+    long lastTick;
+
+    /** What the vanilla mob was given last. */
+    private Vec3 position;
+    private Vec3 velocity;
+    private float yRot;
+    private float xRot;
+
+    AdoptedMob(Animal mob, MobTurn turn, TurnHandle handle, HostInput input) {
+        this.mob = mob;
+        this.turn = turn;
+        this.handle = handle;
+        this.input = input;
+        this.nextStep = (int) mob.moveDist + 1;
+        this.position = mob.position();
+        this.velocity = mob.getDeltaMovement();
+        this.yRot = mob.getYRot();
+        this.xRot = mob.getXRot();
+    }
+
+    /** The published state, or null if the mob has gone back to vanilla. Any thread. */
+    @Nullable MobBody body() {
+        return this.turn.body();
+    }
+
+    /** The worker that runs the turns if it has time. Any thread. */
+    int home() {
+        return this.handle.home();
+    }
+
+    /** After the vanilla mob was given another pose. */
+    void noteGiven() {
+        this.position = this.mob.position();
+        this.yRot = this.mob.getYRot();
+        this.xRot = this.mob.getXRot();
+        this.velocity = this.mob.getDeltaMovement();
+    }
+
+    /** Whether somebody put the vanilla mob elsewhere or turned it, such as a command or a piston. */
+    boolean wasMoved() {
+        return !this.mob.position().equals(this.position) || this.mob.getYRot() != this.yRot
+                || this.mob.getXRot() != this.xRot;
+    }
+
+    /** Adds what has pushed the vanilla mob since the last call. */
+    void collectPushes() {
+        Vec3 current = this.mob.getDeltaMovement();
+        if (!current.equals(this.velocity)) {
+            this.impulse = this.impulse.add(current.subtract(this.velocity));
+            this.velocity = current;
+        }
+    }
+}

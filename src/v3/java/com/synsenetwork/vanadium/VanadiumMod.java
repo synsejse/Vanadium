@@ -1,7 +1,10 @@
 package com.synsenetwork.vanadium;
 
+import com.synsenetwork.vanadium.world.WorldSimulation;
 import net.fabricmc.api.DedicatedServerModInitializer;
 import net.fabricmc.fabric.api.event.Event;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLevelEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.minecraft.resources.Identifier;
@@ -38,9 +41,18 @@ public final class VanadiumMod implements DedicatedServerModInitializer {
                 + "it can lose or damage what is in them");
 
         ServerLifecycleEvents.SERVER_STARTING.register(VanadiumServer::start);
+        ServerLevelEvents.LOAD.register((_, level) -> withServer(vanadium -> vanadium.worlds().start(level)));
+        ServerLevelEvents.UNLOAD.register((_, level) -> withServer(vanadium -> vanadium.worlds().close(level)));
+        ServerEntityEvents.ENTITY_UNLOAD.register((entity, level) -> {
+            WorldSimulation simulation = WorldSimulation.of(level);
+            if (simulation != null) {
+                simulation.entityUnloaded(entity);
+            }
+        });
         ServerTickEvents.START_SERVER_TICK.register(_ -> withServer(VanadiumServer::syncPolicy));
         ServerLifecycleEvents.SERVER_STOPPING.addPhaseOrdering(STOP_TURNS, Event.DEFAULT_PHASE);
         ServerLifecycleEvents.SERVER_STOPPING.register(STOP_TURNS, _ -> withServer(VanadiumServer::stopTurns));
+        ServerLifecycleEvents.SERVER_STOPPING.register(_ -> withServer(vanadium -> vanadium.worlds().close()));
         ServerLifecycleEvents.SERVER_STOPPED.register(_ -> VanadiumServer.stop());
     }
 

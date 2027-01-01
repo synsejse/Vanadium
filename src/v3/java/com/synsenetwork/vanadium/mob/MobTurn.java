@@ -1,0 +1,106 @@
+package com.synsenetwork.vanadium.mob;
+
+import com.synsenetwork.vanadium.publication.Image;
+import com.synsenetwork.vanadium.publication.Plan;
+import com.synsenetwork.vanadium.publication.PublishResult;
+import com.synsenetwork.vanadium.publication.Slot;
+import com.synsenetwork.vanadium.turn.Turn;
+import com.synsenetwork.vanadium.turn.TurnHandle;
+import org.jspecify.annotations.Nullable;
+
+import java.util.UUID;
+import java.util.concurrent.TimeUnit;
+
+/**
+ * The turns of one mob: one per slot, and only the newest if it missed some. Each works out the next {@link MobBody} in
+ * private and publishes it if the body, the terrain and the clock's policy are still what it began with. It asks for
+ * its next turn itself and never for the server thread.
+ */
+final class MobTurn implements Turn {
+    /** Before it tries again after somebody else's change. */
+    private static final long RETRY_NANOS = TimeUnit.MILLISECONDS.toNanos(1);
+
+    private final MobSimulation simulation;
+    private final UUID mob;
+    private final Slot<MobBody> body;
+    private final Slot<HostInput> input;
+
+    /** The body's. A later one at the same key belongs to another turn. */
+    private final long life;
+
+    MobTurn(MobSimulation simulation, UUID mob, Slot<MobBody> body, Slot<HostInput> input, long life) {
+        this.simulation = simulation;
+        this.mob = mob;
+        this.body = body;
+        this.input = input;
+        this.life = life;
+    }
+
+    @Override
+    public void run(TurnHandle handle, int worker) {
+        MobSimulation.Worker own = this.simulation.worker(worker);
+        Plan plan = own.plan();
+        plan.clear();
+        try {
+            this.advance(handle, own, plan);
+        } finally {
+            // Otherwise it keeps the terrain alive that it read.
+            plan.clear();
+        }
+    }
+
+    private void advance(TurnHandle handle, MobSimulation.Worker worker, Plan plan) {
+        Image<MobBody> image = plan.require(this.body);
+        MobBody current = image.value();
+        HostInput input = this.input.observe().value();
+        if (current == null || input == null || image.life() != this.life || current.handedBack()) {
+            return;
+        }
+        if (!this.simulation.requireRunning(plan)) {
+            return;
+        }
+
+        long slot = this.simulation.clock().slot();
+        if (slot <= current.lastTurn()) {
+            handle.scheduleSlot(this.simulation.clock(), current.lastTurn() + 1);
+            return;
+        }
+
+        MobBody next = worker.motion().advance(current, input, this.simulation.terrain(plan, handle), slot);
+        if (next == null) {
+            handle.scheduleSlot(this.simulation.clock(), slot + 1);
+            return;
+        }
+        plan.update(image, next);
+        this.simulation.gate().drafted(this.mob, current.pose().position(), next.pose().position());
+
+        if (worker.publisher().publish(plan) == PublishResult.RETRY) {
+            handle.schedule(System.nanoTime() + RETRY_NANOS);
+        } else if (!next.handedBack()) {
+            handle.scheduleSlot(this.simulation.clock(), slot + 1);
+        }
+    }
+
+    /** The published state, or null if this mob has no turns of its own any more. Any thread. */
+    @Nullable MobBody body() {
+        Image<MobBody> image = this.body.observe();
+        return image.life() == this.life ? image.value() : null;
+    }
+
+    Slot<MobBody> bodySlot() {
+        return this.body;
+    }
+
+    Slot<HostInput> inputSlot() {
+        return this.input;
+    }
+
+    long life() {
+        return this.life;
+    }
+
+    @Override
+    public String toString() {
+        return "mob " + this.mob;
+    }
+}

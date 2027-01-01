@@ -61,9 +61,14 @@ and invalidation. The live `ColumnChecks` compare a directory of their own with 
 piston. They explicitly signal edits and unloads to that directory.
 
 The [live test prerequisites](#live-server-integration-tests) apply to both builds. The v3 suite launches a fresh
-flat server on loopback with two offline player slots, checks the loaded mods, changes a block, saves and shuts
-down. It shares the live-server lock with v2. Add `-Plive.jfr=true` for a recording. The v2 benchmark tasks only
-exist in the default build.
+flat server on loopback and connects two offline TCP clients. `IndependenceChecks` holds an ordinary pig's
+turn after planning its move. Both clients must see a neighbouring cow move and a block break, the miner must
+receive an acknowledgement, and hoppers in the Overworld and the End must transfer their items before release.
+The pig remains at its published position and cannot start another turn. After release both clients see it move.
+The suite checks the final positions and UUIDs in the saved vanilla entity regions after shutdown.
+
+The fixture shares the live-server lock with v2. Add `-Plive.jfr=true` for a recording. The v2 benchmark tasks
+only exist in the default build. The gate tests progress without imposing a speed threshold.
 
 ### The v2 build
 
