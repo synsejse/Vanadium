@@ -1,0 +1,214 @@
+package com.synsenetwork.vanadium.turn;
+
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
+import org.jspecify.annotations.Nullable;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.BiConsumer;
+
+/**
+ * Gives the owners of a server their turns, on workers of its own. There is no wave, no tick and no thread that hands
+ * work out: whoever has something for an owner {@linkplain TurnHandle#signal signals} it, and a worker that has time
+ * takes it. An owner's turns never overlap, and a turn that takes long holds up only its owner and one worker.
+ *
+ * <p>One per server, which closes it. Each owner has a home, the worker that runs it if it can ({@link TurnShard}).
+ * Any thread.
+ */
+public final class TurnPool implements AutoCloseable {
+    private static final Logger LOGGER = LogManager.getLogger("Vanadium");
+
+    private static final TurnPriority[] PRIORITIES = TurnPriority.values();
+
+    /** A turn that has not ended, for the watchdog. */
+    public record RunningTurn(int worker, TurnHandle handle, long nanos, Thread thread) {
+    }
+
+    /** What {@link System#nanoTime} was when the pool started: its timers count from here. */
+    final long startNanos = System.nanoTime();
+
+    final WorkerParking parking;
+
+    private final TurnWorker[] workers;
+    private final TurnShard[] shards;
+    private final BiConsumer<TurnHandle, Throwable> failures;
+
+    private final int backgroundWorkers;
+    private final AtomicInteger runningBackground = new AtomicInteger();
+
+    private volatile boolean closed;
+
+    /**
+     * @param capacity how many owners there can be at a time; rounded up to a multiple of 64 per worker
+     * @param backgroundWorkers how many of the workers may run {@link TurnPriority#BACKGROUND} turns at a time
+     * @param failures hears what a turn threw, on its worker. The owner has no other turn, and the others go on. It
+     *                 must not {@link #close} the pool, but ask the server to stop
+     */
+    public TurnPool(int workers, int capacity, int backgroundWorkers, BiConsumer<TurnHandle, Throwable> failures) {
+        if (workers < 1 || capacity < 1) {
+            throw new IllegalArgumentException("a pool needs workers and capacity, not " + workers + " and "
+                    + capacity);
+        }
+        if (backgroundWorkers < 1 || backgroundWorkers > workers) {
+            throw new IllegalArgumentException(backgroundWorkers + " background workers of " + workers);
+        }
+
+        this.backgroundWorkers = backgroundWorkers;
+        this.failures = failures;
+        int slots = Math.multiplyExact(Math.ceilDiv(Math.ceilDiv(capacity, workers), Long.SIZE), Long.SIZE);
+        this.shards = new TurnShard[workers];
+        this.workers = new TurnWorker[workers];
+        for (int i = 0; i < workers; i++) {
+            this.shards[i] = new TurnShard(this, slots);
+            this.workers[i] = new TurnWorker(this, i);
+        }
+        this.parking = new WorkerParking(this, this.workers);
+        boolean started = false;
+        try {
+            for (TurnWorker worker : this.workers) {
+                worker.start();
+            }
+            started = true;
+        } finally {
+            if (!started) {
+                this.close();
+            }
+        }
+    }
+
+    public int workerCount() {
+        return this.workers.length;
+    }
+
+    /**
+     * Takes an owner in; it has no turn until it is signalled or its timer goes off. Returns null if the pool is full
+     * or closed.
+     *
+     * @param preferredWorker its home, unless that one has no place left
+     */
+    public @Nullable TurnHandle admit(TurnPriority priority, int preferredWorker, Turn turn) {
+        if (preferredWorker < 0 || preferredWorker >= this.shards.length) {
+            throw new IllegalArgumentException("no worker " + preferredWorker + " of " + this.shards.length);
+        }
+
+        for (int i = 0; i < this.shards.length && !this.closed; i++) {
+            int home = (preferredWorker + i) % this.shards.length;
+            TurnHandle handle = this.shards[home].admit(home, priority, turn);
+            if (handle != null) {
+                return handle;
+            }
+        }
+        return null;
+    }
+
+    /** Gives every owner a turn to ask anew what is due, after a {@link TurnClock} was changed. */
+    public void signalAll() {
+        for (TurnShard shard : this.shards) {
+            shard.signalAll();
+        }
+    }
+
+    /** The turns that run at this moment. */
+    public List<RunningTurn> runningTurns() {
+        List<RunningTurn> turns = new ArrayList<>();
+        for (TurnWorker worker : this.workers) {
+            RunningTurn turn = worker.runningTurn();
+            if (turn != null) {
+                turns.add(turn);
+            }
+        }
+        return turns;
+    }
+
+    public boolean isClosed() {
+        return this.closed;
+    }
+
+    /**
+     * Ends the pool and waits for the turns that run. Others don't begin any more, whether signalled or not: who needs
+     * them done waits for that first. An interrupt doesn't end the wait. Calling it again only waits.
+     */
+    @Override
+    public void close() {
+        if (Thread.currentThread() instanceof TurnWorker worker && worker.belongsTo(this)) {
+            throw new IllegalStateException("a turn can't close its own pool, which waits for the turn");
+        }
+
+        this.closed = true;
+        this.parking.wakeAll();
+        boolean interrupted = false;
+        for (TurnWorker worker : this.workers) {
+            while (worker.isAlive()) {
+                try {
+                    worker.join();
+                } catch (InterruptedException _) {
+                    interrupted = true;
+                }
+            }
+        }
+        if (interrupted) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    /** Nanoseconds since the start. */
+    long now() {
+        return System.nanoTime() - this.startNanos;
+    }
+
+    TurnShard shard(int home) {
+        return this.shards[home];
+    }
+
+    /** Whether an owner waits that a worker could run now. */
+    boolean hasReady() {
+        boolean background = this.runningBackground.get() < this.backgroundWorkers;
+        for (TurnShard shard : this.shards) {
+            for (TurnPriority priority : PRIORITIES) {
+                if ((priority != TurnPriority.BACKGROUND || background) && shard.hasReady(priority)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /** When the first timer has to be looked at, in nanoseconds since the start, or {@link TimerWheel#NONE}. */
+    long nextTimer() {
+        long next = TimerWheel.NONE;
+        for (TurnShard shard : this.shards) {
+            next = Math.min(next, shard.timers.nextSweep());
+        }
+        return next;
+    }
+
+    /** False if as many background turns run as may. */
+    boolean beginBackground() {
+        int running;
+        do {
+            running = this.runningBackground.get();
+            if (running == this.backgroundWorkers) {
+                return false;
+            }
+        } while (!this.runningBackground.compareAndSet(running, running + 1));
+        return true;
+    }
+
+    void endBackground() {
+        this.runningBackground.decrementAndGet();
+    }
+
+    void reportFailure(TurnHandle handle, Throwable failure) {
+        try {
+            this.failures.accept(handle, failure);
+        } catch (Throwable t) {
+            // The worker has to go on for the other owners.
+            if (t != failure) {
+                failure.addSuppressed(t);
+            }
+            LOGGER.error("A turn failed, and so did the report of it", failure);
+        }
+    }
+}

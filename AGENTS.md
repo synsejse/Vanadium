@@ -50,6 +50,8 @@ V3 has its own entry point and resources in `src/v3/` and its tests in `src/v3Te
 
 - `publication/` in `src/main/java/`: v3's immutable slot images, private `Plan`, one `Publisher` per writer and
   `SaveCuts`. A publisher never runs two plans at once. A failed claim ends the attempt without waiting.
+- `turn/` in `src/main/java/`: v3's `TurnPool` owns the servers' per-worker shards. A `TurnHandle` has at most
+  one running turn. Any worker may take ready work or timers from another shard. `TurnClock` supplies game slots.
 
 The v2 paths below are relative to `com/synsenetwork/vanadium/` under `src/main/java/`.
 [architecture.mdx](docs/src/content/docs/architecture.mdx) explains how the parts work; the rules below are the invariants.
