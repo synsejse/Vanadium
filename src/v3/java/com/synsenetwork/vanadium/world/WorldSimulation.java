@@ -3,6 +3,7 @@ package com.synsenetwork.vanadium.world;
 import com.synsenetwork.vanadium.VanadiumServer;
 import com.synsenetwork.vanadium.column.ColumnDirectory;
 import com.synsenetwork.vanadium.mob.MobTurns;
+import com.synsenetwork.vanadium.pickup.PickupTurns;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
 import org.jspecify.annotations.Nullable;
@@ -17,6 +18,7 @@ public final class WorldSimulation {
     private final ServerLevel level;
     private final ColumnDirectory columns;
     private final MobTurns mobs;
+    private final PickupTurns pickups;
 
     /** Set before the mobs are settled for the last time. */
     private boolean closing;
@@ -26,6 +28,7 @@ public final class WorldSimulation {
         this.level = level;
         this.columns = new ColumnDirectory(level, dimension, server.publications(), server.hostPublisher());
         this.mobs = new MobTurns(server, level, this.columns);
+        this.pickups = new PickupTurns(server, level, dimension);
     }
 
     /** The level's, or null before it starts and after it has closed. */
@@ -43,6 +46,10 @@ public final class WorldSimulation {
 
     public MobTurns mobs() {
         return this.mobs;
+    }
+
+    public PickupTurns pickups() {
+        return this.pickups;
     }
 
     /**
@@ -63,17 +70,22 @@ public final class WorldSimulation {
         // The last projection can move a mob out of the loaded chunks. Closing settles every mob by itself.
         if (!this.closing) {
             this.mobs.remove(entity);
+            this.pickups.remove(entity);
         }
     }
 
-    /** Brings the live mobs up to what was published last, and then lets go of the terrain. */
+    /** Settles the last pickups and poses before vanilla saves, and then lets go of the terrain. */
     void close() {
         this.checkHost();
         this.closing = true;
         try {
-            this.mobs.close();
+            this.pickups.close();
         } finally {
-            this.columns.close();
+            try {
+                this.mobs.close();
+            } finally {
+                this.columns.close();
+            }
         }
     }
 

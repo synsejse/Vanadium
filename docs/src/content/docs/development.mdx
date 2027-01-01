@@ -70,6 +70,10 @@ receive an acknowledgement, and hoppers in the Overworld and the End must transf
 The pig remains at its published position and cannot start another turn. After release both clients see it move.
 The suite checks the final positions and UUIDs in the saved vanilla entity regions after shutdown.
 
+`PickupChecks` gives one player space for one of five items. It moves, removes and shrinks drops after a touch,
+changes a slot before installation and lets both players race for one drop. It checks worker and host counts,
+each live inventory, the remainder and the pickup and removal packets at both clients.
+
 `runRemoval` includes `runIntegration`. It checks the world for unexpected files and opens a copy in a sibling
 directory ending in `-vanilla`. The task checks Mojang's server jar against the version manifest and launches it
 without Fabric. Console commands check the placed stone, the mined grass, the diamond in the barrel and the

@@ -967,6 +967,7 @@ gameplay still run on the Minecraft server thread. There is no v3 performance re
 | `world`       | One simulation per level and hooks for loading, ticking, block changes and unloading.                                              |
 | `mob`         | Autonomous movement, looking and strolling, and the handoff between published state and the live animal.                           |
 | `inventory`   | Immutable stacks, pickup receipts and two-sided transfers for players and hoppers.                                                 |
+| `pickup`      | One turn owner per player for item touches, ordered results and live inventory checks.                                             |
 
 `Plan.require` pins a specific image. `Publisher.publish` tries the changed slots in key order and checks the
 remaining inputs against their exact heads. Readers can use the last committed value during a claim. A competing
@@ -1002,6 +1003,12 @@ applies the final published pose unless an external move or a change of ownershi
 sequence. A second attempt can read the receipt without moving anything. `HopperTransfer` stages the source,
 destination and cooldown together. Workers compare item identities captured at the boundary with vanilla.
 Neither operation changes a live inventory on a worker.
+
+`PickupTurns` hands each eligible touch to that player's owner. The host checks the same connection, reach,
+permissions, drop and inventory again before installing the result. If one side changed, it discards the
+transfer and later transfers based on it. The next touch starts from live state. Players keep their places in
+the pickup order independently. Two transfers from the same drop install in the order of its revisions.
+Only the live objects enter a world save. Player motion and the discovery of touches still run on the host.
 
 The [live checks](development#the-v3-build) hold one pig inside its ordinary turn while a neighbour moves
 and two players observe the world. Hoppers and player actions in that test still use vanilla. The test proves

@@ -16,7 +16,7 @@ public abstract class EntityCallbacksMixin {
         if (entity.level() instanceof ServerLevel level) {
             WorldSimulation simulation = WorldSimulation.of(level);
             if (simulation != null) {
-                simulation.entityUnloaded(entity);
+                simulation.mobs().remove(entity);
             }
         }
     }

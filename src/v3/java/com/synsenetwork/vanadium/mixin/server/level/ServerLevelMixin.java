@@ -32,15 +32,16 @@ public abstract class ServerLevelMixin implements WorldSimulationAccess {
     }
 
     /**
-     * Copies the terrain that turns asked for. After the level's blocks have ticked and before its entities do, and
+     * Copies the requested terrain and settles pickups. After the level's blocks tick and before its entities do, and
      * also while the game is frozen or the level has no players: blocks can change and chunks can come then, too.
      */
     @Inject(method = "tick", at = @At(value = "INVOKE",
             target = "Lnet/minecraft/server/level/ServerChunkCache;hasActiveTickets()Z"))
-    private void vanadium$pumpTerrain(BooleanSupplier haveTime, CallbackInfo ci) {
+    private void vanadium$pump(BooleanSupplier haveTime, CallbackInfo ci) {
         WorldSimulation simulation = this.vanadium$simulation;
         if (simulation != null) {
             simulation.columns().pump();
+            simulation.pickups().pump();
         }
     }
 

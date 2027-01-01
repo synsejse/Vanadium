@@ -124,6 +124,9 @@ public final class MobTurns implements AutoCloseable {
      * for others.
      */
     public void remove(Entity entity) {
+        if (this.closed) {
+            return;
+        }
         this.settling.remove(entity.getId());
         AdoptedMob known = this.adopted.get(entity.getId());
         if (known != null && known.mob == entity) {

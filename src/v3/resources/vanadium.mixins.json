@@ -7,6 +7,7 @@
     "server.MinecraftServerMixin",
     "server.level.EntityCallbacksMixin",
     "server.level.ServerLevelMixin",
+    "world.entity.item.ItemEntityMixin",
     "world.level.chunk.LevelChunkMixin"
   ],
   "injectors": {
