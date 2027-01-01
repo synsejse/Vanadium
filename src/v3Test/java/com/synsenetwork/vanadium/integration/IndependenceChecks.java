@@ -9,6 +9,7 @@ import com.synsenetwork.vanadium.live.Observation.BlockChanged;
 import com.synsenetwork.vanadium.live.Observation.EntityMoved;
 import com.synsenetwork.vanadium.live.Observation.EntityTeleported;
 import com.synsenetwork.vanadium.live.TestClient;
+import com.synsenetwork.vanadium.world.WorldSimulation;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -107,7 +108,13 @@ final class IndependenceChecks {
             int waiting = this.container(this.barrel.above()).countItem(Items.DIAMOND);
             int moved = this.container(this.barrel).countItem(Items.DIAMOND);
             check(waiting + moved == 1, () -> "a hopper made " + (waiting + moved) + " items of one in " + this.level);
-            return moved == 1;
+            if (moved == 0) {
+                return false;
+            }
+            // Until the pig is released this is the only hopper with anything to move in its dimension.
+            check(Objects.requireNonNull(WorldSimulation.of(this.level)).machines().installedTransfers() > 0,
+                    () -> "the transfer in " + this.level + " never ran in a turn");
+            return true;
         }
 
         private Container container(BlockPos pos) {

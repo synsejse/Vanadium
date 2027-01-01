@@ -41,6 +41,7 @@ public abstract class LevelChunkMixin {
         if (loaded) {
             simulation.columns().admit(chunk);
         } else {
+            simulation.machines().unload(chunk);
             simulation.columns().unload(chunk);
         }
     }

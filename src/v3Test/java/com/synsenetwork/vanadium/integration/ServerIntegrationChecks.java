@@ -32,6 +32,7 @@ public final class ServerIntegrationChecks implements DedicatedServerModInitiali
             TickedChecks checks = new TickedChecks(server, independence::release);
             independence.schedule(checks);
             new PickupChecks(server, independence).schedule(checks);
+            new MachineChecks(server, independence).schedule(checks);
             checks.start(() -> LiveServer.finish(() -> {
                 checkPlacedBlock(server.overworld());
                 independence.checkSettled();

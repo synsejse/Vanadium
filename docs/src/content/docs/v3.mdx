@@ -968,6 +968,7 @@ gameplay still run on the Minecraft server thread. There is no v3 performance re
 | `mob`         | Autonomous movement, looking and strolling, and the handoff between published state and the live animal.                           |
 | `inventory`   | Immutable stacks, pickup receipts and two-sided transfers for players and hoppers.                                                 |
 | `pickup`      | One turn owner per player for item touches, ordered results and live inventory checks.                                             |
+| `machine`     | Eligible hoppers, shared container images, cooldowns and host installation.                                                        |
 
 `Plan.require` pins a specific image. `Publisher.publish` tries the changed slots in key order and checks the
 remaining inputs against their exact heads. Readers can use the last committed value during a claim. A competing
@@ -1015,8 +1016,15 @@ transfer and later transfers based on it. The next touch starts from live state.
 the pickup order independently. Two transfers from the same drop install in the order of its revisions.
 Only the live objects enter a world save. Player motion and the discovery of touches still run on the host.
 
+`MachineTurns` runs an enabled hopper that faces a hopper, a single chest, a barrel, a dispenser or a dropper.
+The hopper can take items from another such container above it. A double chest, an unopened loot table or
+a loose item in the intake leaves the work to vanilla. A turn proposes a push and a pull together. Hoppers
+that share a container wait for its pending transfer. Other hoppers keep going. The host checks block entities,
+facing, power and slot contents before installation. While the host stalls, each hopper can finish at most one
+pending transfer. Vanilla continues to save the live items and cooldowns.
+
 The [live checks](development#the-v3-build) hold one pig inside its ordinary turn while a neighbour moves
-and two players observe the world. Hoppers and player actions in that test still use vanilla. The test proves
+and two players observe the world. Hopper turns in two dimensions must finish before release. The test proves
 that these operations can finish during that turn. It does not show how much work one server can sustain.
 
 `runRemoval` reopens a copy of the saved world with the stock server and checks the animals, block edits and

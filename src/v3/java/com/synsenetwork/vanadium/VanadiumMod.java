@@ -50,6 +50,12 @@ public final class VanadiumMod implements DedicatedServerModInitializer {
             }
         });
         ServerTickEvents.START_SERVER_TICK.register(_ -> withServer(VanadiumServer::syncPolicy));
+        ServerTickEvents.END_LEVEL_TICK.register(level -> {
+            WorldSimulation simulation = WorldSimulation.of(level);
+            if (simulation != null) {
+                simulation.machines().endTick();
+            }
+        });
         ServerLifecycleEvents.SERVER_STOPPING.addPhaseOrdering(STOP_TURNS, Event.DEFAULT_PHASE);
         ServerLifecycleEvents.SERVER_STOPPING.register(STOP_TURNS, _ -> withServer(VanadiumServer::stopTurns));
         ServerLifecycleEvents.SERVER_STOPPING.register(_ -> withServer(vanadium -> vanadium.worlds().close()));

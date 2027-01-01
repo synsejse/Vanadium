@@ -8,6 +8,7 @@
     "server.level.EntityCallbacksMixin",
     "server.level.ServerLevelMixin",
     "world.entity.item.ItemEntityMixin",
+    "world.level.block.entity.HopperBlockEntityMixin",
     "world.level.chunk.LevelChunkMixin"
   ],
   "injectors": {

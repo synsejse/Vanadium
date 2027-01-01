@@ -64,6 +64,8 @@ V3 has its own entry point and resources in `src/v3/` and its tests in `src/v3Te
   and `HopperTransfer` stage both sides of each transfer in the same plan.
 - `pickup/` in `src/v3/java/`: `PickupTurns` hands live touches to `PlayerPickups`. `PublishedPickups` installs
   their results in order after `LivePickup` rechecks both participants. The tentative copies stay out of saves.
+- `machine/` in `src/v3/java/`: `MachineTurns` owns a level's hoppers. `HopperTurn` publishes a transfer from
+  captured containers. `HopperMirrors` installs it if both sides are still current.
 - `live/` and `integration/` in `src/v3Test/java/`: `TestClient` logs in over TCP. `TickedChecks` runs the live
   checks as their conditions become true. `HeldMobTurn` gates a private move for the independence checks.
 - `removal/` in `src/v3Test/java/`: `VanillaServerChecks` controls an unmodified server over its console.

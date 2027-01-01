@@ -2,6 +2,7 @@ package com.synsenetwork.vanadium.world;
 
 import com.synsenetwork.vanadium.VanadiumServer;
 import com.synsenetwork.vanadium.column.ColumnDirectory;
+import com.synsenetwork.vanadium.machine.MachineTurns;
 import com.synsenetwork.vanadium.mob.MobTurns;
 import com.synsenetwork.vanadium.pickup.PickupTurns;
 import net.minecraft.server.level.ServerLevel;
@@ -9,7 +10,7 @@ import net.minecraft.world.entity.Entity;
 import org.jspecify.annotations.Nullable;
 
 /**
- * What Vanadium simulates of one level: its terrain as turns read it, and the mobs that have turns of their own.
+ * What Vanadium simulates of one level: terrain, mobs, pickups and machines.
  * {@link WorldSimulations} starts and closes it. A level without one is vanilla's alone.
  *
  * <p>The live level belongs to the server thread, and so do all methods here.
@@ -19,6 +20,7 @@ public final class WorldSimulation {
     private final ColumnDirectory columns;
     private final MobTurns mobs;
     private final PickupTurns pickups;
+    private final MachineTurns machines;
 
     /** Set before the mobs are settled for the last time. */
     private boolean closing;
@@ -29,6 +31,7 @@ public final class WorldSimulation {
         this.columns = new ColumnDirectory(level, dimension, server.publications(), server.hostPublisher());
         this.mobs = new MobTurns(server, level, this.columns);
         this.pickups = new PickupTurns(server, level, dimension);
+        this.machines = new MachineTurns(server, level, dimension);
     }
 
     /** The level's, or null before it starts and after it has closed. */
@@ -50,6 +53,10 @@ public final class WorldSimulation {
 
     public PickupTurns pickups() {
         return this.pickups;
+    }
+
+    public MachineTurns machines() {
+        return this.machines;
     }
 
     /**
@@ -78,14 +85,8 @@ public final class WorldSimulation {
     void close() {
         this.checkHost();
         this.closing = true;
-        try {
+        try (this.columns; this.mobs; this.machines) {
             this.pickups.close();
-        } finally {
-            try {
-                this.mobs.close();
-            } finally {
-                this.columns.close();
-            }
         }
     }
 

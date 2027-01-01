@@ -79,6 +79,9 @@ The suite checks the final positions and UUIDs in the saved vanilla entity regio
 changes a slot before installation and lets both players race for one drop. It checks worker and host counts,
 each live inventory, the remainder and the pickup and removal packets at both clients.
 
+`MachineChecks` powers one hopper while another runs, changes a barrel after capture and races two hoppers
+for the last space. Every step checks the item totals. Successful transfers have to come from workers.
+
 `runRemoval` includes `runIntegration`. It checks the world for unexpected files and opens a copy in a sibling
 directory ending in `-vanilla`. The task checks Mojang's server jar against the version manifest and launches it
 without Fabric. Console commands check the placed stone, the mined grass, the diamond in the barrel and the

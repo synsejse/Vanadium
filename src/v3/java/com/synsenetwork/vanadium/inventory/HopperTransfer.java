@@ -48,21 +48,45 @@ public final class HopperTransfer {
         return move(slots, plan, source, hopper, hopper, gameTime);
     }
 
+    /**
+     * Moves one item out of the hopper, where both containers are the same from each side. For a caller that has their
+     * present images: the slots are not looked up again, where another container may be meanwhile.
+     */
+    public static Result push(Plan plan, Image<ContainerInventory> hopper, Image<ContainerInventory> destination,
+                              long gameTime) {
+        return move(plan, hopper, ContainerFace.whole(hopper), destination, ContainerFace.whole(destination), hopper,
+                gameTime);
+    }
+
+    /** Moves one item into the hopper, otherwise like {@link #push(Plan, Image, Image, long)}. */
+    public static Result pull(Plan plan, Image<ContainerInventory> source, Image<ContainerInventory> hopper,
+                              long gameTime) {
+        return move(plan, source, ContainerFace.whole(source), hopper, ContainerFace.whole(hopper), hopper, gameTime);
+    }
+
     /** @param hopper the one of the two whose turn it is */
     private static Result move(Slots slots, Plan plan, ContainerFace from, ContainerFace to, ContainerFace hopper,
                                long gameTime) {
+        Image<ContainerInventory> sourceImage = plan.require(slots.slot(from.key()));
+        Image<ContainerInventory> destinationImage = plan.require(slots.slot(to.key()));
+        return move(plan, sourceImage, from, destinationImage, to, hopper == from ? sourceImage : destinationImage,
+                gameTime);
+    }
+
+    /** @param hopperImage the one of the two whose turn it is */
+    private static Result move(Plan plan, Image<ContainerInventory> sourceImage, ContainerFace from,
+                               Image<ContainerInventory> destinationImage, ContainerFace to,
+                               Image<ContainerInventory> hopperImage, long gameTime) {
         if (from.key().equals(to.key())) {
             throw new IllegalArgumentException("a transfer from " + from.key() + " to itself");
         }
 
-        Image<ContainerInventory> sourceImage = plan.require(slots.slot(from.key()));
-        Image<ContainerInventory> destinationImage = plan.require(slots.slot(to.key()));
         ContainerInventory source = Lives.current(plan, sourceImage, from.life());
         ContainerInventory destination = Lives.current(plan, destinationImage, to.life());
         if (source == null || destination == null) {
             return Result.STALE;
         }
-        if (isCoolingDown(hopper == from ? sourceImage : destinationImage, gameTime)) {
+        if (isCoolingDown(hopperImage, gameTime)) {
             return Result.COOLING_DOWN;
         }
 
@@ -78,8 +102,9 @@ public final class HopperTransfer {
             }
 
             HeldStack left = stack.count() == 1 ? null : stack.withCount(stack.count() - 1);
-            long sourceTransferAt = hopper == from ? gameTime + COOLDOWN : source.transferAt();
-            long destinationTransferAt = hopper == to ? gameTime + COOLDOWN : afterReceiving(destination, gameTime);
+            long sourceTransferAt = hopperImage == sourceImage ? gameTime + COOLDOWN : source.transferAt();
+            long destinationTransferAt = hopperImage == destinationImage ? gameTime + COOLDOWN
+                    : afterReceiving(destination, gameTime);
             plan.update(sourceImage, new ContainerInventory(source.slots().with(slot, left), sourceTransferAt));
             plan.update(destinationImage, new ContainerInventory(fill.slots(), destinationTransferAt));
             return Result.MOVED;

@@ -110,6 +110,10 @@ final class TurnBoundaryTest {
         assertReaches(pickups, "inventory/Pickup", "stage");
         assertReaches(pickups, "inventory/SlotFill", "merge");
         assertReaches(pickups, "publication/Publisher", "publish");
+
+        BoundaryScan hopper = this.scan(this.classes.declared(ROOT + "machine/HopperTurn", "run"));
+        assertReaches(hopper, "inventory/HopperTransfer", "move");
+        assertReaches(hopper, "publication/Publisher", "publish");
     }
 
     /** Also what no turn uses yet. */
@@ -155,7 +159,6 @@ final class TurnBoundaryTest {
         assertKeepsRules(scan);
     }
 
-    /** Hoppers have no turns yet, but their transfers are written for them. */
     @Test
     void inventoryTransactionsKeepToPublishedSlots() {
         List<MethodId> roots = new ArrayList<>();
