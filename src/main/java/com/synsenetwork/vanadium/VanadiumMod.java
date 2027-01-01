@@ -2,7 +2,6 @@ package com.synsenetwork.vanadium;
 
 import com.synsenetwork.vanadium.commands.VanadiumCommand;
 import com.synsenetwork.vanadium.config.ConfigFile;
-import com.synsenetwork.vanadium.config.DeveloperProperties;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
@@ -15,7 +14,6 @@ public final class VanadiumMod implements ModInitializer {
     @Override
     public void onInitialize() {
         Vanadium.LOGGER.info("Initializing Vanadium...");
-        DeveloperProperties.warnRetired();
         Vanadium.setConfig(ConfigFile.loadAtStartup());
 
         CommandRegistrationCallback.EVENT.register((dispatcher, _, _) -> VanadiumCommand.register(dispatcher));

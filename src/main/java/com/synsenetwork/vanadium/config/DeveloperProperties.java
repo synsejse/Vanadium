@@ -3,13 +3,8 @@ package com.synsenetwork.vanadium.config;
 import com.synsenetwork.vanadium.Vanadium;
 import org.jspecify.annotations.Nullable;
 
-import java.util.Collections;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
 import java.util.function.Consumer;
 import java.util.function.DoublePredicate;
-import java.util.function.UnaryOperator;
 
 /**
  * {@code -Dvanadium.*} developer and measurement inputs, read once per JVM. A malformed or out-of-range value never
@@ -17,21 +12,7 @@ import java.util.function.UnaryOperator;
  * tests.
  */
 public final class DeveloperProperties {
-    /** Removed JVM overrides, with what replaces them, or null where nothing does; setting one only logs a warning. */
-    static final Map<String, @Nullable String> RETIRED = retired();
-
     private DeveloperProperties() {
-    }
-
-    private static Map<String, @Nullable String> retired() {
-        Map<String, @Nullable String> retired = new LinkedHashMap<>();
-        retired.put("vanadium.idleWorkers",
-                "set idleWorkers in config/vanadium.toml or with /vanadium set idleWorkers");
-        for (String name : List.of("workerSpinMicros", "callerSpinMicros", "serverSpinMicros", "callerWakes", "prewake",
-                "prewakeLeadMicros", "prewakeGraceMicros", "spawnParticipants", "interactionTimeoutMillis")) {
-            retired.put("vanadium." + name, null);
-        }
-        return Collections.unmodifiableMap(retired);
     }
 
     /**
@@ -109,21 +90,5 @@ public final class DeveloperProperties {
 
         warn.accept("Ignoring -D" + name + "=" + text + ": expected true or false; using the default " + defaultValue);
         return defaultValue;
-    }
-
-    /** Warns once for each {@link #RETIRED} property that is set: it was removed and is ignored. */
-    public static void warnRetired() {
-        warnRetired(System::getProperty, Vanadium.LOGGER::warn);
-    }
-
-    static void warnRetired(UnaryOperator<@Nullable String> property, Consumer<String> warn) {
-        for (Map.Entry<String, @Nullable String> retired : RETIRED.entrySet()) {
-            if (property.apply(retired.getKey()) == null) {
-                continue;
-            }
-
-            String instead = retired.getValue() != null ? "; " + retired.getValue() : "";
-            warn.accept("-D" + retired.getKey() + " was removed and is ignored" + instead);
-        }
     }
 }

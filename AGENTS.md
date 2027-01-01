@@ -117,7 +117,7 @@ Paths below are relative to `com/synsenetwork/vanadium/` under `src/main/java/`.
   disables the Lithium options whose job Vanadium does itself. Compatibility mixins of vanilla classes follow the
   vanilla package: `PoiTakeAtMixin` (Lithium's `takeAt`) and `PoiUnloadMixin` (C2ME's POI-unload veto) in
   `mixin/world/entity/ai/village/poi/`, `EntitySectionMovementTrackingMixin` in `mixin/world/level/entity/`.
-- `config/`, `commands/`: TOML config (`ConfigFile`: night-config read/write with per-option comments, retired-key warnings), live options, validated
+- `config/`, `commands/`: TOML config (`ConfigFile`: night-config read/write with per-option comments), live options, validated
   `-Dvanadium.*` properties (`DeveloperProperties`), and Brigadier command registration. Every option,
   property and command is documented once in [configuration.mdx](docs/src/content/docs/configuration.mdx).
 - `src/main/resources/vanadium.mixins.json`: required mixin registration.

@@ -18,23 +18,15 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.function.Consumer;
 
 /**
  * {@code config/vanadium.toml}: every {@link ConfigOption} is one top-level key, written with its {@link Comment}.
  * Other keys are ignored, so an old file still loads; each load (startup, {@code /vanadium reload}) warns once for
- * every such key, and for a {@link #RETIRED} one says what happens instead. A successful startup load rewrites the
- * file, which adds new options with their defaults and drops the other keys.
+ * every such key. A successful startup load rewrites the file, which adds new options with their defaults and drops the
+ * other keys.
  */
 public final class ConfigFile {
-    /** Removed options, with what happens instead. */
-    static final Map<String, String> RETIRED = Map.of(
-            "parallelChunkLoads", "chunks always load on the server thread",
-            "consolidateFlushes", "batchPackets batches whole packets, not only their flushes",
-            "parallelDimensions", "the dimensions always tick together",
-            "detailedTickDiagnostics", "reports of slow waves show what each thread runs by its stack");
-
     /** Comment lines are wrapped to this width, {@code # } included. */
     private static final int COMMENT_COLUMNS = 100;
 
@@ -105,10 +97,7 @@ public final class ConfigFile {
     static VanadiumConfig read(UnmodifiableConfig toml, String file, Consumer<String> warn) {
         for (UnmodifiableConfig.Entry entry : toml.entrySet()) {
             String key = entry.getKey();
-            String instead = RETIRED.get(key);
-            if (instead != null) {
-                warn.accept("Config option '" + key + "' in " + file + " was removed and is ignored: " + instead);
-            } else if (ConfigOption.ALL.stream().noneMatch(option -> option.name().equals(key))) {
+            if (ConfigOption.ALL.stream().noneMatch(option -> option.name().equals(key))) {
                 warn.accept("Config option '" + key + "' in " + file + " is unknown and is ignored");
             }
         }

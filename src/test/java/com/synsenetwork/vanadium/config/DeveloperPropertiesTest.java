@@ -5,7 +5,6 @@ import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -78,22 +77,5 @@ final class DeveloperPropertiesTest {
 
     private boolean flag(@Nullable String text) {
         return DeveloperProperties.flag("vanadium.flag", true, text, this.warnings::add);
-    }
-
-    @Test
-    void eachRetiredPropertySetWarnsOnce() {
-        Map<String, String> properties = Map.of(
-                "vanadium.prewakeLeadMicros", "2000",
-                "vanadium.idleWorkers", "hot",
-                "vanadium.workerSlackSpinMicros", "250");
-        DeveloperProperties.warnRetired(properties::get, this.warnings::add);
-        assertEquals(2, this.warnings.size(), this.warnings.toString());
-        String warning = this.warnings.getFirst();
-        assertTrue(warning.startsWith("-Dvanadium.idleWorkers was removed and is ignored; set idleWorkers"), warning);
-        assertEquals("-Dvanadium.prewakeLeadMicros was removed and is ignored", this.warnings.get(1));
-
-        this.warnings.clear();
-        DeveloperProperties.warnRetired(_ -> null, this.warnings::add);
-        assertEquals(List.of(), this.warnings);
     }
 }

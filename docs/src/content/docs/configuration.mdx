@@ -9,7 +9,7 @@ tocHeading: 'Sections'
 
 ## Configuration
 
-Edit `config/vanadium.toml`, then run `/vanadium reload` to apply changes live. `workers` requires a server restart. The server writes the file at startup with a comment above every option, adding new options with their defaults; a file that fails to load at startup (malformed TOML, a value of the wrong type or out of range) is left as it is, the error is logged and the defaults apply until it is fixed and reloaded. A failed `/vanadium reload` retains the active settings. `/vanadium set` changes in-memory values; commands do not write the configuration file.
+Edit `config/vanadium.toml`, then run `/vanadium reload` to apply changes live. `workers` requires a server restart. The server writes the file at startup with a comment above every option, adding new options with their defaults; a file that fails to load at startup (malformed TOML, a value of the wrong type or out of range) is left as it is, the error is logged and the defaults apply until it is fixed and reloaded. An option that Vanadium doesn't know, because it is mistyped or comes from another version, is ignored with a warning that names it. A failed `/vanadium reload` retains the active settings. `/vanadium set` changes in-memory values; commands do not write the configuration file.
 
 | Option                   | Default | Effect                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | ------------------------ | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -98,10 +98,6 @@ Measurement and diagnostic inputs, read once per JVM from `-Dvanadium.<name>=<va
 | `vanadium.interactionLogWaves`      | `0`     | 0–1,000,000               | Every N entity waves, log foreign-write counts by kind plus ownership `cycles`/`timeouts`; `0` disables. See [Architecture](architecture#flat-entity-wave). |
 
 All properties are validated: a malformed, NaN, infinite or out-of-range value logs `Ignoring -D…; using the default …` once and the default applies.
-
-### Retired settings
-
-Settings from older versions (`parallelChunkLoads`, `parallelDimensions`, `consolidateFlushes`, `detailedTickDiagnostics`, `-Dvanadium.idleWorkers`, `-Dvanadium.spawnParticipants`, `-Dvanadium.interactionTimeoutMillis` and the old spin and pre-wake properties) are ignored: the server starts with the rest of the file applied and logs a warning naming each one. So is an option it does not know, which may be a typing error. Use `idleWorkers` in the TOML for what `-Dvanadium.idleWorkers` did, and `batchPackets` for `consolidateFlushes`. All dimensions always tick together now.
 
 ## Commands
 
