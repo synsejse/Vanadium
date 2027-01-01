@@ -1380,6 +1380,9 @@ recheck the player list before using it again. A larger move during an adopted m
 missed until that check or the next tick. The host checks a player's distance, life, spectator state,
 hand contents and stack counts on each look. `HeldFood` shares the food tags for one stack during the
 tick. A mob with no equipment skips the search for enchantments in its empty slots.
+Before adopting a mob, the host skips the team lookup on a scoreboard with no teams and the search
+for equipment on a mob with no assigned slots. Once a slot has held a stack, the check inspects it
+even if the stack was empty last time.
 
 `ProjectionSurvey` checks the floor under a body's centre, its path and the blocks at its eyes. On ordinary
 ground the turn publishes its support and the sections it read with the pose. A stationary body can reuse

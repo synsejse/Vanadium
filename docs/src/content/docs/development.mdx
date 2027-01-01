@@ -162,6 +162,8 @@ a boat to check handback and adoption, then puts cows together to check cramming
 `MobMaintenanceChecks` compares a cow's fields, save data and next random draw with Minecraft's after
 a quiet tick and one with a sound. It tests cooldowns, combat memories, leashes, water and death.
 Before a swing it changes a distant block in the same section and checks that it needs a fresh proof.
+`MobEligibilityChecks` changes a team's collision rule and moves, empties and refills a stack while
+a cow has an unpublished move. Losing and regaining turns must prevent that move from taking effect.
 
 `VehicleTurnTest` covers passenger claims, moving a held boat and dismounting. `BoatSurroundingsTest`
 compares currents with Minecraft. `VehicleChecks` holds one boat while a neighbour moves. It checks

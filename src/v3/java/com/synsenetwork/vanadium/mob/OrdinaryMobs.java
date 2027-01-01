@@ -84,8 +84,16 @@ final class OrdinaryMobs {
                 && border.getDistanceToBorder(mob) > BORDER_DISTANCE;
     }
 
-    /** Whether no team keeps the mob from pushing others and from being pushed. */
+    /**
+     * Whether no team keeps the mob from pushing others and from being pushed. Without any team on the server this
+     * looks up no name. Vanilla gives a tame animal the team of its owner, but none of the types with turns can be
+     * tamed.
+     */
     private static boolean isPushedByAll(Mob mob) {
+        if (mob.level().getScoreboard().getPlayerTeams().isEmpty()) {
+            return true;
+        }
+
         Team team = mob.getTeam();
         return team == null || team.getCollisionRule() == Team.CollisionRule.ALWAYS;
     }

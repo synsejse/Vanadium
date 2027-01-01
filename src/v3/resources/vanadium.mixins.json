@@ -72,6 +72,7 @@
     "stats.PlayerFileStatisticsMixin",
     "world.CompoundContainerAccessor",
     "world.entity.EntityCrowdMixin",
+    "world.entity.EntityEquipmentMixin",
     "world.entity.EntityFluidInteractionAccessor",
     "world.entity.EntityInterestMixin",
     "world.entity.EntityMaintenanceMixin",

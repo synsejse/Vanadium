@@ -21,7 +21,7 @@ public abstract class UnequippedMobMixin implements EquipmentAccess {
     @Final
     protected EntityEquipment equipment;
 
-    /** The map behind it is empty for a mob that never had any, so this looks at no item. */
+    /** {@link EntityEquipmentMixin} keeps this from looking at the slots of a mob that never had anything in one. */
     @Override
     public boolean vanadium$isUnequipped() {
         return this.equipment.isEmpty();
