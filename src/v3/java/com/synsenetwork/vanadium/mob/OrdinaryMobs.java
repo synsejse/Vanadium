@@ -4,7 +4,6 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.PathfinderMob;
 import net.minecraft.world.entity.animal.Animal;
@@ -81,12 +80,8 @@ final class OrdinaryMobs {
             return false;
         }
 
-        for (EquipmentSlot slot : EquipmentSlot.VALUES) {
-            if (mob.hasItemInSlot(slot)) {
-                return false;
-            }
-        }
-        return border.getDistanceToBorder(mob) > BORDER_DISTANCE;
+        return ((EquipmentAccess) mob).vanadium$isUnequipped()
+                && border.getDistanceToBorder(mob) > BORDER_DISTANCE;
     }
 
     /** Whether no team keeps the mob from pushing others and from being pushed. */

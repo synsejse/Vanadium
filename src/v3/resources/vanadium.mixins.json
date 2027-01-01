@@ -42,6 +42,7 @@
     "world.entity.EntitySupportMixin",
     "world.entity.PlayerCollisionMixin",
     "world.entity.StruckCombatMixin",
+    "world.entity.UnequippedMobMixin",
     "world.entity.ai.behavior.AcquirePoiMixin",
     "world.entity.ai.goal.HostileAttackGoalMixin",
     "world.entity.ai.navigation.PathNavigationAccessor",

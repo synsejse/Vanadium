@@ -12,6 +12,7 @@ import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.world.entity.Entity;
@@ -92,6 +93,10 @@ public final class MobTurns implements AutoCloseable {
     private final Int2IntOpenHashMap settling = new Int2IntOpenHashMap();
 
     private final Neighbourhoods<Entity> neighbourhoods;
+    private final NearbyPlayers<ServerPlayer> players;
+
+    /** The mob with turns whose {@code baseTick} runs, or null. */
+    private @Nullable Mob ticking;
 
     /** The level's, from the first tick of a suitable mob on. */
     private WorldBorder border;
@@ -119,6 +124,7 @@ public final class MobTurns implements AutoCloseable {
         this.published = new PublishedMobs(server.publications(), server.hostPublisher(), columns.dimension(),
                 cells);
         this.neighbourhoods = new Neighbourhoods<>(box -> level.getEntities(null, box), this.adopted::containsKey);
+        this.players = new NearbyPlayers<>(level::players, ServerPlayer::position);
     }
 
     /**
@@ -128,6 +134,8 @@ public final class MobTurns implements AutoCloseable {
     public boolean tick(Entity entity) {
         Mob mob = OrdinaryMobs.ofPortedType(entity);
         if (mob == null || this.closed) {
+            // A player, or something that can take one along or send one elsewhere, such as a pearl.
+            this.players.recheck();
             return false;
         }
 
@@ -137,9 +145,11 @@ public final class MobTurns implements AutoCloseable {
         if (known == null) {
             known = this.adoptIfSettled(mob);
             if (known == null) {
+                this.players.recheck();
                 return false;
             }
         } else if (!this.keeps(known)) {
+            this.players.recheck();
             return false;
         }
 
@@ -155,6 +165,7 @@ public final class MobTurns implements AutoCloseable {
         }
         this.tickTime = time;
         this.neighbourhoods.clear();
+        this.players.clear();
         this.border = this.level.getWorldBorder();
         this.maxCramming = this.level.getGameRules().get(GameRules.MAX_ENTITY_CRAMMING);
     }
@@ -196,6 +207,7 @@ public final class MobTurns implements AutoCloseable {
         this.adopted.clear();
         this.settling.clear();
         this.neighbourhoods.clear();
+        this.players.clear();
     }
 
     /**
@@ -204,6 +216,11 @@ public final class MobTurns implements AutoCloseable {
      */
     public int ticksUntilAttack(Mob mob) {
         return OrdinaryMobs.ofPortedType(mob) == null ? 0 : HostileMobs.ticksUntilAttack(mob);
+    }
+
+    /** Whether this is the {@code baseTick} of a mob with turns, and not vanilla's tick of an entity. */
+    public boolean isTicking(Entity entity) {
+        return entity == this.ticking;
     }
 
     /** For tests: what the turns of a mob look like, or null if vanilla ticks it. */
@@ -233,7 +250,7 @@ public final class MobTurns implements AutoCloseable {
             return null;
         }
 
-        Onlookers onlookers = Onlookers.of(this.level, mob);
+        Onlookers onlookers = Onlookers.of(this.players, mob);
         if (!this.isUndisturbed(mob, onlookers)) {
             this.settling.remove(mob.getId());
             return null;
@@ -307,7 +324,7 @@ public final class MobTurns implements AutoCloseable {
         Prey prey = known.input.prey();
         // As often as vanilla's goals look around.
         if ((mob.tickCount + mob.getId()) % Mob.UPDATE_GOAL_SELECTOR_EVERY_N_TICKS == 0) {
-            Onlookers onlookers = Onlookers.of(this.level, mob);
+            Onlookers onlookers = Onlookers.of(this.players, mob);
             if (!this.isUndisturbed(mob, onlookers)) {
                 this.release(known);
                 return false;
@@ -391,7 +408,9 @@ public final class MobTurns implements AutoCloseable {
         }
 
         // After the pose: whatever these do to the mob is found in the next tick.
+        this.ticking = mob;
         mob.baseTick();
+        this.ticking = null;
         if (this.isGone(mob)) {
             return;
         }

@@ -1,15 +1,13 @@
 package com.synsenetwork.vanadium.mob;
 
-import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.animal.Animal;
-import net.minecraft.world.entity.animal.pig.Pig;
-import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.Items;
 import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
+
+import java.util.List;
 
 /**
  * The players near a mob, as far as it minds them.
@@ -22,33 +20,37 @@ record Onlookers(boolean tempting, @Nullable Vec3 eyes) {
     /** The same for zombies. */
     private static final double HOSTILE_LOOK_DISTANCE = 8.0;
 
-    /** Server thread. */
-    static Onlookers of(ServerLevel level, Mob mob) {
+    private static final Onlookers NOBODY = new Onlookers(false, null);
+    private static final Onlookers TEMPTING = new Onlookers(true, null);
+
+    /** Tests where the players are at this moment, what they hold and whether they count. Server thread. */
+    static Onlookers of(NearbyPlayers<ServerPlayer> players, Mob mob) {
         // Only animals follow food and have the attribute.
         Animal animal = mob instanceof Animal tempted ? tempted : null;
+        int species = animal == null ? 0 : HeldFood.speciesOf(animal);
         double temptDistance = animal == null ? 0.0 : animal.getAttributeValue(Attributes.TEMPT_RANGE);
         double lookDistance = animal == null ? HOSTILE_LOOK_DISTANCE : LOOK_DISTANCE;
         double nearest = lookDistance * lookDistance;
         ServerPlayer watched = null;
-        for (ServerPlayer player : level.players()) {
+        List<NearbyPlayers.Nearby<ServerPlayer>> nearby =
+                players.around(mob.position(), Math.max(temptDistance, lookDistance));
+        for (int i = 0; i < nearby.size(); i++) {
+            NearbyPlayers.Nearby<ServerPlayer> candidate = nearby.get(i);
+            ServerPlayer player = candidate.player();
             double distance = player.distanceToSqr(mob);
-            if (player.isSpectator() || !player.isAlive()) {
+            boolean canTempt = animal != null && distance <= temptDistance * temptDistance;
+            if (!canTempt && distance > nearest || player.isSpectator() || !player.isAlive()) {
                 continue;
             }
-            if (animal != null && distance <= temptDistance * temptDistance
-                    && (isTempting(animal, player.getMainHandItem()) || isTempting(animal, player.getOffhandItem()))) {
-                return new Onlookers(true, null);
+            if (canTempt && (candidate.mainHand().attracts(species, player.getMainHandItem())
+                    || candidate.offhand().attracts(species, player.getOffhandItem()))) {
+                return TEMPTING;
             }
             if (distance <= nearest) {
                 nearest = distance;
                 watched = player;
             }
         }
-        return new Onlookers(false, watched == null ? null : watched.getEyePosition());
-    }
-
-    private static boolean isTempting(Animal animal, ItemStack held) {
-        // Most hands are empty, and the tags of an item take longer to look up.
-        return !held.isEmpty() && (animal.isFood(held) || animal instanceof Pig && held.is(Items.CARROT_ON_A_STICK));
+        return watched == null ? NOBODY : new Onlookers(false, watched.getEyePosition());
     }
 }

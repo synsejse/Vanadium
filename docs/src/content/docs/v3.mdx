@@ -1225,6 +1225,13 @@ wait until the next tick. A count by block column rules out cramming in sparse g
 the host draws the chance of damage first and checks the exact crowd before applying damage. This changes
 the sequence of random draws.
 
+`NearbyPlayers` shares one list of players per eight-block cube per tick for looking and temptation.
+The search allows two blocks of movement. A tick of an entity outside the simulation makes the host
+recheck the player list before using it again. A larger move during an adopted mob's own tick can be
+missed until that check or the next tick. The host checks a player's distance, life, spectator state,
+hand contents and stack counts on each look. `HeldFood` shares the food tags for one stack during the
+tick. A mob with no equipment skips the search for enchantments in its empty slots.
+
 `MobProjection` checks the floor below a body's centre before looking for support across its entire box.
 It can skip block effects when the blocks along the move and under the feet have no effects. The host
 reads only loaded chunks for these checks. Uncertain shapes, fluids, active blocks and debugging of
