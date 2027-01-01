@@ -2,9 +2,9 @@ package com.synsenetwork.vanadium.mixin.world.level;
 
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
-import com.synsenetwork.vanadium.chunk.ParallelChunkCache;
-import com.synsenetwork.vanadium.tick.Attempt;
+import com.synsenetwork.vanadium.chunk.LoadedChunkCache;
 import com.synsenetwork.vanadium.tick.CurrentWave;
+import com.synsenetwork.vanadium.tick.TickAttempt;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.LevelAccessor;
 import net.minecraft.world.level.StructureManager;
@@ -30,10 +30,11 @@ public abstract class StructureManagerMixin {
                     + "Lnet/minecraft/world/level/chunk/ChunkAccess;"))
     private @Nullable ChunkAccess vanadium$doNotWait(LevelAccessor level, int x, int z, ChunkStatus status,
                                                      Operation<ChunkAccess> original) {
-        if (!Attempt.isRunning() || !(level.getChunkSource() instanceof ParallelChunkCache chunks)) {
+        if (!TickAttempt.isRunning()) {
             return original.call(level, x, z, status);
         }
 
+        LoadedChunkCache chunks = (LoadedChunkCache) level.getChunkSource();
         ChunkAccess chunk = chunks.getChunk(x, z, status, false);
         if (chunk == null) {
             CurrentWave.runAfterParallelWave(() -> chunks.loadForAWhile(ChunkPos.pack(x, z), status));

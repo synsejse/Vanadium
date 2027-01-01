@@ -1,5 +1,7 @@
 package com.synsenetwork.vanadium.live;
 
+import net.minecraft.server.MinecraftServer;
+
 import java.util.Arrays;
 
 /** What was measured of each tick between two boundaries, kept as primitives and written out when they end. */
@@ -19,6 +21,12 @@ public final class TickLog {
         this.ids = new int[capacity];
         this.durations = new long[capacity];
         this.ends = new long[capacity];
+    }
+
+    /** Adds the tick that the server has just completed, at {@code endNanos} on the {@link UptimeClock}. */
+    public void add(MinecraftServer server, long endNanos) {
+        int tick = server.getTickCount();
+        this.add(tick, server.getTickTimesNanos()[tick % 100], endNanos);
     }
 
     /**

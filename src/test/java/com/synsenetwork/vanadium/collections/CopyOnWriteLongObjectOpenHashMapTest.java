@@ -4,10 +4,9 @@ import com.synsenetwork.vanadium.live.Reflection;
 import com.synsenetwork.vanadium.live.Threads;
 import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
-import it.unimi.dsi.fastutil.longs.LongIterator;
-import it.unimi.dsi.fastutil.objects.ObjectIterator;
 import net.minecraft.core.SectionPos;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
 
 import java.lang.reflect.Field;
 import java.time.Duration;
@@ -18,14 +17,15 @@ import java.util.Set;
 import java.util.SplittableRandom;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.LongFunction;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * The copy-on-write map's own behaviour: clones are independent snapshots that share untouched shards, and a published
- * clone reads consistently while its source keeps changing. The {@link Long2ObjectMap} contract is
- * {@link LongObjectMapContractTest}'s; parity of vanilla's light storages using the map is
+ * clone reads consistently while its source keeps changing. Parity of vanilla's light storages using the map is
  * {@link LightSnapshotParityTest}'s.
  */
 final class CopyOnWriteLongObjectOpenHashMapTest {
@@ -62,19 +62,22 @@ final class CopyOnWriteLongObjectOpenHashMapTest {
                     CopyOnWriteLongObjectOpenHashMap<String> clone = map.clone();
                     clone.put(key, "clone");
                     clone.remove(randomKey(random));
-                    assertEquals(reference, map);
+                    assertSameEntries(reference, map);
                 }
             }
         }
 
-        assertEquals(reference, map);
-        assertEquals(reference.hashCode(), map.hashCode());
+        assertSameEntries(reference, map);
         for (Snapshot snapshot : snapshots) {
-            assertEquals(snapshot.expected().size(), snapshot.copy().size());
-            assertEquals(snapshot.expected(), snapshot.copy());
-            for (Long2ObjectMap.Entry<String> entry : snapshot.expected().long2ObjectEntrySet()) {
-                assertEquals(entry.getValue(), snapshot.copy().get(entry.getLongKey()));
-            }
+            assertSameEntries(snapshot.expected(), snapshot.copy());
+        }
+    }
+
+    private static void assertSameEntries(Long2ObjectOpenHashMap<String> expected, Long2ObjectOpenHashMap<String> map) {
+        assertEquals(expected.size(), map.size());
+        for (Long2ObjectMap.Entry<String> entry : expected.long2ObjectEntrySet()) {
+            assertTrue(map.containsKey(entry.getLongKey()));
+            assertEquals(entry.getValue(), map.get(entry.getLongKey()));
         }
     }
 
@@ -86,56 +89,32 @@ final class CopyOnWriteLongObjectOpenHashMapTest {
         return SectionPos.asLong(random.nextInt(-12, 12), random.nextInt(-5, 5), random.nextInt(-12, 12));
     }
 
+    /** What vanilla doesn't call must not find the map empty: fastutil implements it on a table that isn't used. */
     @Test
-    void viewWritesCopySharedShardsFirst() {
+    void otherMethodsFail() {
         CopyOnWriteLongObjectOpenHashMap<String> map = new CopyOnWriteLongObjectOpenHashMap<>();
-        Long2ObjectOpenHashMap<String> reference = new Long2ObjectOpenHashMap<>();
-        for (int x = -9; x <= 9; x++) {
-            for (int y = -2; y <= 2; y++) {
-                for (int z = -9; z <= 9; z++) {
-                    map.put(SectionPos.asLong(x, y, z), "a");
-                    reference.put(SectionPos.asLong(x, y, z), "a");
-                }
-            }
-        }
-        CopyOnWriteLongObjectOpenHashMap<String> snapshot = map.clone();
-
-        // Every shard is shared when the walk starts: the first setValue in a shard copies it under the iterator,
-        // and hasNext() between next() and remove() may already have moved on to the next shard.
-        ObjectIterator<Long2ObjectMap.Entry<String>> entries = map.long2ObjectEntrySet().iterator();
-        while (entries.hasNext()) {
-            Long2ObjectMap.Entry<String> entry = entries.next();
-            long key = entry.getLongKey();
-            if (key % 2 == 0) {
-                assertEquals("a", entry.setValue("b"));
-                reference.put(key, "b");
-            }
-            if (key % 3 == 0) {
-                entries.hasNext();
-                entries.remove();
-                reference.remove(key);
-            }
+        long section = SectionPos.asLong(1, 2, 3);
+        map.put(0L, "a");
+        map.put(section, "b");
+        for (long key : new long[]{0L, section, 99L}) {
+            assertFails(() -> map.getOrDefault(key, "x"));
+            assertFails(() -> map.putIfAbsent(key, "x"));
+            assertFails(() -> map.remove(key, "a"));
+            assertFails(() -> map.replace(key, "x"));
+            assertFails(() -> map.computeIfAbsent(key, (LongFunction<String>) _ -> "x"));
+            assertFails(() -> map.compute(key, (_, _) -> "x"));
+            assertFails(() -> map.merge(key, "x", (_, _) -> "x"));
         }
 
-        LongIterator keys = map.keySet().iterator();
-        while (keys.hasNext()) {
-            long key = keys.nextLong();
-            if (key % 5 == 0) {
-                keys.remove();
-                reference.remove(key);
-            }
-        }
+        assertFails(() -> map.containsValue("a"));
+        assertFails(() -> map.values().iterator().next().length());
+        assertFails(() -> map.keySet().iterator().nextLong());
+        assertFails(() -> map.long2ObjectEntrySet().iterator().next().getValue());
+        assertFails(map::clear);
+    }
 
-        assertEquals(reference, map);
-        assertEquals(reference.size(), map.keySet().toLongArray().length);
-        assertTrue(snapshot.size() > map.size() && snapshot.values().stream().allMatch("a"::equals),
-                "view writes on the source reached its clone");
-
-        // The clone's own view writes go to shards it copies first; the source keeps its values.
-        snapshot.long2ObjectEntrySet().removeIf(entry -> entry.getLongKey() % 2 == 0);
-        snapshot.clear();
-        assertEquals(0, snapshot.size());
-        assertEquals(reference, map);
+    private static void assertFails(Executable call) {
+        assertThrows(NullPointerException.class, call);
     }
 
     @Test
@@ -279,12 +258,6 @@ final class CopyOnWriteLongObjectOpenHashMapTest {
         }
         assertEquals(published.size(), size, "entries by lookup");
         assertEquals(published.sum(), sum, "sum by lookup");
-
-        long iterated = 0;
-        for (Long2ObjectMap.Entry<Long> entry : published.map().long2ObjectEntrySet()) {
-            iterated += entry.getValue();
-        }
-        assertEquals(published.sum(), iterated, "sum by iteration");
         assertEquals(published.size(), published.map().size(), "size");
     }
 }

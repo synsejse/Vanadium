@@ -4,6 +4,7 @@ import com.synsenetwork.vanadium.Vanadium;
 import com.synsenetwork.vanadium.config.VanadiumConfig;
 import com.synsenetwork.vanadium.network.ConnectionAccess;
 import com.synsenetwork.vanadium.network.FrameEncoder;
+import com.synsenetwork.vanadium.network.FrameFormat;
 import com.synsenetwork.vanadium.network.Outbox;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.ByteBufUtil;
@@ -120,7 +121,6 @@ final class OutboxChecks {
                 check(Arrays.equals(batched, expected), "threshold " + threshold + ": " + batched.length
                         + " batched bytes differ from " + expected.length + " at "
                         + Arrays.mismatch(batched, expected));
-                System.out.println("OUTBOX_PARITY_PASSED threshold=" + threshold + " bytes=" + expected.length);
             }
         } finally {
             config.batchPackets = previous;
@@ -130,18 +130,19 @@ final class OutboxChecks {
     /** A mod's codec may write something else for each receiver: such a packet is not encoded once for all of them. */
     private void checkAdaptedPackets() {
         ProtocolInfo<ClientGamePacketListener> protocol = this.protocol();
-        ProtocolInfo<ClientGamePacketListener> adapting = new AdaptingProtocol(protocol);
+        FrameFormat format = new FrameFormat(protocol, 256);
+        FrameFormat adapting = new FrameFormat(new AdaptingProtocol(protocol), 256);
         FrameEncoder encoder = FrameEncoder.get();
         ByteBuf frames = Unpooled.buffer();
         List<Boolean> encoded = encoder.forEverybody(() -> List.of(
-                encoder.encode(this.small, protocol, 256, frames),
-                encoder.encode(this.small, adapting, 256, frames),
-                encoder.encode(this.small, protocol, 256, frames)));
+                encoder.encode(this.small, format, frames),
+                encoder.encode(this.small, adapting, frames),
+                encoder.encode(this.small, format, frames)));
         check(encoded.equals(List.of(true, false, true)), "encoded for everybody: " + encoded);
 
         ByteBuf twice = Unpooled.buffer();
         for (int i = 0; i < 2; i++) {
-            encoder.encode(this.small, protocol, 256, twice);
+            encoder.encode(this.small, format, twice);
         }
         check(frames.equals(twice), "a packet for one receiver was left among those for everybody");
     }
@@ -185,8 +186,9 @@ final class OutboxChecks {
         // Frames made elsewhere, for this threshold and for others.
         for (int made : new int[]{threshold, 128, -1}) {
             ByteBuf frames = Unpooled.buffer();
+            FrameFormat format = new FrameFormat(protocol, made);
             for (Packet<?> packet : this.packets) {
-                check(FrameEncoder.get().encode(packet, protocol, made, frames), "could not encode " + packet);
+                FrameEncoder.get().append(packet, format, frames);
             }
             outbox.sendFrames(frames, made);
             connection.send(this.small, null, false);

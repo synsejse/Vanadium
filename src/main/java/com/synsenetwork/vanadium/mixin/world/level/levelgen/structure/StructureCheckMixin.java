@@ -32,9 +32,7 @@ public abstract class StructureCheckMixin {
 
     @Inject(method = "<init>", at = @At("RETURN"))
     private void vanadium$installConcurrentStorageMissSet(CallbackInfo ci) {
-        ConcurrentLongSet concurrent = new ConcurrentLongSet();
-        concurrent.addAll(this.chunksWithoutStartsInStorage);
-        this.chunksWithoutStartsInStorage = concurrent;
+        this.chunksWithoutStartsInStorage = new ConcurrentLongSet();
     }
 
     @WrapOperation(method = "checkStart", at = @At(value = "INVOKE",

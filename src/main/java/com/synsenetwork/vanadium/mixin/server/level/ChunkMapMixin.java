@@ -2,16 +2,15 @@ package com.synsenetwork.vanadium.mixin.server.level;
 
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
-import com.synsenetwork.vanadium.Vanadium;
 import com.synsenetwork.vanadium.VanadiumServer;
-import com.synsenetwork.vanadium.chunk.ParallelChunkCache;
+import com.synsenetwork.vanadium.chunk.LoadedChunkCache;
 import com.synsenetwork.vanadium.collections.ConcurrentIntObjectMap;
-import com.synsenetwork.vanadium.collections.ConcurrentLongSet;
-import com.synsenetwork.vanadium.spawning.SpawningPlayerSnapshot;
+import com.synsenetwork.vanadium.entity.PlayerPositions;
+import com.synsenetwork.vanadium.entity.PlayerPositionsAccess;
 import com.synsenetwork.vanadium.tick.CurrentWave;
 import com.synsenetwork.vanadium.tracking.EntityTracker;
 import com.synsenetwork.vanadium.tracking.EntityTrackerAccess;
-import com.synsenetwork.vanadium.tracking.TrackedAccess;
+import com.synsenetwork.vanadium.tracking.TrackedEntityAccess;
 import com.synsenetwork.vanadium.tracking.TrackingStage;
 import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
 import it.unimi.dsi.fastutil.longs.Long2LongMap;
@@ -20,7 +19,6 @@ import it.unimi.dsi.fastutil.longs.LongIterator;
 import it.unimi.dsi.fastutil.longs.LongSet;
 import it.unimi.dsi.fastutil.objects.ObjectCollection;
 import it.unimi.dsi.fastutil.objects.ObjectLists;
-import net.minecraft.server.level.ChunkGenerationTask;
 import net.minecraft.server.level.ChunkHolder;
 import net.minecraft.server.level.ChunkMap;
 import net.minecraft.server.level.DistanceManager;
@@ -41,16 +39,14 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-import java.util.Arrays;
 import java.util.Iterator;
 import java.util.List;
 import java.util.concurrent.ConcurrentLinkedQueue;
-import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.BooleanSupplier;
 
 /**
- * The level's entities, dirty chunks and tickets in concurrent collections, tracking by {@link EntityTracker} instead
- * of vanilla's trackers, lock-free lookups of ticking chunks for spawning, and autosaves in spare time.
+ * The level's entities and dirty chunks in concurrent collections, tracking by {@link EntityTracker} instead of
+ * vanilla's trackers, lock-free lookups of ticking chunks for spawning, and autosaves in spare time.
  */
 @Mixin(ChunkMap.class)
 public abstract class ChunkMapMixin implements EntityTrackerAccess {
@@ -58,16 +54,6 @@ public abstract class ChunkMapMixin implements EntityTrackerAccess {
     @Final
     @Mutable
     private Int2ObjectMap<ChunkMap.TrackedEntity> entityMap;
-
-    @Shadow
-    @Final
-    @Mutable
-    private List<ChunkGenerationTask> pendingGenerationTasks;
-
-    @Shadow
-    @Final
-    @Mutable
-    LongSet toDrop;
 
     @Shadow
     @Final
@@ -94,12 +80,6 @@ public abstract class ChunkMapMixin implements EntityTrackerAccess {
     @Unique
     private EntityTracker vanadium$tracker;
 
-    @Unique
-    private double[] vanadium$spawnPlayerX = new double[16];
-
-    @Unique
-    private double[] vanadium$spawnPlayerZ = new double[16];
-
     @Shadow
     private boolean saveChunkIfNeeded(ChunkHolder chunk, long now) {
         throw new AssertionError();
@@ -116,8 +96,6 @@ public abstract class ChunkMapMixin implements EntityTrackerAccess {
     @Inject(method = "<init>", at = @At("RETURN"))
     private void vanadium$install(CallbackInfo ci) {
         this.entityMap = new ConcurrentIntObjectMap<>();
-        this.pendingGenerationTasks = new CopyOnWriteArrayList<>();
-        this.toDrop = new ConcurrentLongSet();
         this.vanadium$tracker = new EntityTracker(this.level);
     }
 
@@ -164,93 +142,41 @@ public abstract class ChunkMapMixin implements EntityTrackerAccess {
     @Redirect(method = "addEntity", at = @At(value = "INVOKE",
             target = "Lnet/minecraft/server/level/ChunkMap$TrackedEntity;updatePlayers(Ljava/util/List;)V"))
     private void vanadium$startTracking(ChunkMap.TrackedEntity tracker, List<ServerPlayer> players) {
-        this.vanadium$tracker.add(((TrackedAccess) tracker).vanadium$tracked());
+        this.vanadium$tracker.add(((TrackedEntityAccess) tracker).vanadium$trackedState());
     }
 
     @Redirect(method = "removeEntity", at = @At(value = "INVOKE",
             target = "Lnet/minecraft/server/level/ChunkMap$TrackedEntity;broadcastRemoved()V"))
     private void vanadium$stopTracking(ChunkMap.TrackedEntity tracker) {
-        this.vanadium$tracker.remove(((TrackedAccess) tracker).vanadium$tracked());
+        this.vanadium$tracker.remove(((TrackedEntityAccess) tracker).vanadium$trackedState());
     }
 
     /**
-     * Snapshots non-spectator player coordinates once and reads {@code BLOCK_TICKING} chunks directly from
-     * {@link ParallelChunkCache}, skipping {@code visibleChunkMap.get} and per-chunk player-set iteration.
+     * The ticking chunks from {@link LoadedChunkCache} and the players from {@link PlayerPositions}, without a chunk
+     * holder or a walk through the player map for each chunk.
      */
     @WrapMethod(method = "collectSpawningChunks")
     private void vanadium$collectSpawningChunks(List<LevelChunk> output, Operation<Void> original) {
-        if (Vanadium.config().fastPaths
-                && this.level.getChunkSource() instanceof ParallelChunkCache cache
-                && cache.isTrackingTickingChunks()) {
-            this.vanadium$collectSpawningChunksFast(output, cache);
+        PlayerPositions players = ((PlayerPositionsAccess) this.level).vanadium$playerPositions();
+        if (players == null) {
+            original.call(output);
             return;
         }
 
-        original.call(output);
-    }
-
-    @Unique
-    private void vanadium$collectSpawningChunksFast(List<LevelChunk> output, ParallelChunkCache cache) {
-        int playerCount = 0;
-        double[] xs = this.vanadium$spawnPlayerX;
-        double[] zs = this.vanadium$spawnPlayerZ;
-        for (ServerPlayer player : this.playerMap.getAllPlayers()) {
-            if (player.isSpectator()) {
-                continue;
-            }
-            if (playerCount == xs.length) {
-                int grown = xs.length * 2;
-                xs = Arrays.copyOf(xs, grown);
-                zs = Arrays.copyOf(zs, grown);
-                this.vanadium$spawnPlayerX = xs;
-                this.vanadium$spawnPlayerZ = zs;
-            }
-            xs[playerCount] = player.getX();
-            zs[playerCount] = player.getZ();
-            playerCount++;
-        }
-        if (playerCount == 0) {
-            return;
-        }
-
+        LoadedChunkCache cache = (LoadedChunkCache) this.level.getChunkSource();
         LongIterator candidates = this.getDistanceManager().getSpawnCandidateChunks();
         while (candidates.hasNext()) {
             long packed = candidates.nextLong();
             LevelChunk chunk = cache.getTickingChunkNow(packed);
-            if (chunk == null) {
-                continue;
-            }
-
-            double centreX = (ChunkPos.getX(packed) << 4) + 8;
-            double centreZ = (ChunkPos.getZ(packed) << 4) + 8;
-            for (int i = 0; i < playerCount; i++) {
-                double dx = centreX - xs[i];
-                double dz = centreZ - zs[i];
-                if (dx * dx + dz * dz < SpawningPlayerSnapshot.SPAWN_DISTANCE_SQR) {
-                    output.add(chunk);
-                    break;
-                }
+            if (chunk != null
+                    && players.nextCloseForSpawning(0, ChunkPos.getX(packed), ChunkPos.getZ(packed)) >= 0) {
+                output.add(chunk);
             }
         }
     }
 
     /**
-     * Reads published {@code BLOCK_TICKING} chunks from {@link ParallelChunkCache} instead of C2ME's
-     * {@code getTickingChunk()}, which synchronizes on {@code ItemHolder} and allocates a wrapper
-     * {@code CompletableFuture} per chunk on every tick.
-     */
-    @Redirect(method = "collectSpawningChunks", at = @At(value = "INVOKE",
-            target = "Lnet/minecraft/server/level/ChunkHolder;getTickingChunk()"
-                    + "Lnet/minecraft/world/level/chunk/LevelChunk;"))
-    private LevelChunk vanadium$fastTickingChunk(ChunkHolder holder) {
-        if (this.level.getChunkSource() instanceof ParallelChunkCache cache && cache.isTrackingTickingChunks()) {
-            return cache.getTickingChunkNow(holder.getPos().pack());
-        }
-        return holder.getTickingChunk();
-    }
-
-    /**
-     * The scans over every tracker when a player joins, leaves or moves; the player's own job covers them each tick.
+     * The scans over every tracker when a player joins, leaves or moves; the player's own task covers them each tick.
      */
     @Redirect(method = {"addEntity", "removeEntity", "move"}, at = @At(value = "INVOKE",
             target = "Lit/unimi/dsi/fastutil/ints/Int2ObjectMap;values()"

@@ -2,10 +2,10 @@ package com.synsenetwork.vanadium.stage;
 
 import com.synsenetwork.vanadium.Vanadium;
 import com.synsenetwork.vanadium.diagnostics.TickProfile;
-import com.synsenetwork.vanadium.tick.Attempt;
-import com.synsenetwork.vanadium.tick.Pace;
 import com.synsenetwork.vanadium.tick.RegionGrid;
 import com.synsenetwork.vanadium.tick.Stage;
+import com.synsenetwork.vanadium.tick.TaskPace;
+import com.synsenetwork.vanadium.tick.TickAttempt;
 import com.synsenetwork.vanadium.tick.TickScheduler;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
@@ -45,8 +45,8 @@ public final class ScheduledTickStage {
     public record Source<T>(ServerLevel level, LevelTicks<T> ticks, long time, BiConsumer<BlockPos, T> ticker) {
         /** {@code LevelTicksMixin} adds the interface to the class after compilation, with the same type parameter. */
         @SuppressWarnings("unchecked")
-        private ScheduledTickAccess<T> access() {
-            return (ScheduledTickAccess<T>) this.ticks;
+        private LevelTicksAccess<T> access() {
+            return (LevelTicksAccess<T>) this.ticks;
         }
     }
 
@@ -85,8 +85,8 @@ public final class ScheduledTickStage {
             try {
                 if (tick.type() instanceof CommandBlock) {
                     // It waits for the chunks it needs: a chain that started over would run its first commands twice.
-                    Attempt.waiting(this::tick);
-                } else if (!Attempt.tick(TICK, this)) {
+                    TickAttempt.waiting(this::tick);
+                } else if (!TickAttempt.tick(TICK, this)) {
                     source.ticks().schedule(new ScheduledTick<>(
                             tick.type(), tick.pos(), source.time() + 1, tick.priority(), tick.subTickOrder()));
                 }
@@ -104,8 +104,8 @@ public final class ScheduledTickStage {
 
     private final TickScheduler scheduler;
     private final RegionGrid grid = new RegionGrid(Stage.SCHEDULED_TICK);
-    private final Pace blockPace = new Pace(LEAST_TICKS);
-    private final Pace fluidPace = new Pace(LEAST_TICKS);
+    private final TaskPace blockPace = new TaskPace(LEAST_TICKS);
+    private final TaskPace fluidPace = new TaskPace(LEAST_TICKS);
 
     /** Reused from wave to wave; the running one uses the first {@link #used}. */
     private final List<Task> tasks = new ArrayList<>();
@@ -143,7 +143,7 @@ public final class ScheduledTickStage {
     }
 
     /** One kind's ticks. Public for the live checks, which bring lists of their own. */
-    public <T> void runDue(List<Source<T>> sources, Pace pace, long nanos) {
+    public <T> void runDue(List<Source<T>> sources, TaskPace pace, long nanos) {
         if (!Vanadium.config().parallelScheduledTicks) {
             for (Source<T> source : sources) {
                 source.ticks().tick(source.time(), MAX_TICKS, source.ticker());

@@ -4,7 +4,6 @@ import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.function.Consumer;
 
 /**
  * A rectangle of chunks planned for a stage's waves; its tasks run serially in enqueue order. Regions are pooled by
@@ -20,7 +19,7 @@ public final class Region implements Runnable {
 
     final List<Runnable> tasks = new ArrayList<>();
 
-    /** Tasks when the plan was made; fallback ordering before region costs are measured. */
+    /** Tasks when the plan was made; orders regions while their costs are not measured. */
     int weight;
 
     /** Estimated work in nanoseconds from chunk history; orders regions longest-first on replan. */
@@ -39,14 +38,6 @@ public final class Region implements Runnable {
     @Override
     public void run() {
         for (Runnable task : this.tasks) {
-            task.run();
-        }
-    }
-
-    /** Detailed diagnostics only; the normal tick loop does not invoke a per-task observer. */
-    public void run(Consumer<Runnable> beforeTask) {
-        for (Runnable task : this.tasks) {
-            beforeTask.accept(task);
             task.run();
         }
     }

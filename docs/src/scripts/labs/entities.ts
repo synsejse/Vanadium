@@ -13,9 +13,9 @@ const scenarios: Record<string, Scenario> = {
       ['v', 'Step 2', 'Server finishes A, then ticks Zombie B, allocates new Vec3, mutates A velocity.'],
     ],
     vanadium: [
-      ['n', 'Core 1', 'Owns Zombie A. Adds (dx, 0, dz) into B.impulseSlot (3 primitives, no Vec3).'],
-      ['n', 'Core 2', 'Owns Zombie B. Adds (dx, 0, dz) into A.impulseSlot concurrently with zero blocking.'],
-      ['ok', 'Drain', 'Each entity applies its own ImpulseSlot at tick start or during the post-wave drain.'],
+      ['n', 'Core 1', 'Owns Zombie A. Adds (dx, 0, dz) into B.pushInbox (3 primitives, no Vec3).'],
+      ['n', 'Core 2', 'Owns Zombie B. Adds (dx, 0, dz) into A.pushInbox concurrently with zero blocking.'],
+      ['ok', 'Drain', 'Each entity applies its own PushInbox at tick start or during the post-wave drain.'],
     ],
   },
   hurt: {
@@ -26,8 +26,8 @@ const scenarios: Record<string, Scenario> = {
       ['v', 'Step 2', 'Server ticks Zombie and calls IronGolem.hurt() after Golem completes.'],
     ],
     vanadium: [
-      ['n', 'Core 1', 'Golem releases its own OwnerLock first, acquires Zombie lock, applies hurt().'],
-      ['n', 'Core 2', 'Zombie releases its own OwnerLock first, acquires Golem lock, applies hurt().'],
+      ['n', 'Core 1', 'Golem releases its own lock first, acquires Zombie lock, applies hurt().'],
+      ['n', 'Core 2', 'Zombie releases its own lock first, acquires Golem lock, applies hurt().'],
       ['ok', 'Result', 'Releasing own lock before entering a foreign scope eliminates the A/B deadlock cycle.'],
     ],
   },
@@ -39,7 +39,7 @@ const scenarios: Record<string, Scenario> = {
       ['v', 'Step 2', 'Stack #11 is already discarded and skipped.'],
     ],
     vanadium: [
-      ['n', 'Core 1+2', 'Both stacks enter Interactions.enterPair(#10, #11), locking lower ID #10 then #11.'],
+      ['n', 'Core 1+2', 'Both stacks enter OwnershipScope.enterPair(#10, #11), locking lower ID #10 then #11.'],
       ['ok', 'Winner', 'Core 1 acquires both locks, merges counts, discards #11, releases both locks.'],
       ['ok', 'Recheck', 'Core 2 enters, rechecks isAlive(), sees #11 is already dead, and exits cleanly.'],
     ],

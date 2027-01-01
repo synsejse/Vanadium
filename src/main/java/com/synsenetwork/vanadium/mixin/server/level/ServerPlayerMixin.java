@@ -36,7 +36,7 @@ public abstract class ServerPlayerMixin {
     }
 
     @WrapMethod(method = "die")
-    private synchronized void vanadium$die(DamageSource damageSource, Operation<Void> original) {
+    private void vanadium$die(DamageSource damageSource, Operation<Void> original) {
         original.call(damageSource);
         VanadiumServer vanadium = VanadiumServer.instance();
         if (vanadium == null) {
@@ -59,7 +59,7 @@ public abstract class ServerPlayerMixin {
         }
 
         VanadiumServer vanadium = VanadiumServer.instance();
-        if (vanadium == null || !vanadium.interactions().isActive()) {
+        if (vanadium == null || !vanadium.ownership().isActive()) {
             return false;
         }
 

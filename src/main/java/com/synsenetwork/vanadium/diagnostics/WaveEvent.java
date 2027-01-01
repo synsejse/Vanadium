@@ -16,7 +16,7 @@ import org.jspecify.annotations.Nullable;
 @Name("vanadium.Wave")
 @Label("Vanadium Stage Wave")
 @Category("Vanadium")
-@Description("One stage's neighborhood-exclusion wave; the server thread participates")
+@Description("One stage's wave, which the server thread takes part in")
 @StackTrace(false)
 public final class WaveEvent extends Event {
     @Label("Stage")
@@ -33,6 +33,6 @@ public final class WaveEvent extends Event {
     public int participants;
 
     @Label("Isolation")
-    @Description("Chunks between regions that may run at the same time")
+    @Description("Chunks between regions that may run at the same time; 0 for a wave without regions")
     public int isolation;
 }

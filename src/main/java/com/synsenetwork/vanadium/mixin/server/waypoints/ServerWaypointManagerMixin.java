@@ -13,7 +13,8 @@ import java.util.Set;
 
 /**
  * {@link LocatorBar} replaces the table of connections. It finds out by itself, once per tick, who moved and whether
- * the bar is on, so that only transmitters that start and stop are left to report here.
+ * the bar is on, so that only transmitters that start and stop are left to report here. Vanilla's table and sets stay
+ * empty, and the methods that only go through them do nothing.
  */
 @Mixin(ServerWaypointManager.class)
 public abstract class ServerWaypointManagerMixin implements LocatorBarAccess {
@@ -32,14 +33,6 @@ public abstract class ServerWaypointManagerMixin implements LocatorBarAccess {
     @Overwrite
     public void trackWaypoint(WaypointTransmitter waypoint) {
         this.vanadium$locatorBar.track(waypoint);
-    }
-
-    /**
-     * @author Vanadium
-     * @reason Replaced by {@link LocatorBar}.
-     */
-    @Overwrite
-    public void updateWaypoint(WaypointTransmitter waypoint) {
     }
 
     /**
@@ -67,24 +60,8 @@ public abstract class ServerWaypointManagerMixin implements LocatorBarAccess {
      * @reason Replaced by {@link LocatorBar}.
      */
     @Overwrite
-    public void updatePlayer(ServerPlayer player) {
-    }
-
-    /**
-     * @author Vanadium
-     * @reason Replaced by {@link LocatorBar}.
-     */
-    @Overwrite
     public void removePlayer(ServerPlayer player) {
         this.vanadium$locatorBar.untrack(player);
-    }
-
-    /**
-     * @author Vanadium
-     * @reason Replaced by {@link LocatorBar}.
-     */
-    @Overwrite
-    public void breakAllConnections() {
     }
 
     /**

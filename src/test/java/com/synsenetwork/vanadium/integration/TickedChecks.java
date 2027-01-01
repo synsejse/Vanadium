@@ -4,11 +4,14 @@ import com.synsenetwork.vanadium.live.FixtureProperties;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.ServerTickRateManager;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.ChunkPos;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 
 import static com.synsenetwork.vanadium.live.Checks.check;
 
@@ -22,14 +25,13 @@ import static com.synsenetwork.vanadium.live.Checks.check;
  * before it.
  */
 final class TickedChecks {
-    private static final int MAX_BUDGET = 100_000;
+    private static final int FORCING_TICKS = 150;
 
     /** @param isPaced whether the server doesn't sprint while the step waits */
     private record Step(String phase, String label, boolean isPaced, BooleanSupplier run) {
     }
 
     private final MinecraftServer server;
-    private final String name;
     private final int budget = FixtureProperties.integer("vanadium.live.ticks");
     private final boolean sprints = FixtureProperties.flag("vanadium.live.sprint");
     private final List<Step> steps = new ArrayList<>();
@@ -49,24 +51,38 @@ final class TickedChecks {
     private int phasePacedTicks;
     private int phaseSteps;
 
-    TickedChecks(MinecraftServer server, String name) {
-        if (this.budget < 1 || this.budget > MAX_BUDGET) {
-            throw new IllegalArgumentException("live.ticks must be between 1 and " + MAX_BUDGET);
-        }
-
+    TickedChecks(MinecraftServer server) {
         this.server = server;
-        this.name = name;
-        this.phase = name;
     }
 
-    /** Steps added from now on belong to this phase in the timing log, which is mostly one class's. */
-    void phase(String name) {
+    /** Adds the steps of a class, which are a phase in the timing log. */
+    void phase(String name, Consumer<TickedChecks> schedule) {
         this.phase = name;
+        schedule.accept(this);
+    }
+
+    /** Two steps: the chunks are kept loaded from now on, and tick entities. */
+    void forceChunks(String what, ServerLevel level, List<ChunkPos> chunks) {
+        this.then(what + ": force chunks", () -> {
+            for (ChunkPos chunk : chunks) {
+                level.setChunkForced(chunk.x(), chunk.z(), true);
+            }
+        });
+        this.awaitAsync(what + ": the chunks to tick entities", FORCING_TICKS, () -> chunks.stream().allMatch(chunk ->
+                level.isPositionEntityTicking(chunk.getWorldPosition())));
     }
 
     /** A step that is done after one tick. */
     void then(String label, Runnable action) {
         this.until(label, () -> {
+            action.run();
+            return true;
+        });
+    }
+
+    /** As {@link #then}, but at 20 TPS, with a wait after the tick. */
+    void thenPaced(String label, Runnable action) {
+        this.awaitAsync(label, 1, () -> {
             action.run();
             return true;
         });
@@ -92,7 +108,7 @@ final class TickedChecks {
 
             @Override
             public boolean getAsBoolean() {
-                check(++this.waited <= ticks, TickedChecks.this.name + ": timed out waiting for " + label);
+                check(++this.waited <= ticks, "timed out waiting for " + label);
                 return condition.getAsBoolean();
             }
         };
@@ -115,7 +131,7 @@ final class TickedChecks {
 
     private void endTick(Runnable onDone) {
         this.ticks++;
-        check(this.ticks <= this.budget, () -> this.name + " did not finish within " + this.budget + " ticks (at "
+        check(this.ticks <= this.budget, () -> "the checks did not finish within " + this.budget + " ticks (at "
                 + (this.index < this.steps.size() ? this.steps.get(this.index).label : "the end") + ")");
         if (this.index < this.steps.size()) {
             this.runStep(this.steps.get(this.index));
@@ -123,7 +139,6 @@ final class TickedChecks {
         }
 
         this.isDone = true;
-        System.out.println(this.name.toUpperCase(Locale.ROOT) + "_PASSED");
         System.out.println("LIVE_TICKS_DONE ticks=" + this.ticks + " budget=" + this.budget
                 + " elapsedMs=" + (System.nanoTime() - this.startNanos) / 1_000_000);
         onDone.run();
@@ -135,7 +150,7 @@ final class TickedChecks {
         try {
             isFinished = step.run.getAsBoolean();
         } catch (Throwable e) {
-            throw new IllegalStateException(this.name + " failed at '" + step.label + "' (server tick "
+            throw new IllegalStateException("failed at '" + step.label + "' (server tick "
                     + this.server.getTickCount() + ")", e);
         }
         if (!isFinished) {

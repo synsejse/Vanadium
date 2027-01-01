@@ -6,7 +6,6 @@ import io.netty.handler.codec.EncoderException;
 import io.netty.util.concurrent.FastThreadLocal;
 import net.fabricmc.fabric.api.networking.v1.context.PacketContext;
 import net.fabricmc.fabric.api.networking.v1.context.PacketContextProvider;
-import net.minecraft.network.ProtocolInfo;
 import net.minecraft.network.VarInt;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.BundlePacket;
@@ -27,9 +26,6 @@ import java.util.zip.Inflater;
  * Turns packets into the frames that vanilla's encoder, compressor and prepender put on the wire, without the buffer
  * each of the three allocates per packet. One per thread ({@link #get}): the scratch buffers and the deflater are
  * reused.
- *
- * <p>A threshold is a connection's compression setting: below 0 frames carry no compression field, and a packet of at
- * least that many bytes is deflated.
  */
 public final class FrameEncoder {
     /** Vanilla's limits: a frame length has at most three VarInt bytes, and a packet to compress 8 MiB. */
@@ -92,15 +88,15 @@ public final class FrameEncoder {
      * fails to encode, which fails there again and is reported to its connection as in vanilla. And, while encoding
      * {@link #forEverybody}, for one that depends on who gets it: a mod may adapt it to the receiver's client.
      */
-    public boolean encode(Packet<?> packet, ProtocolInfo<?> protocol, int threshold, ByteBuf out) {
+    public boolean encode(Packet<?> packet, FrameFormat format, ByteBuf out) {
         int start = out.writerIndex();
         this.everybody.asked = false;
 
         boolean complete;
         try {
             complete = packet instanceof BundlePacket<?> bundle
-                    ? this.encodeParts(bundle, protocol, threshold, out)
-                    : this.encodeOne(packet, protocol, threshold, out);
+                    ? this.encodeParts(bundle, format, out)
+                    : this.encodeOne(packet, format, out);
         } catch (Throwable _) {
             complete = false;
         }
@@ -112,8 +108,15 @@ public final class FrameEncoder {
         return true;
     }
 
-    private boolean encodeParts(BundlePacket<?> bundle, ProtocolInfo<?> protocol, int threshold, ByteBuf out) {
-        BundlerInfo bundler = protocol.bundlerInfo();
+    /** {@link #encode}, for packets that can always be sent as a frame. */
+    public void append(Packet<?> packet, FrameFormat format, ByteBuf out) {
+        if (!this.encode(packet, format, out)) {
+            throw new IllegalStateException("could not encode " + packet);
+        }
+    }
+
+    private boolean encodeParts(BundlePacket<?> bundle, FrameFormat format, ByteBuf out) {
+        BundlerInfo bundler = format.protocol().bundlerInfo();
         if (bundler == null) {
             return false;
         }
@@ -121,23 +124,25 @@ public final class FrameEncoder {
         List<Packet<?>> parts = new ArrayList<>();
         bundler.unbundlePacket(bundle, parts::add);
         for (Packet<?> part : parts) {
-            if (!this.encodeOne(part, protocol, threshold, out)) {
+            if (!this.encodeOne(part, format, out)) {
                 return false;
             }
         }
         return true;
     }
 
-    private boolean encodeOne(Packet<?> packet, ProtocolInfo<?> protocol, int threshold, ByteBuf out) {
+    private boolean encodeOne(Packet<?> packet, FrameFormat format, ByteBuf out) {
         if (packet instanceof ClientboundCustomPayloadPacket || packet.isTerminal()) {
             return false;
         }
 
         this.body.clear();
         @SuppressWarnings("unchecked")
-        StreamCodec<ByteBuf, Packet<?>> codec = (StreamCodec<ByteBuf, Packet<?>>) (StreamCodec<?, ?>) protocol.codec();
+        StreamCodec<ByteBuf, Packet<?>> codec =
+                (StreamCodec<ByteBuf, Packet<?>>) (StreamCodec<?, ?>) format.protocol().codec();
         codec.encode(this.body, packet);
         int length = this.body.readableBytes();
+        int threshold = format.threshold();
         if (threshold >= 0 && length >= threshold) {
             this.deflate(length);
             writeLength(VarInt.getByteSize(length) + this.compressed.readableBytes(), out);

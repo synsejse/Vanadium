@@ -4,6 +4,10 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
 import net.minecraft.world.entity.ai.village.poi.PoiManager;
 import net.minecraft.world.entity.ai.village.poi.PoiRecord;
+import net.minecraft.world.entity.ai.village.poi.PoiSection;
+import org.jspecify.annotations.Nullable;
+
+import java.util.Optional;
 
 /**
  * The commit step of vanilla's {@code take} and Lithium's {@code takeAt} (docs/src/content/docs/architecture.mdx, "POI
@@ -25,25 +29,20 @@ public final class PoiClaims {
     public static boolean claim(PoiManager manager, PoiRecord record) {
         BlockPos pos = record.getPos();
         long sectionPos = SectionPos.asLong(pos);
-        SectionStorageAccess storage = (SectionStorageAccess) manager;
-        Object section = storage.vanadium$installed(sectionPos);
+        PoiSection section = installed(manager, sectionPos);
         if (section == null) {
             return false;
         }
 
         synchronized (section) {
-            if (storage.vanadium$installed(sectionPos) != section
-                    || ((PoiSectionAccess) section).vanadium$recordAt(pos) != record) {
-                return false;
-            }
-
-            PoiTicketAccess ticket = (PoiTicketAccess) record;
-            if (!ticket.vanadium$takeTicket()) {
-                return false;
-            }
-
-            ticket.vanadium$markDirty();
-            return true;
+            return installed(manager, sectionPos) == section && section.getPoiRecord(pos).orElse(null) == record
+                    && record.acquireTicket();
         }
+    }
+
+    /** The section at packed {@code sectionPos}, or null when it is empty or its column is not loaded. Never loads. */
+    private static @Nullable PoiSection installed(PoiManager manager, long sectionPos) {
+        Optional<PoiSection> section = manager.get(sectionPos);
+        return section == null ? null : section.orElse(null);
     }
 }

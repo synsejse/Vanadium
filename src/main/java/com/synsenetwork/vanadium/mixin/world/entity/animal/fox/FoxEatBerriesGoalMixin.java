@@ -2,8 +2,8 @@ package com.synsenetwork.vanadium.mixin.world.entity.animal.fox;
 
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
-import com.synsenetwork.vanadium.VanadiumServer;
-import com.synsenetwork.vanadium.concurrent.Interactions;
+import com.synsenetwork.vanadium.concurrent.ForeignWrite;
+import com.synsenetwork.vanadium.concurrent.OwnershipScope;
 import net.minecraft.world.entity.PathfinderMob;
 import net.minecraft.world.entity.ai.goal.MoveToBlockGoal;
 import org.spongepowered.asm.mixin.Mixin;
@@ -20,17 +20,9 @@ public abstract class FoxEatBerriesGoalMixin extends MoveToBlockGoal {
 
     @WrapMethod(method = "onReachedTarget")
     private void vanadium$pickOnce(Operation<Void> original) {
-        VanadiumServer vanadium = VanadiumServer.instance();
-        boolean scoped = vanadium != null && vanadium.interactions().enterShared(Interactions.Write.BLOCK);
-        try {
-            if (scoped && !this.isValidTarget(this.mob.level(), this.blockPos)) {
-                return;
-            }
-
-            original.call();
-        } finally {
-            if (scoped) {
-                vanadium.interactions().exit();
+        try (OwnershipScope scope = OwnershipScope.enterShared(ForeignWrite.BLOCK)) {
+            if (scope == null || this.isValidTarget(this.mob.level(), this.blockPos)) {
+                original.call();
             }
         }
     }

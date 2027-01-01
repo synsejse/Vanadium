@@ -2,8 +2,8 @@ package com.synsenetwork.vanadium.mixin.world.entity.decoration;
 
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
-import com.synsenetwork.vanadium.VanadiumServer;
-import com.synsenetwork.vanadium.concurrent.Interactions;
+import com.synsenetwork.vanadium.concurrent.ForeignWrite;
+import com.synsenetwork.vanadium.concurrent.OwnershipScope;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.decoration.LeashFenceKnotEntity;
 import net.minecraft.world.level.Level;
@@ -18,14 +18,8 @@ public abstract class LeashFenceKnotEntityMixin {
     @WrapMethod(method = "getOrCreateKnot")
     private static LeashFenceKnotEntity vanadium$createOnce(Level level, BlockPos pos,
                                                             Operation<LeashFenceKnotEntity> original) {
-        VanadiumServer vanadium = VanadiumServer.instance();
-        boolean scoped = vanadium != null && vanadium.interactions().enterShared(Interactions.Write.OTHER);
-        try {
+        try (OwnershipScope _ = OwnershipScope.enterShared(ForeignWrite.OTHER)) {
             return original.call(level, pos);
-        } finally {
-            if (scoped) {
-                vanadium.interactions().exit();
-            }
         }
     }
 }

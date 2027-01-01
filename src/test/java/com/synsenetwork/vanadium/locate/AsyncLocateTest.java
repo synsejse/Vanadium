@@ -4,8 +4,9 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
-import java.util.concurrent.CancellationException;
+import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
@@ -14,112 +15,90 @@ import static com.synsenetwork.vanadium.live.Threads.await;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
 final class AsyncLocateTest {
+    /** What the server thread is given to run. */
+    private final BlockingQueue<Runnable> serverThread = new LinkedBlockingQueue<>();
     private final AtomicBoolean serverStopped = new AtomicBoolean();
-    private final AsyncLocate searches = new AsyncLocate(Runnable::run, this.serverStopped::get, 4);
+    private final AsyncLocate searches = new AsyncLocate(this.serverThread::add, this.serverStopped::get, 4);
 
     @AfterEach
     void stopSearches() {
         this.searches.stop();
     }
 
+    /** Runs what the next search that found something has for the server thread. */
+    private void runOnServerThread() throws InterruptedException {
+        Runnable arrival = this.serverThread.poll(10, TimeUnit.SECONDS);
+        assertNotNull(arrival, "no search found anything");
+        arrival.run();
+    }
+
     @Test
-    void runsWorkOnSearchThreadAndDeliversResult() {
-        assertFalse(isSearchThread());
-        AtomicBoolean ranOnTaskThread = new AtomicBoolean();
-        AtomicReference<@Nullable String> result = new AtomicReference<>();
-        CountDownLatch done = new CountDownLatch(1);
-        boolean submitted = this.searches.submit(() -> false, () -> {
-            ranOnTaskThread.set(isSearchThread());
+    void searchesOnAThreadOfItsOwnAndArrivesOnTheServerThread() throws InterruptedException {
+        AtomicBoolean onSearchThread = new AtomicBoolean();
+        AtomicReference<@Nullable String> arrived = new AtomicReference<>();
+        this.searches.locate("near", () -> {
+            onSearchThread.set(Thread.currentThread() instanceof AsyncLocate.SearchThread);
             return "found";
-        }, result::set, failure -> fail("unexpected error: " + failure), done::countDown);
-        assertTrue(submitted);
-        await(done, "async task timed out");
-        assertTrue(ranOnTaskThread.get(), "work did not run on a SearchThread");
-        assertEquals("found", result.get());
-    }
+        }, arrived::set);
 
-    private static boolean isSearchThread() {
-        return Thread.currentThread() instanceof AsyncLocate.SearchThread;
+        this.runOnServerThread();
+        assertTrue(onSearchThread.get(), "the search did not run on a SearchThread");
+        assertEquals("found", arrived.get());
     }
 
     @Test
-    void suppressesResultWhenCancelledDuringWork() {
-        AtomicBoolean cancelled = new AtomicBoolean();
-        CountDownLatch entered = new CountDownLatch(1);
-        CountDownLatch release = new CountDownLatch(1);
-        CountDownLatch done = new CountDownLatch(1);
-        AtomicBoolean delivered = new AtomicBoolean();
-        AtomicReference<@Nullable Throwable> error = new AtomicReference<>();
-        assertTrue(this.searches.submit(cancelled::get, () -> {
-            entered.countDown();
-            await(release);
-            return "stale";
-        }, _ -> delivered.set(true), error::set, done::countDown));
-
-        await(entered);
-        cancelled.set(true);
-        release.countDown();
-        await(done);
-        assertFalse(delivered.get(), "cancelled task must not deliver result");
-        assertNull(error.get());
-    }
-
-    @Test
-    void ignoresCancellationExceptionAndReportsUnexpectedErrors() {
-        CountDownLatch cancelDone = new CountDownLatch(1);
-        AtomicReference<@Nullable Throwable> cancelError = new AtomicReference<>();
-        assertTrue(this.searches.submit(() -> false, () -> {
-            throw new CancellationException("shutdown");
-        }, _ -> fail("must not deliver"), cancelError::set, cancelDone::countDown));
-        await(cancelDone);
-        assertNull(cancelError.get(), "CancellationException must not report an error");
-
-        CountDownLatch failDone = new CountDownLatch(1);
-        AtomicReference<@Nullable Throwable> caught = new AtomicReference<>();
-        assertTrue(this.searches.submit(() -> false, () -> {
+    void aSearchThatFailsLeavesTheOthersAlone() throws InterruptedException {
+        this.searches.locate("broken", () -> {
             throw new IllegalStateException("boom");
-        }, _ -> fail("must not deliver"), caught::set, failDone::countDown));
-        await(failDone);
-        assertNotNull(caught.get());
-        assertEquals("boom", caught.get().getMessage());
+        }, _ -> fail("a search that failed found something"));
+
+        // With four workers there is one thread, so this one comes after it.
+        AtomicReference<@Nullable String> arrived = new AtomicReference<>();
+        this.searches.locate("next", () -> "found", arrived::set);
+        this.runOnServerThread();
+        assertEquals("found", arrived.get());
+        assertTrue(this.serverThread.isEmpty());
     }
 
     @Test
-    void shutdownCancelsAndInterruptsBlockedTasks() {
+    void stoppingInterruptsASearch() {
+        CountDownLatch entered = new CountDownLatch(1);
+        AtomicBoolean interrupted = new AtomicBoolean();
+        this.searches.locate("endless", () -> {
+            entered.countDown();
+            try {
+                Thread.sleep(Long.MAX_VALUE);
+            } catch (InterruptedException e) {
+                interrupted.set(true);
+                throw e;
+            }
+            return "found";
+        }, _ -> fail("a search that was interrupted found something"));
+        await(entered);
         assertFalse(this.searches.isStopped());
-        assertEquals(0, this.searches.inFlight());
+
         this.searches.stop();
         assertTrue(this.searches.isStopped());
-        assertEquals(0, this.searches.inFlight());
+        assertTrue(interrupted.get(), "the search went on");
+
+        this.searches.locate("too late", () -> fail("a search began after the end"), _ -> {
+        });
+        assertTrue(this.serverThread.isEmpty());
     }
 
     /**
      * A server ends its loop some time before it says that it stops, and from then on runs what it is given at once.
      */
     @Test
-    void nothingArrivesOnceTheServerHasStopped() {
-        CountDownLatch entered = new CountDownLatch(1);
-        CountDownLatch release = new CountDownLatch(1);
-        AtomicBoolean arrived = new AtomicBoolean();
+    void nothingArrivesOnceTheServerHasStopped() throws InterruptedException {
         this.searches.locate("late", () -> {
-            entered.countDown();
-            await(release);
+            this.serverStopped.set(true);
             return "found";
-        }, _ -> arrived.set(true));
-        await(entered);
-        this.serverStopped.set(true);
-        release.countDown();
-
-        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
-        while (this.searches.inFlight() > 0) {
-            assertTrue(System.nanoTime() < deadline, "the search did not end");
-            Thread.onSpinWait();
-        }
-        assertFalse(arrived.get(), "a stopped server got what a search found");
+        }, _ -> fail("a stopped server got what a search found"));
+        this.runOnServerThread();
     }
 }

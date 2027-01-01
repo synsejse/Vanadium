@@ -40,7 +40,6 @@ final class AsyncPlayerIoChecks {
     private final boolean wasEnabled = Vanadium.config().asyncPlayerIo;
     private NameAndId player;
     private PrepareSpawnTask task;
-    private boolean isReady;
 
     AsyncPlayerIoChecks(ServerLevel level) {
         this.level = level;
@@ -51,11 +50,7 @@ final class AsyncPlayerIoChecks {
         checks.then("async player IO: join player and save asynchronously", () -> {
             Vanadium.config().asyncPlayerIo = true;
             check(this.playerIo.isEnabled(), "AsyncPlayerIo should be enabled when asyncPlayerIo = true");
-            for (int dx = -2; dx <= 2; dx++) {
-                for (int dz = -2; dz <= 2; dz++) {
-                    this.level.setBlockAndUpdate(SPOT.offset(dx, -1, dz), Blocks.STONE.defaultBlockState());
-                }
-            }
+            Fixtures.fillFloor(this.level, SPOT.below(), 2, Blocks.STONE);
             TestPlayer joined = TestPlayer.joinRecording(this.level, "AsyncIoTester", Vec3.atBottomCenterOf(SPOT));
             joined.player().awardStat(Stats.JUMP, 7);
             this.player = new NameAndId(joined.player().getGameProfile());
@@ -70,15 +65,11 @@ final class AsyncPlayerIoChecks {
             });
         });
 
-        checks.awaitAsync("async player IO: PrepareSpawnTask reaches Ready", 120, () -> {
-            this.isReady = this.task.tick();
-            return this.isReady;
-        });
+        checks.awaitAsync("async player IO: PrepareSpawnTask reaches Ready", 120, () -> this.task.tick());
 
         checks.then("async player IO: verify preload cache populated and evicted on close", () -> {
             this.checkPreloaded();
             Vanadium.config().asyncPlayerIo = this.wasEnabled;
-            System.out.println("ASYNC_PLAYER_IO_CHECKS_PASSED");
         });
     }
 
@@ -101,7 +92,6 @@ final class AsyncPlayerIoChecks {
 
     private void checkPreloaded() {
         UUID id = this.player.id();
-        check(this.isReady, "PrepareSpawnTask did not become ready");
         Optional<CompoundTag> preloaded = this.playerIo.preloadedPlayerData(id);
         check(preloaded != null && preloaded.isPresent(),
                 "PrepareSpawnTask should have preloaded player .dat off-thread");

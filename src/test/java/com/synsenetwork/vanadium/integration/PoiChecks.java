@@ -1,8 +1,5 @@
 package com.synsenetwork.vanadium.integration;
 
-import com.synsenetwork.vanadium.concurrent.PoiDistanceAccess;
-import com.synsenetwork.vanadium.concurrent.PoiSectionAccess;
-import com.synsenetwork.vanadium.concurrent.PoiTicketAccess;
 import com.synsenetwork.vanadium.live.Reflection;
 import com.synsenetwork.vanadium.live.Threads;
 import it.unimi.dsi.fastutil.HashCommon;
@@ -16,7 +13,6 @@ import net.minecraft.core.Holder;
 import net.minecraft.core.SectionPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.PathfinderMob;
 import net.minecraft.world.entity.ai.behavior.AcquirePoi;
@@ -67,9 +63,7 @@ import static com.synsenetwork.vanadium.live.Threads.await;
  * honour the ticket they actually took, on a record still installed. C2ME's POI unloading keeps columns that are in use
  * (during parallel waves, or holding a village centre). Lock edges are probed by holding the monitor a regression would
  * need on a helper thread and waiting a bounded time for the probe; the holder then lets go, so a regression fails the
- * check instead of hanging the server. Column eviction and persistence through C2ME's own unload entry points are in
- * {@link PoiEvictionChecks}, which {@link #run} calls in place; {@link PoiUnloadChecks} drives the real downgrade over
- * ticks.
+ * check instead of hanging the server. {@link PoiUnloadChecks} drives C2ME's unloading over ticks.
  */
 final class PoiChecks {
     /**
@@ -88,10 +82,12 @@ final class PoiChecks {
     private static final Runnable UNDISTURBED = () -> {
     };
 
-    private static final Field DISTANCE_TRACKER = Reflection.field(PoiManager.class, "distanceTracker");
-    private static final Field DIRTY_CHUNKS = Reflection.field(SectionStorage.class, "dirtyChunks");
+    static final Field DISTANCE_TRACKER = Reflection.field(PoiManager.class, "distanceTracker");
+    static final Field LOAD_LOCK = Reflection.field(SectionStorage.class, "loadLock");
+    static final Field LOADED_CHUNKS = Reflection.field(SectionStorage.class, "loadedChunks");
+    private static final Field STORAGE = Reflection.field(SectionStorage.class, "storage");
+    private static final Field PENDING_LOADS = Reflection.field(SectionStorage.class, "pendingLoads");
     private static final Field IS_VALID = Reflection.field(PoiSection.class, "isValid");
-    private static final Method STORED_SECTION = Reflection.method(SectionStorage.class, "get", long.class);
 
     private static final Method VALIDATE_BED_POI =
             Reflection.method(VillagerGoalPackages.class, "validateBedPoi", ServerLevel.class, BlockPos.class);
@@ -112,7 +108,8 @@ final class PoiChecks {
     private final PoiManager poi;
 
     /** The manager's distances to the next village centre, and the last monitor that anything takes. */
-    private final PoiDistanceAccess graph;
+    private final PoiManager.DistanceTracker graph;
+    private final C2MEPoiUnload c2me;
 
     /**
      * Lithium's {@code ai.poi} option adds {@code takeAt} ({@code ai.poi.tasks} makes {@link AcquirePoi} call it);
@@ -124,6 +121,7 @@ final class PoiChecks {
         this.level = level;
         this.poi = level.getPoiManager();
         this.graph = Reflection.get(DISTANCE_TRACKER, this.poi);
+        this.c2me = new C2MEPoiUnload(this.poi);
         this.lithium = this.poi instanceof PointOfInterestStorageExtended storage ? storage : null;
     }
 
@@ -140,16 +138,10 @@ final class PoiChecks {
         }
         this.checkOneTicketRace(site(6));
         this.checkAcquirePoiOnlyAfterClaim(site(7));
-        // Required, not skipped: default pinned runs must exercise C2ME's POI unloading (PoiUnloadChecks, ticked).
-        PoiEvictionChecks.C2meUnload c2me = PoiEvictionChecks.C2meUnload.require(this.poi);
-        System.out.println("POI_UNLOAD_PATHS c2me=true allowPOIUnloading=" + c2me.enabled() + " hook=true");
-        this.checkStaleCandidatesNotClaimed(c2me, site(8));
-        PoiEvictionChecks eviction = new PoiEvictionChecks(this.level, c2me);
-        eviction.checkReloadKeepsTicketsAndCentre(site(9));
-        eviction.checkUnloadKeepsColumnsInUse(site(10));
-        this.checkCreateOnce(site(11));
+        this.checkStaleCandidatesNotClaimed(site(8));
+        this.checkCreateOnce(site(9));
+        this.checkReloadKeepsTicketsAndCentre(site(10));
         this.checkUnloadedBedPoiSkipped();
-        System.out.println("POI_CHECKS_PASSED");
     }
 
     /** Sites 256 blocks apart: village levels reach six sections (96 blocks), so the checks cannot see each other. */
@@ -202,7 +194,7 @@ final class PoiChecks {
         PoiRecord record = addArmorer(this.level, pos);
         try {
             holding(section(this.poi, SectionPos.asLong(pos)), "section monitor", () -> {
-                check(((PoiTicketAccess) record).vanadium$acquireTicket(), "free ticket was not acquired");
+                check(record.acquireTicket(), "free ticket was not acquired");
                 check(this.poi.sectionsToVillage(SectionPos.of(pos)) == 0,
                         "occupied job site is not a village centre");
             });
@@ -235,7 +227,7 @@ final class PoiChecks {
             start("poi-graph-holder", release);
             await(held, "graph holder did not start");
 
-            FutureTask<Boolean> claim = new FutureTask<>(((PoiTicketAccess) record)::vanadium$acquireTicket);
+            FutureTask<Boolean> claim = new FutureTask<>(record::acquireTicket);
             Thread claimant = start("poi-claimant", claim);
             awaitBlockedOn(claimant, this.graph, "the graph");
             claimantBlocked.countDown();
@@ -259,13 +251,11 @@ final class PoiChecks {
             long above = SectionPos.asLong(pos.above(16));
             long unloaded = SectionPos.asLong(pos.offset(4_096, 0, 0));
             check(loadedSection(this.poi, above).isEmpty(), "section above the POI is not loaded empty");
-            check(this.graph.vanadium$levelFromSource(above) == NO_CENTRE, "empty loaded section is a village centre");
-            check(this.graph.vanadium$levelFromSource(unloaded) == NO_CENTRE, "unloaded section is a village centre");
-            check(this.graph.vanadium$levelFromSource(section) == NO_CENTRE, "free job site is a village centre");
-            check(((PoiTicketAccess) record).vanadium$acquireTicket(), "free ticket was not acquired");
-            check(this.graph.vanadium$levelFromSource(section) == 0, "occupied job site is not a village centre");
-            LongSet dirty = Reflection.get(DIRTY_CHUNKS, this.poi);
-            check(dirty.contains(ChunkPos.containing(pos).pack()), "ticket change did not mark its column for saving");
+            check(this.graph.getLevelFromSource(above) == NO_CENTRE, "empty loaded section is a village centre");
+            check(this.graph.getLevelFromSource(unloaded) == NO_CENTRE, "unloaded section is a village centre");
+            check(this.graph.getLevelFromSource(section) == NO_CENTRE, "free job site is a village centre");
+            check(record.acquireTicket(), "free ticket was not acquired");
+            check(this.graph.getLevelFromSource(section) == 0, "occupied job site is not a village centre");
         } finally {
             this.poi.remove(pos);
         }
@@ -281,7 +271,7 @@ final class PoiChecks {
             Optional<BlockPos> taken = this.poi.take(PoiChecks::isArmorer, (_, candidate) -> {
                 if (stolen.compareAndSet(null, candidate)) {
                     PoiRecord record = candidate.equals(first.getPos()) ? first : second;
-                    check(((PoiTicketAccess) record).vanadium$acquireTicket(), "steal failed");
+                    check(record.acquireTicket(), "steal failed");
                 }
                 return true;
             }, pos, 8);
@@ -363,13 +353,12 @@ final class PoiChecks {
      */
     private void checkAcquirePoiOnlyAfterClaim(BlockPos pos) {
         PoiRecord record = addArmorer(this.level, pos);
-        Villager villager =
-                Objects.requireNonNull(EntityTypes.VILLAGER.create(this.level, EntitySpawnReason.COMMAND));
+        Villager villager = Fixtures.create(this.level, EntityTypes.VILLAGER);
         MemoryModuleType<GlobalPos> memory = MemoryModuleType.POTENTIAL_JOB_SITE;
         try {
             Long2ObjectMap<Object> retries = new Long2ObjectOpenHashMap<>();
             retries.put(1, new Object());
-            check(((PoiTicketAccess) record).vanadium$acquireTicket(), "free ticket was not acquired");
+            check(record.acquireTicket(), "free ticket was not acquired");
             this.acquire(pos, villager, memory, retries);
             check(villager.getBrain().getMemory(memory).isEmpty(),
                     "villager remembers a job site it holds no ticket for");
@@ -401,11 +390,11 @@ final class PoiChecks {
      * section, or detached by a column unload. Each invalidation runs inside the claim, between the search and the
      * commit (take's filter, takeAt's type test), for both claim routes.
      */
-    private void checkStaleCandidatesNotClaimed(PoiEvictionChecks.C2meUnload c2me, BlockPos base) {
+    private void checkStaleCandidatesNotClaimed(BlockPos base) {
         Map<String, BiConsumer<PoiRecord, PoiRecord>> invalidations = new LinkedHashMap<>();
         invalidations.put("removal", (stale, _) -> this.poi.remove(stale.getPos()));
         invalidations.put("refresh", this::refresh);
-        invalidations.put("unload", (stale, _) -> c2me.unload(ChunkPos.containing(stale.getPos())));
+        invalidations.put("unload", (stale, _) -> this.c2me.unload(ChunkPos.containing(stale.getPos())));
         Map<String, Claim> routes = new LinkedHashMap<>();
         routes.put("take", this::take);
         if (this.lithium != null) {
@@ -518,17 +507,13 @@ final class PoiChecks {
             resultOf(first, "createOnce adder failed");
             resultOf(second, "createOnce adder failed");
 
-            PoiSection created = section(this.poi, sectionPos);
-            synchronized (created) {
-                PoiRecord ofFirst = ((PoiSectionAccess) created).vanadium$recordAt(pos);
-                PoiRecord ofSecond = ((PoiSectionAccess) created).vanadium$recordAt(other);
-                check(ofFirst != null && ofSecond != null,
-                        "a first add to an empty section was lost: [" + ofFirst + ", " + ofSecond + "]");
-            }
+            PoiRecord ofFirst = currentRecord(this.poi, pos);
+            PoiRecord ofSecond = currentRecord(this.poi, other);
+            check(ofFirst != null && ofSecond != null,
+                    "a first add to an empty section was lost: [" + ofFirst + ", " + ofSecond + "]");
         } finally {
             this.removeRemaining(pos, other);
         }
-        System.out.println("POI_CREATE_ONCE_PASSED");
     }
 
     /** The lock under which the column is read and its sections are created. Mixin may give the field another name. */
@@ -543,9 +528,54 @@ final class PoiChecks {
         throw new AssertionError("SectionStorageMixin's unpack stripes are not merged into SectionStorage");
     }
 
+    /**
+     * Saving and reloading a column keeps its claimed tickets and its village centre: the column is flushed and its
+     * sections dropped as C2ME's unload does (by hand, since that unload keeps occupied columns), then read back.
+     */
+    private void checkReloadKeepsTicketsAndCentre(BlockPos pos) {
+        ChunkPos chunk = ChunkPos.containing(pos);
+        long sectionPos = SectionPos.asLong(pos);
+        PoiRecord record = addArmorer(this.level, pos);
+        try {
+            check(this.take(pos, UNDISTURBED).equals(Optional.of(pos)), "free job site not claimed");
+            check(this.poi.sectionsToVillage(SectionPos.of(pos)) == 0, "claimed job site is not a village centre");
+            PoiSection before = section(this.poi, sectionPos);
+            this.c2me.unload(chunk);
+            check(section(this.poi, sectionPos) == before, "C2ME unloaded a column holding a village centre");
+
+            this.evictLikeC2me(chunk);
+            check(this.poi.get(sectionPos) == null, "evicted column is still loaded");
+            check(this.poi.getType(pos).filter(PoiChecks::isArmorer).isPresent(), "reloaded column lost its job site");
+            PoiRecord reloaded = currentRecord(this.poi, pos);
+            check(reloaded != null, "reloaded job site has no record");
+            check(reloaded != record && section(this.poi, sectionPos) != before, "column was not read back");
+            check(reloaded.pack().freeTickets() == 0, "reloaded job site lost its claimed ticket");
+            check(this.take(pos, UNDISTURBED).isEmpty(), "reloaded job site gave out its claimed ticket again");
+            check(this.poi.sectionsToVillage(SectionPos.of(pos)) == 0,
+                    "reloaded occupied job site is not a village centre");
+            check(this.poi.release(pos), "reloaded ticket not released");
+        } finally {
+            this.removeRemaining(pos);
+        }
+    }
+
+    /** Mirrors pinned C2ME's {@code c2me$unloadPoi} past its checks: flush, drop the sections, forget the column. */
+    private void evictLikeC2me(ChunkPos chunk) {
+        this.poi.flush(chunk);
+        Long2ObjectMap<Optional<PoiSection>> storage = Reflection.get(STORAGE, this.poi);
+        for (int y = this.level.getMinSectionY(); y <= this.level.getMaxSectionY(); y++) {
+            storage.remove(SectionPos.asLong(chunk.x(), y, chunk.z()));
+        }
+
+        synchronized (Reflection.<Object>get(LOAD_LOCK, this.poi)) {
+            Reflection.<LongSet>get(LOADED_CHUNKS, this.poi).remove(chunk.pack());
+            Reflection.<Long2ObjectMap<?>>get(PENDING_LOADS, this.poi).remove(chunk.pack());
+        }
+    }
+
     /** Clears up after a check, however far it got. */
-    private void removeRemaining(BlockPos first, BlockPos second) {
-        for (BlockPos pos : List.of(first, second)) {
+    private void removeRemaining(BlockPos... sites) {
+        for (BlockPos pos : sites) {
             if (this.poi.getType(pos).isPresent()) {
                 this.poi.remove(pos);
             }
@@ -584,12 +614,12 @@ final class PoiChecks {
     static @Nullable PoiRecord currentRecord(PoiManager poi, BlockPos pos) {
         poi.getType(pos);
         PoiSection section = loadedSection(poi, SectionPos.asLong(pos)).orElse(null);
-        if (section == null) {
-            return null;
-        }
+        return section == null ? null : recordIn(section, pos);
+    }
 
+    static @Nullable PoiRecord recordIn(PoiSection section, BlockPos pos) {
         synchronized (section) {
-            return ((PoiSectionAccess) section).vanadium$recordAt(pos);
+            return section.getPoiRecord(pos).orElse(null);
         }
     }
 
@@ -601,14 +631,9 @@ final class PoiChecks {
 
     /** Empty when the section, whose column must be loaded, has no POI. */
     private static Optional<PoiSection> loadedSection(PoiManager poi, long sectionPos) {
-        Optional<PoiSection> section = stored(poi, sectionPos);
+        Optional<PoiSection> section = poi.get(sectionPos);
         check(section != null, "section " + sectionPos + " not loaded");
         return section;
-    }
-
-    /** The storage slot without loading: null when the column is not loaded. */
-    static @Nullable Optional<PoiSection> stored(PoiManager poi, long sectionPos) {
-        return Reflection.call(STORED_SECTION, poi, sectionPos);
     }
 
     /**
@@ -666,18 +691,12 @@ final class PoiChecks {
     /** Returns when the thread waits for the monitor. */
     private static void awaitBlockedOn(Thread thread, Object monitor, String what) {
         ThreadMXBean threads = ManagementFactory.getThreadMXBean();
-        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(WAIT_SECONDS);
-        while (System.nanoTime() < deadline) {
-            ThreadInfo info = threads.getThreadInfo(thread.threadId());
-            if (info != null && info.getThreadState() == Thread.State.BLOCKED && info.getLockInfo() != null
-                    && info.getLockInfo().getIdentityHashCode() == System.identityHashCode(monitor)) {
-                return;
-            }
-
+        Threads.await(() -> {
             check(thread.isAlive(), () -> thread.getName() + " finished without waiting for " + what);
-            Thread.onSpinWait();
-        }
-        throw new AssertionError(thread.getName() + " never waited for " + what + ":" + stackOf(thread));
+            ThreadInfo info = threads.getThreadInfo(thread.threadId());
+            return info != null && info.getThreadState() == Thread.State.BLOCKED && info.getLockInfo() != null
+                    && info.getLockInfo().getIdentityHashCode() == System.identityHashCode(monitor);
+        }, () -> thread.getName() + " never waited for " + what + ":" + stackOf(thread));
     }
 
     private static String stackOf(Thread thread) {

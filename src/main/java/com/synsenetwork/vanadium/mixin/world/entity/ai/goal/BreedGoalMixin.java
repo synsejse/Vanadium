@@ -2,8 +2,8 @@ package com.synsenetwork.vanadium.mixin.world.entity.ai.goal;
 
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
-import com.synsenetwork.vanadium.VanadiumServer;
-import com.synsenetwork.vanadium.concurrent.Interactions;
+import com.synsenetwork.vanadium.concurrent.ForeignWrite;
+import com.synsenetwork.vanadium.concurrent.OwnershipScope;
 import net.minecraft.world.entity.ai.goal.BreedGoal;
 import net.minecraft.world.entity.animal.Animal;
 import org.spongepowered.asm.mixin.Final;
@@ -29,17 +29,11 @@ public abstract class BreedGoalMixin {
             target = "Lnet/minecraft/world/entity/ai/goal/BreedGoal;breed()V"))
     private void vanadium$breedOnce(BreedGoal goal, Operation<Void> original) {
         Animal other = this.partner;
-        VanadiumServer vanadium = VanadiumServer.instance();
-        if (vanadium != null && other != null && vanadium.interactions().enterPair(other, Interactions.Write.PAIR)) {
-            try {
-                if (this.animal.isInLove() && other.isInLove()) {
-                    original.call(goal);
-                }
-            } finally {
-                vanadium.interactions().exitPair();
+        try (OwnershipScope scope = other != null
+                ? OwnershipScope.enterPair(other, ForeignWrite.PAIR) : null) {
+            if (scope == null || this.animal.isInLove() && other.isInLove()) {
+                original.call(goal);
             }
-        } else {
-            original.call(goal);
         }
     }
 }

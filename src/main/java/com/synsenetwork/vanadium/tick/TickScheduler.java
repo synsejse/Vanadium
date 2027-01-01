@@ -1,11 +1,9 @@
 package com.synsenetwork.vanadium.tick;
 
-import com.synsenetwork.vanadium.concurrent.Interactions;
 import com.synsenetwork.vanadium.config.DeveloperProperties;
-import com.synsenetwork.vanadium.diagnostics.PreparationEvent;
 import com.synsenetwork.vanadium.diagnostics.TickProfile;
-import com.synsenetwork.vanadium.diagnostics.WaveDiagnostics;
 import com.synsenetwork.vanadium.diagnostics.WaveEvent;
+import com.synsenetwork.vanadium.diagnostics.WaveWatchdog;
 import org.jspecify.annotations.Nullable;
 
 import java.util.List;
@@ -18,24 +16,16 @@ import java.util.function.LongConsumer;
  * thread only.
  *
  * <p>Each wave involves only as many threads as its estimated work pays for ({@link #participants}); estimates come
- * from the grids for region stages and from measured busy time per task for flat and preparation waves. A flat wave
+ * from the grids for region stages and from measured busy time per task for flat ones. A flat wave
  * whose longest task is known also gets no more threads than finish the rest of its work while that task runs
  * ({@link #flatParticipants}).
- *
- * <p>Natural spawning waves ({@link Stage#SPAWNING}) may also be bounded by an experimental {@link #spawnParticipants}
- * ceiling ({@code -Dvanadium.spawnParticipants}, default {@code auto}: no bound). The bound lowers the participants the
- * wave is offered and records, never raises them, and does not guarantee that many threads find work; the learned
- * estimates, region plan, spawn-count preparation and every other stage are unchanged.
  */
 public final class TickScheduler {
     /**
-     * JVM property for {@link #spawnParticipants}, read at server start ({@link DeveloperProperties#participantLimit}).
-     */
-    public static final String SPAWN_PARTICIPANTS_PROPERTY = "vanadium.spawnParticipants";
-
-    /**
-     * Average region work above which dynamic claiming beats dataflow ordering: measured on 26.3, heavy entity regions
-     * finished about 6% sooner when claimed, cheap random-tick regions about 2x sooner in dataflow order.
+     * Average region work above which dynamic claiming beats dataflow ordering. Claimed regions pack tighter: simulated
+     * on this planner's regions, a heavy wave in dataflow order takes 4-12% longer on 12 threads and 7-18% longer on 37
+     * to 72 (2026-12-31). Claiming costs more, though: cheap random-tick regions finished about 2x sooner in dataflow
+     * order, measured on 26.3.
      */
     private static final double CLAIM_MIN_REGION_NANOS = 100_000;
 
@@ -68,8 +58,8 @@ public final class TickScheduler {
         private final WaveEvent event = new WaveEvent();
         private final long start;
 
-        /** Null unless wave diagnostics are on. */
-        private final WaveDiagnostics.@Nullable Watch watch;
+        /** Null while the watchdog is off. */
+        private final WaveWatchdog.@Nullable Watch watch;
 
         /** A flat wave has no {@code regions} and no {@code isolation} (0). */
         private MeasuredWave(Stage stage, int tasks, int regions, int participants, int isolation) {
@@ -82,8 +72,7 @@ public final class TickScheduler {
             this.event.isolation = isolation;
             this.event.begin();
             this.start = System.nanoTime();
-            WaveDiagnostics diagnostics = TickScheduler.this.diagnostics;
-            this.watch = diagnostics != null ? diagnostics.watch(stage, isolation) : null;
+            this.watch = TickScheduler.this.waveWatchdog.watch(stage, isolation);
         }
 
         /** What to run instead of {@code tasks}, so that the watchdog sees them. */
@@ -110,7 +99,7 @@ public final class TickScheduler {
     }
 
     private final WorkerPool pool;
-    private final Interactions interactions;
+    private final WaveWatchdog waveWatchdog;
 
     /** What involving one more thread costs a wave; 0 always uses every worker. */
     private final double participantCostNanos;
@@ -121,49 +110,29 @@ public final class TickScheduler {
      */
     private final double criticalPathShare;
 
-    /**
-     * Most participants of a spawning wave, the caller included, on top of {@link #participants}; null adds no bound.
-     * Experimental: 1 runs the spawning regions inline on the caller, in plan order.
-     */
-    private final @Nullable Integer spawnParticipants;
-
-    /** Smoothed busy time per task of flat waves by stage, and per job of preparations by kind; 0 before any. */
+    /** Smoothed busy time per task of flat waves by stage; 0 before any. */
     private final double[] flatNanosPerTask = new double[Stage.values().length];
-    private final double[] preparationNanosPerJob = new double[PreparationKind.values().length];
 
     private int isolation;
     private @Nullable TickProfile profile;
-    private @Nullable WaveDiagnostics diagnostics;
 
     /**
-     * The stage last begun, or null before the first. A plain write: the watchdog thread may read a stale value, which
-     * costs nothing until it fires.
+     * The stage last begun or run, or null before the first. A plain write: the watchdog thread may read a stale value,
+     * which costs nothing until it fires.
      */
     private @Nullable Stage currentStage;
 
-    public TickScheduler(WorkerPool pool, Interactions interactions, int isolation,
-                         @Nullable Integer spawnParticipants) {
-        this(pool, interactions, isolation, PARTICIPANT_COST_NANOS, CRITICAL_PATH_SHARE, spawnParticipants);
+    public TickScheduler(WorkerPool pool, WaveWatchdog waveWatchdog, int isolation) {
+        this(pool, waveWatchdog, isolation, PARTICIPANT_COST_NANOS, CRITICAL_PATH_SHARE);
     }
 
-    TickScheduler(WorkerPool pool, Interactions interactions, int isolation, double participantCostNanos,
-                  double criticalPathShare, @Nullable Integer spawnParticipants) {
-        if (spawnParticipants != null && spawnParticipants < 1) {
-            throw new IllegalArgumentException(
-                    "a spawning wave has at least 1 participant (the caller), not " + spawnParticipants);
-        }
-
+    TickScheduler(WorkerPool pool, WaveWatchdog waveWatchdog, int isolation, double participantCostNanos,
+                  double criticalPathShare) {
         this.pool = pool;
-        this.interactions = interactions;
+        this.waveWatchdog = waveWatchdog;
         this.participantCostNanos = participantCostNanos;
         this.criticalPathShare = criticalPathShare;
-        this.spawnParticipants = spawnParticipants;
         this.setIsolation(isolation);
-    }
-
-    /** For checks that want every worker in a wave, however little work it has. */
-    public static TickScheduler usingEveryWorker(WorkerPool pool, Interactions interactions, int isolation) {
-        return new TickScheduler(pool, interactions, isolation, 0, CRITICAL_PATH_SHARE, null);
     }
 
     public int workerCount() {
@@ -189,16 +158,15 @@ public final class TickScheduler {
         this.profile = profile;
     }
 
-    public @Nullable WaveDiagnostics diagnostics() {
-        return this.diagnostics;
+    /** Tells the profile, if there is one, how many of a stage's tasks wait for the next tick. */
+    public void recordCarriedOver(Stage stage, long tasks) {
+        if (this.profile != null) {
+            this.profile.recordCarriedOver(stage, tasks);
+        }
     }
 
-    public void setDiagnostics(@Nullable WaveDiagnostics diagnostics) {
-        this.diagnostics = diagnostics;
-    }
-
-    public boolean hasDetailedDiagnostics() {
-        return this.diagnostics != null && this.diagnostics.isDetailed();
+    public WaveWatchdog waveWatchdog() {
+        return this.waveWatchdog;
     }
 
     /** For the watchdog crash report. */
@@ -209,15 +177,6 @@ public final class TickScheduler {
     /** {@link WorkerPool#latestWaveProgress}, for the watchdog crash report. */
     public String latestWaveProgress() {
         return this.pool.latestWaveProgress();
-    }
-
-    @Nullable Integer spawnParticipants() {
-        return this.spawnParticipants;
-    }
-
-    /** {@link #spawnParticipants} as results and benchmark arms record it: the limit, or {@code auto}. */
-    public String spawnParticipantsLabel() {
-        return this.spawnParticipants != null ? this.spawnParticipants.toString() : "auto";
     }
 
     /**
@@ -259,46 +218,15 @@ public final class TickScheduler {
         return Math.min(threads, Math.max(1, 1 + others));
     }
 
-    /** Feeds a wave's busy time into a per-task estimate. */
-    private static void learn(double[] estimates, int slot, long busyNanos, int tasks) {
-        if (busyNanos <= 0 || tasks == 0) {
-            return;
-        }
-
-        double sample = (double) busyNanos / tasks;
-        double previous = estimates[slot];
-        estimates[slot] = previous == 0 ? sample : previous + (sample - previous) * COST_SMOOTHING;
-    }
-
-    /** Independent preparation jobs only: inputs stay stable and jobs must not enqueue into stage grids. */
-    public void prepare(PreparationKind kind, List<Runnable> jobs) {
-        PreparationEvent event = new PreparationEvent();
-        event.begin();
-        long start = System.nanoTime();
-        int participants = this.participants(
-                jobs.size(), this.preparationNanosPerJob[kind.ordinal()] * jobs.size());
-        try {
-            long busyNanos = this.pool.runWave(jobs, null, participants, null);
-            learn(this.preparationNanosPerJob, kind.ordinal(), busyNanos, jobs.size());
-        } finally {
-            if (this.profile != null) {
-                this.profile.recordPreparation(kind, jobs.size(), System.nanoTime() - start);
-            }
-            event.kind = kind.name();
-            event.jobs = jobs.size();
-            event.participants = participants;
-            event.commit();
-        }
-    }
-
-    /** Starts a region stage's tick: ages {@code grid}'s idle chunks and drops what a failed wave left in it. */
+    /** The server thread begins to collect {@code grid}'s tasks. */
     public void begin(RegionGrid grid) {
         this.currentStage = grid.stage();
-        grid.beginTick();
     }
 
     /** Runs the work queued in {@code grid} as one wave, then clears it. */
     public void run(RegionGrid grid) {
+        // Again: between begin and this, another stage may have run (the count before the spawns).
+        this.currentStage = grid.stage();
         TickProfile recording = this.profile;
         long start = System.nanoTime();
         try {
@@ -309,7 +237,7 @@ public final class TickScheduler {
             if (recording != null) {
                 recording.recordStage(grid.stage(), System.nanoTime() - start);
             }
-            grid.endTick();
+            grid.endWave();
         }
     }
 
@@ -324,7 +252,7 @@ public final class TickScheduler {
 
     /**
      * Runs {@code tasks} as one wave with no regions or isolation: every task may run beside any other, so each must
-     * protect what it shares ({@link Interactions} for entities).
+     * protect what it shares.
      *
      * @param units the work items the tasks run between them (entities, when each task runs a group of them); costs are
      *              learned and reported per unit
@@ -340,23 +268,13 @@ public final class TickScheduler {
         this.currentStage = stage;
         TickProfile recording = this.profile;
         if (recording != null) {
-            recording.recordFlatWave(stage, units);
+            recording.recordWave(stage, 0, units);
         }
 
         long start = System.nanoTime();
         try (MeasuredWave wave = new MeasuredWave(stage, units, 0, participants, 0)) {
-            List<? extends Runnable> watched = wave.watched(tasks);
-            LongConsumer waitRecorder = wave.waitRecorder();
-            long busyNanos;
-            if (stage == Stage.ENTITY) {
-                // Singly: after the deadline exactly the last groups are left to wait (PersistentTickTasks).
-                busyNanos = this.interactions.runWave(
-                        () -> this.pool.runWaveSingly(watched, waitRecorder, participants, homes));
-            } else {
-                busyNanos = this.pool.runWave(watched, waitRecorder, participants, homes);
-            }
-
-            learn(this.flatNanosPerTask, stage.ordinal(), busyNanos, units);
+            long busyNanos = this.pool.runWave(wave.watched(tasks), wave.waitRecorder(), participants, homes);
+            this.learn(stage, busyNanos, units);
             if (recording != null) {
                 recording.recordBusy(stage, busyNanos);
             }
@@ -367,41 +285,35 @@ public final class TickScheduler {
         }
     }
 
+    /** Feeds a flat wave's busy time into its stage's estimate per unit. */
+    private void learn(Stage stage, long busyNanos, int units) {
+        if (busyNanos <= 0) {
+            return;
+        }
+
+        double sample = (double) busyNanos / units;
+        double previous = this.flatNanosPerTask[stage.ordinal()];
+        this.flatNanosPerTask[stage.ordinal()] =
+                previous == 0 ? sample : previous + (sample - previous) * COST_SMOOTHING;
+    }
+
     private void runWave(RegionGrid grid, @Nullable TickProfile recording) {
         Stage stage = grid.stage();
         List<Region> regions = grid.plan(this.pool.workerCount() + 1, this.isolation);
         if (recording != null) {
-            recording.recordWave(stage, regions);
+            recording.recordWave(stage, regions.size(), grid.taskCount());
         }
-        int participants = this.participants(
-                Math.min(regions.size(), Math.max(1, grid.maxConcurrency())), grid.estimatedNanos());
-        if (stage == Stage.SPAWNING && this.spawnParticipants != null) {
-            participants = Math.min(participants, this.spawnParticipants);
-        }
+        int participants = this.participants(grid.maxConcurrency(), grid.estimatedNanos());
 
         try (MeasuredWave wave =
                      new MeasuredWave(stage, grid.taskCount(), regions.size(), participants, this.isolation)) {
-            List<? extends Runnable> watched = wave.watched(regions);
             long[] durations = grid.durationBuffer(regions.size());
-            long start = System.nanoTime();
-            long busyNanos = -1;
-            try {
-                if (participants == 1) {
-                    runInline(watched, durations);
-                    return;
-                }
+            RegionWave regionWave = regionWave(grid, wave.watched(regions), durations);
+            this.pool.runWave(regionWave.participants(participants), wave.waitRecorder(), participants, null);
 
-                RegionWave regionWave = regionWave(grid, watched, durations);
-                this.pool.runWave(regionWave.participants(participants), wave.waitRecorder(), participants, null);
-                busyNanos = regionWave.busyNanos();
-                if (regionWave.failure() != null) {
-                    throw new RuntimeException("Vanadium worker task failed", regionWave.failure());
-                }
-            } finally {
-                grid.recordWave(busyNanos >= 0 ? busyNanos : System.nanoTime() - start, durations);
-                if (recording != null) {
-                    recording.recordRegions(stage, durations, regions.size());
-                }
+            grid.recordWave(regionWave.busyNanos(), durations);
+            if (recording != null) {
+                recording.recordRegions(stage, durations, regions.size());
             }
         }
     }
@@ -415,34 +327,5 @@ public final class TickScheduler {
         DataflowWave wave = grid.dataflow();
         wave.reset(regions, durations);
         return wave;
-    }
-
-    /** Runs the regions in plan order on the calling thread. A lone one's failure is thrown as it is. */
-    private static void runInline(List<? extends Runnable> regions, long[] durations) {
-        if (regions.size() == 1) {
-            long start = System.nanoTime();
-            try {
-                regions.getFirst().run();
-            } finally {
-                durations[0] = System.nanoTime() - start;
-            }
-            return;
-        }
-
-        Throwable failure = null;
-        for (int i = 0; i < regions.size(); i++) {
-            long start = System.nanoTime();
-            try {
-                regions.get(i).run();
-            } catch (Throwable t) {
-                if (failure == null) {
-                    failure = t;
-                }
-            }
-            durations[i] = System.nanoTime() - start;
-        }
-        if (failure != null) {
-            throw new RuntimeException("Vanadium worker task failed", failure);
-        }
     }
 }

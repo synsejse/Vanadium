@@ -1,10 +1,7 @@
 package com.synsenetwork.vanadium.io;
 
-import com.synsenetwork.vanadium.Vanadium;
-
 import java.io.IOException;
 import java.nio.file.Path;
-import java.util.Locale;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.LinkedBlockingQueue;
@@ -44,17 +41,11 @@ final class FileWrites implements AutoCloseable {
     /**
      * Runs {@code write} once all earlier ones for {@code path} have ended. If it throws, {@code onFailure} is told and
      * the next one runs all the same.
-     *
-     * @param label what is written, for the log
      */
-    CompletableFuture<Void> enqueue(Path path, String label, Write write, Consumer<Throwable> onFailure) {
+    CompletableFuture<Void> enqueue(Path path, Write write, Consumer<Throwable> onFailure) {
         Runnable job = () -> {
-            long start = System.nanoTime();
             try {
                 write.run();
-                Vanadium.LOGGER.debug("Async player save ({}) took {} ms on {}", label,
-                        String.format(Locale.ROOT, "%.1f", (System.nanoTime() - start) / 1e6),
-                        Thread.currentThread().getName());
             } catch (Throwable failure) {
                 onFailure.accept(failure);
             }

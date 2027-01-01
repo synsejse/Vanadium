@@ -1,6 +1,8 @@
 package com.synsenetwork.vanadium.tracking;
 
 import com.synsenetwork.vanadium.Vanadium;
+import com.synsenetwork.vanadium.network.FrameEncoder;
+import com.synsenetwork.vanadium.network.FrameFormat;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.ByteBufUtil;
 import io.netty.buffer.Unpooled;
@@ -34,7 +36,7 @@ import java.util.concurrent.ConcurrentLinkedQueue;
  * per pair and goes through all of a player's connections, both ways, whenever that player moves: with 100 players that
  * was 36% of the server thread's time ({@code a413ce0}, 2026-12-31).
  *
- * <p>Here every pair is looked at once per tick, by the jobs of the {@link EntityTracker}. First {@link #run} encodes,
+ * <p>Here every pair is looked at once per tick, by the tasks of the {@link EntityTracker}. First {@link #run} encodes,
  * once for everyone, where the transmitters that moved are now; then each player's {@link Receiver} copies what
  * concerns that player.
  */
@@ -94,7 +96,7 @@ public final class LocatorBar implements Runnable {
             this.slot = slot;
         }
 
-        private void collect(PlayFrames frames) {
+        private void collect(FrameFormat format) {
             // Vanilla hides an entity until its first tick is over.
             this.transmitting = !this.entity.firstTick;
             this.spectator = this.entity.isSpectator();
@@ -111,25 +113,25 @@ public final class LocatorBar implements Runnable {
             if (this.blockChanged) {
                 this.block = this.entity.blockPosition();
                 this.blockFrame = encode(ClientboundTrackedWaypointPacket.addWaypointPosition(
-                        this.entity.getUUID(), this.icon, this.block), frames);
+                        this.entity.getUUID(), this.icon, this.block), format);
             }
 
             this.chunkChanged = this.iconChanged || !this.entity.chunkPosition().equals(this.chunk);
             if (this.chunkChanged) {
                 this.chunk = this.entity.chunkPosition();
                 this.chunkFrame = encode(ClientboundTrackedWaypointPacket.addWaypointChunk(
-                        this.entity.getUUID(), this.icon, this.chunk), frames);
+                        this.entity.getUUID(), this.icon, this.chunk), format);
             }
         }
 
-        private static byte[] encode(ClientboundTrackedWaypointPacket packet, PlayFrames frames) {
+        private static byte[] encode(ClientboundTrackedWaypointPacket packet, FrameFormat format) {
             ByteBuf out = Unpooled.buffer(MIN_FRAME_BYTES);
-            frames.append(packet, out);
+            FrameEncoder.get().append(packet, format, out);
             return ByteBufUtil.getBytes(out);
         }
     }
 
-    /** What one player's locator bar shows. The player's job is the only one to touch it while the waves run. */
+    /** What one player's locator bar shows. The player's task is the only one to touch it while the waves run. */
     static final class Receiver {
         private final LocatorBar bar;
         private final ServerPlayer player;
@@ -220,8 +222,8 @@ public final class LocatorBar implements Runnable {
             }
 
             this.angles[source.slot] = angle;
-            this.bar.frames.append(ClientboundTrackedWaypointPacket.addWaypointAzimuth(
-                    source.entity.getUUID(), source.icon, angle), out);
+            FrameEncoder.get().append(ClientboundTrackedWaypointPacket.addWaypointAzimuth(
+                    source.entity.getUUID(), source.icon, angle), this.bar.format, out);
         }
 
         private void hide(Source source, ByteBuf out) {
@@ -230,7 +232,8 @@ public final class LocatorBar implements Runnable {
             }
 
             this.shown[source.slot] = HIDDEN;
-            this.bar.frames.append(ClientboundTrackedWaypointPacket.removeWaypoint(source.entity.getUUID()), out);
+            FrameEncoder.get().append(ClientboundTrackedWaypointPacket.removeWaypoint(source.entity.getUUID()),
+                    this.bar.format, out);
         }
 
         /** The player leaves the level, but its client keeps the bar. */
@@ -257,7 +260,7 @@ public final class LocatorBar implements Runnable {
 
     /** The level's game rule and how to encode for its players, as of the last {@link #prepare}. */
     private boolean enabled;
-    private PlayFrames frames;
+    private FrameFormat format;
 
     public Set<WaypointTransmitter> transmitters() {
         return this.transmitters;
@@ -285,9 +288,9 @@ public final class LocatorBar implements Runnable {
     }
 
     /** While the bar is off in this {@code level}, receivers let go of everything. */
-    void prepare(ServerLevel level, PlayFrames frames) {
+    void prepare(ServerLevel level, FrameFormat format) {
         this.enabled = level.getGameRules().get(GameRules.LOCATOR_BAR);
-        this.frames = frames;
+        this.format = format;
         for (Change change = this.changes.poll(); change != null; change = this.changes.poll()) {
             Source source = this.sourceOf.get(change.entity);
             if (source == null) {
@@ -327,7 +330,7 @@ public final class LocatorBar implements Runnable {
 
         for (Source source : this.sources) {
             if (source != null && !source.stopped) {
-                source.collect(this.frames);
+                source.collect(this.format);
             }
         }
     }

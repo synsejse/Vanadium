@@ -2,7 +2,7 @@ package com.synsenetwork.vanadium.mixin.world.entity.ai.navigation;
 
 import com.synsenetwork.vanadium.navigation.BlockChanges;
 import com.synsenetwork.vanadium.navigation.BlockChangesAccess;
-import com.synsenetwork.vanadium.navigation.NavigationAccess;
+import com.synsenetwork.vanadium.navigation.PathNavigationAccess;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.navigation.PathNavigation;
 import net.minecraft.world.level.Level;
@@ -16,7 +16,7 @@ import org.spongepowered.asm.mixin.Unique;
 
 /** A mob looks by itself for block changes near its path ({@link BlockChanges}). */
 @Mixin(PathNavigation.class)
-public abstract class PathNavigationMixin implements NavigationAccess {
+public abstract class PathNavigationMixin implements PathNavigationAccess {
     @Shadow
     @Final
     protected Mob mob;

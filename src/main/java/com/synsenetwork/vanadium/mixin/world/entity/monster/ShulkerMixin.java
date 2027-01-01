@@ -2,8 +2,8 @@ package com.synsenetwork.vanadium.mixin.world.entity.monster;
 
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
-import com.synsenetwork.vanadium.VanadiumServer;
-import com.synsenetwork.vanadium.concurrent.Interactions;
+import com.synsenetwork.vanadium.concurrent.ForeignWrite;
+import com.synsenetwork.vanadium.concurrent.OwnershipScope;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.entity.monster.Shulker;
@@ -19,14 +19,8 @@ public abstract class ShulkerMixin {
             target = "Lnet/minecraft/world/entity/Entity;move("
                     + "Lnet/minecraft/world/entity/MoverType;Lnet/minecraft/world/phys/Vec3;)V"))
     private void vanadium$pushAside(Entity entity, MoverType type, Vec3 step, Operation<Void> original) {
-        VanadiumServer vanadium = VanadiumServer.instance();
-        boolean scoped = vanadium != null && vanadium.interactions().enter(entity, Interactions.Write.POSITION);
-        try {
+        try (OwnershipScope _ = OwnershipScope.enter(entity, ForeignWrite.POSITION)) {
             original.call(entity, type, step);
-        } finally {
-            if (scoped) {
-                vanadium.interactions().exit();
-            }
         }
     }
 }

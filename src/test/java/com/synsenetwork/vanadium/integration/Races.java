@@ -1,6 +1,6 @@
 package com.synsenetwork.vanadium.integration;
 
-import com.synsenetwork.vanadium.concurrent.Interactions;
+import com.synsenetwork.vanadium.concurrent.EntityOwnership;
 import com.synsenetwork.vanadium.live.LiveServer;
 import com.synsenetwork.vanadium.live.Reflection;
 import com.synsenetwork.vanadium.live.Threads;
@@ -8,7 +8,6 @@ import com.synsenetwork.vanadium.tick.WorkerPool;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.goal.Goal;
@@ -41,7 +40,7 @@ import static com.synsenetwork.vanadium.live.Checks.check;
 
 /**
  * Rounds in which {@link #RACERS} ticks of one entity wave do something in the same instant, each on its own thread. A
- * round tells whether everything is there exactly once afterwards.
+ * round tells whether everything is there exactly once afterwards. Checks of the entity wave itself run single waves.
  */
 final class Races {
     static final int RACERS = 4;
@@ -53,20 +52,26 @@ final class Races {
 
     /** A barrier alone wakes the threads microseconds apart, longer than most of what they race for takes. */
     private static final class StartingLine {
-        private final CyclicBarrier arrived = new CyclicBarrier(RACERS);
+        private final int racers;
+        private final CyclicBarrier arrived;
         private final AtomicInteger awake = new AtomicInteger();
+
+        StartingLine(int racers) {
+            this.racers = racers;
+            this.arrived = new CyclicBarrier(racers);
+        }
 
         void await() {
             Threads.await(this.arrived);
             this.awake.incrementAndGet();
-            while (this.awake.get() < RACERS) {
+            while (this.awake.get() < this.racers) {
                 Thread.onSpinWait();
             }
         }
     }
 
     private final ServerLevel level;
-    private final Interactions interactions = LiveServer.vanadium().interactions();
+    private final EntityOwnership ownership = LiveServer.vanadium().ownership();
 
     /** In how many rounds of each race something was wrong. */
     private final Map<String, Integer> broken = new LinkedHashMap<>();
@@ -74,7 +79,7 @@ final class Races {
     /** Null outside {@link #run}. */
     private @Nullable WorkerPool pool;
 
-    /** Whether one of the round's ticks threw something, which the wave logs and leaves behind. */
+    /** Whether a tick threw something, in this round or outside of races. The wave logs it and leaves it behind. */
     private volatile boolean failed;
 
     Races(ServerLevel level) {
@@ -83,7 +88,7 @@ final class Races {
 
     /** Runs the races, and fails if in any of them something was duplicated, lost or written unprotected. */
     void run(Runnable races) {
-        long unprotected = this.interactions.unprotectedWrites();
+        long unprotected = this.ownership.unprotectedWrites();
         // Elsewhere a round would find nothing of what it did.
         Fixtures.withTickingChunk(this.level, ORIGIN, () -> {
             try (WorkerPool pool = new WorkerPool(RACERS - 1)) {
@@ -94,7 +99,8 @@ final class Races {
             }
         });
         check(this.broken.isEmpty(), "ticks racing for one thing duplicated or lost something: " + this.broken);
-        check(this.interactions.unprotectedWrites() == unprotected, "a tick wrote unprotected");
+        check(!this.failed, "a tick threw something, which is in the log");
+        check(this.ownership.unprotectedWrites() == unprotected, "a tick wrote unprotected");
     }
 
     void race(String name, BooleanSupplier round) {
@@ -116,12 +122,12 @@ final class Races {
         int failures = 0;
         this.clear();
         for (int i = 0; i < rounds; i++) {
-            this.failed = false;
             boolean isWhole = round.test(i);
             this.clear();
             if (this.failed || !isWhole || !this.isClear()) {
                 failures++;
             }
+            this.failed = false;
         }
         System.out.println("RACE name=" + name + " rounds=" + rounds + " broken=" + failures);
         if (failures > 0) {
@@ -129,13 +135,17 @@ final class Races {
         }
     }
 
-    /** Ticks the racers, {@link #RACERS} of them, which all begin the body together. */
+    /** Ticks the racers, of which the first {@link #RACERS} begin the body together. */
     <T extends Entity> void together(List<T> racers, Consumer<T> body) {
-        StartingLine start = new StartingLine();
+        StartingLine start = new StartingLine(Math.min(RACERS, racers.size()));
         List<Runnable> ticks = new ArrayList<>();
-        for (T racer : racers) {
+        for (int i = 0; i < racers.size(); i++) {
+            T racer = racers.get(i);
+            boolean isAtTheLine = i < RACERS;
             ticks.add(this.tick(racer, () -> {
-                start.await();
+                if (isAtTheLine) {
+                    start.await();
+                }
                 body.accept(racer);
             }));
         }
@@ -145,11 +155,11 @@ final class Races {
     /** An entity wave. No more than {@link #RACERS} of its tasks, mostly a {@link #tick} each, may wait for others. */
     void wave(List<Runnable> tasks) {
         WorkerPool pool = Objects.requireNonNull(this.pool, "races only happen in run()");
-        this.interactions.runWave(() -> pool.runWave(tasks));
+        this.ownership.runWave(() -> pool.runWave(tasks));
     }
 
     Runnable tick(Entity entity, Runnable body) {
-        return () -> this.interactions.tick(entity, _ -> {
+        return () -> this.ownership.tick(entity, _ -> {
             try {
                 body.run();
             } catch (Throwable failure) {
@@ -164,7 +174,7 @@ final class Races {
      */
     void inRegions(IntConsumer body) {
         WorkerPool pool = Objects.requireNonNull(this.pool, "races only happen in run()");
-        StartingLine start = new StartingLine();
+        StartingLine start = new StartingLine(RACERS);
         List<Runnable> regions = new ArrayList<>();
         for (int i = 0; i < RACERS; i++) {
             int racer = i;
@@ -200,7 +210,7 @@ final class Races {
     }
 
     <T extends Entity> T create(EntityType<T> type) {
-        T entity = Objects.requireNonNull(type.create(this.level, EntitySpawnReason.COMMAND));
+        T entity = Fixtures.create(this.level, type);
         entity.setPos(ORIGIN.getX() + 0.5, ORIGIN.getY(), ORIGIN.getZ() + 0.5);
         return entity;
     }
@@ -253,10 +263,7 @@ final class Races {
 
     /** The rest of a tick for which others wait. */
     void busy() {
-        long end = System.nanoTime() + BUSY_NANOS;
-        while (System.nanoTime() < end) {
-            Thread.onSpinWait();
-        }
+        Threads.spin(BUSY_NANOS);
     }
 
     private void clear() {

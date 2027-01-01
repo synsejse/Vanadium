@@ -3,7 +3,7 @@ package com.synsenetwork.vanadium.integration;
 import com.synsenetwork.vanadium.live.Reflection;
 import com.synsenetwork.vanadium.navigation.BlockChanges;
 import com.synsenetwork.vanadium.navigation.BlockChangesAccess;
-import com.synsenetwork.vanadium.navigation.NavigationAccess;
+import com.synsenetwork.vanadium.navigation.PathNavigationAccess;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.EntityTypes;
@@ -17,6 +17,7 @@ import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.pathfinder.Path;
 
 import java.lang.reflect.Field;
+import java.util.List;
 
 import static com.synsenetwork.vanadium.live.Checks.check;
 
@@ -72,7 +73,6 @@ final class NavigationChecks {
         } finally {
             this.level.setBlock(onPath, before, Block.UPDATE_ALL);
         }
-        System.out.println("NAVIGATION_CHECKS_PASSED");
     }
 
     /**
@@ -122,14 +122,12 @@ final class NavigationChecks {
         PathNavigation navigation = pig.getNavigation();
         // Vanilla puts off a recomputation within 20 ticks of the last one, and this world is younger than that.
         Reflection.set(LAST_RECOMPUTE, navigation, pig.level().getGameTime() - 21);
-        ((NavigationAccess) navigation).vanadium$lookForBlockChanges();
+        ((PathNavigationAccess) navigation).vanadium$lookForBlockChanges();
     }
 
     /** The same in real ticks, which publish the changes and have each mob look. */
     void schedule(TickedChecks checks) {
-        checks.then("force a chunk for a walking pig", () ->
-                this.level.setChunkForced(CHUNK.x(), CHUNK.z(), true));
-        checks.awaitAsync("the pig's chunk to tick entities", 100, () -> this.level.isPositionEntityTicking(START));
+        checks.forceChunks("navigation", this.level, List.of(CHUNK));
 
         checks.then("a pig sets out", () -> {
             this.clearChunk();
@@ -154,7 +152,6 @@ final class NavigationChecks {
             this.pig.discard();
             this.level.setBlockAndUpdate(FALLEN, Blocks.AIR.defaultBlockState());
             this.level.setChunkForced(CHUNK.x(), CHUNK.z(), false);
-            System.out.println("NAVIGATION_TICK_CHECKS_PASSED");
         });
     }
 

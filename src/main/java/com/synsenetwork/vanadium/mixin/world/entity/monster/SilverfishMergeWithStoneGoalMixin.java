@@ -4,8 +4,8 @@ import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Cancellable;
 import com.llamalad7.mixinextras.sugar.Local;
-import com.synsenetwork.vanadium.VanadiumServer;
-import com.synsenetwork.vanadium.concurrent.Interactions;
+import com.synsenetwork.vanadium.concurrent.ForeignWrite;
+import com.synsenetwork.vanadium.concurrent.OwnershipScope;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.LevelAccessor;
 import net.minecraft.world.level.block.state.BlockState;
@@ -22,18 +22,12 @@ public abstract class SilverfishMergeWithStoneGoalMixin {
     private boolean vanadium$infestOnce(LevelAccessor level, BlockPos pos, BlockState infested,
                                         Operation<Boolean> original, @Local BlockState seen,
                                         @Cancellable CallbackInfo ci) {
-        VanadiumServer vanadium = VanadiumServer.instance();
-        boolean scoped = vanadium != null && vanadium.interactions().enterShared(Interactions.Write.BLOCK);
-        try {
-            if (scoped && level.getBlockState(pos) != seen) {
+        try (OwnershipScope scope = OwnershipScope.enterShared(ForeignWrite.BLOCK)) {
+            if (scope != null && level.getBlockState(pos) != seen) {
                 ci.cancel();
                 return false;
             }
             return original.call(level, pos, infested);
-        } finally {
-            if (scoped) {
-                vanadium.interactions().exit();
-            }
         }
     }
 }

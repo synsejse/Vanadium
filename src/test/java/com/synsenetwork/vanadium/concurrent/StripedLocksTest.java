@@ -20,7 +20,7 @@ final class StripedLocksTest {
     @Test
     void runsTheAction() {
         StripedLocks locks = new StripedLocks(64);
-        locks.runLocked(123, () -> this.runs++);
+        runLocked(locks, 123, 123, () -> this.runs++);
         runLocked(locks, 123, 456, () -> this.runs++);
         assertEquals(2, this.runs);
     }
@@ -54,7 +54,7 @@ final class StripedLocksTest {
         int perThread = 20_000;
         Threads.runTogether(threads, Duration.ofSeconds(20), _ -> {
             for (int i = 0; i < perThread; i++) {
-                locks.runLocked(7, () -> this.runs++);
+                runLocked(locks, 7, 7, () -> this.runs++);
             }
         });
         assertEquals(threads * perThread, this.runs);
@@ -114,7 +114,7 @@ final class StripedLocksTest {
             locks.lock(5, 6);
             Thread waiter = new Thread(() -> {
                 starting.countDown();
-                locks.runLocked(6, entered::countDown);
+                runLocked(locks, 6, 6, entered::countDown);
             });
             waiter.start();
             await(starting);

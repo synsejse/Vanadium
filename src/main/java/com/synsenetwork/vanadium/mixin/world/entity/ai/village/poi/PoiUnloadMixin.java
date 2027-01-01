@@ -32,9 +32,7 @@ import java.util.function.Function;
  * on a later downgrade of the chunk. A column that is removed therefore holds no source, and removing it changes no
  * level in the graph.
  *
- * <p>The method comes from C2ME's chunk-system rewrite: {@code require = 0} for a C2ME without it (then nothing unloads
- * POI), and {@code VanadiumMixinPlugin} fails the transformation if it exists but this did not bind. Priority above
- * C2ME's default, which merges it.
+ * <p>Priority above C2ME's default, which merges the method.
  */
 @Mixin(value = PoiManager.class, priority = 1100)
 public abstract class PoiUnloadMixin extends SectionStorage<PoiSection, PoiSection.Packed> {
@@ -51,7 +49,7 @@ public abstract class PoiUnloadMixin extends SectionStorage<PoiSection, PoiSecti
         throw new AssertionError();
     }
 
-    @Inject(method = "c2me$shouldUnloadPoi", require = 0, cancellable = true, at = @At("RETURN"))
+    @Inject(method = "c2me$shouldUnloadPoi", cancellable = true, at = @At("RETURN"))
     private void vanadium$keepResident(ChunkPos pos, CallbackInfoReturnable<Boolean> cir) {
         if (cir.getReturnValueZ() && this.vanadium$holdsVillageCenter(pos)) {
             cir.setReturnValue(false);

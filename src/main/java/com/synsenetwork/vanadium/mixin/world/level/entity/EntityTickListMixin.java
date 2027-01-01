@@ -12,25 +12,21 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** Tick lists in concurrent maps that are never swapped, and whose changes reach {@code PersistentTickTasks}. */
+/** Tick lists in one concurrent map each, whose changes reach {@code EntityTickTasks}. */
 @Mixin(EntityTickList.class)
 public abstract class EntityTickListMixin {
     @Shadow
     private Int2ObjectMap<Entity> active;
 
-    @Shadow
-    private Int2ObjectMap<Entity> passive;
-
     /** Installed explicitly: Mixin may drop shadow-field initializers once the class adds fields of its own. */
     @Inject(method = "<init>", at = @At("RETURN"))
     private void vanadium$install(CallbackInfo ci) {
         this.active = new ConcurrentIntObjectMap<>();
-        this.passive = new ConcurrentIntObjectMap<>();
     }
 
-    /** Never swaps the maps: {@code EntityStage} reads {@code active} directly. */
-    @Inject(method = "ensureActiveIsNotIterated", at = @At(value = "HEAD"), cancellable = true)
-    private void vanadium$keepMaps(CallbackInfo ci) {
+    /** Vanilla copies the map when it changes under an iteration. {@code EntityStage} reads this one directly. */
+    @Inject(method = "ensureActiveIsNotIterated", at = @At("HEAD"), cancellable = true)
+    private void vanadium$keepMap(CallbackInfo ci) {
         ci.cancel();
     }
 

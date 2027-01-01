@@ -2,12 +2,13 @@ package com.synsenetwork.vanadium.mixin.world.entity.ai;
 
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
-import com.synsenetwork.vanadium.VanadiumServer;
-import com.synsenetwork.vanadium.concurrent.Interactions;
+import com.synsenetwork.vanadium.concurrent.ForeignWrite;
+import com.synsenetwork.vanadium.concurrent.OwnershipScope;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.Brain;
 import net.minecraft.world.entity.ai.memory.MemoryModuleType;
+import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
@@ -31,47 +32,29 @@ public abstract class BrainMixin<E extends LivingEntity> {
     @WrapMethod(method = "setMemoryInternal("
             + "Lnet/minecraft/world/entity/ai/memory/MemoryModuleType;Ljava/lang/Object;)V")
     private <U> void vanadium$setMemory(MemoryModuleType<U> type, U value, Operation<Void> original) {
-        LivingEntity owner = this.vanadium$owner;
-        VanadiumServer vanadium = VanadiumServer.instance();
-        boolean scoped = vanadium != null && owner != null
-                && vanadium.interactions().enter(owner, Interactions.Write.MEMORY);
-        try {
+        try (OwnershipScope _ = this.vanadium$enterOwner()) {
             original.call(type, value);
-        } finally {
-            if (scoped) {
-                vanadium.interactions().exit();
-            }
         }
     }
 
     @WrapMethod(method = "setMemoryInternal("
             + "Lnet/minecraft/world/entity/ai/memory/MemoryModuleType;Ljava/lang/Object;J)V")
     private <U> void vanadium$setMemory(MemoryModuleType<U> type, U value, long timeToLive, Operation<Void> original) {
-        LivingEntity owner = this.vanadium$owner;
-        VanadiumServer vanadium = VanadiumServer.instance();
-        boolean scoped = vanadium != null && owner != null
-                && vanadium.interactions().enter(owner, Interactions.Write.MEMORY);
-        try {
+        try (OwnershipScope _ = this.vanadium$enterOwner()) {
             original.call(type, value, timeToLive);
-        } finally {
-            if (scoped) {
-                vanadium.interactions().exit();
-            }
         }
     }
 
     @WrapMethod(method = "eraseMemory")
     private <U> void vanadium$eraseMemory(MemoryModuleType<U> type, Operation<Void> original) {
-        LivingEntity owner = this.vanadium$owner;
-        VanadiumServer vanadium = VanadiumServer.instance();
-        boolean scoped = vanadium != null && owner != null
-                && vanadium.interactions().enter(owner, Interactions.Write.MEMORY);
-        try {
+        try (OwnershipScope _ = this.vanadium$enterOwner()) {
             original.call(type);
-        } finally {
-            if (scoped) {
-                vanadium.interactions().exit();
-            }
         }
+    }
+
+    @Unique
+    private @Nullable OwnershipScope vanadium$enterOwner() {
+        LivingEntity owner = this.vanadium$owner;
+        return owner != null ? OwnershipScope.enter(owner, ForeignWrite.MEMORY) : null;
     }
 }

@@ -4,8 +4,8 @@ import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Local;
-import com.synsenetwork.vanadium.VanadiumServer;
-import com.synsenetwork.vanadium.concurrent.Interactions;
+import com.synsenetwork.vanadium.concurrent.ForeignWrite;
+import com.synsenetwork.vanadium.concurrent.OwnershipScope;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.GlobalPos;
 import net.minecraft.world.entity.PathfinderMob;
@@ -30,14 +30,8 @@ public abstract class YieldJobSiteMixin {
     @WrapMethod(method = "canReachPos")
     private static boolean vanadium$ownNeighbour(PathfinderMob nearbyVillager, BlockPos poiPos, PoiType type,
                                                  Operation<Boolean> original) {
-        VanadiumServer vanadium = VanadiumServer.instance();
-        boolean scoped = vanadium != null && vanadium.interactions().enter(nearbyVillager, Interactions.Write.OTHER);
-        try {
+        try (OwnershipScope _ = OwnershipScope.enter(nearbyVillager, ForeignWrite.OTHER)) {
             return original.call(nearbyVillager, poiPos, type);
-        } finally {
-            if (scoped) {
-                vanadium.interactions().exit();
-            }
         }
     }
 
@@ -51,14 +45,13 @@ public abstract class YieldJobSiteMixin {
     private static void vanadium$giveOnlyIfStillWanted(Optional<Villager> neighbour, Consumer<Villager> give,
                                                        Operation<Void> original, @Local(argsOnly = true) Villager giver,
                                                        @Local BlockPos site) {
-        VanadiumServer vanadium = VanadiumServer.instance();
-        if (neighbour.isEmpty() || vanadium == null
-                || !vanadium.interactions().enterPair(neighbour.get(), Interactions.Write.PAIR)) {
-            original.call(neighbour, give);
-            return;
-        }
+        try (OwnershipScope scope = neighbour.isPresent()
+                ? OwnershipScope.enterPair(neighbour.get(), ForeignWrite.PAIR) : null) {
+            if (scope == null) {
+                original.call(neighbour, give);
+                return;
+            }
 
-        try {
             Brain<Villager> brain = neighbour.get().getBrain();
             Optional<GlobalPos> jobSite = brain.getMemory(MemoryModuleType.JOB_SITE);
             boolean wanted = jobSite.isEmpty() || jobSite.get().pos().equals(site);
@@ -66,8 +59,6 @@ public abstract class YieldJobSiteMixin {
                     && !brain.hasMemoryValue(MemoryModuleType.POTENTIAL_JOB_SITE)) {
                 original.call(neighbour, give);
             }
-        } finally {
-            vanadium.interactions().exitPair();
         }
     }
 }

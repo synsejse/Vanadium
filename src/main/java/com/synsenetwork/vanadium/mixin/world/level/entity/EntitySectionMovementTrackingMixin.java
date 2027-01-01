@@ -2,7 +2,7 @@ package com.synsenetwork.vanadium.mixin.world.level.entity;
 
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
-import com.synsenetwork.vanadium.compat.LithiumCompat;
+import com.synsenetwork.vanadium.compat.LithiumMovementTracking;
 import net.caffeinemc.mods.lithium.common.tracking.entity.SectionedEntityMovementTracker;
 import net.minecraft.world.level.entity.EntitySection;
 import net.minecraft.world.level.entity.EntitySectionStorage;
@@ -17,7 +17,7 @@ import org.spongepowered.asm.mixin.Unique;
  * waiting list into each tracker, which wakes its hoppers. Entities tick in one flat wave, so two of them in
  * one section, or in two sections one tracker watches, notify at once; the plain lists race (a tracker lost from
  * a list stops its hoppers seeing items). Everything that touches that state holds
- * {@link LithiumCompat#MOVEMENT_TRACKING}.
+ * {@link LithiumMovementTracking#LOCK}.
  *
  * <p>A section no tracker ever registered with has empty lists, and only its move timestamps change (to the same game
  * time from every writer in a wave), so its entities notify without the lock: that is nearly every section. Trackers
@@ -36,14 +36,14 @@ public abstract class EntitySectionMovementTrackingMixin {
             return;
         }
 
-        synchronized (LithiumCompat.MOVEMENT_TRACKING) {
+        synchronized (LithiumMovementTracking.LOCK) {
             original.call(notificationMask, time);
         }
     }
 
     @WrapMethod(method = "lithium$addListener", require = 0)
     private void vanadium$addListener(SectionedEntityMovementTracker<?> listener, Operation<Void> original) {
-        synchronized (LithiumCompat.MOVEMENT_TRACKING) {
+        synchronized (LithiumMovementTracking.LOCK) {
             this.vanadium$tracked = true;
             original.call(listener);
         }
@@ -52,7 +52,7 @@ public abstract class EntitySectionMovementTrackingMixin {
     @WrapMethod(method = "lithium$removeListener", require = 0)
     private void vanadium$removeListener(EntitySectionStorage<?> storage, SectionedEntityMovementTracker<?> listener,
                                          Operation<Void> original) {
-        synchronized (LithiumCompat.MOVEMENT_TRACKING) {
+        synchronized (LithiumMovementTracking.LOCK) {
             original.call(storage, listener);
         }
     }
@@ -60,7 +60,7 @@ public abstract class EntitySectionMovementTrackingMixin {
     @WrapMethod(method = "lithium$listenToMovementOnce", require = 0)
     private void vanadium$listenToMovementOnce(SectionedEntityMovementTracker<?> listener, int trackedClass,
                                                Operation<Void> original) {
-        synchronized (LithiumCompat.MOVEMENT_TRACKING) {
+        synchronized (LithiumMovementTracking.LOCK) {
             this.vanadium$tracked = true;
             original.call(listener, trackedClass);
         }
@@ -69,7 +69,7 @@ public abstract class EntitySectionMovementTrackingMixin {
     @WrapMethod(method = "lithium$removeListenToMovementOnce", require = 0)
     private void vanadium$removeListenToMovementOnce(SectionedEntityMovementTracker<?> listener, int trackedClass,
                                                      Operation<Void> original) {
-        synchronized (LithiumCompat.MOVEMENT_TRACKING) {
+        synchronized (LithiumMovementTracking.LOCK) {
             original.call(listener, trackedClass);
         }
     }
@@ -81,7 +81,7 @@ public abstract class EntitySectionMovementTrackingMixin {
             return original.call(status);
         }
 
-        synchronized (LithiumCompat.MOVEMENT_TRACKING) {
+        synchronized (LithiumMovementTracking.LOCK) {
             return original.call(status);
         }
     }

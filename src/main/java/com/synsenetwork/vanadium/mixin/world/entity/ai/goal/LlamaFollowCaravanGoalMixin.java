@@ -5,7 +5,8 @@ import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Cancellable;
 import com.synsenetwork.vanadium.VanadiumServer;
-import com.synsenetwork.vanadium.concurrent.Interactions;
+import com.synsenetwork.vanadium.concurrent.ForeignWrite;
+import com.synsenetwork.vanadium.concurrent.OwnershipScope;
 import net.minecraft.world.entity.ai.goal.LlamaFollowCaravanGoal;
 import net.minecraft.world.entity.animal.equine.Llama;
 import org.spongepowered.asm.mixin.Mixin;
@@ -24,17 +25,11 @@ public abstract class LlamaFollowCaravanGoalMixin {
                     + "Lnet/minecraft/world/entity/animal/equine/Llama;)V"))
     private void vanadium$joinFreeEnd(Llama llama, Llama end, Operation<Void> original,
                                       @Cancellable CallbackInfoReturnable<Boolean> cir) {
-        VanadiumServer vanadium = VanadiumServer.instance();
-        boolean scoped = vanadium != null && vanadium.interactions().enterPair(end, Interactions.Write.PAIR);
-        try {
-            if (scoped && end.hasCaravanTail()) {
+        try (OwnershipScope scope = OwnershipScope.enterPair(end, ForeignWrite.PAIR)) {
+            if (scope != null && end.hasCaravanTail()) {
                 cir.setReturnValue(false);
             } else {
                 original.call(llama, end);
-            }
-        } finally {
-            if (scoped) {
-                vanadium.interactions().exitPair();
             }
         }
     }
@@ -43,7 +38,7 @@ public abstract class LlamaFollowCaravanGoalMixin {
     @WrapMethod(method = "firstIsLeashed")
     private boolean vanadium$firstIsLeashed(Llama llama, int counter, Operation<Boolean> original) {
         VanadiumServer vanadium = VanadiumServer.instance();
-        if (vanadium == null || !vanadium.interactions().isActive()) {
+        if (vanadium == null || !vanadium.ownership().isActive()) {
             return original.call(llama, counter);
         }
 

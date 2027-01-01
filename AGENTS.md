@@ -47,69 +47,75 @@ Paths below are relative to `com/synsenetwork/vanadium/` under `src/main/java/`.
 
 - **Duck interfaces:** what a mixin adds to a vanilla class for our own code. Their methods are prefixed `vanadium$`,
   and each `*Access.java` lies in the package of the logic that calls it.
-- **Mixin bootstrap:** `mixin/VanadiumMixinPlugin.java`, `compat/C2ME.java` and `compat/Lithium.java` run before the
+- **Mixin bootstrap:** `mixin/VanadiumMixinPlugin.java` and `compat/CancelledMixins.java` run before the
   game's classes may load, so they load none of them.
 - **Collection adapters:** an adapter for a field typed by a fastutil interface extends fastutil's
   `Abstract*` base. A field typed by a concrete fastutil class needs a subclass of that class
   (`ConcurrentLongSet` for vanilla's `LongLinkedOpenHashSet` fields, `SynchronizedLongReferenceOpenHashMap` for
   Lithium's per-world callback map, `CopyOnWriteLongObjectOpenHashMap` for the light storages' section
-  maps): override every method that would read the unused superclass
-  storage, or, where the superclass storage is kept, guard every access to it. Where a mixin can replace every
-  method that touches a field, give the class a structure that fits instead of an adapter (`SectionColumns`).
+  maps): override what is called on the field and take the unused superclass storage away, so that any other method
+  fails instead of finding it empty, or, where the superclass storage is kept, guard every access to it. Where a mixin
+  can replace every method that touches a field, give the class a structure that fits instead of an adapter
+  (`SectionColumns`).
 - At the root: `VanadiumMod` (entry point: loads the settings, registers the command and the lifecycle events),
   `VanadiumServer` (owns everything that lives as long as one server; `instance()` is the mixins' way in), `Vanadium`
   (the JVM's settings and log) and `ZgcCheck`.
 - `tick/`: wave machinery only: adaptive region planning (`RegionGrid`), claim and dataflow waves, stage
   scheduler, caller-participating spin-then-park worker pool (`WorkerPool`, `WorkBatch`), whether the calling thread is
-  in a wave (`CurrentWave`); the time budget's arithmetic (`Pace`, `Turns`), the queue of work between ticks
-  (`SpareTime`), and work that ends at a missing chunk instead of waiting (`Attempt`).
-- `stage/`: `Frame` replaces vanilla's loop over the levels: each step once, for all of them, within the frame's
-  time. What each stage queues: `EntityStage`/`PersistentTickTasks` (entity wave) and `ScheduledTickStage`, one per
+  in a wave (`CurrentWave`); the time budget's arithmetic (`TaskPace`, `TaskTurns`), the queue of work between ticks
+  (`SpareTimeQueue`), and work that ends at a missing chunk instead of waiting (`TickAttempt`).
+- `stage/`: `TickFrame` replaces vanilla's loop over the levels: each step once, for all of them, within the frame's
+  time. What each stage queues: `EntityStage`/`EntityTickTasks` (entity wave) and `ScheduledTickStage`, one per
   frame; `ChunkStage` (spawning and chunk ticks) and `BlockEntityStage`, one per level, created at their vanilla
   owner's `<init>` RETURN. Stage mixins are thin hooks that forward to them. `LevelCrash` is the crash report of what
   fails in a level.
 - `entity/`: lock-free entity section index; `CrowdGrid` cell grids prefilter box queries in crowded
   sections (every write to an entity's box or section must keep them in step: see its invariant); adding, moving
   and removing an entity hold its section's lock (`EntitySectionIndex.LOCKS`);
-  `PlayerPositions`, the players a frame's steps ask about.
-- `chunk/`: chunk cache (`ParallelChunkCache`), server-thread load routing, travel and respawning (`Arrivals`),
-  players' distances to chunks (`PlayerDistances`), chunk packet preparation.
+  `PlayerPositions`, the players a frame's steps ask about; which blocks an entity touches and whom it sees
+  (`InsideBlockFastPath`, `LineOfSightFastPath`, `ConspicuousItems`).
+- `chunk/`: chunk cache (`LoadedChunkCache`), server-thread load routing, travel and respawning (`ArrivalSearches`),
+  players' distances to chunks (`NearestPlayerDistances`), chunk packet preparation.
 - `locate/`: searches for structures, biomes and points of interest in the background (`AsyncLocate`), and what comes
-  of them (`ExplorerMap`, `EyesOfEnder`).
+  of them (`LocateAnswer`, `ExplorerMap`, `EyesOfEnder`).
 - `network/`: what players send, handled as it arrives (`PlayerInput`) or held while their surroundings load
   (`HeldInput`), and what they are sent, batched and encoded once (`Outbox`, `FrameEncoder`).
-- `collections/`: fastutil-compatible adapters over JDK/JCTools collections, including the concrete
-  subtypes above and `PackedPositionKeys` (hash encoding for packed-position keys).
-- `concurrent/`: entity ownership for the flat entity wave (`Interactions`, `OwnerLocks`, `ImpulseSlot` /
-  `DeferredQueue` inboxes, `StableDistance`), POI claims (`PoiClaims`), striped locks and per-thread random sources.
+- `collections/`: fastutil-compatible adapters over JDK/JCTools collections (`BackingMap`), including the concrete
+  subtypes above.
+- `concurrent/`: entity ownership for the flat entity wave (`EntityOwnership`, `OwnershipScope`, `OwnerLocks`,
+  `PushInbox` / `AfterWaveQueue` inboxes, `DistanceSort`), POI claims (`PoiClaims`), striped locks and per-thread
+  random sources.
 - `tracking/`: who sees which entity and what they hear of it (`TrackingStage`; `EntityTracker`: a wave with a task per
   slice of entities, then one with a task per player; a task writes nothing but its slice or its player's view, and
   what vanilla's and mods' code keeps of it, such as watcher sets and tracking events, follows on the server
   thread), and the locator bar (`LocatorBar`).
-- `navigation/`: block changes for walking mobs (`BlockChanges`), path-type cache, exact walk/finder fast paths.
+- `navigation/`: block changes for walking mobs (`BlockChanges`), and what the blocks on its way are to a mob
+  (`PathfindingFastPath`, `PathTypeTable`).
 - `io/`: player files, the user cache and maps, read and written in the background.
-- `spawning/`: spawn counting (`SpawnPreparation`), lazy count state (`SpawnCounts`) and the mob caps per player
-  (`SnapshotMobCaps`).
+- `spawning/`: spawn counting (`ParallelSpawnCount`), lazy count state (`LevelSpawnCount`) and the mob caps per player
+  (`PlayerMobCaps`).
 - `diagnostics/`: tick profiles, JFR events, wave watchdog, crash-report section, benchmark capture, summaries, and result files.
-- `mixin/`: each mixin and accessor sits in its target class's package relative to `net.minecraft`
+- `mixin/`: each mixin sits in its target class's package relative to `net.minecraft`
   (`ServerLevel` → `mixin/server/level/ServerLevelMixin`); a nested class's mixin uses the outer class's
   package, and a multi-target mixin uses its targets' deepest common package, or the `mixin/` root when they
   share none (`SyncAllMixin`, `RandValueMixin`). Class names stay as they are.
   - Stage hooks: `server/MinecraftServerMixin` (the frame, and the time between ticks), `server/level/`
     (`ServerLevelMixin`, `ServerChunkCacheMixin`, `SimulationChunkTrackerMixin`), `world/level/LevelMixin`,
-    `world/level/entity/EntityTickListMixin`, `world/entity/EntityTickRuleMixin`, `world/ticks/LevelTicksMixin`.
+    `world/level/entity/EntityTickListMixin`, `world/ticks/LevelTicksMixin`.
   - Synchronization: `SyncAllMixin` (its targets get synchronized methods from the plugin) and
-    `RandValueMixin` at the root; the rest (`Interactions` scopes, locks, concurrent collection
+    `RandValueMixin` at the root; the rest (`EntityOwnership` scopes, locks, concurrent collection
     replacements) sits with its vanilla target.
 - `mixin/VanadiumMixinPlugin.java`: the Mixin config plugin: ASM synchronization of `SyncAllMixin` targets, the
-  per-thread `randValue` rewrite (`RandValueMixin`) and the optional POI hook checks; it matches mixins by name.
-- `compat/C2ME.java`: MixinSquared cancellation of two C2ME thread-detection mixins; `compat/C2MEFilter.java`: its
-  filter around the entities that count for spawning.
-- `compat/LithiumCompat.java` (what the mixins of Lithium's classes share), `compat/Lithium.java` (MixinSquared
-  canceller), `mixin/compat/lithium/` (mixins of Lithium classes): Lithium support (required,
-  compiled against the pinned jar); `lithium:options` in `fabric.mod.json` disables the Lithium options whose
-  job Vanadium does itself. Compatibility mixins of vanilla classes follow the vanilla package:
-  `PoiTakeAtMixin` (Lithium's `takeAt`) and `PoiUnloadMixin` (C2ME's POI-unload veto) in
+  `randValue` rewrite (`RandValueMixin`) and the check of the optional hook into Lithium's `takeAt`; it
+  matches mixins by name.
+- `compat/CancelledMixins.java`: the mixins of C2ME and Lithium that MixinSquared cancels for Vanadium;
+  `compat/C2MESpawnFilter.java`: C2ME's filter around the entities that count for spawning.
+- `compat/InheritedMethod.java`: whether a class, such as a mod's, leaves the vanilla method as it is that a fast path
+  answers for.
+- `compat/LithiumMovementTracking.java` (the lock around that part of Lithium), `mixin/compat/lithium/` (mixins of
+  Lithium classes): Lithium support (required, compiled against the pinned jar); `lithium:options` in `fabric.mod.json`
+  disables the Lithium options whose job Vanadium does itself. Compatibility mixins of vanilla classes follow the
+  vanilla package: `PoiTakeAtMixin` (Lithium's `takeAt`) and `PoiUnloadMixin` (C2ME's POI-unload veto) in
   `mixin/world/entity/ai/village/poi/`, `EntitySectionMovementTrackingMixin` in `mixin/world/level/entity/`.
 - `config/`, `commands/`: TOML config (`ConfigFile`: night-config read/write with per-option comments, retired-key warnings), live options, validated
   `-Dvanadium.*` properties (`DeveloperProperties`), and Brigadier command registration. Every option,
@@ -119,39 +125,39 @@ Paths below are relative to `com/synsenetwork/vanadium/` under `src/main/java/`.
 - `docs/`: the documentation site (Astro, TypeScript only, Tailwind; pages are MDX in `docs/src/content/docs/`).
   `cd docs && npm run format && npm run check && npm run build` after changing it (Prettier, 120 columns); see the documentation-site section of
   [development.mdx](docs/src/content/docs/development.mdx#documentation-site).
-- `src/test/java/`: JUnit 5 unit tests in the packages of what they test, benchmarks (`bench/`, and next to what needs
-  package-private access), and the live test mods: `integration/` (`ServerIntegrationChecks` runs a class of checks per
-  feature), `featurebench/`, `mixedbench/`, `crowdbench/`, `coldexplosion/`, and what they share in `live/`: the
-  in-process `TestPlayer`, the TCP client `BotClient`, `LiveServer`, and `Checks`, `Threads` and `Reflection`, which unit
-  tests use too.
+- `src/test/java/`: JUnit 5 unit tests and benchmarks (`*Bench`) in the packages of what they test, and the live test
+  mods: `integration/` (`ServerIntegrationChecks` runs a class of checks per feature), `featurebench/`, `mixedbench/`,
+  `crowdbench/`, `coldexplosion/`, and what they share in `live/`: the in-process `TestPlayer`, the TCP client
+  `BotClient`, `LiveServer`, and `Checks`, `Threads` and `Reflection`, which unit tests use too.
 
 ## Concurrency rules
 
 - Nobody waits for what somebody else needs. The server thread must not wait for a chunk, a file or another
-  thread's long work: whoever needs it waits alone (`Arrivals`, `HeldInput`), and the work runs between ticks
-  (`SpareTime`) or on a background pool. `getChunk` without loading never waits for a chunk that is still loading.
+  thread's long work: whoever needs it waits alone (`ArrivalSearches`, `HeldInput`), and the work runs between ticks
+  (`SpareTimeQueue`) or on a background pool. `getChunk` without loading never waits for a chunk that is still loading.
   Check `vanadium.ChunkWait` events in a recording after touching anything that reads blocks far away.
 - A frame ticks all levels, one step after the other, through one shared scheduler. Enqueue/reset operations
   belong to the server thread; workers read/run regions only within a wave.
-- A stage ends when its part of the frame is over (`Frame.Part`). What it leaves must be able to wait: it takes turns
-  (`Turns`), has a deadline (`PersistentTickTasks`) or stays in vanilla's queue, and the next frame begins with it.
-  Players, projectiles and what carries them always tick.
+- A stage ends when its part of the frame is over (`TickFrame.Part`). What it leaves must be able to wait: it takes
+  turns (`TaskTurns`), has a deadline (`EntityTickTasks`) or stays in vanilla's queue, and the next frame begins with
+  it. Players, projectiles and what carries them always tick.
 - Create a fresh scheduler/pool per server lifecycle and close the pool after the final wave.
-- Entities, players included, tick in one flat wave with no regions: any two entity ticks may overlap,
-  however close and in whichever level. A tick owns its vehicle tree; pushes go to the target's inbox; every other write to
-  another tree, to blocks or to listeners must run inside an `Interactions` scope (`enter`/`enterShared`
-  with the `Interactions.Write` it makes … `exit` in a `finally`). When adding or auditing entity code, look for writes to an entity that is not `this` and
-  for pairwise check-then-act (both sides run the same logic in one tick): give the whole operation a
+- Entities, players included, tick in one flat wave with no regions: any two entity ticks may overlap, however close and
+  in whichever level. A tick owns its vehicle tree; pushes go to the target's inbox; every other write to another tree,
+  to blocks or to listeners must run inside an `OwnershipScope`, opened in a `try` with resources (`enter`/`enterShared`
+  with the `ForeignWrite` it makes). When adding or auditing entity code, look for writes to an entity that is
+  not `this` and for pairwise check-then-act (both sides run the same logic in one tick): give the whole operation a
   pair scope (`enterPair`) and recheck its condition inside. The same goes for a block: an entity that gets or spends
-  something for changing a block rechecks the block inside `enterShared` around that change. Each such operation has a race in the
-  live suite (`Races`; `BlockRaceChecks`, `EntityRaceChecks`, `MobRaceChecks`), and a new one gets one that fails without its scope.
+  something for changing a block rechecks the block inside `enterShared` around that change. Each such operation has a
+  race in the live suite (`Races`; `BlockRaceChecks`, `EntityRaceChecks`, `MobRaceChecks`), and a new one gets one that
+  fails without its scope.
 - A scope releases the tick's own lock, so others get at the ticking entity: never open one between a check and what follows
   from it, but one around the whole operation. What a tick creates is its own until it is in the level and needs none. A tick
   that runs another entity's inside it brackets that with `beginPassenger`/`endPassenger`. Avoid reaching a scope while holding
   another lock or monitor that a scope's body can take: such a deadlock is only broken by the 100 ms
   timeout. Check the `cycles`/`timeouts` counts (`-Dvanadium.interactionLogWaves=N`) after touching
   interactions.
-- In region-scheduled stages (everything but entities), work in chunks within `isolation` chunks of
+- In region-scheduled stages (scheduled ticks, spawning, chunk ticks, block entities), work in chunks within `isolation` chunks of
   each other (Chebyshev distance) never runs concurrently; all tasks in a region run serially in enqueue order. Cheap regions are ordered by
   colour; heavy regions claim dynamically. Keep colouring proper and conflict lists symmetric. Maintain a full
   completion barrier between stages. Order between conflicting regions may vary between ticks.
@@ -166,7 +172,7 @@ Paths below are relative to `com/synsenetwork/vanadium/` under `src/main/java/`.
   for all tasks before restoring the caller's interrupt flag; it does not cancel a wave.
 - Workers must never block on work only the server thread can perform (chunk loading/generation,
   main-thread tasks): it participates in the wave, so the wait never ends. What may ask for a chunk that is not
-  loaded runs as an `Attempt`: it ends there and starts over later, so it must bear being run twice up to any
+  loaded runs as a `TickAttempt`: it ends there and starts over later, so it must bear being run twice up to any
   read of a block. In a wave, asking for a missing chunk outside an attempt is an error. What only the server thread may
   do (commands, teams, what changes a level's players, mods' callbacks) is queued with
   `CurrentWave.runAfterParallelWave`, from any thread of the wave; it runs once all tasks are done.
@@ -236,9 +242,9 @@ How to write them:
 
 - **Read the neighbours first**: Before adding a class, a mixin, a check or a fixture, read the nearest existing one and
   build the new one the same way: the same words (`frame`, `stage`, `wave`, `region`, `turn`, `owner`, `claim`), the
-  same lifecycle (`begin`, `run`, `end`, `close`), the same kind of Javadoc, and the machinery it already uses (`Turns`,
-  `SpareTime`, `Attempt`, `Interactions`, `Outbox`). The code is valued for being consistent, more than for any single
-  rule below.
+  same lifecycle (`begin`, `run`, `end`, `close`), the same kind of Javadoc, and the machinery it already uses
+  (`TaskTurns`, `SpareTimeQueue`, `TickAttempt`, `EntityOwnership`, `Outbox`). The code is valued for being consistent,
+  more than for any single rule below.
 - **Add to what is there, in its shape**: The diff of a change shows the change. Put the new steps into the existing
   method and keep its loops, names and comments, rather than rebuilding the method around them. When a class gets a new
   duty, add a sentence to its Javadoc: don't replace the one that says why with one that says what.
@@ -320,18 +326,18 @@ comes before all others, and on tick paths the last one does.
 - **Avoid micro-methods**: Splitting along real phases is fine, but do not fragment code into helpers of one or two
   lines with a single use that force jumping around to read linear flow. Keep trivial steps inline.
 - **Split long methods at their phases**: A body that assembles a wave, runs it and learns from it is three methods
-  named for that, called in order from a short one (`PersistentTickTasks.dispatch`). A helper that needs eight
+  named for that, called in order from a short one (`EntityTickTasks.dispatch`). A helper that needs eight
   parameters to carry the locals of the loop it was cut from is no phase: leave the loop and move out the step with few
   inputs.
 - **Lifecycle methods return nothing**: `begin`, `run`, `end` and `close` do the work of their step. A value that the
-  caller needs has a getter of its own (`Turns.waiting()`).
+  caller needs has a getter of its own (`TaskTurns.waiting()`).
 - **A budget counts what its name says**: Its Javadoc names the unit, what is exempt and why (players tick after the
   entities' part of the frame is over, too).
 - **One job per class, in the package of its topic**: `Outbox` orders and batches what a player is sent, and
   `FrameEncoder` encodes it. A feature gets a package of its own (`tracking/`, `spawning/`) instead of growing a
   neighbour's. Packages nest at most one level.
-- **Extend what exists instead of adding a twin**: A new kind of foreign write is a value of `Interactions.Write`, and
-  new work between ticks goes through `SpareTime`. No copy of a class or method with a suffix.
+- **Extend what exists instead of adding a twin**: A new kind of foreign write is a value of `ForeignWrite`,
+  and new work between ticks goes through `SpareTimeQueue`. No copy of a class or method with a suffix.
 - **A named method, factory or enum instead of a boolean parameter**: `enter`, `enterShared` and `enterPair`, not one
   method with two flags. Likewise two methods for two steps, not one with a mode.
 - **Keep what concerns another mod in one named place**: `compat/` and `mixin/compat/`, with one check each, not
@@ -370,9 +376,9 @@ comes before all others, and on tick paths the last one does.
   last. In a class: constants, nested types, fields, constructors, methods.
 - **Avoid global `static` state**:
   - Reserve `static` for constants (`private static final`), clear factory methods
-    (`SpawningPlayerSnapshot.capture(...)`), pure functions without an object to belong to (`LineOfSightFastPath`), and
-    the one entry point that mixins need: `VanadiumServer.instance()`, and `Vanadium.config()` for the settings, which
-    belong to the JVM.
+    (`LevelCrash.of(...)`), pure functions without an object to belong to (`LineOfSightFastPath`), and the one entry
+    point that mixins need: `VanadiumServer.instance()`, and `Vanadium.config()` for the settings, which belong to the
+    JVM.
   - Mutable state belongs to an object with an owner and a lifecycle: a server, a level, an entity, a thread. An
     integrated server opens several worlds in one JVM, and what is static leaks from one into the next. A `ThreadLocal`
     in a constant belongs to its thread.

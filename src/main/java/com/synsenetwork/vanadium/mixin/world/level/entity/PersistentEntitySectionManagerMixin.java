@@ -6,7 +6,7 @@ import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Local;
 import com.synsenetwork.vanadium.Vanadium;
 import com.synsenetwork.vanadium.VanadiumServer;
-import com.synsenetwork.vanadium.entity.CrowdGridsAccess;
+import com.synsenetwork.vanadium.entity.CrowdedSectionsAccess;
 import com.synsenetwork.vanadium.entity.EntitySectionIndex;
 import it.unimi.dsi.fastutil.longs.LongConsumer;
 import it.unimi.dsi.fastutil.longs.LongIterator;
@@ -33,7 +33,7 @@ import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Crowded sections get their box-query grids here: on the server thread after the level's entity and block
- * entity ticks, when no entity box is being written (see {@code CrowdGrids}).
+ * entity ticks, when no entity box is being written (see {@code CrowdedSections}).
  */
 @Mixin(PersistentEntitySectionManager.class)
 public abstract class PersistentEntitySectionManagerMixin<T extends EntityAccess> {
@@ -110,10 +110,10 @@ public abstract class PersistentEntitySectionManagerMixin<T extends EntityAccess
 
     @Inject(method = "tick", at = @At("TAIL"))
     private void vanadium$refreshCrowdGrids(CallbackInfo ci) {
-        CrowdGridsAccess crowds = (CrowdGridsAccess) this.sectionStorage;
+        CrowdedSectionsAccess crowds = (CrowdedSectionsAccess) this.sectionStorage;
         VanadiumServer vanadium = VanadiumServer.instance();
         if (vanadium != null && Vanadium.config().crowdedSectionIndex) {
-            crowds.vanadium$refreshCrowds(vanadium.interactions()::unprotectedWrites);
+            crowds.vanadium$refreshCrowds(vanadium.ownership()::unprotectedWrites);
         } else {
             crowds.vanadium$clearCrowds();
         }

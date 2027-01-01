@@ -67,7 +67,7 @@ public final class ExplosionLog {
         long end = System.nanoTime();
         Pending pending = PENDING.get();
         Route route = Route.OUTSIDE_ENTITY_WAVE;
-        if (LiveServer.vanadium().interactions().isActive()) {
+        if (LiveServer.vanadium().ownership().isActive()) {
             route = CurrentWave.isWorkerThread() ? Route.ENTITY_WAVE_WORKER : Route.ENTITY_WAVE_CALLER;
         }
         int tick = level.getServer().getTickCount();
@@ -98,7 +98,7 @@ public final class ExplosionLog {
         event.begin();
         event.end();
         new Explosion(null, 0, "", Route.OUTSIDE_ENTITY_WAVE, 0, 0).route().name();
-        LiveServer.vanadium().interactions().isActive();
+        LiveServer.vanadium().ownership().isActive();
         CurrentWave.isWorkerThread();
         EntityType.getKey(EntityTypes.CREEPER);
     }

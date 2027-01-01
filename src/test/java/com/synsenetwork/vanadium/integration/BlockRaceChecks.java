@@ -1,10 +1,13 @@
 package com.synsenetwork.vanadium.integration;
 
-import com.synsenetwork.vanadium.concurrent.Interactions;
-import com.synsenetwork.vanadium.live.LiveServer;
+import com.synsenetwork.vanadium.concurrent.ForeignWrite;
+import com.synsenetwork.vanadium.concurrent.OwnershipScope;
 import com.synsenetwork.vanadium.live.Reflection;
+import it.unimi.dsi.fastutil.shorts.ShortSet;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.SectionPos;
+import net.minecraft.server.level.ChunkHolder;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
@@ -37,6 +40,7 @@ import net.minecraft.world.entity.npc.villager.Villager;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
@@ -44,6 +48,7 @@ import net.minecraft.world.level.block.CropBlock;
 import net.minecraft.world.level.block.SweetBerryBushBlock;
 import net.minecraft.world.level.block.entity.BrushableBlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.chunk.LevelChunk;
 
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
@@ -52,16 +57,26 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
 
 import static com.synsenetwork.vanadium.integration.Races.AREA;
 import static com.synsenetwork.vanadium.integration.Races.ORIGIN;
 import static com.synsenetwork.vanadium.integration.Races.RACERS;
 import static com.synsenetwork.vanadium.live.Checks.check;
 
-/** Entities that change one block in the same instant: what the block holds goes to one of them ({@link Races}). */
+/**
+ * Entities that change one block in the same instant: what the block holds goes to one of them. Regions that change
+ * blocks of one section: none of the changes is missed ({@link Races}).
+ */
 final class BlockRaceChecks {
     /** {@code adjustedTickDelay(30)} for a goal that doesn't tick every tick. */
     private static final int BEE_GROWS_ONCE_IN = 15;
+
+    /** Blocks that each region changes. */
+    private static final int CHANGES = 64;
+    private static final Field CHANGED_BLOCKS = Reflection.field(ChunkHolder.class, "changedBlocksPerSection");
     private static final Field GOAL_POS = Reflection.field(MoveToBlockGoal.class, "blockPos");
     private static final Field LAY_EGG_COUNTER = Reflection.field(Turtle.class, "layEggCounter");
     private static final Field BURIED = Reflection.field(BrushableBlockEntity.class, "item");
@@ -104,8 +119,8 @@ final class BlockRaceChecks {
             this.races.race("frogSpawn", this::frogSpawn);
             this.races.race("snowTrail", this::snowTrail);
             this.races.race("brushing", this::brushing);
+            this.races.race("changedBlocks", this::changedBlocks);
         });
-        System.out.println("BLOCK_RACE_CHECKS_PASSED");
     }
 
     private boolean destroyBlock() {
@@ -264,14 +279,7 @@ final class BlockRaceChecks {
             Reflection.set(GOAL_POS, goal, ORIGIN.below());
             Reflection.set(Reflection.field(goal.getClass(), "canRaid"), goal, true);
         }
-        Pig farmer = this.races.create(EntityTypes.PIG);
-        this.races.together(Races.with(rabbits, farmer), racer -> {
-            if (racer == farmer) {
-                this.level.destroyBlock(ORIGIN, true, farmer);
-            } else {
-                goals.get(racer).tick();
-            }
-        });
+        this.disturbed(rabbits, rabbit -> goals.get(rabbit).tick(), pig -> this.level.destroyBlock(ORIGIN, true, pig));
         return this.level.getBlockState(ORIGIN).isAir();
     }
 
@@ -286,14 +294,7 @@ final class BlockRaceChecks {
         for (Bee bee : bees) {
             bee.getRandom().setSeed(lucky);
         }
-        Pig farmer = this.races.create(EntityTypes.PIG);
-        this.races.together(Races.with(bees, farmer), racer -> {
-            if (racer == farmer) {
-                this.level.destroyBlock(crop, true, farmer);
-            } else {
-                goals.get(racer).tick();
-            }
-        });
+        this.disturbed(bees, bee -> goals.get(bee).tick(), pig -> this.level.destroyBlock(crop, true, pig));
         return this.level.getBlockState(crop).isAir();
     }
 
@@ -317,14 +318,7 @@ final class BlockRaceChecks {
             Reflection.set(GOAL_POS, goals.get(turtle), ORIGIN.below());
             Reflection.set(LAY_EGG_COUNTER, turtle, 1_000);
         }
-        Pig pig = this.races.create(EntityTypes.PIG);
-        this.races.together(Races.with(turtles, pig), racer -> {
-            if (racer == pig) {
-                this.putStone(ORIGIN);
-            } else {
-                goals.get(racer).tick();
-            }
-        });
+        this.disturbed(turtles, turtle -> goals.get(turtle).tick(), _ -> this.putStone(ORIGIN));
         return this.level.getBlockState(ORIGIN).is(Blocks.STONE)
                 && turtles.stream().filter(Turtle::isInLove).count() <= 1;
     }
@@ -340,14 +334,8 @@ final class BlockRaceChecks {
             frog.getBrain().setMemory(MemoryModuleType.WALK_TARGET, new WalkTarget(ORIGIN, 1, 0));
             layings.put(frog, TryLaySpawnOnFluidNearLand.create(Blocks.FROGSPAWN));
         }
-        Pig pig = this.races.create(EntityTypes.PIG);
-        this.races.together(Races.with(frogs, pig), racer -> {
-            if (racer == pig) {
-                this.putStone(ORIGIN.north());
-            } else {
-                layings.get(racer).tryStart(this.level, racer, this.level.getGameTime());
-            }
-        });
+        this.disturbed(frogs, frog -> layings.get(frog).tryStart(this.level, frog, this.level.getGameTime()),
+                _ -> this.putStone(ORIGIN.north()));
         return this.level.getBlockState(ORIGIN.north()).is(Blocks.STONE) && frogs.stream()
                 .filter(frog -> !frog.getBrain().hasMemoryValue(MemoryModuleType.IS_PREGNANT)).count() <= 1;
     }
@@ -355,26 +343,28 @@ final class BlockRaceChecks {
     private boolean snowTrail() {
         this.races.place(ORIGIN.below(), Blocks.STONE);
         List<SnowGolem> golems = this.races.racers(EntityTypes.SNOW_GOLEM, RACERS - 1);
+        this.disturbed(golems, Mob::aiStep, _ -> this.putStone(ORIGIN));
+        return this.level.getBlockState(ORIGIN).is(Blocks.STONE);
+    }
+
+    /** The mobs act while a pig changes the block that they are about to change. */
+    private void disturbed(List<? extends Mob> mobs, Consumer<Mob> act, Consumer<Pig> disturb) {
         Pig pig = this.races.create(EntityTypes.PIG);
-        this.races.together(Races.with(golems, pig), racer -> {
+        this.races.together(Races.<Mob>with(mobs, pig), racer -> {
             if (racer == pig) {
-                this.putStone(ORIGIN);
+                disturb.accept(pig);
             } else {
-                racer.aiStep();
+                act.accept(racer);
             }
         });
-        return this.level.getBlockState(ORIGIN).is(Blocks.STONE);
     }
 
     /** The others wait for it as they would for an explosion. */
     private void putStone(BlockPos pos) {
-        Interactions interactions = LiveServer.vanadium().interactions();
-        check(interactions.enterShared(Interactions.Write.BLOCK), "not in a tick");
-        try {
+        try (OwnershipScope scope = OwnershipScope.enterShared(ForeignWrite.BLOCK)) {
+            check(scope != null, "not in a tick");
             this.races.busy();
             this.level.setBlock(pos, Blocks.STONE.defaultBlockState(), Block.UPDATE_ALL);
-        } finally {
-            interactions.exit();
         }
     }
 
@@ -387,6 +377,27 @@ final class BlockRaceChecks {
         this.races.together(this.races.racers(EntityTypes.PIG), pig ->
                 sand.brush(this.level.getGameTime(), this.level, pig, Direction.UP, new ItemStack(Items.BRUSH)));
         return this.races.dropped(Items.DIAMOND) == 1 && this.level.getBlockState(ORIGIN).is(Blocks.SAND);
+    }
+
+    /** Several regions change blocks of one section: players will hear of all of them, and one region was the first. */
+    private boolean changedBlocks() {
+        ChunkHolder holder = Objects.requireNonNull(
+                this.level.getChunkSource().getVisibleChunkIfPresent(ChunkPos.pack(ORIGIN)));
+        LevelChunk chunk = this.level.getChunkAt(ORIGIN);
+        holder.broadcastChanges(chunk);
+        SectionPos section = SectionPos.of(ORIGIN);
+        AtomicInteger first = new AtomicInteger();
+        this.races.inRegions(racer -> {
+            for (int i = 0; i < CHANGES; i++) {
+                if (holder.blockChanged(section.relativeToBlockPos((short) (i * RACERS + racer)))) {
+                    first.incrementAndGet();
+                }
+            }
+        });
+        ShortSet[] changed = Reflection.get(CHANGED_BLOCKS, holder);
+        int heard = changed[this.level.getSectionIndex(ORIGIN.getY())].size();
+        holder.broadcastChanges(chunk);
+        return first.get() == 1 && heard == CHANGES * RACERS;
     }
 
     /**

@@ -4,15 +4,11 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 final class DeveloperPropertiesTest {
@@ -85,25 +81,6 @@ final class DeveloperPropertiesTest {
     }
 
     @Test
-    void participantLimitIsAutoOrAPositiveCount() {
-        for (String text : Arrays.asList(null, "", "  ", "auto", "AUTO", " Auto ")) {
-            assertNull(DeveloperProperties.participantLimit("vanadium.spawnParticipants", text), "'" + text + "'");
-        }
-        assertEquals(4, DeveloperProperties.participantLimit("vanadium.spawnParticipants", " 4 "));
-        assertEquals(1, DeveloperProperties.participantLimit("vanadium.spawnParticipants", "1"));
-    }
-
-    /** 0 could mean "no limit" or "no threads"; neither is guessed, and typos do not silently measure {@code auto}. */
-    @Test
-    void participantLimitRejectsZeroNegativeAndMalformedValues() {
-        for (String text : List.of("0", "-1", "four", "1.5", "4x", "2147483648")) {
-            IllegalArgumentException failure = assertThrows(IllegalArgumentException.class,
-                    () -> DeveloperProperties.participantLimit("vanadium.spawnParticipants", text), "'" + text + "'");
-            assertTrue(failure.getMessage().contains("vanadium.spawnParticipants"));
-        }
-    }
-
-    @Test
     void eachRetiredPropertySetWarnsOnce() {
         Map<String, String> properties = Map.of(
                 "vanadium.prewakeLeadMicros", "2000",
@@ -118,12 +95,5 @@ final class DeveloperPropertiesTest {
         this.warnings.clear();
         DeveloperProperties.warnRetired(_ -> null, this.warnings::add);
         assertEquals(List.of(), this.warnings);
-    }
-
-    @Test
-    void retiredPropertiesAreTheRemovedOverrides() {
-        assertEquals(Set.of("vanadium.idleWorkers", "vanadium.workerSpinMicros", "vanadium.callerSpinMicros",
-                "vanadium.serverSpinMicros", "vanadium.callerWakes", "vanadium.prewake", "vanadium.prewakeLeadMicros",
-                "vanadium.prewakeGraceMicros"), DeveloperProperties.RETIRED.keySet());
     }
 }

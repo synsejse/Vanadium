@@ -6,21 +6,19 @@ import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.mojang.datafixers.DataFixer;
 import com.synsenetwork.vanadium.Vanadium;
 import com.synsenetwork.vanadium.VanadiumServer;
-import com.synsenetwork.vanadium.chunk.ParallelChunkCache;
-import com.synsenetwork.vanadium.chunk.WorldBorderCacheAccess;
-import com.synsenetwork.vanadium.concurrent.Interactions;
+import com.synsenetwork.vanadium.chunk.LoadedChunkCache;
+import com.synsenetwork.vanadium.concurrent.EntityOwnership;
 import com.synsenetwork.vanadium.entity.PlayerPositions;
 import com.synsenetwork.vanadium.entity.PlayerPositionsAccess;
 import com.synsenetwork.vanadium.navigation.BlockChanges;
 import com.synsenetwork.vanadium.navigation.BlockChangesAccess;
 import com.synsenetwork.vanadium.network.PlayerConnectionAccess;
-import com.synsenetwork.vanadium.tick.Attempt;
 import com.synsenetwork.vanadium.tick.CurrentWave;
+import com.synsenetwork.vanadium.tick.TickAttempt;
 import com.synsenetwork.vanadium.tracking.EntityTrackerAccess;
 import it.unimi.dsi.fastutil.objects.ObjectLinkedOpenHashSet;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
-import net.minecraft.core.QuartPos;
 import net.minecraft.server.level.ServerChunkCache;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -32,13 +30,9 @@ import net.minecraft.world.entity.ReputationEventHandler;
 import net.minecraft.world.entity.ai.village.ReputationEventType;
 import net.minecraft.world.level.BlockEventData;
 import net.minecraft.world.level.CustomSpawner;
-import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.border.WorldBorder;
-import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.chunk.ChunkGenerator;
-import net.minecraft.world.level.chunk.LevelChunk;
-import net.minecraft.world.level.chunk.status.ChunkStatus;
 import net.minecraft.world.level.entity.ChunkStatusUpdateListener;
 import net.minecraft.world.level.levelgen.structure.BoundingBox;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplateManager;
@@ -95,14 +89,12 @@ public abstract class ServerLevelMixin implements BlockChangesAccess, PlayerPosi
         this.vanadium$blockChanges = new BlockChanges();
         // Mobs enter and leave it on any worker; only a disabled Vanadium still reads it.
         this.navigatingMobs = ConcurrentHashMap.newKeySet();
-        ((WorldBorderCacheAccess) this.chunkSource.getDataStorage())
-                .vanadium$setWorldBorderInvalidator(() -> this.vanadium$worldBorder = null);
     }
 
     /**
-     * Caches the initialized {@link WorldBorder} directly on the level so entity moves and spawn checks avoid
-     * {@code SavedDataStorage.computeIfAbsent} on every call. Invalidated whenever {@code SavedDataStorage.set}
-     * replaces {@code WorldBorder.TYPE}.
+     * Keeps the border, which every entity move and spawn check asks for, instead of looking it up in the level's saved
+     * data and initializing it every time. A level's border stays the same object, and the server asks for it first
+     * when it makes the level.
      */
     @WrapMethod(method = "getWorldBorder")
     private WorldBorder vanadium$getWorldBorder(Operation<WorldBorder> original) {
@@ -159,7 +151,7 @@ public abstract class ServerLevelMixin implements BlockChangesAccess, PlayerPosi
             ChunkGenerator chunkGenerator, int viewDistance, int simulationDistance, boolean dsync,
             ChunkStatusUpdateListener chunkStatusChangeListener) {
         VanadiumServer vanadium = Objects.requireNonNull(VanadiumServer.instance(), "a level needs a running server");
-        return new ParallelChunkCache(world, session, dataFixer, structureTemplateManager, workerExecutor,
+        return new LoadedChunkCache(world, session, dataFixer, structureTemplateManager, workerExecutor,
                 chunkGenerator, viewDistance, simulationDistance, dsync, chunkStatusChangeListener,
                 vanadium.arrivals(), vanadium.asyncLocate());
     }
@@ -180,14 +172,14 @@ public abstract class ServerLevelMixin implements BlockChangesAccess, PlayerPosi
             original.call(vehicle, entity);
             return;
         }
-        if (!vanadium.interactions().beginPassenger(vehicle, entity)) {
+        if (!vanadium.ownership().beginPassenger(vehicle, entity)) {
             return;
         }
 
         try {
             original.call(vehicle, entity);
         } finally {
-            vanadium.interactions().endPassenger(vehicle, entity);
+            vanadium.ownership().endPassenger(vehicle, entity);
         }
     }
 
@@ -198,25 +190,25 @@ public abstract class ServerLevelMixin implements BlockChangesAccess, PlayerPosi
     @Inject(method = "tickNonPassenger", at = @At("RETURN"))
     private void vanadium$tickPlayers(Entity entity, CallbackInfo ci) {
         VanadiumServer vanadium = VanadiumServer.instance();
-        if (vanadium != null && vanadium.interactions().isActive()) {
-            vanadium$tickPlayersOf(entity, vanadium.interactions());
+        if (vanadium != null && vanadium.ownership().isActive()) {
+            vanadium$tickPlayersOf(entity, vanadium.ownership());
         }
     }
 
     @Unique
-    private static void vanadium$tickPlayersOf(Entity entity, Interactions interactions) {
+    private static void vanadium$tickPlayersOf(Entity entity, EntityOwnership ownership) {
         if (entity instanceof ServerPlayer player && player.connection instanceof PlayerConnectionAccess connection) {
             connection.vanadium$tickInWave();
         }
         for (Entity passenger : entity.getPassengers()) {
-            if (!interactions.beginPassenger(entity, passenger)) {
+            if (!ownership.beginPassenger(entity, passenger)) {
                 continue;
             }
 
             try {
-                vanadium$tickPlayersOf(passenger, interactions);
+                vanadium$tickPlayersOf(passenger, ownership);
             } finally {
-                interactions.endPassenger(entity, passenger);
+                ownership.endPassenger(entity, passenger);
             }
         }
     }
@@ -249,7 +241,7 @@ public abstract class ServerLevelMixin implements BlockChangesAccess, PlayerPosi
     private void vanadium$spawnWithoutWaiting(CustomSpawner spawner, ServerLevel level, boolean spawnEnemies,
                                               Operation<Void> original) {
         if (Vanadium.config().enabled) {
-            Attempt.tick(it -> original.call(it, level, spawnEnemies), spawner);
+            TickAttempt.tick(it -> original.call(it, level, spawnEnemies), spawner);
         } else {
             original.call(spawner, level, spawnEnemies);
         }
@@ -288,25 +280,5 @@ public abstract class ServerLevelMixin implements BlockChangesAccess, PlayerPosi
     @Redirect(method = "sendBlockUpdated", at = @At(value = "FIELD",
             target = "Lnet/minecraft/server/level/ServerLevel;isUpdatingNavigations:Z", opcode = Opcodes.PUTFIELD))
     private void vanadium$skipUpdatingFlag(ServerLevel instance, boolean value) {
-    }
-
-    /**
-     * Overrides the interface's default method, so it keeps its name. Biome reads (mob AI, weather, spawning) ask for
-     * {@code BIOMES} status, which vanilla serves through the chunk-load path. For a loaded full chunk vanilla returns
-     * its {@code ImposterProtoChunk}, which delegates biome reads to the full chunk, so the lock-free full-chunk
-     * lookup gives the same answer.
-     */
-    public Holder<Biome> getNoiseBiome(int quartX, int quartY, int quartZ) {
-        ServerChunkCache source = ((ServerLevel) (Object) this).getChunkSource();
-        int chunkX = QuartPos.toSection(quartX);
-        int chunkZ = QuartPos.toSection(quartZ);
-        LevelChunk loaded = source.getChunkNow(chunkX, chunkZ);
-        if (loaded != null) {
-            return loaded.getNoiseBiome(quartX, quartY, quartZ);
-        }
-
-        ChunkAccess chunk = source.getChunk(chunkX, chunkZ, ChunkStatus.BIOMES, false);
-        return chunk != null ? chunk.getNoiseBiome(quartX, quartY, quartZ)
-                : ((ServerLevel) (Object) this).getUncachedNoiseBiome(quartX, quartY, quartZ);
     }
 }

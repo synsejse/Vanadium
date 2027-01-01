@@ -2,7 +2,7 @@ package com.synsenetwork.vanadium.mixin.world.level.block.entity;
 
 import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 import com.synsenetwork.vanadium.VanadiumServer;
-import com.synsenetwork.vanadium.chunk.Arrivals;
+import com.synsenetwork.vanadium.chunk.ArrivalSearches;
 import com.synsenetwork.vanadium.chunk.ChunkArea;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
@@ -16,8 +16,8 @@ import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 
 /**
- * A gateway's first use walks through chunks nobody has seen to find its exit ({@link Arrivals}), then builds one
- * there.
+ * A gateway's first use walks through chunks nobody has seen to find its exit ({@link ArrivalSearches}), then builds
+ * one there.
  */
 @Mixin(TheEndGatewayBlockEntity.class)
 public abstract class TheEndGatewayBlockEntityMixin {

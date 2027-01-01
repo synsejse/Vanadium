@@ -23,9 +23,6 @@ final class WorkBatch {
     /** Longs per 64-byte cache line. */
     private static final int CELLS_PER_LINE = 8;
 
-    /** In about so many claims a participant takes its share of a wave that is claimed in list order. */
-    private static final int CLAIMS_PER_SHARE = 8;
-
     /** A task claimed from the front of a cell. */
     private static final long ONE_FROM_FRONT = 1L << 32;
 
@@ -59,9 +56,6 @@ final class WorkBatch {
      */
     private final @Nullable AtomicLongArray cells;
 
-    /** Several only when they greatly outnumber participants. Cells are always claimed singly. */
-    private final int tasksPerClaim;
-
     /**
      * Claim cursor, completion counter, wake cursor and, for a homed wave, its leading phases some participant found
      * empty (so others skip scanning them; cells never refill), 64 bytes apart so they never share a cache line.
@@ -72,9 +66,8 @@ final class WorkBatch {
     private volatile boolean waiterParked;
     private volatile boolean waking;
 
-    /** @param mostPerClaim tasks that a claim in list order takes at most */
     WorkBatch(List<? extends Runnable> tasks, int helpers, @Nullable Thread waiter, CurrentWave.@Nullable Caller caller,
-              @Nullable WaveHomes homes, int mostPerClaim) {
+              @Nullable WaveHomes homes) {
         this.tasks = tasks;
         this.taskCount = tasks.size();
         this.helpers = helpers;
@@ -84,13 +77,12 @@ final class WorkBatch {
         this.homeCount = homes != null ? homes.homes() : 0;
         this.stride = Math.max(1, Math.ceilDiv(this.phases, CELLS_PER_LINE)) * CELLS_PER_LINE;
         this.cells = homes != null ? this.copyCells(homes) : null;
-        this.tasksPerClaim = Math.clamp(this.taskCount / ((helpers + 1) * CLAIMS_PER_SHARE), 1, mostPerClaim);
         this.counters.set(REMAINING, this.taskCount);
     }
 
     /** Wakes {@code helpers} workers for the waves to come. */
     static WorkBatch wakeUp(int helpers) {
-        return new WorkBatch(List.of(), helpers, null, null, null, 1);
+        return new WorkBatch(List.of(), helpers, null, null, null);
     }
 
     private AtomicLongArray copyCells(WaveHomes homes) {
@@ -172,10 +164,10 @@ final class WorkBatch {
      * Takes helper indices from the wake cursor and unparks those workers that are parked, until {@code limit} were
      * unparked, every helper has been taken, or no task is left to claim (a worker woken then would find nothing). Each
      * index is taken once, so every helper is checked by exactly one thread, and that thread has seen this batch
-     * published: the Dekker pairing with {@link WorkerPool.WorkerThread} holds whoever wakes. Reads only counters,
+     * published: the Dekker pairing with {@link WorkerPool.Worker} holds whoever wakes. Reads only counters,
      * never the task list. Returns the number unparked.
      */
-    int wake(WorkerPool.WorkerThread[] workers, int limit) {
+    int wake(WorkerPool.Worker[] workers, int limit) {
         int unparked = 0;
         while (unparked < limit && (this.taskCount == 0 || !this.isFullyClaimed())) {
             int index = this.counters.getAndIncrement(WAKE);
@@ -206,19 +198,16 @@ final class WorkBatch {
         long begin = 0;
         // A late helper uses the saved count and never reads a list already reused by the caller.
         while (true) {
-            int start = this.counters.getAndAdd(NEXT, this.tasksPerClaim);
-            if (start >= this.taskCount) {
+            int index = this.counters.getAndIncrement(NEXT);
+            if (index >= this.taskCount) {
                 break;
             }
 
             if (done == 0) {
                 begin = System.nanoTime();
             }
-            int end = Math.min(this.taskCount, start + this.tasksPerClaim);
-            for (int i = start; i < end; i++) {
-                this.runTask(i);
-            }
-            done += end - start;
+            this.runTask(index);
+            done++;
         }
         if (done > 0) {
             this.finish(done, begin);

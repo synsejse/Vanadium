@@ -2,8 +2,8 @@ package com.synsenetwork.vanadium.mixin.world.level.block.entity;
 
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
-import com.synsenetwork.vanadium.VanadiumServer;
-import com.synsenetwork.vanadium.concurrent.Interactions;
+import com.synsenetwork.vanadium.concurrent.ForeignWrite;
+import com.synsenetwork.vanadium.concurrent.OwnershipScope;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.LivingEntity;
@@ -17,14 +17,8 @@ public abstract class BrushableBlockEntityMixin {
     @WrapMethod(method = "brush")
     private boolean vanadium$brushOneAtATime(long gameTime, ServerLevel level, LivingEntity user, Direction direction,
                                              ItemStack brush, Operation<Boolean> original) {
-        VanadiumServer vanadium = VanadiumServer.instance();
-        boolean scoped = vanadium != null && vanadium.interactions().enterShared(Interactions.Write.BLOCK);
-        try {
+        try (OwnershipScope _ = OwnershipScope.enterShared(ForeignWrite.BLOCK)) {
             return original.call(gameTime, level, user, direction, brush);
-        } finally {
-            if (scoped) {
-                vanadium.interactions().exit();
-            }
         }
     }
 }

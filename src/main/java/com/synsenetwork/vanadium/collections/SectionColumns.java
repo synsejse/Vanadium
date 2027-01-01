@@ -2,9 +2,7 @@ package com.synsenetwork.vanadium.collections;
 
 import it.unimi.dsi.fastutil.longs.AbstractLong2ObjectMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
-import it.unimi.dsi.fastutil.objects.ObjectOpenHashSet;
 import it.unimi.dsi.fastutil.objects.ObjectSet;
-import it.unimi.dsi.fastutil.objects.ObjectSets;
 import net.minecraft.core.SectionPos;
 import net.minecraft.world.level.ChunkPos;
 import org.jspecify.annotations.Nullable;
@@ -117,35 +115,15 @@ public final class SectionColumns<V> extends AbstractLong2ObjectMap<Optional<V>>
         return (Optional<V>[]) new Optional<?>[this.height];
     }
 
+    /** Nobody counts the sections or goes through them. */
     @Override
     public int size() {
-        int size = 0;
-        for (Column<V> column : this.columns.values()) {
-            size += column.stored;
-        }
-        return size;
+        throw new UnsupportedOperationException();
     }
 
-    @Override
-    public boolean isEmpty() {
-        return this.columns.isEmpty();
-    }
-
-    /** A copy. */
     @Override
     public ObjectSet<Long2ObjectMap.Entry<Optional<V>>> long2ObjectEntrySet() {
-        ObjectSet<Long2ObjectMap.Entry<Optional<V>>> entries = new ObjectOpenHashSet<>();
-        for (Long2ObjectMap.Entry<Column<V>> column : this.columns.long2ObjectEntrySet()) {
-            int chunkX = ChunkPos.getX(column.getLongKey());
-            int chunkZ = ChunkPos.getZ(column.getLongKey());
-            Optional<V>[] sections = column.getValue().sections;
-            for (int i = 0; i < sections.length; i++) {
-                if (sections[i] != null) {
-                    entries.add(new BasicEntry<>(SectionPos.asLong(chunkX, this.bottom + i, chunkZ), sections[i]));
-                }
-            }
-        }
-        return ObjectSets.unmodifiable(entries);
+        throw new UnsupportedOperationException();
     }
 
     private int indexOf(long section) {

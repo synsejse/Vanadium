@@ -39,16 +39,15 @@ jfr summary /absolute/path/vanadium.jfr
 jfr print --events 'vanadium.*,jdk.JavaMonitorEnter,jdk.ThreadPark' /absolute/path/vanadium.jfr
 ```
 
-Vanadium emits these events on the server thread:
+Vanadium emits these events, on the server thread unless an entry says otherwise:
 
 - **`vanadium.ServerTick`**: the server's tick work, from Fabric's `START_SERVER_TICK` to `END_SERVER_TICK`.
-- **`vanadium.Wave`**: one stage's wave: stage, regions, tasks, participants and isolation. A wave holds the work of all levels, except spawning's and the chunk ticks', which have one per level.
-- **`vanadium.Preparation`**: independent jobs across the pool, such as counting mobs.
-- **`vanadium.ChunkWait`**: the server thread did nothing for at least 1 ms but wait for a chunk (its position and status, and the stack of what needed it). Everybody feels each of these as a freeze. Neither ticks nor travelling cause any; commands (`/forceload`) and mods that load chunks outside ticks still do.
-- **`vanadium.ChunkMiss`**: a tick, a block's update or a search for a place to arrive ended because it needed a chunk that was not there (its position and status, and the stack of what needed it). Nobody waited; it starts over once the chunk has come ([missing chunks](architecture#missing-chunks)). The same stack again and again is something that looks far away in every tick.
+- **`vanadium.Wave`**: one stage's wave: stage, regions, tasks, participants and isolation. A wave holds the work of all levels, except those of the mob count, spawning and the chunk ticks, which have one per level, and of chunk packets, which have one per player.
+- **`vanadium.ChunkWait`**: the server thread did nothing for at least 1 ms but wait for a chunk (its position and status, and the stack of what needed it). Everybody feels each of these as a freeze. Neither ticks nor travelling cause any; commands (`/forceload`) and mods that load chunks outside ticks still do. Where the event is on another thread, a mod's, only that one waited.
+- **`vanadium.ChunkMiss`**: a tick, a block's update or a search for a place to arrive ended because it needed a chunk that was not there (its position and status, and the stack of what needed it). Nobody waited; it starts over once the chunk has come ([missing chunks](architecture#missing-chunks)). The event is on the thread that ran it. The same stack again and again is something that looks far away in every tick.
 - **`vanadium.Arrival`**: how long somebody waited for the place behind a portal or for the one where they respawn, how often the search for it started, and whether it was a preparation. The server did not wait with them ([arrivals](architecture#arrivals)).
 
-The first three are durations of work. A completion gap, the time between two ticks' completions that the live fixtures report, also holds the pacing wait, tasks the server thread runs between ticks and JVM stops before the tick, so a long gap can hold a short `ServerTick`; see [tick timing](#tick-timing) for the fixtures' clocks. Correlate these intervals with worker samples, monitor blocking, parks and allocation samples in Mission Control. A wave's duration includes its lock waits and does not establish CPU utilization by itself.
+The first two are durations of work. A completion gap, the time between two ticks' completions that the live fixtures report, also holds the pacing wait, tasks the server thread runs between ticks and JVM stops before the tick, so a long gap can hold a short `ServerTick`; see [tick timing](#tick-timing) for the fixtures' clocks. Correlate these intervals with worker samples, monitor blocking, parks and allocation samples in Mission Control. A wave's duration includes its lock waits and does not establish CPU utilization by itself.
 
 `./gradlew runIntegration -Plive.jfr=true` captures the isolated live suite with 100 µs monitor thresholds. `./gradlew runFeatureBench` writes separate on/off JFR recordings and paired timing/allocation CSV files. See [Development](development) for filters and scale. Feature timing samples exclude active JFR and are subsystem measurements rather than multiplayer TPS or p99 latency. Published chart inputs and workload limits are documented in [Performance evidence](performance).
 
@@ -72,11 +71,11 @@ Windows are fixed numbers of ticks, so both modes advance the world equally. Wit
 | `mixed.warmup` / `mixed.window` / `mixed.windows` | `1600` / `1200` / `5` | Ticks before measuring, ticks per window, window count.                                                                 |
 | `mixed.sprint`                                    | `false`               | Uncapped ticking during warmup and windows.                                                                             |
 | `mixed.workers` / `mixed.isolation`               | `0` / `2`             | `vanadium.toml` values (0 = automatic worker count).                                                                    |
-| `mixed.parallelSpawning`                          | `true`                | `false` writes `parallelSpawning = false` (serial spawning arm; needs `mixed.mode=enabled`).                            |
+| `mixed.parallelSpawning`                          | `true`                | `false` writes `parallelSpawning = false` (vanilla's serial spawning; needs `mixed.mode=enabled`).                      |
 | `mixed.c2me`                                      | C2ME default          | `globalExecutorParallelism`.                                                                                            |
 | `mixed.viewDistance` / `mixed.simulationDistance` | `8` / `6`             | Server view and simulation distance.                                                                                    |
 | `mixed.heap` / `mixed.jvmArgs`                    | `4g` / none           | `-Xms`/`-Xmx` and extra JVM flags (space-separated; collector flags rejected: every run uses ZGC).                      |
-| `mixed.gcLog`                                     | `false`               | GC and safepoint logging into the run's `gc.log`; `-Xloggc` and conflicting `-Xlog` flags are then rejected.            |
+| `mixed.gcLog`                                     | `false`               | GC and safepoint logging into the run's `gc.log`.                                                                       |
 | `live.jfr`                                        | `false`               | Record into `live.jfr` (100 µs monitor/park thresholds) from `mixed.jfrLead` ticks before the first window to the last. |
 | `mixed.jfrLead`                                   | `200`                 | Ticks of recording before the first window, at least 1; with warmup shorter than lead, starts at end of setup.          |
 
@@ -88,11 +87,11 @@ Outputs in the run directory:
 - `mixed-bench/ticks.csv`: every tick from setup end to last measured tick (`phase`, `window`, `tick_id`, `tick_ns`, `end_uptime_ns`). Buffered as primitives and written at each boundary.
 - `mixed-bench/boundaries.csv`: `setup_end`, `jfr_start`, `ready_end`, `measure_start` and each `window_end`, with last completed tick, `mark_uptime_ns`, `work_before_row_ns` and wall-clock `epoch_us`.
 - `gc.log` (with `mixed.gcLog=true`): `-Xlog:gc*,safepoint:file=gc.log:time,uptime,uptimenanos,level,tags:filecount=0`.
-- `vanadium/results/mixed-bench-*.json`: the same windows with settings, JVM arguments, collectors, versions and Vanadium configuration (also logged as a `VANADIUM_RESULT` line).
+- `vanadium/results/mixed-bench-*.json`: the same windows with settings, JVM arguments, versions and Vanadium configuration (also logged as a `VANADIUM_RESULT` line).
 
 A run passes only when every expected file exists with at least its expected rows, plus `gc.log` when requested and a non-empty `live.jfr` with `live.jfr=true`. `gc_count`/`gc_ms` sum every `GarbageCollectorMXBean`; ZGC's cycle and pause beans overlap, so compare GC pauses using `gc.log` or JFR GC pause events rather than those columns.
 
-A stalled tick or setup stops the run after five minutes (`max-tick-time`) with vanilla's crash report. On early abort/SIGTERM the fixture logs `MIXED_BENCH_ABORTED`, flushes buffered ticks to `ticks.csv` and stops JFR best-effort; a killed JVM or non-returning server thread loses ticks since the last boundary. Alternate fresh runs (`enabled, serial, serial, enabled`) and compare per-window distributions (p50/p95, CPU/tick, busy cores) across several runs per mode.
+A stalled tick or setup stops the run after five minutes (`max-tick-time`) with vanilla's crash report. A run that ends early keeps the ticks up to the last boundary and, unless the JVM is killed, its recording. Alternate fresh runs (`enabled, serial, serial, enabled`) and compare per-window distributions (p50/p95, CPU/tick, busy cores) across several runs per mode.
 
 ### Tick timing
 
@@ -106,29 +105,7 @@ Columns appended to `windows.csv` after the health columns, and the clocks behin
 - **`ticks_over_50ms` / `ticks_over_100ms`:** ticks whose `tickServer` duration strictly exceeds the threshold; `tick_max_id` names the longest.
 - **`rolling_tps_min_20t` / `rolling_tps_min_100t`:** lowest `k / (t(j) - t(j-k))` over every complete run of `k` consecutive completions inside the window.
 
-For attribution, `live.jfr` also contains `vanadium.MixedBenchTick` and `vanadium.MixedBenchBoundary` instant events alongside `vanadium.ServerTick`. Startup and first-use effects (class loading, mixin transforms) are not excluded; [Cold first-use explosion](#cold-first-use-explosion) isolates the first explosion.
-
-### Spawn contention arms
-
-These arms measure how spawning time and whole-tick time move with fewer spawning participants. Every arm is a fresh `runMixedBench` with identical properties; the result JSON records `spawnArm`, `parallelSpawning`, `spawnParticipants` and JVM arguments.
-
-| `spawnArm`                     | Flags                                                   | Spawn count                  | Spawn attempts                                                                  |
-| ------------------------------ | ------------------------------------------------------- | ---------------------------- | ------------------------------------------------------------------------------- |
-| `participants-auto`            | none (default)                                          | parallel `SPAWN_COUNTS`      | scheduler estimate                                                              |
-| `participants-8` / `-4` / `-2` | `-Pmixed.jvmArgs=-Dvanadium.spawnParticipants=8` (4, 2) | parallel                     | waves offered at most 8 (4, 2) threads, server thread included                  |
-| `participants-1`               | `-Pmixed.jvmArgs=-Dvanadium.spawnParticipants=1`        | parallel                     | spawning wave inline on server thread, region plan order, thunder in its region |
-| `serial-spawning`              | `-Pmixed.parallelSpawning=false`                        | vanilla serial `createState` | vanilla `tickSpawningChunk` inline in shuffled order                            |
-
-See [Architecture](architecture#spawning-participants) for what the cap bounds. `participants-1` keeps parallel counting and the deferral wrapper (never deferring inline), while `serial-spawning` uses vanilla's `createState` and shuffled chunk loop with no deferral path.
-
-```sh title="Spawn contention arm commands (alternate fresh JVMs, ≥4 runs per arm)"
-./gradlew runMixedBench --no-configuration-cache                                   # participants-auto
-./gradlew runMixedBench --no-configuration-cache -Pmixed.jvmArgs=-Dvanadium.spawnParticipants=8
-./gradlew runMixedBench --no-configuration-cache -Pmixed.jvmArgs=-Dvanadium.spawnParticipants=4
-./gradlew runMixedBench --no-configuration-cache -Pmixed.jvmArgs=-Dvanadium.spawnParticipants=2
-./gradlew runMixedBench --no-configuration-cache -Pmixed.jvmArgs=-Dvanadium.spawnParticipants=1
-./gradlew runMixedBench --no-configuration-cache -Pmixed.parallelSpawning=false    # serial-spawning
-```
+For attribution, `live.jfr` has `vanadium.ServerTick`, and `boundaries.csv` gives every boundary in uptime and in wall-clock time. Startup and first-use effects (class loading, mixin transforms) are not excluded; [Cold first-use explosion](#cold-first-use-explosion) isolates the first explosion.
 
 ## Crowd benchmark
 
@@ -153,7 +130,7 @@ Workload:
 | `crowd.viewDistance` / `crowd.simulationDistance` | `8` / `6`            | Server view and simulation distance.                                                                                                   |
 | `crowd.compression`                               | `256`                | `network-compression-threshold`; `-1` turns compression off, as behind a proxy.                                                        |
 | `crowd.clientThreads`                             | `2`                  | Threads that run the clients.                                                                                                          |
-| `crowd.heap` / `crowd.jvmArgs`                    | `2g` / none          | `-Xms`/`-Xmx` and extra JVM flags, separated by spaces.                                                                                |
+| `crowd.heap` / `crowd.jvmArgs`                    | `2g` / none          | `-Xms`/`-Xmx` and extra JVM flags (space-separated; collector flags rejected: every run uses ZGC).                                     |
 | `live.jfr`                                        | `false`              | Record into `live.jfr` from 100 ticks before the first window to the end.                                                              |
 
 Outputs in `.vanadium/runs/crowdBench-UUID/`:

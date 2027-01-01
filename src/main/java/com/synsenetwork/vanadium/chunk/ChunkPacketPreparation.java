@@ -2,7 +2,7 @@ package com.synsenetwork.vanadium.chunk;
 
 import com.synsenetwork.vanadium.Vanadium;
 import com.synsenetwork.vanadium.config.VanadiumConfig;
-import com.synsenetwork.vanadium.tick.PreparationKind;
+import com.synsenetwork.vanadium.tick.Stage;
 import com.synsenetwork.vanadium.tick.TickScheduler;
 import io.netty.buffer.Unpooled;
 import net.minecraft.network.FriendlyByteBuf;
@@ -49,18 +49,14 @@ public final class ChunkPacketPreparation implements AutoCloseable {
 
         int count = Math.min(MAX_CHUNKS, chunks.size());
         byte[][] serialized = new byte[count][];
-        List<Runnable> jobs = new ArrayList<>(count);
+        List<Runnable> tasks = new ArrayList<>(count);
         for (int i = 0; i < count; i++) {
-            int job = i;
-            jobs.add(() -> serialized[job] = serializeSections(chunks.get(job)));
+            int index = i;
+            tasks.add(() -> serialized[index] = serializeSections(chunks.get(index)));
         }
-        scheduler.prepare(PreparationKind.CHUNK_PACKETS, jobs);
+        scheduler.runFlat(Stage.CHUNK_PACKETS, tasks);
 
         for (int i = 0; i < count; i++) {
-            if (serialized[i] == null) {
-                throw new IllegalStateException("the preparation wave skipped chunk " + i);
-            }
-
             this.payloads.put(chunks.get(i), serialized[i]);
         }
     }

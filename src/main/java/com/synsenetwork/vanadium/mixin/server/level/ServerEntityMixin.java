@@ -33,11 +33,11 @@ import java.util.Set;
 public abstract class ServerEntityMixin {
     /** Clients show a golem's steps and a bee that sits by their velocity. */
     @Unique
-    private static final Set<EntityType<?>> vanadium$VELOCITY_SHOWS = Set.of(EntityTypes.IRON_GOLEM, EntityTypes.BEE);
+    private static final Set<EntityType<?>> VANADIUM$VELOCITY_SHOWS = Set.of(EntityTypes.IRON_GOLEM, EntityTypes.BEE);
 
     /** Above what walking gives a mob, gravity's pull on the ground included. */
     @Unique
-    private static final double vanadium$WALKING_SQR = 0.3 * 0.3;
+    private static final double VANADIUM$WALKING_SQR = 0.3 * 0.3;
 
     @Shadow
     @Final
@@ -60,8 +60,8 @@ public abstract class ServerEntityMixin {
 
         // A mob that has just landed is sent once more: clients still have the velocity of its fall.
         boolean walks = this.entity instanceof Mob && this.entity.onGround() && !this.entity.isInWater()
-                && this.lastSentMovement.lengthSqr() < vanadium$WALKING_SQR;
-        return !walks || vanadium$VELOCITY_SHOWS.contains(this.entity.getType());
+                && this.lastSentMovement.lengthSqr() < VANADIUM$WALKING_SQR;
+        return !walks || VANADIUM$VELOCITY_SHOWS.contains(this.entity.getType());
     }
 
     /** The files of a wall of maps would hold up the tracking wave. The frame asks again every ten ticks. */
@@ -75,7 +75,7 @@ public abstract class ServerEntityMixin {
 
     /**
      * Vanilla warns. Here it is meant: one that came and went within a tick appears for one
-     * ({@code Tracked.leftTraces}).
+     * ({@code TrackedState.leftTraces}).
      */
     @ModifyExpressionValue(method = "sendPairingData", at = @At(value = "INVOKE",
             target = "Lnet/minecraft/world/entity/Entity;isRemoved()Z"))

@@ -71,12 +71,13 @@ final class DistributionTest {
     void releaseContainsOnlyProductionCodeWithMatchingMetadata() throws IOException {
         try (ZipFile jar = release()) {
             List<String> names = jar.stream().map(ZipEntry::getName).toList();
-            for (String fixtures : List.of("integration", "featurebench", "live", "bench", "packaging")) {
+            for (String fixtures : List.of("integration", "featurebench", "mixedbench", "crowdbench", "coldexplosion",
+                    "live", "packaging")) {
                 assertTrue(names.stream().noneMatch(name -> name.startsWith(ROOT + fixtures + "/")),
                         "Test fixtures or their automatic server shutdown helper leaked into the release");
             }
-            assertTrue(names.stream().noneMatch(name -> name.endsWith("Test.class")),
-                    "JUnit test classes leaked into the release");
+            assertTrue(names.stream().noneMatch(name -> name.endsWith("Test.class") || name.endsWith("Bench.class")),
+                    "JUnit test classes or benchmarks leaked into the release");
 
             JsonObject metadata = json(jar, "fabric.mod.json");
             assertEquals(System.getProperty("vanadium.expectedVersion"), metadata.get("version").getAsString());

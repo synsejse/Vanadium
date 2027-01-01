@@ -1,6 +1,5 @@
 accessWidener v1 official
 accessible field net/minecraft/server/level/ServerChunkCache mainThreadProcessor Lnet/minecraft/server/level/ServerChunkCache$MainThreadExecutor;
-accessible field net/minecraft/server/level/ChunkMap poiManager Lnet/minecraft/world/entity/ai/village/poi/PoiManager;
 accessible field net/minecraft/world/level/chunk/LevelChunk$RebindableTickingBlockEntityWrapper ticker Lnet/minecraft/world/level/block/entity/TickingBlockEntity;
 accessible field net/minecraft/world/level/chunk/LevelChunk$BoundTickingBlockEntity blockEntity Lnet/minecraft/world/level/block/entity/BlockEntity;
 accessible method net/minecraft/server/level/ServerChunkCache getVisibleChunkIfPresent (J)Lnet/minecraft/server/level/ChunkHolder;
@@ -21,22 +20,13 @@ accessible field net/minecraft/world/level/NaturalSpawner$SpawnState spawnPotent
 accessible field net/minecraft/world/level/NaturalSpawner$SpawnState localMobCapCalculator Lnet/minecraft/world/level/LocalMobCapCalculator;
 accessible field net/minecraft/world/level/PotentialCalculator charges Ljava/util/List;
 accessible class net/minecraft/world/level/PotentialCalculator$PointCharge
-accessible field net/minecraft/world/level/LocalMobCapCalculator playersNearChunk Lit/unimi/dsi/fastutil/longs/Long2ObjectMap;
-accessible field net/minecraft/world/level/LocalMobCapCalculator playerMobCounts Ljava/util/Map;
-accessible class net/minecraft/world/level/LocalMobCapCalculator$MobCounts
-accessible field net/minecraft/world/level/LocalMobCapCalculator$MobCounts counts Lit/unimi/dsi/fastutil/objects/Object2IntMap;
 accessible method net/minecraft/world/entity/item/ItemEntity isMergable ()Z
 accessible method net/minecraft/world/level/pathfinder/WalkNodeEvaluator getPathTypeFromState (Lnet/minecraft/world/level/BlockGetter;Lnet/minecraft/core/BlockPos;)Lnet/minecraft/world/level/pathfinder/PathType;
-accessible method net/minecraft/world/level/pathfinder/Path setDebug (Ljava/util/List;Ljava/util/List;Ljava/util/Set;)V
 accessible class net/minecraft/world/entity/ai/village/poi/PoiManager$DistanceTracker
+accessible method net/minecraft/world/entity/ai/village/poi/PoiManager$DistanceTracker getLevel (J)I
+accessible method net/minecraft/world/entity/ai/village/poi/PoiManager$DistanceTracker getLevelFromSource (J)I
 accessible field net/minecraft/world/level/entity/EntitySection storage Lnet/minecraft/util/ClassInstanceMultiMap;
 accessible field net/minecraft/world/level/chunk/ChunkAccess structureReferences Ljava/util/Map;
-accessible field net/minecraft/world/level/NaturalSpawner MAGIC_NUMBER I
-accessible field net/minecraft/server/commands/LocateCommand MAX_STRUCTURE_SEARCH_RADIUS I
-accessible field net/minecraft/server/commands/LocateCommand MAX_BIOME_SEARCH_RADIUS I
-accessible field net/minecraft/server/commands/LocateCommand BIOME_SAMPLE_RESOLUTION_HORIZONTAL I
-accessible field net/minecraft/server/commands/LocateCommand BIOME_SAMPLE_RESOLUTION_VERTICAL I
-accessible field net/minecraft/server/commands/LocateCommand POI_SEARCH_RADIUS I
 accessible field net/minecraft/world/level/levelgen/LegacyRandomSource MODULUS_BITS I
 accessible field net/minecraft/world/level/levelgen/LegacyRandomSource MODULUS_MASK J
 accessible field net/minecraft/world/level/levelgen/LegacyRandomSource MULTIPLIER J
@@ -53,14 +43,9 @@ accessible method net/minecraft/world/entity/Entity onInsideBlock (Lnet/minecraf
 accessible class net/minecraft/world/entity/EntityFluidInteraction$Tracker
 accessible field net/minecraft/world/entity/EntityFluidInteraction$Tracker fluidType Lnet/minecraft/core/Holder;
 accessible field net/minecraft/world/entity/EntityFluidInteraction$Tracker height D
-mutable field net/minecraft/world/level/pathfinder/Node x I
-mutable field net/minecraft/world/level/pathfinder/Node y I
-mutable field net/minecraft/world/level/pathfinder/Node z I
-mutable field net/minecraft/world/level/pathfinder/Node hash I
 accessible field net/minecraft/world/level/Level neighborUpdater Lnet/minecraft/world/level/redstone/CollectingNeighborUpdater;
-accessible field net/minecraft/server/level/ChunkMap playerMap Lnet/minecraft/server/level/PlayerMap;
 accessible field net/minecraft/server/level/ChunkMap entityMap Lit/unimi/dsi/fastutil/ints/Int2ObjectMap;
-accessible method net/minecraft/world/level/LocalMobCapCalculator$MobCounts <init> ()V
+accessible field net/minecraft/server/level/ChunkMap level Lnet/minecraft/server/level/ServerLevel;
 accessible field net/minecraft/server/level/ChunkMap$TrackedEntity entity Lnet/minecraft/world/entity/Entity;
 accessible field net/minecraft/server/level/ChunkMap$TrackedEntity serverEntity Lnet/minecraft/server/level/ServerEntity;
 accessible field net/minecraft/server/level/ChunkMap$TrackedEntity seenBy Ljava/util/Set;
@@ -93,3 +78,13 @@ accessible class net/minecraft/server/network/config/PrepareSpawnTask$Ready
 accessible field net/minecraft/server/network/config/PrepareSpawnTask state Lnet/minecraft/server/network/config/PrepareSpawnTask$State;
 accessible field net/minecraft/server/network/config/PrepareSpawnTask$Ready spawnLevel Lnet/minecraft/server/level/ServerLevel;
 accessible field net/minecraft/server/network/config/PrepareSpawnTask$Ready spawnPosition Lnet/minecraft/world/phys/Vec3;
+accessible field net/minecraft/server/level/DistanceManager simulationChunkTracker Lnet/minecraft/server/level/SimulationChunkTracker;
+accessible field net/minecraft/server/level/SimulationChunkTracker chunks Lit/unimi/dsi/fastutil/longs/Long2ByteMap;
+accessible field net/minecraft/server/level/ServerEntity teleportDelay I
+accessible method net/minecraft/world/level/lighting/DynamicGraphMinFixedPoint hasWork ()Z
+accessible method net/minecraft/world/entity/ai/village/poi/PoiSection getPoiRecord (Lnet/minecraft/core/BlockPos;)Ljava/util/Optional;
+accessible method net/minecraft/world/entity/ai/village/poi/PoiRecord acquireTicket ()Z
+accessible method net/minecraft/world/level/chunk/storage/SectionStorage get (J)Ljava/util/Optional;
+accessible field net/minecraft/world/level/pathfinder/NodeEvaluator mob Lnet/minecraft/world/entity/Mob;
+accessible field net/minecraft/world/level/pathfinder/NodeEvaluator nodes Lit/unimi/dsi/fastutil/ints/Int2ObjectMap;
+accessible field net/minecraft/world/level/pathfinder/BinaryHeap heap [Lnet/minecraft/world/level/pathfinder/Node;

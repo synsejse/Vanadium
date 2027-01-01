@@ -10,7 +10,6 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -21,8 +20,6 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 final class LiveLaunchTest {
-    private static final LiveSettings SETTINGS = LiveSettings.small(Map.of());
-
     @TempDir
     private Path directory;
 
@@ -31,63 +28,24 @@ final class LiveLaunchTest {
     }
 
     @Test
-    void integrationKeepsItsLaunchValues() {
-        LiveLaunch launch = launch(LiveFixture.INTEGRATION, Map.of("live.ticks", "800"));
+    void theServerGetsEveryPropertyOfItsFixture() {
+        LiveLaunch launch = launch(LiveFixture.INTEGRATION, Map.of("live.ticks", "800", "mixed.players", "3"));
         assertEquals(Map.of("vanadium.live.mode", "integration", "vanadium.live.jfr", "false",
                 "vanadium.live.ticks", "800", "vanadium.live.sprint", "true"), launch.systemProperties());
-        assertEquals(List.of("-Xms2g", "-Xmx2g", "-XX:+UseZGC"), launch.jvmArgs());
-        assertEquals(LiveSettings.small(Map.of("online-mode", "false", "white-list", "false", "max-players", "5")),
-                launch.settings());
-        assertEquals(5, launch.timeoutMinutes());
-        assertTrue(launch.outputs().isEmpty());
         assertFalse(launch.jfr());
         assertTrue(launch(LiveFixture.INTEGRATION, Map.of("live.jfr", "true")).jfr());
     }
 
     @Test
-    void benchmarkLaunchesCarryTheirSettings() {
-        LiveLaunch mixed = launch(LiveFixture.MIXED_BENCH, Map.of("mixed.mode", "serial", "live.jfr", "true"));
-        MixedBenchSettings settings = new MixedBenchSettings(Map.of("mixed.mode", "serial")::get);
-        Map<String, String> expected = new HashMap<>(settings.systemProperties());
-        expected.put("vanadium.live.mode", "mixedBench");
-        expected.put("vanadium.live.jfr", "true");
-        assertEquals(expected, mixed.systemProperties());
-        assertEquals(settings.jvmArgs(), mixed.jvmArgs());
-        assertEquals(settings.liveSettings(), mixed.settings());
-        assertEquals(settings.expectedOutputs(), mixed.outputs());
-        assertEquals(settings.timeoutMinutes(), mixed.timeoutMinutes());
-        assertEquals(15, launch(LiveFixture.MIXED_BENCH,
-                Map.of("mixed.warmup", "0", "mixed.window", "20", "mixed.windows", "1")).timeoutMinutes());
-
-        Map<String, String> warmup = Map.of("cold.arm", "warmup", "cold.classLog", "true");
-        LiveLaunch cold = launch(LiveFixture.COLD_EXPLOSION, warmup);
-        ColdExplosionSettings coldSettings = new ColdExplosionSettings(warmup::get);
-        assertEquals(coldSettings.jvmArgs(), cold.jvmArgs());
-        assertEquals("warmup", cold.systemProperties().get("vanadium.cold.arm"));
-        assertEquals(coldSettings.expectedOutputs(), cold.outputs());
-        assertEquals(10, cold.timeoutMinutes());
-    }
-
-    @Test
     void featureBenchExpectsSamplesForEveryRoundAndOptionalRecordings() {
-        LiveLaunch launch = launch(LiveFixture.FEATURE_BENCH,
-                Map.of("bench.filter", "spawn-.*", "bench.rounds", "2", "bench.scale", "0.1"));
-        assertEquals(Map.of("vanadium.live.mode", "featureBench", "vanadium.live.jfr", "false",
-                "vanadium.bench.workers", "4", "vanadium.bench.rounds", "2", "vanadium.bench.scale", "0.1",
-                "vanadium.bench.filter", "spawn-.*", "vanadium.bench.jfr", "true"), launch.systemProperties());
-        assertEquals(List.of("-Xms2g", "-Xmx2g", "-XX:+UseZGC"), launch.jvmArgs());
-        assertEquals(20, launch.timeoutMinutes());
-        assertEquals("-1", launch.settings().serverProperties().get("max-tick-time"));
-        assertEquals(SETTINGS.vanadium(), launch.settings().vanadium());
-        assertEquals(Map.of("feature-bench/environment.txt", 1L, "feature-bench/samples.csv", 5L,
-                "feature-bench/*-off.jfr", 1L, "feature-bench/*-on.jfr", 1L), launch.outputs());
-        assertEquals(Set.of("feature-bench/environment.txt", "feature-bench/samples.csv"),
-                launch(LiveFixture.FEATURE_BENCH, Map.of("bench.jfr", "false")).outputs().keySet());
-        assertEquals(25L, launch(LiveFixture.FEATURE_BENCH, Map.of()).outputs().get("feature-bench/samples.csv"));
+        FixtureSettings settings = launch(LiveFixture.FEATURE_BENCH, Map.of("bench.rounds", "2")).settings();
+        assertEquals(Map.of("vanadium/results/feature-bench-*.json", 1L, "feature-bench/samples.csv", 5L,
+                "feature-bench/*-off.jfr", 1L, "feature-bench/*-on.jfr", 1L), settings.outputs());
+        assertEquals(Set.of("vanadium/results/feature-bench-*.json", "feature-bench/samples.csv"),
+                launch(LiveFixture.FEATURE_BENCH, Map.of("bench.jfr", "false")).settings().outputs().keySet());
+        // It would record the timing samples.
         assertThrows(IllegalArgumentException.class,
-                () -> launch(LiveFixture.FEATURE_BENCH, Map.of("bench.rounds", "two")));
-        assertThrows(IllegalArgumentException.class,
-                () -> launch(LiveFixture.FEATURE_BENCH, Map.of("bench.jfr", "yes")));
+                () -> launch(LiveFixture.FEATURE_BENCH, Map.of("live.jfr", "true")));
     }
 
     @Test
@@ -106,7 +64,7 @@ final class LiveLaunchTest {
         Files.writeString(run.resolve("vanadium-live-passed.txt"), "mixedBench");
         Map<String, Long> outputs =
                 Map.of("mixed-bench/windows.csv", 3L, "results/mixed-bench-*.json", 1L, "gc.log", 1L);
-        LiveLaunch launch = new LiveLaunch("mixedBench", 10, false, Map.of(), List.of(), SETTINGS, outputs, List.of());
+        LiveLaunch launch = finished("mixedBench", false, outputs, List.of());
         assertThrows(IllegalStateException.class, () -> launch.verify(run));
 
         Files.writeString(run.resolve("mixed-bench/windows.csv"), "header\n0\n");
@@ -121,19 +79,24 @@ final class LiveLaunchTest {
         Files.writeString(run.resolve("gc.log"), "[0.001s] gc\n");
 
         // An empty recording is not a recording.
-        LiveLaunch recorded =
-                new LiveLaunch("mixedBench", 10, true, Map.of(), List.of(), SETTINGS, outputs, List.of());
+        LiveLaunch recorded = finished("mixedBench", true, outputs, List.of());
         Files.createFile(run.resolve("live.jfr"));
         assertThrows(IllegalStateException.class, () -> recorded.verify(run));
         // A pass marker from another fixture does not count.
-        LiveLaunch other =
-                new LiveLaunch("integration", 10, false, Map.of(), List.of(), SETTINGS, outputs, List.of());
+        LiveLaunch other = finished("integration", false, outputs, List.of());
         assertThrows(IllegalStateException.class, () -> other.verify(run));
         // Nor does a run with the default of an option that was mistyped.
         Files.writeString(run.resolve("logs/latest.log"),
                 "[main/WARN]: Config option 'isolaton' in vanadium.toml is unknown and is ignored\n",
                 StandardOpenOption.APPEND);
         assertThrows(IllegalStateException.class, () -> launch.verify(run));
+    }
+
+    /** With what counts once the run is over. */
+    private static LiveLaunch finished(String mode, boolean jfr, Map<String, Long> outputs,
+                                       List<String> expectedErrors) {
+        return new LiveLaunch(mode, jfr, Map.of(),
+                new FixtureSettings(10, List.of(), ServerSettings.small(Map.of()), outputs, expectedErrors));
     }
 
     private Path runDirectory(String... children) throws IOException {
@@ -149,28 +112,25 @@ final class LiveLaunchTest {
         Path run = this.runDirectory("logs");
         Files.writeString(run.resolve("vanadium-live-passed.txt"), "integration");
         Path log = run.resolve("logs/latest.log");
-        LiveLaunch launch = provoking(List.of("leads nowhere", "no place to respawn"));
+        LiveLaunch launch =
+                finished("integration", false, Map.of(), List.of("leads nowhere", "no place to respawn"));
         Files.writeString(log, "[Server thread/ERROR]: A portal leads nowhere\n"
                 + "[Server thread/ERROR]: There is no place to respawn\n");
         launch.verify(run);
 
         IllegalStateException failure = assertThrows(IllegalStateException.class,
-                () -> provoking(List.of("leads nowhere")).verify(run));
+                () -> finished("integration", false, Map.of(), List.of("leads nowhere")).verify(run));
         assertTrue(failure.getMessage().contains("There is no place to respawn"));
         Files.writeString(log, "[Server thread/ERROR]: A portal leads nowhere\n");
         assertThrows(IllegalStateException.class, () -> launch.verify(run));
     }
 
-    private static LiveLaunch provoking(List<String> expectedErrors) {
-        return new LiveLaunch("integration", 5, false, Map.of(), List.of(), SETTINGS, Map.of(), expectedErrors);
-    }
-
     @Test
     void featureBenchVerifierAcceptsTheFixtureFileNames() throws IOException {
-        Path run = this.runDirectory("logs", "feature-bench");
+        Path run = this.runDirectory("logs", "feature-bench", "vanadium/results");
         Files.writeString(run.resolve("logs/latest.log"), "[Server thread/INFO]: FEATURE_BENCH_PASSED\n");
         Files.writeString(run.resolve("vanadium-live-passed.txt"), "featureBench");
-        Files.writeString(run.resolve("feature-bench/environment.txt"), "java=25\nworkers=4\n");
+        Files.writeString(run.resolve("vanadium/results/feature-bench-2026.json"), "{}\n");
         // An unmatched filter leaves the header alone.
         Path samples = run.resolve("feature-bench/samples.csv");
         Files.writeString(samples,
@@ -219,11 +179,11 @@ final class LiveLaunchTest {
         Path eula = Files.writeString(this.directory.resolve("eula.txt"), "eula=true\n");
         Path jar = Files.writeString(this.directory.resolve("fixture.jar"), "jar");
         return new PrepareLiveRun(run.toFile(), false, eula.toFile(), List.of(), jar.toFile(),
-                project.provider(() -> launch(fixture, properties).settings()));
+                project.provider(() -> launch(fixture, properties).settings().serverSettings()));
     }
 
     @Test
-    void otherFixturesKeepTheirPreviousLaunchFiles() throws IOException {
+    void smallFixturesRunOnTheFlatWorldWithFourWorkers() throws IOException {
         Task task = this.task();
         Map<LiveFixture, String> maxTickTimes =
                 Map.of(LiveFixture.INTEGRATION, "60000", LiveFixture.FEATURE_BENCH, "-1");

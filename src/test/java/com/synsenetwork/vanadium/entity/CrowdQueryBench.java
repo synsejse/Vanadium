@@ -2,13 +2,10 @@ package com.synsenetwork.vanadium.entity;
 
 import com.sun.management.ThreadMXBean;
 import com.synsenetwork.vanadium.live.Threads;
-import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
 import net.minecraft.util.AbortableIterationConsumer;
 import net.minecraft.util.Continuation;
-import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.entity.EntityAccess;
-import net.minecraft.world.level.entity.EntityInLevelCallback;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
@@ -19,15 +16,12 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.SplittableRandom;
-import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.LongAdder;
-import java.util.stream.LongStream;
-import java.util.stream.Stream;
 
 /**
  * Push-sized box queries (each entity's own box) in one entity section holding n mobs on flat ground: the full scan
@@ -70,11 +64,11 @@ public final class CrowdQueryBench {
     private record Result(double nanos, long bytes, double found, double fallbackPercent, double movesPerQuery) {
     }
 
-    /** What a thread's ticks add up to: the time of their moves and queries, and the queries that fell back. */
-    private record Ticked(long nanos, long fallbacks) {
+    /** What a thread's ticks add up to. */
+    private record Ticked(long nanos, Finds finds) {
     }
 
-    /** What a reader's queries found, and how many of them fell back. */
+    /** What a thread's queries found, and how many of them fell back. */
     private static final class Finds implements AbortableIterationConsumer<EntityAccess> {
         private long count;
         private long fallbacks;
@@ -83,94 +77,6 @@ public final class CrowdQueryBench {
         public Continuation accept(EntityAccess entity) {
             this.count++;
             return Continuation.CONTINUE;
-        }
-    }
-
-    /** A mob whose box writes follow {@code EntityMixin.vanadium$moveInCells}. */
-    private static final class Mob implements EntityAccess, CrowdAccess {
-        /** Written by the mob's owner and read by every query, without a lock, as an entity's is. */
-        private AABB box;
-        private volatile CrowdGrid.@Nullable Member<?> crowd;
-
-        private Mob(AABB box) {
-            this.box = box;
-        }
-
-        private void move(AABB next) {
-            CrowdGrid.Member<?> member = this.crowd;
-            if (member == null || !member.beginMove(next)) {
-                this.box = next;
-                return;
-            }
-
-            try {
-                this.box = next;
-            } finally {
-                member.endMove();
-            }
-        }
-
-        @Override
-        public CrowdGrid.@Nullable Member<?> vanadium$crowd() {
-            return this.crowd;
-        }
-
-        @Override
-        public void vanadium$setCrowd(CrowdGrid.@Nullable Member<?> member) {
-            this.crowd = member;
-        }
-
-        @Override
-        public AABB getBoundingBox() {
-            return this.box;
-        }
-
-        @Override
-        public int getId() {
-            return 0;
-        }
-
-        @Override
-        public UUID getUUID() {
-            return new UUID(0, 0);
-        }
-
-        @Override
-        public BlockPos blockPosition() {
-            return BlockPos.ZERO;
-        }
-
-        @Override
-        public void setLevelCallback(EntityInLevelCallback callback) {
-        }
-
-        @Override
-        public Stream<? extends EntityAccess> getSelfAndPassengers() {
-            return Stream.of(this);
-        }
-
-        @Override
-        public Stream<? extends EntityAccess> getPassengersAndSelf() {
-            return Stream.of(this);
-        }
-
-        @Override
-        public void setRemoved(Entity.RemovalReason reason) {
-        }
-
-        @Override
-        public boolean isRemoved() {
-            return false;
-        }
-
-        @Override
-        public boolean shouldBeSaved() {
-            return false;
-        }
-
-        @Override
-        public boolean isAlwaysTicking() {
-            return false;
         }
     }
 
@@ -183,21 +89,21 @@ public final class CrowdQueryBench {
 
         /** Null for {@link Layout#SCAN}. */
         private final @Nullable CrowdGrid<EntityAccess> grid;
-        private final List<Mob> mobs = new ArrayList<>();
+        private final List<TestEntity> mobs = new ArrayList<>();
 
         private Setup(int count, Layout layout) {
             this.grid = layout == Layout.CELLS ? new CrowdGrid<>(KEY, () -> 0) : null;
             for (int i = 0; i < count; i++) {
                 SplittableRandom random = new SplittableRandom(i);
-                this.mobs.add(new Mob(box(random.nextDouble(MIN_CENTER, MAX_CENTER),
+                this.mobs.add(new TestEntity(box(random.nextDouble(MIN_CENTER, MAX_CENTER),
                         random.nextDouble(MIN_CENTER, MAX_CENTER))));
             }
-            for (Mob mob : this.mobs) {
+            for (TestEntity mob : this.mobs) {
                 this.add(mob);
             }
         }
 
-        private void add(Mob mob) {
+        private void add(TestEntity mob) {
             if (this.grid == null) {
                 this.list.add(mob);
                 return;
@@ -218,8 +124,8 @@ public final class CrowdQueryBench {
         }
 
         /** The mobs that one of so many threads moves. */
-        private List<Mob> mobsOf(int thread, int threads) {
-            List<Mob> own = new ArrayList<>();
+        private List<TestEntity> mobsOf(int thread, int threads) {
+            List<TestEntity> own = new ArrayList<>();
             for (int i = thread; i < this.mobs.size(); i += threads) {
                 own.add(this.mobs.get(i));
             }
@@ -274,9 +180,9 @@ public final class CrowdQueryBench {
             int writer = i;
             writers.add(Thread.ofPlatform().daemon().start(() -> {
                 SplittableRandom random = new SplittableRandom(1000 + writer);
-                List<Mob> own = setup.mobsOf(writer, load.writers);
+                List<TestEntity> own = setup.mobsOf(writer, load.writers);
                 while (!stop.get()) {
-                    Mob mob = own.get(random.nextInt(own.size()));
+                    TestEntity mob = own.get(random.nextInt(own.size()));
                     mob.move(stepOf(mob, random));
                     moves.increment();
                 }
@@ -318,7 +224,7 @@ public final class CrowdQueryBench {
     }
 
     /** The box of a mob after a small step inside the section. */
-    private static AABB stepOf(Mob mob, SplittableRandom random) {
+    private static AABB stepOf(TestEntity mob, SplittableRandom random) {
         Vec3 center = mob.box.getCenter();
         double x = Math.clamp(center.x + random.nextDouble(-0.25, 0.25), MIN_CENTER, MAX_CENTER);
         double z = Math.clamp(center.z + random.nextDouble(-0.25, 0.25), MIN_CENTER, MAX_CENTER);
@@ -351,54 +257,48 @@ public final class CrowdQueryBench {
         CyclicBarrier warm = new CyclicBarrier(TICKING_THREADS);
         LongAdder nanos = new LongAdder();
         LongAdder bytes = new LongAdder();
+        LongAdder found = new LongAdder();
         LongAdder fallbacks = new LongAdder();
-        // By thread. The threads count into one cache line, and older results contain what that costs.
-        long[] found = new long[TICKING_THREADS];
         Threads.runTogether(TICKING_THREADS, LIMIT, thread -> {
             long warmUpEnd = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(WARMUP_MILLIS);
             do {
-                tick(setup, thread, busyNanos, WARMUP_ROUND, found);
+                SINK.add(tick(setup, thread, busyNanos, WARMUP_ROUND).finds.count);
             } while (System.nanoTime() < warmUpEnd);
-            found[thread] = 0;
             warm.await(60, TimeUnit.SECONDS);
 
             long id = Thread.currentThread().threadId();
             long bytesBefore = bean.getThreadAllocatedBytes(id);
-            Ticked ticked = tick(setup, thread, busyNanos, TICKS, found);
+            Ticked ticked = tick(setup, thread, busyNanos, TICKS);
             bytes.add(bean.getThreadAllocatedBytes(id) - bytesBefore);
             nanos.add(ticked.nanos);
-            fallbacks.add(ticked.fallbacks);
+            found.add(ticked.finds.count);
+            fallbacks.add(ticked.finds.fallbacks);
         });
 
-        long hits = LongStream.of(found).sum();
-        SINK.add(hits);
+        SINK.add(found.sum());
         long ticks = (long) TICKS * TICKING_THREADS;
-        return new Result((double) nanos.sum() / ticks, bytes.sum() / ticks, (double) hits / ticks,
+        return new Result((double) nanos.sum() / ticks, bytes.sum() / ticks, (double) found.sum() / ticks,
                 100.0 * fallbacks.sum() / ticks, 1);
     }
 
-    /** So many ticks of one thread, which adds what it finds to its element of {@code found}. */
-    private static Ticked tick(Setup setup, int thread, int busyNanos, int count, long[] found) {
+    /** So many ticks of one thread. */
+    private static Ticked tick(Setup setup, int thread, int busyNanos, int count) {
         SplittableRandom random = new SplittableRandom(thread * 31 + count);
-        List<Mob> own = setup.mobsOf(thread, TICKING_THREADS);
-        AbortableIterationConsumer<EntityAccess> output = _ -> {
-            found[thread]++;
-            return Continuation.CONTINUE;
-        };
+        List<TestEntity> own = setup.mobsOf(thread, TICKING_THREADS);
+        Finds finds = new Finds();
         CrowdGrid<EntityAccess> grid = setup.grid;
         long nanos = 0;
-        long fallbacks = 0;
 
         for (int i = 0; i < count; i++) {
-            Mob mob = own.get(random.nextInt(own.size()));
+            TestEntity mob = own.get(random.nextInt(own.size()));
             AABB next = stepOf(mob, random);
             long start = System.nanoTime();
             mob.move(next);
             if (grid == null) {
-                setup.scan(next, output);
-            } else if (grid.query(next, output) == null) {
-                fallbacks++;
-                setup.scan(next, output);
+                setup.scan(next, finds);
+            } else if (grid.query(next, finds) == null) {
+                finds.fallbacks++;
+                setup.scan(next, finds);
             }
             long end = System.nanoTime();
 
@@ -409,6 +309,6 @@ public final class CrowdQueryBench {
                 }
             }
         }
-        return new Ticked(nanos, fallbacks);
+        return new Ticked(nanos, finds);
     }
 }

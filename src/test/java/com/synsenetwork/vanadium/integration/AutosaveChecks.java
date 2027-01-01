@@ -4,7 +4,7 @@ import com.mojang.authlib.GameProfile;
 import com.synsenetwork.vanadium.live.LiveServer;
 import com.synsenetwork.vanadium.live.Reflection;
 import com.synsenetwork.vanadium.live.TestPlayer;
-import com.synsenetwork.vanadium.tick.SpareTime;
+import com.synsenetwork.vanadium.tick.SpareTimeQueue;
 import net.minecraft.nbt.NbtAccounter;
 import net.minecraft.nbt.NbtIo;
 import net.minecraft.network.chat.Component;
@@ -61,7 +61,7 @@ final class AutosaveChecks {
     }
 
     private final ServerLevel level;
-    private final SpareTime spareTime = LiveServer.vanadium().spareTime();
+    private final SpareTimeQueue spareTime = LiveServer.vanadium().spareTime();
     private TestPlayer client;
     private Pig pig;
 
@@ -76,12 +76,8 @@ final class AutosaveChecks {
         checks.then("autosave: a player and a pig", () -> {
             Vec3 position = Vec3.atBottomCenterOf(this.level.getRespawnData().pos().atY(200));
             this.client = TestPlayer.joinRecording(this.level, "Saved", position, Player::new);
-            this.pig = new Pig(EntityTypes.PIG, this.level);
+            this.pig = Fixtures.floating(this.level, EntityTypes.PIG, position);
             this.pig.setPersistenceRequired();
-            this.pig.setNoAi(true);
-            this.pig.setNoGravity(true);
-            this.pig.setPos(position);
-            check(this.level.addFreshEntity(this.pig), "the pig was not added");
         });
 
         checks.then("autosave: saving is turned off halfway", () -> {
@@ -128,7 +124,6 @@ final class AutosaveChecks {
             check(!chunk.isUnsaved(), "the autosave left out a changed chunk");
             this.pig.discard();
             this.client.close();
-            System.out.println("AUTOSAVE_CHECKS_PASSED");
         });
     }
 

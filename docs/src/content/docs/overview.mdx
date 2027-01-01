@@ -31,18 +31,18 @@ tocHeading: 'Subsystems'
 <Side tone="vanadium" label="Vanadium">
 <Term>A frame that ends on time, and queues for the rest</Term>
 
-- **One frame (`Frame`):** each stage runs once, for all dimensions together.
-- **Time budget (`Pace`, `Turns`):** mobs, block entities, chunk ticks and spawning that do not fit take turns over the next ticks. Players and projectiles always tick.
+- **One frame (`TickFrame`):** each stage runs once, for all dimensions together.
+- **Time budget (`TaskPace`, `TaskTurns`):** mobs, block entities, chunk ticks and spawning that do not fit take turns over the next ticks. Players and projectiles always tick.
 - **Input on arrival (`PlayerInput`):** answered between ticks, as soon as it comes.
-- **Between ticks (`SpareTime`):** chunk loading, joins and travel share the time, and an autosave fills the gaps in half-millisecond slices.
-- **Arrivals (`Arrivals`):** only the traveller waits for the chunks at the other end.
-- **Missing chunks (`Attempt`):** a tick that reads a block that is not loaded ends there, and starts over once the chunk has come.
+- **Between ticks (`SpareTimeQueue`):** chunk loading, joins and travel share the time, and an autosave fills the gaps in half-millisecond slices.
+- **Arrivals (`ArrivalSearches`):** only the traveller waits for the chunks at the other end.
+- **Missing chunks (`TickAttempt`):** a tick that reads a block that is not loaded ends there, and starts over once the chunk has come.
 
 </Side>
 
 </Compare>
 
-<CodeCompare title="The tick loop" files={[{"name": "Frame.java", "href": "https://github.com/synsejse/Vanadium/blob/dev/src/main/java/com/synsenetwork/vanadium/stage/Frame.java"}, {"name": "Arrivals.java", "href": "https://github.com/synsejse/Vanadium/blob/dev/src/main/java/com/synsenetwork/vanadium/chunk/Arrivals.java"}]}>
+<CodeCompare title="The tick loop" files={[{"name": "TickFrame.java", "href": "https://github.com/synsejse/Vanadium/blob/dev/src/main/java/com/synsenetwork/vanadium/stage/TickFrame.java"}, {"name": "ArrivalSearches.java", "href": "https://github.com/synsejse/Vanadium/blob/dev/src/main/java/com/synsenetwork/vanadium/chunk/ArrivalSearches.java"}]}>
 
 ```java title="Vanilla"
 // Each level to its end, then the next one
@@ -113,13 +113,10 @@ tickEntityTracking();
 ```
 
 ```java title="Vanadium"
-// Publish one immutable WorkBatch per stage
-int participants = participants(tasks.size(), estimatedNanos, longestNanos);
-if (participants <= 1) {
-    runInline(tasks);
-} else {
-    pool.runWave(tasks, participants);
-}
+// One wave per stage, on as many threads as its work pays for
+int participants = flatParticipants(tasks.size(), estimatedNanos, longestNanos);
+// With a single one, the server thread runs the tasks itself
+pool.runWave(tasks, participants);
 ```
 
 </CodeCompare>
@@ -147,9 +144,9 @@ Every entity freely reads and mutates neighboring entities (push velocity, comba
 <Term>Own yourself; scope only foreign writes</Term>
 
 - **Self-ownership (`OwnerLocks`):** A tick holds its own vehicle tree's lock from start to finish, so normal self-mutations take no extra locks.
-- **Push inbox (`ImpulseSlot`):** Pushes add three doubles into a lock-free spin-guarded slot with zero `Vec3` allocation and drain at the target's tick or post-wave.
-- **Foreign scopes (`Interactions`):** Writing to another entity releases the caller's own lock first, then acquires the target's lock, breaking A/B deadlock cycles.
-- **Pairwise scopes (`enterPair`):** Item merges, XP merges, breeding, and gossip lock both entities in ID order and recheck state inside.
+- **Push inbox (`PushInbox`):** Pushes add three doubles into a lock-free spin-guarded slot with zero `Vec3` allocation and drain at the target's tick or post-wave.
+- **Foreign scopes (`OwnershipScope.enter`):** Writing to another entity releases the caller's own lock first, then acquires the target's lock, breaking A/B deadlock cycles.
+- **Pairwise scopes (`OwnershipScope.enterPair`):** Item merges, XP merges, breeding, and gossip lock both entities in ID order and recheck state inside.
 - **Cache locality (`WaveHomes`):** Spread-out waves pin each entity slice to a home worker, cutting cross-socket cache transfers roughly 5×.
 
 </Side>
@@ -158,7 +155,7 @@ Every entity freely reads and mutates neighboring entities (push velocity, comba
 
 <EntityLab />
 
-<CodeCompare title="Zero-allocation push inbox and ID-ordered pairwise merge" files={[{"name": "ImpulseSlot.java", "href": "https://github.com/synsejse/Vanadium/blob/dev/src/main/java/com/synsenetwork/vanadium/concurrent/ImpulseSlot.java"}, {"name": "Interactions.java", "href": "https://github.com/synsejse/Vanadium/blob/dev/src/main/java/com/synsenetwork/vanadium/concurrent/Interactions.java"}, {"name": "WaveHomes.java", "href": "https://github.com/synsejse/Vanadium/blob/dev/src/main/java/com/synsenetwork/vanadium/tick/WaveHomes.java"}]}>
+<CodeCompare title="Zero-allocation push inbox and ID-ordered pairwise merge" files={[{"name": "PushInbox.java", "href": "https://github.com/synsejse/Vanadium/blob/dev/src/main/java/com/synsenetwork/vanadium/concurrent/PushInbox.java"}, {"name": "EntityOwnership.java", "href": "https://github.com/synsejse/Vanadium/blob/dev/src/main/java/com/synsenetwork/vanadium/concurrent/EntityOwnership.java"}, {"name": "WaveHomes.java", "href": "https://github.com/synsejse/Vanadium/blob/dev/src/main/java/com/synsenetwork/vanadium/tick/WaveHomes.java"}]}>
 
 ```java title="Vanilla"
 // Allocates a new Vec3 and mutates target directly
@@ -173,16 +170,13 @@ void tryMerge(ItemEntity a, ItemEntity b) {
 
 ```java title="Vanadium"
 // Accumulates (dx, dy, dz) in place: 0 allocations, never waits
-other.impulseSlot().add(dx, 0, dz);
+other.pushInbox().add(dx, 0, dz);
 
 // Locks min(id) then max(id), rechecks both inside
-interactions.enterPair(other, Write.PAIR);
-try {
+try (OwnershipScope _ = OwnershipScope.enterPair(other, ForeignWrite.PAIR)) {
     if (this.isMergable() && other.isMergable()) {
         this.mergeWith(other);
     }
-} finally {
-    interactions.exitPair();
 }
 ```
 
@@ -268,7 +262,7 @@ Every box query iterates the entire section storage and allocates a per-query se
 <Term>Lock-free 2×4×2 cells above 24 entities</Term>
 
 - **Wait-free 1-cell path:** Queries inside a single 2×4×2 cell do one volatile array load: zero locks, zero sequence retries, zero scratch memory.
-- **Zero-scratch 2-cell merge:** Overlapping two cells merges two pre-sorted immutable arrays inline.
+- **Merged, not sorted:** Each cell is an immutable array in list order, so a query of several merges them in a buffer that the thread keeps.
 - **Lock-free moves:** Moving entities CAS into new cells before updating their box, opening the sequence counter only during old-cell deletion.
 - **Vanilla-exact output:** Candidates are re-tested on live boxes and emitted in exact section list order.
 
@@ -322,9 +316,9 @@ for (Member<T> member : members) {
 </Side>
 
 <Side tone="vanadium" label="Vanadium">
-<Term>Primitive registers, air skipping, and TickThread scratch</Term>
+<Term>Primitive registers, air skipping, and per-thread scratch</Term>
 
-- **`InsideBlockFastPath`:** Stationary and single-box movements allocate 0 bytes and skip air sections directly; swept block crossings reuse a padded open-addressed table on `TickThread.insideBlockScratch` while keeping vanilla's exact 16-step order.
+- **`InsideBlockFastPath`:** Movements through air and whole blocks allocate nothing and skip air sections directly; each thread reuses one `InsideBlockSweep` with its set of visited blocks, in vanilla's exact order and with its limit of 16 steps.
 - **`LineOfSightFastPath`:** Exact primitive DDA raycast with bit-exact `clipsFullCube` for `Shapes.block()`; allocates `CollisionContext` and `Vec3` lazily only on partial shapes (fences, slabs, stairs).
 
 </Side>
@@ -364,54 +358,62 @@ while (true) {
 
 <span id="pathfinding"></span>
 
-## Exact ground pathfinding and pooled search nodes
+## Exact ground pathfinding with less work per block
 
 <Lead>
-  In combat waves, roughly 95% of the slowest tick is a single mob executing `PathFinder.findPath`. Vanadium keeps path
-  results bit-for-bit vanilla while moving all per-search scratch state onto `TickThread.walkScratch` and pooling search
-  `Node` instances.
+  In combat waves, roughly 95% of the slowest tick is a single mob executing `PathFinder.findPath`, and most of a search
+  goes into one question: what is this block to a mob of this size? Vanadium answers it with less work and leaves the
+  search to vanilla, so that every path is the one vanilla finds.
 </Lead>
 
 <Compare>
 
 <Side tone="vanilla" label="Vanilla">
-<Term>Per-search Node churn and shared cache reads</Term>
+<Term>Up to 26 blocks looked up for each one</Term>
 
-- Allocates a new `Node` per explored block inside `NodeEvaluator.nodes`.
-- Reads a shared world `PathTypeCache` and Fabric's `LandPathTypeRegistry` map on every cell.
-- Reconstructs paths with streams, target iterators, and quadratic list operations.
+- The type of a block depends on the block itself, the one below it and the 24 around it, and each of them is looked up through its chunk and section.
+- A mob needs that for every block it would take up, and collects the types in an `EnumSet`.
+- All mobs of a level share the two arrays of one `PathTypeCache`.
 
 </Side>
 
 <Side tone="vanadium" label="Vanadium">
-<Term>O(1) generation tables and winner-only cloning</Term>
+<Term>Block states know their type, searches remember it</Term>
 
-- **`TickThread.walkScratch`:** Cache-line-padded scratch workspace holding generation-stamped spatial caches, a lazy malus table, and an open-addressed primitive `Node` table (initial 2,048 slots) backed by a reusable pool (capped at 4,096).
-- **Zero escaping pooled nodes:** Active only during `PathFinder.findPath` (vanilla's own search runs with debug capture or [`fastPaths`](configuration#fast-paths) off); clones only the ~5–25 winning path nodes before `done()` releases the pool.
-- **Fast block classification:** Reads Lithium section block flags directly from `PathNavigationRegion`, and keeps global path-type slots in lock-free atomic longs (`PathTypeSlots`).
+- **Path types (`PathfindingFastPath`):** Lithium keeps a path type with each block state and block flags with each section. They are read directly from `PathNavigationRegion`, and the 24 blocks around are skipped where no section holds a danger.
+- **The blocks of a mob:** their types are bits of one `long`.
+- **What a search has found out (`PathTypeTable`):** one table per thread, whose entries carry the number of their search, so that nothing is cleared or allocated between two searches.
 - **Block changes (`BlockChanges`):** a changed block is one write per section instead of a question to every walking mob; each mob looks in its own tick whether its path is affected.
 
 </Side>
 
 </Compare>
 
-<PathfindingLab />
-
-<CodeCompare title="Pooled node lookup with safe winner path cloning" files={[{"name": "PathfindingFastPath.java", "href": "https://github.com/synsejse/Vanadium/blob/dev/src/main/java/com/synsenetwork/vanadium/navigation/PathfindingFastPath.java"}, {"name": "PathFinderMixin.java", "href": "https://github.com/synsejse/Vanadium/blob/dev/src/main/java/com/synsenetwork/vanadium/mixin/world/level/pathfinder/PathFinderMixin.java"}, {"name": "NodeMixin.java", "href": "https://github.com/synsejse/Vanadium/blob/dev/src/main/java/com/synsenetwork/vanadium/mixin/world/level/pathfinder/NodeMixin.java"}]}>
+<CodeCompare title="What a block is to a mob" files={[{"name": "WalkNodeEvaluatorMixin.java", "href": "https://github.com/synsejse/Vanadium/blob/dev/src/main/java/com/synsenetwork/vanadium/mixin/world/level/pathfinder/WalkNodeEvaluatorMixin.java"}, {"name": "PathfindingFastPath.java", "href": "https://github.com/synsejse/Vanadium/blob/dev/src/main/java/com/synsenetwork/vanadium/navigation/PathfindingFastPath.java"}, {"name": "PathTypeTable.java", "href": "https://github.com/synsejse/Vanadium/blob/dev/src/main/java/com/synsenetwork/vanadium/navigation/PathTypeTable.java"}]}>
 
 ```java title="Vanilla"
-// Allocates a new Node for every visited coordinate
-return nodes.computeIfAbsent(
-    Node.createHash(x, y, z),
-    hash -> new Node(x, y, z)
-);
+// A map per evaluator and a set per block
+return typesByPosition.computeIfAbsent(BlockPos.asLong(x, y, z), _ -> {
+    Set<PathType> types = EnumSet.noneOf(PathType.class);
+    for (BlockPos pos : blocksOfMobAt(x, y, z)) {
+        types.add(getPathType(context, pos));
+    }
+    return worstFor(mob, types);
+});
 ```
 
 ```java title="Vanadium"
-// Generation bump resets table in O(1) without zeroing arrays
-Node node = scratch.node(x, y, z);
-// Before done() releases the pool, copy only the final path:
-return reconstructClonedPath(bestTarget);
+// The thread's table: what another search has noted doesn't count
+PathType type = table.get(search, x, y, z);
+if (type == null) {
+    long types = 0; // one bit per path type
+    for (BlockPos pos : blocksOfMobAt(x, y, z)) {
+        types |= 1L << typeOf(stateAt(pos)).ordinal();
+    }
+    type = worstFor(mob, types);
+    table.put(search, x, y, z, type);
+}
+return type;
 ```
 
 </CodeCompare>
@@ -430,17 +432,17 @@ return reconstructClonedPath(bestTarget);
 <Side tone="vanilla" label="Before">
 <Term>Status lookups and shared world monitors</Term>
 
-- **Structure lookups:** `ParallelChunkCache` only returned lock-free hits for `ChunkStatus.FULL`, sending every `STRUCTURE_STARTS` and `STRUCTURE_REFERENCES` lookup straight into C2ME's synchronized `ItemHolder`.
+- **Structure lookups:** `LoadedChunkCache` only returned lock-free hits for `ChunkStatus.FULL`, sending every `STRUCTURE_STARTS` and `STRUCTURE_REFERENCES` lookup straight into C2ME's synchronized `ItemHolder`.
 - **Spawning &amp; randoms:** Contended locks on `SpawnState`, `LocalMobCapCalculator`, `Level.random`, `Level.randValue`, and `CollectingNeighborUpdater`.
 
 </Side>
 
 <Side tone="vanadium" label="Vanadium">
-<Term>Wait-free status reads and TickThread-owned state</Term>
+<Term>Wait-free status reads and thread-owned state</Term>
 
-- **`ParallelChunkCache`:** Published full chunks in `NonBlockingHashMapLong` satisfy every `ChunkStatus` lock-free; border proto-chunks outside loaded chunks cache per spawning wave (`beginStructureWave` / `endStructureWave`).
-- **No waiting for a chunk:** A task that needs one that is not loaded ends (`Attempt`); the chunk loads in the background, and the task starts over once it is there. No chunk work runs during a wave, so no worker waits for the server thread.
-- **Lock-free spawning &amp; world state:** `ConcurrentMobCategoryCounts`, lazy mob counting when `spawn_mobs` is false, per-thread `PerThreadRandomSource` / `randValue` / `CollectingNeighborUpdater`, scratch-sorted `StableDistance` sensors, and players' positions noted once per frame for every mob that asks who is nearest (`PlayerPositions`).
+- **`LoadedChunkCache`:** Published full chunks in `NonBlockingHashMapLong` satisfy every `ChunkStatus` lock-free; border proto-chunks outside loaded chunks cache per spawning wave (`beginStructureWave` / `endStructureWave`).
+- **No waiting for a chunk:** A task that needs one that is not loaded ends (`TickAttempt`); the chunk loads in the background, and the task starts over once it is there. No chunk work runs during a wave, so no worker waits for the server thread.
+- **Lock-free spawning &amp; world state:** mob caps from where the players are (`PlayerMobCaps`), lazy mob counting when `spawn_mobs` is false, per-thread `PerThreadRandomSource` and `CollectingNeighborUpdater`, random ticks from the thread's own random numbers, scratch-sorted `DistanceSort` sensors, and players' positions, noted before a frame's chunk ticks and again before its entities, for every mob that asks who is nearest (`PlayerPositions`).
 
 </Side>
 
@@ -448,7 +450,7 @@ return reconstructClonedPath(bestTarget);
 
 <ContentionLab />
 
-<CodeCompare title="Lock-free status satisfaction and wave-scoped border proto cache" files={[{"name": "ParallelChunkCache.java", "href": "https://github.com/synsejse/Vanadium/blob/dev/src/main/java/com/synsenetwork/vanadium/chunk/ParallelChunkCache.java"}, {"name": "ConcurrentMobCategoryCounts.java", "href": "https://github.com/synsejse/Vanadium/blob/dev/src/main/java/com/synsenetwork/vanadium/spawning/ConcurrentMobCategoryCounts.java"}, {"name": "PerThreadRandomSource.java", "href": "https://github.com/synsejse/Vanadium/blob/dev/src/main/java/com/synsenetwork/vanadium/concurrent/PerThreadRandomSource.java"}]}>
+<CodeCompare title="Lock-free status satisfaction and wave-scoped border proto cache" files={[{"name": "LoadedChunkCache.java", "href": "https://github.com/synsejse/Vanadium/blob/dev/src/main/java/com/synsenetwork/vanadium/chunk/LoadedChunkCache.java"}, {"name": "PlayerMobCaps.java", "href": "https://github.com/synsejse/Vanadium/blob/dev/src/main/java/com/synsenetwork/vanadium/spawning/PlayerMobCaps.java"}, {"name": "PerThreadRandomSource.java", "href": "https://github.com/synsejse/Vanadium/blob/dev/src/main/java/com/synsenetwork/vanadium/concurrent/PerThreadRandomSource.java"}]}>
 
 ```java title="Before"
 // Non-FULL status requests bypassed the concurrent map

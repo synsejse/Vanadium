@@ -5,24 +5,23 @@ import com.synsenetwork.vanadium.VanadiumServer;
 import com.synsenetwork.vanadium.config.VanadiumConfig;
 import com.synsenetwork.vanadium.live.LiveServer;
 import com.synsenetwork.vanadium.live.TestPlayer;
+import com.synsenetwork.vanadium.live.Threads;
 import com.synsenetwork.vanadium.tick.IdleWorkers;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.ServerTickRateManager;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.world.entity.EntitySpawnReason;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.phys.Vec3;
-import org.jspecify.annotations.Nullable;
 
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.stream.Collectors;
 
 import static com.synsenetwork.vanadium.live.Checks.check;
@@ -38,7 +37,7 @@ import static com.synsenetwork.vanadium.live.Checks.check;
  */
 final class IdleWorkerChecks {
     private static final ChunkPos CHUNK = new ChunkPos(40, -40);
-    private static final BlockPos CENTER = CHUNK.getMiddleBlockPosition(CrowdChecks.FLOOR_Y + 1);
+    private static final BlockPos CENTER = CHUNK.getMiddleBlockPosition(CrowdGridChecks.FLOOR_Y + 1);
     private static final int MOBS = 96;
 
     /** How long after a tick ends workers may take to park, or must keep spinning. */
@@ -50,13 +49,13 @@ final class IdleWorkerChecks {
     private final VanadiumServer vanadium = LiveServer.vanadium();
 
     /** The options before the checks. */
-    private final String originalMode = Vanadium.config().idleWorkers;
+    private final IdleWorkers originalMode = Vanadium.config().idleWorkers;
     private final boolean originalTracking = Vanadium.config().parallelTracking;
 
     /** The first one is ridden. */
     private final List<Mob> mobs = new ArrayList<>();
     private List<Thread> workers = List.of();
-    private @Nullable TestPlayer rider;
+    private TestPlayer rider;
 
     /** Each pig's ticks when the game froze, or when it was told to step. */
     private final Map<Mob, Integer> frozenAt = new HashMap<>();
@@ -77,19 +76,17 @@ final class IdleWorkerChecks {
     }
 
     void schedule(TickedChecks checks) {
-        checks.then("idle workers: force a chunk and build a pen", () -> {
-            check(this.level.setChunkForced(CHUNK.x(), CHUNK.z(), true), "could not force idle-worker chunk");
-            this.level.getChunk(CHUNK.x(), CHUNK.z());
-            CrowdChecks.buildPen(this.level, CHUNK);
+        checks.forceChunks("idle workers", this.level, List.of(CHUNK));
+
+        checks.then("idle workers: enough mobs in a pen for parallel entity waves", () -> {
+            CrowdGridChecks.buildPen(this.level, CHUNK);
+            this.spawnMobs();
             this.workers = Thread.getAllStackTraces().keySet().stream()
                     .filter(thread -> thread.getName().startsWith("Vanadium-Worker-")).toList();
             int expected = this.vanadium.scheduler().workerCount();
             check(this.workers.size() == expected, "found " + this.workers.size() + " of " + expected + " workers");
         });
 
-        checks.awaitAsync("idle workers: the pen to tick entities", 100, () ->
-                this.level.isPositionEntityTicking(CENTER));
-        checks.then("idle workers: spawn enough mobs for parallel entity waves", this::spawnMobs);
         for (IdleWorkers mode : List.of(IdleWorkers.HOT, IdleWorkers.BALANCED, IdleWorkers.LEAN, IdleWorkers.HOT)) {
             checks.then("idle workers: set " + mode, () -> this.set(mode));
             checks.awaitAsync("idle workers: " + mode + " between paced ticks", 100, () -> this.behavesAs(mode));
@@ -98,16 +95,12 @@ final class IdleWorkerChecks {
 
         // Paced so setFrozen(false) runs outside a sprint; ending a sprint would otherwise restore
         // previousIsFrozen=true.
-        checks.awaitAsync("idle workers: unfreeze and restore", 1, () -> {
-            this.restore();
-            System.out.println("IDLE_WORKER_CHECKS_PASSED");
-            return true;
-        });
+        checks.thenPaced("idle workers: unfreeze and restore", this::restore);
     }
 
     private void spawnMobs() {
         for (int i = 0; i < MOBS; i++) {
-            Mob mob = Objects.requireNonNull(EntityTypes.PIG.create(this.level, EntitySpawnReason.COMMAND));
+            Mob mob = Fixtures.create(this.level, EntityTypes.PIG);
             mob.setPos(CENTER.getX() + 0.5 + i % 10 - 4.5, CENTER.getY(), CENTER.getZ() + 0.5 + i / 10 - 4.5);
             mob.setPersistenceRequired();
             check(this.level.addFreshEntity(mob), "could not add " + mob);
@@ -116,22 +109,18 @@ final class IdleWorkerChecks {
     }
 
     private void set(IdleWorkers mode) {
-        String command = "vanadium set idleWorkers " + mode.configName();
+        String command = "vanadium set idleWorkers " + mode;
         check(LiveServer.runCommand(this.server, command) == 1, "/" + command + " failed");
-        check(Vanadium.config().idleWorkersMode() == mode, "/" + command + " did not set the option");
+        check(Vanadium.config().idleWorkers == mode, "/" + command + " did not set the option");
     }
 
     /** Applied at the next tick start; a tick that ran nothing in parallel arms nothing, so wait for one. */
     private boolean behavesAs(IdleWorkers mode) {
-        if (this.vanadium.idleWorkers() != mode) {
-            return false;
-        }
-
-        long armedNanos = this.vanadium.serverSpin().armedWindowNanos();
+        boolean serverSpins = this.vanadium.serverSpin().isArmed();
         return switch (mode) {
-            case LEAN -> armedNanos == 0 && this.allPark();
-            case BALANCED -> armedNanos > 0 && this.allPark();
-            case HOT -> armedNanos == Long.MAX_VALUE && this.someKeepSpinning();
+            case LEAN -> !serverSpins && this.allPark();
+            case BALANCED -> serverSpins && this.allPark();
+            case HOT -> serverSpins && this.someKeepSpinning();
         };
     }
 
@@ -150,11 +139,7 @@ final class IdleWorkerChecks {
 
     /** Whether some worker is still runnable (spinning) after that time, when a parking one would be long parked. */
     private boolean someKeepSpinning() {
-        try {
-            Thread.sleep(SETTLE_TIME);
-        } catch (InterruptedException e) {
-            throw new IllegalStateException(e);
-        }
+        Threads.sleep(SETTLE_TIME.toMillis());
         return this.workers.stream().anyMatch(worker -> worker.getState() == Thread.State.RUNNABLE);
     }
 
@@ -183,10 +168,9 @@ final class IdleWorkerChecks {
                 this::isParkedWhileFrozen);
 
         // Paced like the frozen steps: an unpaced step sprints, which unfreezes the game until the sprint ends.
-        checks.awaitAsync("idle workers: step two ticks", 1, () -> {
+        checks.thenPaced("idle workers: step two ticks", () -> {
             check(LiveServer.runCommand(this.server, "tick step 2") == 1, "/tick step 2 failed");
             this.noteTicks();
-            return true;
         });
 
         checks.awaitAsync("idle workers: stepped ticks run the entity wave on hot workers", 20, this::hasStepped);
@@ -222,14 +206,14 @@ final class IdleWorkerChecks {
 
         check(config.parallelEntities, "the entity wave must stay enabled for this check");
         // Three ticks in a row with nothing armed and every worker parked.
-        boolean isParked = this.vanadium.serverSpin().armedWindowNanos() == 0 && this.allPark();
+        boolean isParked = !this.vanadium.serverSpin().isArmed() && this.allPark();
         this.parkedTicks = isParked ? this.parkedTicks + 1 : 0;
         return this.parkedTicks >= 3;
     }
 
     /** A stepped tick runs normally: every pig ticks, and the wave makes it a parallel one. */
     private boolean hasStepped() {
-        if (this.vanadium.serverSpin().armedWindowNanos() == Long.MAX_VALUE) {
+        if (this.vanadium.serverSpin().isArmed()) {
             this.hasSteppedInParallel = true;
         }
         if (this.tickRate.isSteppingForward() || this.mobs.stream().anyMatch(mob -> this.pigTicks(mob) < 2)) {
@@ -246,14 +230,9 @@ final class IdleWorkerChecks {
     private void restore() {
         this.tickRate.setFrozen(false);
         Vanadium.config().parallelTracking = this.originalTracking;
-        if (this.rider != null) {
-            this.rider.close();
-        }
-        for (Mob mob : this.mobs) {
-            mob.discard();
-        }
-        this.mobs.clear();
-        this.set(Objects.requireNonNull(IdleWorkers.parse(this.originalMode)));
+        this.rider.close();
+        this.mobs.forEach(Entity::discard);
+        this.set(this.originalMode);
         this.level.setChunkForced(CHUNK.x(), CHUNK.z(), false);
     }
 }

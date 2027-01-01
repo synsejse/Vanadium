@@ -1,0 +1,237 @@
+package com.synsenetwork.vanadium.integration;
+
+import com.google.common.base.Throwables;
+import com.synsenetwork.vanadium.concurrent.EntityOwnership;
+import com.synsenetwork.vanadium.concurrent.EntityOwnershipAccess;
+import com.synsenetwork.vanadium.concurrent.ForeignWrite;
+import com.synsenetwork.vanadium.live.LiveServer;
+import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityTypes;
+import net.minecraft.world.entity.monster.zombie.Zombie;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.phys.Vec3;
+import org.jspecify.annotations.Nullable;
+
+import java.util.List;
+import java.util.Map;
+import java.util.NoSuchElementException;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+
+import static com.synsenetwork.vanadium.integration.Races.RACERS;
+import static com.synsenetwork.vanadium.live.Checks.check;
+import static com.synsenetwork.vanadium.live.Threads.await;
+
+/** Entities ticking in one wave with no isolation: what they do to each other stays whole and never deadlocks. */
+final class EntityOwnershipChecks {
+    /** So many leftover pushes are worth a parallel wave. */
+    private static final int PARALLEL_DRAIN_FROM = 128;
+
+    private final ServerLevel level;
+    private final Races races;
+    private final EntityOwnership ownership = LiveServer.vanadium().ownership();
+
+    EntityOwnershipChecks(ServerLevel level) {
+        this.level = level;
+        this.races = new Races(level);
+    }
+
+    void run() {
+        this.ownership.takeCounts();
+        long skipped = this.ownership.skippedTicks();
+        this.races.run(() -> {
+            this.checkPushesAreNeverLost();
+            this.checkLeftoverPushesApplyBeforeTheWaveReturns();
+            this.checkForeignDamageWaitsForTheOwner();
+            this.checkMutualDamage();
+            this.checkOwnAndSharedWrites();
+            this.checkAFailedTickIsSkippedOnce();
+        });
+        long failed = this.ownership.skippedTicks() - skipped;
+        check(failed == 3, "failed ticks were not counted: " + failed);
+        check(!this.ownership.isActive(), "ownership stayed active after the waves");
+    }
+
+    /**
+     * Eight ticks push one bystander, in both ways vanilla has, and each other at once: every push arrives exactly
+     * once.
+     */
+    private void checkPushesAreNeverLost() {
+        Zombie bystander = this.races.create(EntityTypes.ZOMBIE);
+        List<Zombie> pushers = this.races.racers(EntityTypes.ZOMBIE, 8);
+        this.races.together(pushers, pusher -> {
+            Zombie next = pushers.get((pushers.indexOf(pusher) + 1) % pushers.size());
+            for (int round = 0; round < 100; round++) {
+                bystander.push(1, 0, 0);
+                bystander.addDeltaMovement(new Vec3(0, 1, 0));
+                next.push(0, 0, 1);
+            }
+            pusher.push(0, 2, 0); // Own push: applied immediately.
+            check(pusher.getDeltaMovement().y == 2, "own push was deferred");
+        });
+
+        check(bystander.getDeltaMovement().equals(new Vec3(800, 800, 0)),
+                "bystander got " + bystander.getDeltaMovement());
+        for (Zombie pusher : pushers) {
+            check(pusher.getDeltaMovement().equals(new Vec3(0, 2, 100)), "pusher got " + pusher.getDeltaMovement());
+            check(isInboxEmpty(pusher), "an inbox was left full");
+        }
+        Map<ForeignWrite, Long> counts = this.ownership.takeCounts();
+        check(counts.get(ForeignWrite.PUSH) == 2400 && counts.get(ForeignWrite.VELOCITY) == 0,
+                "push counts: " + counts);
+    }
+
+    /**
+     * Pushes on entities that do not tick in the wave (or ticked before them) are left in their inboxes. Many of them
+     * apply as a parallel wave, each target owned as in its tick; either way, before the wave returns, and a removed
+     * entity's push is dropped.
+     */
+    private void checkLeftoverPushesApplyBeforeTheWaveReturns() {
+        for (int bystanders : List.of(8, 400)) {
+            List<Zombie> targets = this.races.racers(EntityTypes.ZOMBIE, bystanders);
+            Zombie removed = this.races.create(EntityTypes.ZOMBIE);
+            removed.discard();
+            long drainsBefore = this.ownership.parallelPushDrains();
+            this.races.together(this.races.racers(EntityTypes.ZOMBIE), _ -> {
+                for (Zombie target : targets) {
+                    target.push(0.5, 0, 0);
+                }
+                removed.push(1, 0, 0);
+            });
+
+            for (Zombie target : targets) {
+                check(target.getDeltaMovement().equals(new Vec3(2, 0, 0)),
+                        "a bystander got " + target.getDeltaMovement() + " of " + bystanders);
+                check(isInboxEmpty(target), "a bystander's inbox was left full");
+            }
+            check(removed.getDeltaMovement().equals(Vec3.ZERO),
+                    "a removed entity was pushed: " + removed.getDeltaMovement());
+            long parallel = this.ownership.parallelPushDrains() - drainsBefore;
+            check(parallel == (bystanders >= PARALLEL_DRAIN_FROM ? 1 : 0),
+                    bystanders + " leftovers drained in " + parallel + " parallel rounds");
+            Map<ForeignWrite, Long> counts = this.ownership.takeCounts();
+            check(counts.get(ForeignWrite.PUSH) == RACERS * (bystanders + 1)
+                    && counts.get(ForeignWrite.VELOCITY) == 0, "leftover push counts: " + counts);
+        }
+    }
+
+    private static boolean isInboxEmpty(Entity entity) {
+        return ((EntityOwnershipAccess) entity).vanadium$pushInbox().isEmpty();
+    }
+
+    /** Damage from another tick lands only after the victim's own tick has finished. */
+    private void checkForeignDamageWaitsForTheOwner() {
+        Zombie victim = this.races.create(EntityTypes.ZOMBIE);
+        Zombie attacker = this.races.create(EntityTypes.ZOMBIE);
+        float full = victim.getHealth();
+        CountDownLatch victimTicking = new CountDownLatch(1);
+        AtomicBoolean endedUnharmed = new AtomicBoolean();
+        this.races.wave(List.of(
+                this.races.tick(victim, () -> {
+                    victimTicking.countDown();
+                    Fixtures.awaitWriter(victim);
+                    endedUnharmed.set(victim.getHealth() == full);
+                }),
+                this.races.tick(attacker, () -> {
+                    await(victimTicking, "the victim did not tick");
+                    check(victim.hurtServer(this.level, this.level.damageSources().generic(), 3),
+                            "damage was rejected");
+                })));
+        check(endedUnharmed.get(), "damage landed in the middle of the victim's tick");
+        check(victim.getHealth() == full - 3, "damage was lost: " + victim.getHealth());
+        check(this.ownership.takeCounts().get(ForeignWrite.HURT) == 1,
+                "damage was not a single foreign write");
+    }
+
+    /** Two ticks damaging each other at the same moment both land, without waiting on each other forever. */
+    private void checkMutualDamage() {
+        Zombie first = this.races.create(EntityTypes.ZOMBIE);
+        Zombie second = this.races.create(EntityTypes.ZOMBIE);
+        float left = first.getHealth() - 5;
+        this.races.together(List.of(first, second), attacker -> {
+            Zombie victim = attacker == first ? second : first;
+            for (int i = 0; i < 50; i++) {
+                victim.damageCooldownTime = 0;
+                victim.hurtServer(this.level, this.level.damageSources().generic(), 0.1F);
+            }
+        });
+        check(Math.abs(left - first.getHealth()) < 0.01F && Math.abs(left - second.getHealth()) < 0.01F,
+                "mutual damage was lost: " + first.getHealth() + ", " + second.getHealth());
+        this.ownership.takeCounts();
+    }
+
+    /** A tick's writes to itself take no lock; its block changes and writes to others are counted foreign writes. */
+    private void checkOwnAndSharedWrites() {
+        Zombie self = this.races.create(EntityTypes.ZOMBIE);
+        Zombie other = this.races.create(EntityTypes.ZOMBIE);
+        BlockPos pos = new BlockPos(3, this.level.getMaxY() - 4, 3);
+        this.level.getChunkAt(pos);
+
+        this.races.wave(List.of(
+                this.races.tick(self, () -> {
+                    self.setDeltaMovement(1, 2, 3);
+                    self.setPos(1, 80, 1);
+                    self.setHealth(5);
+                    check(this.ownership.takeCounts().values().stream().allMatch(count -> count == 0),
+                            "own writes were treated as foreign");
+                    check(this.level.setBlock(pos, Blocks.STONE.defaultBlockState(), Block.UPDATE_ALL),
+                            "block change failed");
+                    other.setDeltaMovement(4, 5, 6);
+                    other.setPos(2, 80, 2);
+                    other.setHealth(6);
+                }),
+                this.races.tick(other, () -> {
+                })));
+
+        check(this.level.getBlockState(pos).is(Blocks.STONE), "block change was lost");
+        this.level.setBlock(pos, Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL);
+        check(other.getDeltaMovement().equals(new Vec3(4, 5, 6)) && other.getX() == 2 && other.getHealth() == 6,
+                "foreign writes were lost");
+        Map<ForeignWrite, Long> counts = this.ownership.takeCounts();
+        check(counts.get(ForeignWrite.BLOCK) == 1 && counts.get(ForeignWrite.VELOCITY) == 1
+                && counts.get(ForeignWrite.POSITION) >= 1 && counts.get(ForeignWrite.DATA) >= 1,
+                "foreign write counts: " + counts);
+    }
+
+    /** One failed tick is skipped; an entity that keeps failing still stops the wave. */
+    private void checkAFailedTickIsSkippedOnce() {
+        Zombie flaky = this.races.create(EntityTypes.ZOMBIE);
+        Zombie healthy = this.races.create(EntityTypes.ZOMBIE);
+        AtomicBoolean fails = new AtomicBoolean(true);
+        AtomicInteger healthyTicks = new AtomicInteger();
+        // Not ticks of the races, where none may fail.
+        List<Runnable> ticks = List.of(
+                () -> this.ownership.tick(flaky, _ -> {
+                    if (fails.get()) {
+                        throw new NoSuchElementException("removed by another tick");
+                    }
+                }),
+                () -> this.ownership.tick(healthy, _ -> healthyTicks.incrementAndGet()));
+        this.races.wave(ticks);
+        fails.set(false);
+        this.races.wave(ticks); // A clean tick resets the count.
+        fails.set(true);
+        this.races.wave(ticks);
+        this.races.wave(ticks);
+        Throwable failure = this.failureOf(ticks);
+        check(failure != null && Throwables.getCausalChain(failure).stream()
+                .anyMatch(NoSuchElementException.class::isInstance),
+                "an entity failing three ticks in a row did not stop the wave: " + failure);
+        check(healthyTicks.get() == 5, "a failed tick disturbed another entity's ticks: " + healthyTicks);
+        check(!this.ownership.isActive(), "ownership stayed active after a failed wave");
+    }
+
+    /** What stops a wave of these ticks, null if it comes to its end. */
+    private @Nullable Throwable failureOf(List<Runnable> ticks) {
+        try {
+            this.races.wave(ticks);
+            return null;
+        } catch (Throwable e) {
+            return e;
+        }
+    }
+}

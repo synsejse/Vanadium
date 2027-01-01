@@ -3,8 +3,8 @@ package com.synsenetwork.vanadium.mixin.world.entity.monster;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Cancellable;
-import com.synsenetwork.vanadium.VanadiumServer;
-import com.synsenetwork.vanadium.concurrent.Interactions;
+import com.synsenetwork.vanadium.concurrent.ForeignWrite;
+import com.synsenetwork.vanadium.concurrent.OwnershipScope;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.monster.Enderman;
 import net.minecraft.world.item.ItemStack;
@@ -34,15 +34,9 @@ public abstract class EndermanLeaveBlockGoalMixin {
                                              @Cancellable CallbackInfo ci) {
         BlockState carried = this.enderman.getCarriedBlock();
         this.enderman.setCarriedBlock(null);
-        VanadiumServer vanadium = VanadiumServer.instance();
-        boolean scoped = vanadium != null && vanadium.interactions().enterShared(Interactions.Write.BLOCK);
-        try {
-            if (!scoped || level.getBlockState(pos).isAir()) {
+        try (OwnershipScope scope = OwnershipScope.enterShared(ForeignWrite.BLOCK)) {
+            if (scope == null || level.getBlockState(pos).isAir()) {
                 return original.call(level, pos, placed);
-            }
-        } finally {
-            if (scoped) {
-                vanadium.interactions().exit();
             }
         }
         if (this.enderman.isDeadOrDying()) {

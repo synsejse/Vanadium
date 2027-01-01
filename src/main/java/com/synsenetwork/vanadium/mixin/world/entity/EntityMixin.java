@@ -7,13 +7,15 @@ import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.synsenetwork.vanadium.Vanadium;
 import com.synsenetwork.vanadium.VanadiumServer;
-import com.synsenetwork.vanadium.chunk.ParallelChunkCache;
-import com.synsenetwork.vanadium.concurrent.ImpulseSlot;
-import com.synsenetwork.vanadium.concurrent.InteractionAccess;
-import com.synsenetwork.vanadium.concurrent.Interactions;
+import com.synsenetwork.vanadium.chunk.LoadedChunkCache;
+import com.synsenetwork.vanadium.concurrent.EntityOwnership;
+import com.synsenetwork.vanadium.concurrent.EntityOwnershipAccess;
+import com.synsenetwork.vanadium.concurrent.ForeignWrite;
 import com.synsenetwork.vanadium.concurrent.OwnerLocks;
-import com.synsenetwork.vanadium.entity.CrowdAccess;
+import com.synsenetwork.vanadium.concurrent.OwnershipScope;
+import com.synsenetwork.vanadium.concurrent.PushInbox;
 import com.synsenetwork.vanadium.entity.CrowdGrid;
+import com.synsenetwork.vanadium.entity.CrowdMemberAccess;
 import com.synsenetwork.vanadium.tracking.LocatorBar;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.damagesource.DamageSource;
@@ -38,12 +40,12 @@ import java.util.Optional;
 import java.util.Set;
 
 /**
- * What every entity carries for the entity wave ({@link Interactions}): the lock of its vehicle tree, its inbox of
+ * What every entity carries for the entity wave ({@link EntityOwnership}): the lock of its vehicle tree, its inbox of
  * pushes, and scopes around what other ticks change about it. Keeps the cells of crowded sections in step with its box
  * ({@link CrowdGrid}).
  */
 @Mixin(Entity.class)
-public abstract class EntityMixin implements InteractionAccess, CrowdAccess {
+public abstract class EntityMixin implements EntityOwnershipAccess, CrowdMemberAccess {
     @Shadow
     public Optional<BlockPos> mainSupportingBlockPos;
 
@@ -57,7 +59,7 @@ public abstract class EntityMixin implements InteractionAccess, CrowdAccess {
     private final OwnerLocks.Lock vanadium$tickLock = new OwnerLocks.Lock();
 
     @Unique
-    private final ImpulseSlot vanadium$impulse = new ImpulseSlot();
+    private final PushInbox vanadium$pushInbox = new PushInbox();
 
     @Unique
     private int vanadium$failedTicks;
@@ -69,7 +71,7 @@ public abstract class EntityMixin implements InteractionAccess, CrowdAccess {
     private boolean vanadium$ticking;
 
     @Unique
-    private volatile CrowdGrid.@Nullable Member<?> vanadium$crowd;
+    private volatile CrowdGrid.@Nullable Member<?> vanadium$crowdMember;
 
     @Shadow
     public abstract Level level();
@@ -101,7 +103,7 @@ public abstract class EntityMixin implements InteractionAccess, CrowdAccess {
     /** A chunk that is still loading counts as unloaded here: whoever asks would wait for it next. */
     @WrapMethod(method = "touchingUnloadedChunk")
     private boolean vanadium$touchingUnloadedChunk(Operation<Boolean> original) {
-        if (this.level().getChunkSource() instanceof ParallelChunkCache chunks) {
+        if (this.level().getChunkSource() instanceof LoadedChunkCache chunks) {
             return !chunks.isLoaded(this.getBoundingBox());
         }
         return original.call();
@@ -122,8 +124,8 @@ public abstract class EntityMixin implements InteractionAccess, CrowdAccess {
     }
 
     @Override
-    public ImpulseSlot vanadium$impulse() {
-        return this.vanadium$impulse;
+    public PushInbox vanadium$pushInbox() {
+        return this.vanadium$pushInbox;
     }
 
     @Override
@@ -146,7 +148,7 @@ public abstract class EntityMixin implements InteractionAccess, CrowdAccess {
             target = "Lnet/minecraft/world/entity/Entity;setPos(DDD)V"))
     private void vanadium$rememberCreator(Entity self, double x, double y, double z, Operation<Void> original) {
         VanadiumServer vanadium = VanadiumServer.instance();
-        this.vanadium$creator = vanadium != null ? vanadium.interactions().ticking() : null;
+        this.vanadium$creator = vanadium != null ? vanadium.ownership().ticking() : null;
         original.call(self, x, y, z);
     }
 
@@ -167,13 +169,13 @@ public abstract class EntityMixin implements InteractionAccess, CrowdAccess {
     }
 
     @Override
-    public CrowdGrid.@Nullable Member<?> vanadium$crowd() {
-        return this.vanadium$crowd;
+    public CrowdGrid.@Nullable Member<?> vanadium$crowdMember() {
+        return this.vanadium$crowdMember;
     }
 
     @Override
-    public void vanadium$setCrowd(CrowdGrid.@Nullable Member<?> member) {
-        this.vanadium$crowd = member;
+    public void vanadium$setCrowdMember(CrowdGrid.@Nullable Member<?> member) {
+        this.vanadium$crowdMember = member;
     }
 
     /**
@@ -183,26 +185,19 @@ public abstract class EntityMixin implements InteractionAccess, CrowdAccess {
      */
     @WrapMethod(method = "setBoundingBox")
     private void vanadium$setBoundingBox(AABB bb, Operation<Void> original) {
-        if (this.vanadium$crowd == null) {
+        if (this.vanadium$crowdMember == null) {
             original.call(bb);
             return;
         }
 
-        VanadiumServer vanadium = VanadiumServer.instance();
-        boolean scoped = vanadium != null
-                && vanadium.interactions().enter((Entity) (Object) this, Interactions.Write.POSITION);
-        try {
+        try (OwnershipScope _ = OwnershipScope.enter((Entity) (Object) this, ForeignWrite.POSITION)) {
             this.vanadium$moveInCells(bb, original);
-        } finally {
-            if (scoped) {
-                vanadium.interactions().exit();
-            }
         }
     }
 
     @Unique
     private void vanadium$moveInCells(AABB bb, Operation<Void> original) {
-        CrowdGrid.Member<?> member = this.vanadium$crowd;
+        CrowdGrid.Member<?> member = this.vanadium$crowdMember;
         if (member == null || !member.beginMove(bb)) {
             original.call(bb);
             return;
@@ -223,7 +218,7 @@ public abstract class EntityMixin implements InteractionAccess, CrowdAccess {
     private void vanadium$push(double x, double y, double z, Operation<Void> original) {
         VanadiumServer vanadium = VanadiumServer.instance();
         if (vanadium != null && Double.isFinite(x) && Double.isFinite(y) && Double.isFinite(z)
-                && vanadium.interactions().deferPush((Entity) (Object) this, x, y, z, true)) {
+                && vanadium.ownership().deferPush((Entity) (Object) this, x, y, z, true)) {
             return;
         }
 
@@ -244,8 +239,8 @@ public abstract class EntityMixin implements InteractionAccess, CrowdAccess {
         }
 
         VanadiumServer vanadium = VanadiumServer.instance();
-        if (vanadium == null || !vanadium.interactions().deferPush(target, x, y, z, false)) {
-            ((InteractionAccess) target).vanadium$pushQuietly(x, y, z);
+        if (vanadium == null || !vanadium.ownership().deferPush(target, x, y, z, false)) {
+            ((EntityOwnershipAccess) target).vanadium$pushQuietly(x, y, z);
         }
     }
 
@@ -264,7 +259,7 @@ public abstract class EntityMixin implements InteractionAccess, CrowdAccess {
     private void vanadium$addDeltaMovement(Vec3 momentum, Operation<Void> original) {
         VanadiumServer vanadium = VanadiumServer.instance();
         if (vanadium != null && momentum.isFinite()
-                && vanadium.interactions()
+                && vanadium.ownership()
                         .deferPush((Entity) (Object) this, momentum.x, momentum.y, momentum.z, false)) {
             return;
         }
@@ -275,43 +270,22 @@ public abstract class EntityMixin implements InteractionAccess, CrowdAccess {
     /** Velocity, position and removal of another tick's entity wait for that tick. */
     @WrapMethod(method = "setDeltaMovement(Lnet/minecraft/world/phys/Vec3;)V")
     private void vanadium$setDeltaMovement(Vec3 movement, Operation<Void> original) {
-        VanadiumServer vanadium = VanadiumServer.instance();
-        boolean scoped = vanadium != null
-                && vanadium.interactions().enter((Entity) (Object) this, Interactions.Write.VELOCITY);
-        try {
+        try (OwnershipScope _ = OwnershipScope.enter((Entity) (Object) this, ForeignWrite.VELOCITY)) {
             original.call(movement);
-        } finally {
-            if (scoped) {
-                vanadium.interactions().exit();
-            }
         }
     }
 
     @WrapMethod(method = "setPosRaw(DDD)V")
     private void vanadium$setPosRaw(double x, double y, double z, Operation<Void> original) {
-        VanadiumServer vanadium = VanadiumServer.instance();
-        boolean scoped = vanadium != null
-                && vanadium.interactions().enter((Entity) (Object) this, Interactions.Write.POSITION);
-        try {
+        try (OwnershipScope _ = OwnershipScope.enter((Entity) (Object) this, ForeignWrite.POSITION)) {
             original.call(x, y, z);
-        } finally {
-            if (scoped) {
-                vanadium.interactions().exit();
-            }
         }
     }
 
     @WrapMethod(method = "setRemoved")
     private void vanadium$setRemoved(Entity.RemovalReason reason, Operation<Void> original) {
-        VanadiumServer vanadium = VanadiumServer.instance();
-        boolean scoped = vanadium != null
-                && vanadium.interactions().enter((Entity) (Object) this, Interactions.Write.REMOVE);
-        try {
+        try (OwnershipScope _ = OwnershipScope.enter((Entity) (Object) this, ForeignWrite.REMOVE)) {
             original.call(reason);
-        } finally {
-            if (scoped) {
-                vanadium.interactions().exit();
-            }
         }
     }
 
@@ -321,46 +295,25 @@ public abstract class EntityMixin implements InteractionAccess, CrowdAccess {
      */
     @WrapMethod(method = "hurt")
     private void vanadium$hurt(DamageSource source, float amount, Operation<Void> original) {
-        VanadiumServer vanadium = VanadiumServer.instance();
-        boolean scoped = vanadium != null
-                && vanadium.interactions().enter((Entity) (Object) this, Interactions.Write.HURT);
-        try {
-            if (!scoped || !this.isRemoved()) {
+        try (OwnershipScope scope = OwnershipScope.enter((Entity) (Object) this, ForeignWrite.HURT)) {
+            if (scope == null || !this.isRemoved()) {
                 original.call(source, amount);
-            }
-        } finally {
-            if (scoped) {
-                vanadium.interactions().exit();
             }
         }
     }
 
     @WrapMethod(method = "hurtOrSimulate")
     private boolean vanadium$hurtOrSimulate(DamageSource source, float amount, Operation<Boolean> original) {
-        VanadiumServer vanadium = VanadiumServer.instance();
-        boolean scoped = vanadium != null
-                && vanadium.interactions().enter((Entity) (Object) this, Interactions.Write.HURT);
-        try {
-            return (!scoped || !this.isRemoved()) && original.call(source, amount);
-        } finally {
-            if (scoped) {
-                vanadium.interactions().exit();
-            }
+        try (OwnershipScope scope = OwnershipScope.enter((Entity) (Object) this, ForeignWrite.HURT)) {
+            return (scope == null || !this.isRemoved()) && original.call(source, amount);
         }
     }
 
     /** Ignition from another entity's tick (flame arrows, fireballs, burning mobs) waits for this entity's tick. */
     @WrapMethod(method = "setRemainingFireTicks")
     private void vanadium$setRemainingFireTicks(int ticks, Operation<Void> original) {
-        VanadiumServer vanadium = VanadiumServer.instance();
-        boolean scoped = vanadium != null
-                && vanadium.interactions().enter((Entity) (Object) this, Interactions.Write.OTHER);
-        try {
+        try (OwnershipScope _ = OwnershipScope.enter((Entity) (Object) this, ForeignWrite.OTHER)) {
             original.call(ticks);
-        } finally {
-            if (scoped) {
-                vanadium.interactions().exit();
-            }
         }
     }
 
@@ -387,45 +340,29 @@ public abstract class EntityMixin implements InteractionAccess, CrowdAccess {
     /** Mounting joins two vehicle trees, so it owns both; one of them is usually the caller's. */
     @WrapMethod(method = "startRiding(Lnet/minecraft/world/entity/Entity;ZZ)Z")
     private boolean vanadium$startRiding(Entity vehicle, boolean force, boolean events, Operation<Boolean> original) {
-        VanadiumServer vanadium = VanadiumServer.instance();
-        if (vanadium == null || !vanadium.interactions().isActive()) {
-            return original.call(vehicle, force, events);
-        }
-
-        Interactions interactions = vanadium.interactions();
-        boolean rider = interactions.enterPair((Entity) (Object) this, Interactions.Write.OTHER);
-        boolean ridden = false;
-        try {
-            ridden = interactions.enterPair(vehicle, Interactions.Write.OTHER);
+        try (OwnershipScope _ = OwnershipScope.enterPair((Entity) (Object) this, ForeignWrite.OTHER);
+                OwnershipScope _ = OwnershipScope.enterPair(vehicle, ForeignWrite.OTHER)) {
             return original.call(vehicle, force, events);
         } finally {
-            if (ridden) {
-                interactions.exitPair();
-            }
-            if (rider) {
-                interactions.exitPair();
-            }
-            interactions.followVehicle();
+            vanadium$followVehicle();
         }
     }
 
     /** Rewrites the vehicle's list of passengers, which someone else may be getting off as well. */
     @WrapMethod(method = "removeVehicle")
     private void vanadium$removeVehicle(Operation<Void> original) {
-        VanadiumServer vanadium = VanadiumServer.instance();
-        if (vanadium == null) {
-            original.call();
-            return;
-        }
-
-        boolean scoped = vanadium.interactions().enter((Entity) (Object) this, Interactions.Write.OTHER);
-        try {
+        try (OwnershipScope _ = OwnershipScope.enter((Entity) (Object) this, ForeignWrite.OTHER)) {
             original.call();
         } finally {
-            if (scoped) {
-                vanadium.interactions().exit();
-            }
-            vanadium.interactions().followVehicle();
+            vanadium$followVehicle();
+        }
+    }
+
+    @Unique
+    private static void vanadium$followVehicle() {
+        VanadiumServer vanadium = VanadiumServer.instance();
+        if (vanadium != null) {
+            vanadium.ownership().followVehicle();
         }
     }
 }

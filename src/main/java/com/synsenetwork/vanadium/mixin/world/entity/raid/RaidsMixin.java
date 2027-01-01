@@ -27,7 +27,7 @@ public abstract class RaidsMixin {
     @WrapMethod(method = "createOrExtendRaid")
     private @Nullable Raid vanadium$raidAfterWave(ServerPlayer player, BlockPos position, Operation<Raid> original) {
         VanadiumServer vanadium = VanadiumServer.instance();
-        if (vanadium == null || !vanadium.interactions().isActive()) {
+        if (vanadium == null || !vanadium.ownership().isActive()) {
             return original.call(player, position);
         }
 

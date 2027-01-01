@@ -10,13 +10,8 @@ import net.minecraft.util.debug.DebugSubscriptions;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.InsideBlockEffectApplier;
 import net.minecraft.world.level.Level;
-import net.minecraft.world.phys.Vec3;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
-import org.spongepowered.asm.mixin.Unique;
-import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import java.util.List;
 
@@ -29,39 +24,14 @@ import java.util.List;
  */
 @Mixin(Entity.class)
 public abstract class EntityInsideBlocksMixin {
-    @Unique
-    private static final ClassValue<Boolean> VANADIUM$DEFAULT_MAKE_BB = new ClassValue<>() {
-        @Override
-        protected Boolean computeValue(Class<?> type) {
-            Class<?> current = type;
-            while (current != null && current != Entity.class) {
-                try {
-                    current.getDeclaredMethod("makeBoundingBox", Vec3.class);
-                    return false;
-                } catch (NoSuchMethodException _) {
-                    current = current.getSuperclass();
-                }
-            }
-            return true;
-        }
-    };
-
     @Shadow
     private LongSet visitedBlocks;
 
     @Shadow
     private Level level;
 
-    @Unique
-    private boolean vanadium$defaultMakeBB;
-
     @Shadow
     protected abstract boolean isAffectedByBlocks();
-
-    @Inject(method = "<init>", at = @At("RETURN"))
-    private void vanadium$initMakeBBFlag(CallbackInfo ci) {
-        this.vanadium$defaultMakeBB = VANADIUM$DEFAULT_MAKE_BB.get(this.getClass());
-    }
 
     @WrapMethod(method = "checkInsideBlocks("
             + "Ljava/util/List;Lnet/minecraft/world/entity/InsideBlockEffectApplier$StepBasedCollector;)V")
@@ -85,12 +55,6 @@ public abstract class EntityInsideBlocksMixin {
             return;
         }
 
-        InsideBlockFastPath.checkInsideBlocks(
-                (Entity) (Object) this,
-                level,
-                movements,
-                collector,
-                this.visitedBlocks,
-                this.vanadium$defaultMakeBB);
+        InsideBlockFastPath.checkInsideBlocks((Entity) (Object) this, movements, collector, this.visitedBlocks);
     }
 }

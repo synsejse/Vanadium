@@ -22,17 +22,18 @@ import java.util.Map;
 import java.util.function.Consumer;
 
 /**
- * {@code config/vanadium.toml}: every {@link Option} is one top-level key, written with its {@link Comment}. Other keys
- * are ignored, so an old file still loads; each load (startup, {@code /vanadium reload}) warns once for every such key,
- * and for a {@link #RETIRED} one says what happens instead. A successful startup load rewrites the file, which adds new
- * options with their defaults and drops the other keys.
+ * {@code config/vanadium.toml}: every {@link ConfigOption} is one top-level key, written with its {@link Comment}.
+ * Other keys are ignored, so an old file still loads; each load (startup, {@code /vanadium reload}) warns once for
+ * every such key, and for a {@link #RETIRED} one says what happens instead. A successful startup load rewrites the
+ * file, which adds new options with their defaults and drops the other keys.
  */
 public final class ConfigFile {
     /** Removed options, with what happens instead. */
     static final Map<String, String> RETIRED = Map.of(
             "parallelChunkLoads", "chunks always load on the server thread",
             "consolidateFlushes", "batchPackets batches whole packets, not only their flushes",
-            "parallelDimensions", "the dimensions always tick together");
+            "parallelDimensions", "the dimensions always tick together",
+            "detailedTickDiagnostics", "reports of slow waves show what each thread runs by its stack");
 
     /** Comment lines are wrapped to this width, {@code # } included. */
     private static final int COMMENT_COLUMNS = 100;
@@ -84,12 +85,9 @@ public final class ConfigFile {
     /** Writes every option of {@code config} with its comment, replacing {@code file} atomically. */
     static void write(VanadiumConfig config, Path file) throws IOException {
         CommentedConfig toml = TomlFormat.newConfig(LinkedHashMap::new);
-        for (Option option : Option.ALL) {
+        for (ConfigOption option : ConfigOption.ALL) {
             toml.set(option.name(), option.get(config));
-            String comment = option.comment();
-            if (comment != null) {
-                toml.setComment(option.name(), wrap(comment));
-            }
+            toml.setComment(option.name(), wrap(option.comment()));
         }
 
         Path parent = file.getParent();
@@ -110,13 +108,13 @@ public final class ConfigFile {
             String instead = RETIRED.get(key);
             if (instead != null) {
                 warn.accept("Config option '" + key + "' in " + file + " was removed and is ignored: " + instead);
-            } else if (Option.ALL.stream().noneMatch(option -> option.name().equals(key))) {
+            } else if (ConfigOption.ALL.stream().noneMatch(option -> option.name().equals(key))) {
                 warn.accept("Config option '" + key + "' in " + file + " is unknown and is ignored");
             }
         }
 
         VanadiumConfig config = new VanadiumConfig();
-        for (Option option : Option.ALL) {
+        for (ConfigOption option : ConfigOption.ALL) {
             Object value = toml.get(List.of(option.name()));
             if (value != null) {
                 option.set(config, convert(option, value, file));
@@ -127,7 +125,7 @@ public final class ConfigFile {
     }
 
     /** {@code value} as the type of {@code option}; throws, naming the option, when the file gave another type. */
-    private static Object convert(Option option, Object value, String file) {
+    private static Object convert(ConfigOption option, Object value, String file) {
         Class<?> type = option.type();
         String expected;
         if (type == boolean.class) {
@@ -146,9 +144,9 @@ public final class ConfigFile {
             }
 
             expected = "an integer";
-        } else if (type == String.class) {
-            if (value instanceof String) {
-                return value;
+        } else if (type.isEnum()) {
+            if (value instanceof String text) {
+                return option.parse(text);
             }
 
             expected = "a string";

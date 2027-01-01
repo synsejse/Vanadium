@@ -44,17 +44,10 @@ public final class StripedLocks {
         return this.locks[this.stripeIndex(key)].isHeldByCurrentThread();
     }
 
-    public void runLocked(long key, Runnable action) {
-        ReentrantLock lock = this.locks[this.stripeIndex(key)];
-        this.acquire(lock);
-        try {
-            action.run();
-        } finally {
-            lock.unlock();
-        }
-    }
-
-    /** Takes both keys' stripes (once when they share one); release with {@link #unlock} and the same keys. */
+    /**
+     * Takes both keys' stripes, one when they share it or are the same key; release with {@link #unlock} and the same
+     * keys.
+     */
     public void lock(long keyA, long keyB) {
         int a = this.stripeIndex(keyA);
         int b = this.stripeIndex(keyB);

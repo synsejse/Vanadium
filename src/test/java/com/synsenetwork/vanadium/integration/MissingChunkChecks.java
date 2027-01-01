@@ -2,17 +2,16 @@ package com.synsenetwork.vanadium.integration;
 
 import com.mojang.authlib.GameProfile;
 import com.synsenetwork.vanadium.VanadiumServer;
-import com.synsenetwork.vanadium.chunk.ParallelChunkCache;
+import com.synsenetwork.vanadium.chunk.LoadedChunkCache;
 import com.synsenetwork.vanadium.live.LiveServer;
 import com.synsenetwork.vanadium.live.Reflection;
 import com.synsenetwork.vanadium.live.TestPlayer;
 import com.synsenetwork.vanadium.live.Threads;
 import com.synsenetwork.vanadium.stage.BlockEntityStage;
 import com.synsenetwork.vanadium.stage.ChunkStage;
-import com.synsenetwork.vanadium.stage.ChunkTickAccess;
 import com.synsenetwork.vanadium.stage.ScheduledTickStage;
-import com.synsenetwork.vanadium.tick.Attempt;
-import com.synsenetwork.vanadium.tick.Pace;
+import com.synsenetwork.vanadium.tick.TaskPace;
+import com.synsenetwork.vanadium.tick.TickAttempt;
 import com.synsenetwork.vanadium.tick.WorkerPool;
 import it.unimi.dsi.fastutil.longs.LongSet;
 import net.minecraft.core.BlockPos;
@@ -25,10 +24,14 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.level.TicketType;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
 import net.minecraft.world.entity.InsideBlockEffectApplier;
+import net.minecraft.world.entity.MobCategory;
 import net.minecraft.world.entity.boss.enderdragon.EndCrystal;
 import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.level.BlockEventData;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.LocalMobCapCalculator;
+import net.minecraft.world.level.NaturalSpawner;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.CommandBlock;
@@ -37,7 +40,6 @@ import net.minecraft.world.level.block.RedstoneWireBlock;
 import net.minecraft.world.level.block.TripWireBlock;
 import net.minecraft.world.level.block.TripWireHookBlock;
 import net.minecraft.world.level.block.entity.CommandBlockEntity;
-import net.minecraft.world.level.block.entity.TickingBlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
@@ -50,6 +52,7 @@ import net.minecraft.world.ticks.ScheduledTick;
 import org.jspecify.annotations.Nullable;
 
 import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
@@ -64,10 +67,15 @@ import static com.synsenetwork.vanadium.live.Checks.check;
 
 /**
  * What needs a chunk that is not loaded ends there and starts over once it has come, on a worker as on the server
- * thread: nobody waits for it ({@link Attempt}).
+ * thread: nobody waits for it ({@link TickAttempt}).
  */
 final class MissingChunkChecks {
     private static final Field BLOCK_EVENTS = Reflection.field(ServerLevel.class, "blockEvents");
+
+    private static final Method ENQUEUE_SPAWNING = Reflection.method(ChunkStage.class, "enqueueSpawning",
+            LevelChunk.class, List.class, NaturalSpawner.SpawnState.class);
+
+    private static final Method LOAD_MISSING_STARTS = Reflection.method(ChunkStage.class, "loadMissingStarts");
 
     private static final Field CONNECTION_TICKS =
             Reflection.field(ServerGamePacketListenerImpl.class, "tickCount");
@@ -95,80 +103,57 @@ final class MissingChunkChecks {
     private static final int WITHOUT_UPDATES =
             Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE | Block.UPDATE_SKIP_ON_PLACE;
 
-    /** A block entity that only counts its ticks. */
-    private static final class CountingTicker implements TickingBlockEntity {
-        private final BlockPos pos;
-        private int ticks;
+    /** Looks at a block far away in the ticks of whoever holds it. */
+    private static final class Look {
+        private final BlockPos far;
+        private int begun;
+        private int finished;
 
-        CountingTicker(BlockPos pos) {
-            this.pos = pos;
+        Look(ChunkPos far) {
+            this.far = far.getWorldPosition();
         }
 
-        @Override
-        public void tick() {
-            this.ticks++;
-        }
-
-        @Override
-        public boolean isRemoved() {
-            return false;
-        }
-
-        @Override
-        public BlockPos getPos() {
-            return this.pos;
-        }
-
-        @Override
-        public String getType() {
-            return "test";
+        void in(Level level) {
+            this.begun++;
+            level.getBlockState(this.far);
+            this.finished++;
         }
     }
 
-    /** Its tick looks at a block far away. */
+    /** Ticks in the entity wave. */
     private static final class Watcher extends ArmorStand {
-        private final BlockPos far;
-        private int begun;
-        private int finished;
+        private final Look look;
 
-        Watcher(ServerLevel level, Vec3 at, BlockPos far) {
+        Watcher(ServerLevel level, Vec3 at, Look look) {
             super(level, at.x, at.y, at.z);
-            this.far = far;
+            this.look = look;
         }
 
         @Override
         public void tick() {
-            this.begun++;
-            this.level().getBlockState(this.far);
-            this.finished++;
+            this.look.in(this.level());
         }
     }
 
-    /** The same for an entity that ticks on the server thread, before the wave. */
+    /** Ticks on the server thread, before the wave. */
     private static final class SerialWatcher extends EndCrystal {
-        private final BlockPos far;
-        private int begun;
-        private int finished;
+        private final Look look;
 
-        SerialWatcher(ServerLevel level, Vec3 at, BlockPos far) {
+        SerialWatcher(ServerLevel level, Vec3 at, Look look) {
             super(level, at.x, at.y, at.z);
-            this.far = far;
+            this.look = look;
         }
 
         @Override
         public void tick() {
-            this.begun++;
-            this.level().getBlockState(this.far);
-            this.finished++;
+            this.look.in(this.level());
         }
     }
 
-    /** The same for a player, after their own tick. */
+    /** Looks after their own tick. */
     private static final class WatchingPlayer extends ServerPlayer {
         /** Null until they shall look. */
-        private @Nullable BlockPos far;
-        private int begun;
-        private int finished;
+        private @Nullable Look look;
 
         WatchingPlayer(MinecraftServer server, ServerLevel level, GameProfile profile, ClientInformation information) {
             super(server, level, profile, information);
@@ -177,19 +162,18 @@ final class MissingChunkChecks {
         @Override
         public void doTick() {
             super.doTick();
-            if (this.far == null) {
-                return;
+            if (this.look != null) {
+                this.look.in(this.level());
             }
-
-            this.begun++;
-            this.level().getBlockState(this.far);
-            this.finished++;
         }
     }
 
     private final ServerLevel level;
-    private final ParallelChunkCache chunks;
+    private final LoadedChunkCache chunks;
     private TestPlayer client;
+
+    /** One for each of the three that watch. */
+    private final List<Look> looks = new ArrayList<>();
     private Watcher watcher;
     private SerialWatcher serial;
 
@@ -201,8 +185,8 @@ final class MissingChunkChecks {
 
     MissingChunkChecks(ServerLevel level) {
         this.level = level;
-        check(level.getChunkSource() instanceof ParallelChunkCache, "parallel chunk cache was not installed");
-        this.chunks = (ParallelChunkCache) level.getChunkSource();
+        check(level.getChunkSource() instanceof LoadedChunkCache, "the loaded-chunk cache was not installed");
+        this.chunks = (LoadedChunkCache) level.getChunkSource();
     }
 
     void run() {
@@ -215,7 +199,6 @@ final class MissingChunkChecks {
         this.checkBlockEvent();
         this.checkBlockEntities();
         this.checkCommand();
-        System.out.println("MISSING_CHUNK_CHECKS_PASSED");
     }
 
     /** One chunk that nobody loads, and one that is on its way but which only the server thread can finish. */
@@ -224,7 +207,7 @@ final class MissingChunkChecks {
         ChunkPos unknown = this.untracked(3100, -3001);
         this.chunks.addTicketAndLoadWithRadius(TicketType.PLAYER_LOADING, scheduled, 0);
         check(this.chunks.hasChunk(scheduled.x(), scheduled.z()), "chunk " + scheduled + " is not on its way");
-        Attempt.inFrame(() -> check(!this.chunks.hasChunk(scheduled.x(), scheduled.z()),
+        TickAttempt.inFrame(() -> check(!this.chunks.hasChunk(scheduled.x(), scheduled.z()),
                 "a level's tick would wait for chunk " + scheduled));
 
         AtomicInteger ended = new AtomicInteger();
@@ -278,16 +261,33 @@ final class MissingChunkChecks {
         ChunkPos start = this.untracked(40_000, 40_000);
         LevelChunk chunk = new LevelChunk(this.level, new ChunkPos(-100_000, 7));
         chunk.addReferenceForStructure(this.mineshaft(), start.pack());
-        ChunkStage stage = ((ChunkTickAccess) this.level.getChunkSource()).vanadium$chunkStage();
-        AtomicInteger spawned = new AtomicInteger();
-        Runnable spawn = spawned::incrementAndGet;
-        pool.runWave(List.of(stage.new SpawnTask(chunk, spawn), stage.new SpawnTask(chunk, spawn)));
-        check(spawned.get() == 0, spawned + " spawns ran with a structure start missing");
+        VanadiumServer vanadium = LiveServer.vanadium();
+        // A stage of its own: the level's has its own chunks to spawn in.
+        ChunkStage stage = new ChunkStage(this.chunks, this.level, vanadium.frame(), vanadium.scheduler());
+        AtomicInteger attempts = new AtomicInteger();
+        Runnable task = Reflection.call(ENQUEUE_SPAWNING, stage, chunk, List.of(MobCategory.MONSTER),
+                this.countingAttempts(attempts));
 
-        stage.loadMissingStarts();
+        inWave(pool, task);
+        check(attempts.get() == 0, attempts + " attempts to spawn with a structure start missing");
+
+        Reflection.call(LOAD_MISSING_STARTS, stage);
         this.awaitChunk(start, ChunkStatus.STRUCTURE_STARTS);
-        pool.runWave(List.of(stage.new SpawnTask(chunk, spawn), stage.new SpawnTask(chunk, spawn)));
-        check(spawned.get() == 2, spawned + " of 2 spawns ran once the structure start was there");
+        inWave(pool, task);
+        check(attempts.get() == 2, attempts + " of 2 attempts to spawn once the structure start was there");
+    }
+
+    /** Lets nothing spawn, and counts the attempts: each asks first whether there is room for more mobs. */
+    private NaturalSpawner.SpawnState countingAttempts(AtomicInteger attempts) {
+        LocalMobCapCalculator caps = new LocalMobCapCalculator(this.chunks.chunkMap) {
+            @Override
+            public boolean canSpawn(MobCategory category, ChunkPos pos) {
+                attempts.incrementAndGet();
+                return false;
+            }
+        };
+        return NaturalSpawner.createState(0, this.level, (_, _) -> {
+        }, caps);
     }
 
     private Structure mineshaft() {
@@ -311,12 +311,12 @@ final class MissingChunkChecks {
             finished.incrementAndGet();
         };
 
-        stage.runDue(List.of(new ScheduledTickStage.Source<>(this.level, ticks, 0, ticker)), new Pace(1),
+        stage.runDue(List.of(new ScheduledTickStage.Source<>(this.level, ticks, 0, ticker)), new TaskPace(1),
                 Long.MAX_VALUE);
         check(begun.get() == 1 && finished.get() == 0 && ticks.hasScheduledTick(pos, "test"),
                 begun + " ticks began, " + finished + " finished, " + ticks.count() + " are left");
         this.awaitChunk(missing, ChunkStatus.FULL);
-        stage.runDue(List.of(new ScheduledTickStage.Source<>(this.level, ticks, 1, ticker)), new Pace(1),
+        stage.runDue(List.of(new ScheduledTickStage.Source<>(this.level, ticks, 1, ticker)), new TaskPace(1),
                 Long.MAX_VALUE);
         check(begun.get() == 2 && finished.get() == 1 && ticks.count() == 0,
                 begun + " ticks began, " + finished + " finished, " + ticks.count() + " are left");
@@ -331,11 +331,11 @@ final class MissingChunkChecks {
         this.chunks.addTicketAndLoadWithRadius(TicketType.FORCED, pos, 1);
         try {
             check(this.level.shouldTickBlocksAt(pos.pack()), "chunk " + pos + " will not tick");
-            Attempt.inFrame(this.level::runBlockEvents);
-            check(!this.isLoaded(pos), "the server waited for chunk " + pos);
+            TickAttempt.inFrame(this.level::runBlockEvents);
+            check(!Fixtures.isLoaded(this.level, pos), "the server waited for chunk " + pos);
             check(events.contains(event), "the event is gone although its chunk is not loaded");
             this.awaitChunk(pos, ChunkStatus.FULL);
-            Attempt.inFrame(this.level::runBlockEvents);
+            TickAttempt.inFrame(this.level::runBlockEvents);
             check(!events.contains(event), "the event still waits");
         } finally {
             this.chunks.removeTicketWithRadius(TicketType.FORCED, pos, 1);
@@ -345,21 +345,22 @@ final class MissingChunkChecks {
     /** They stand still until all the chunks around theirs are there. Then none of their reads next door can miss. */
     private void checkBlockEntities() {
         ChunkPos center = this.untracked(4500, -3001);
-        CountingTicker ticker = new CountingTicker(center.getWorldPosition());
+        TestTicker ticker = new TestTicker(center.getWorldPosition(), () -> {
+        });
         VanadiumServer vanadium = LiveServer.vanadium();
         // Stages of their own: the level's keeps its answer until its next turn.
-        new BlockEntityStage(this.level, new ArrayList<>(), vanadium.frame(), vanadium.scheduler()).tick(ticker);
-        check(ticker.ticks == 0, "a block entity ticked in a chunk that is not loaded");
+        new BlockEntityStage(this.level, new ArrayList<>(), vanadium.frame()).tick(ticker);
+        check(ticker.ticks() == 0, "a block entity ticked in a chunk that is not loaded");
 
         this.chunks.addTicketWithRadius(TicketType.FORCED, center, 1);
         try {
             this.await("chunk " + center + " to tick", () -> this.chunks.isPositionTicking(center.pack()));
             for (ChunkPos pos : ChunkPos.rangeClosed(center, 1).toList()) {
-                check(this.chunks.isAvailable(pos.pack(), ChunkStatus.FULL),
+                check(Fixtures.isLoaded(this.level, pos),
                         "chunk " + pos + " is not loaded although " + center + " ticks");
             }
-            new BlockEntityStage(this.level, new ArrayList<>(), vanadium.frame(), vanadium.scheduler()).tick(ticker);
-            check(ticker.ticks == 1, "the block entity still does not tick");
+            new BlockEntityStage(this.level, new ArrayList<>(), vanadium.frame()).tick(ticker);
+            check(ticker.ticks() == 1, "the block entity still does not tick");
         } finally {
             this.chunks.removeTicketWithRadius(TicketType.FORCED, center, 1);
         }
@@ -372,7 +373,7 @@ final class MissingChunkChecks {
         MinecraftServer server = this.level.getServer();
         check(attempt(() -> server.getCommands().performPrefixedCommand(server.createCommandSourceStack(),
                 "forceload add " + at)), "a command ended the tick that ran it");
-        check(this.isLoaded(pos), "the command did not wait for its chunk");
+        check(Fixtures.isLoaded(this.level, pos), "the command did not wait for its chunk");
         LiveServer.runCommand(server, "forceload remove " + at);
     }
 
@@ -405,13 +406,13 @@ final class MissingChunkChecks {
 
         // The far one would stay in memory for as long as the near one does.
         checks.awaitAsync("missing chunks: all are unloaded", 200, () ->
-                Stream.of(NEAR, FAR, BEHIND).noneMatch(this::isLoaded));
+                Stream.of(NEAR, FAR, BEHIND).noneMatch(chunk -> Fixtures.isLoaded(this.level, chunk)));
         checks.then("missing chunks: the near one is wanted", () ->
                 this.chunks.addTicketWithRadius(TicketType.FORCED, NEAR, 0));
-        checks.awaitAsync("missing chunks: it is there", 200, () -> this.isLoaded(NEAR));
+        checks.awaitAsync("missing chunks: it is there", 200, () -> Fixtures.isLoaded(this.level, NEAR));
         checks.then("missing chunks: the line is switched on, and somebody steps on the wire", this::switchOn);
         checks.awaitAsync("missing chunks: the lamp at the far end lights up, and both hooks have noticed", 200, () ->
-                this.isLoaded(FAR) && this.level.getBlockState(LAMP).getValue(RedstoneLampBlock.LIT)
+                Fixtures.isLoaded(this.level, FAR) && this.level.getBlockState(LAMP).getValue(RedstoneLampBlock.LIT)
                         && this.level.getBlockState(NEAR_HOOK).getValue(TripWireHookBlock.POWERED)
                         && this.level.getBlockState(FAR_HOOK).getValue(TripWireHookBlock.POWERED));
         checks.then("missing chunks: the commands run", this::runCommands);
@@ -427,12 +428,12 @@ final class MissingChunkChecks {
     }
 
     private void switchOn() {
-        check(!this.isLoaded(FAR), "the far chunk is loaded, too");
+        check(!Fixtures.isLoaded(this.level, FAR), "the far chunk is loaded, too");
         this.level.setBlockAndUpdate(LINE.getFirst().west(), Blocks.REDSTONE_BLOCK.defaultBlockState());
         BlockPos wire = TRIPWIRE.getFirst();
         boolean isWhole = attempt(() -> this.level.getBlockState(wire).entityInside(this.level, wire,
                 new ArmorStand(this.level, 0, 0, 0), InsideBlockEffectApplier.NOOP, true));
-        check(!this.isLoaded(FAR), "the server waited for the far end");
+        check(!Fixtures.isLoaded(this.level, FAR), "the server waited for the far end");
 
         List<Integer> powers = LINE.stream().limit(3)
                 .map(pos -> this.level.getBlockState(pos).getValue(RedstoneWireBlock.POWER)).toList();
@@ -442,12 +443,12 @@ final class MissingChunkChecks {
     }
 
     private void runCommands() {
-        check(!this.isLoaded(BEHIND), "the chunk behind is loaded, too");
+        check(!Fixtures.isLoaded(this.level, BEHIND), "the chunk behind is loaded, too");
         LevelTicks<Block> ticks = new LevelTicks<>(_ -> true);
         ticks.addContainer(NEAR, new LevelChunkTicks<>());
         ticks.schedule(new ScheduledTick<>(Blocks.COMMAND_BLOCK, FIRST_COMMAND, 0, 0));
         new ScheduledTickStage(LiveServer.vanadium().scheduler()).runDue(
-                List.of(new ScheduledTickStage.Source<>(this.level, ticks, 0, this.level::tickBlock)), new Pace(1),
+                List.of(new ScheduledTickStage.Source<>(this.level, ticks, 0, this.level::tickBlock)), new TaskPace(1),
                 Long.MAX_VALUE);
         List<Integer> ran = List.of(this.successCount(FIRST_COMMAND), this.successCount(NEXT_COMMAND));
         check(ran.equals(List.of(1, 1)) && ticks.count() == 0,
@@ -463,14 +464,10 @@ final class MissingChunkChecks {
         BlockPos spot = this.level.getRespawnData().pos().atY(210);
         Vec3 at = Vec3.atBottomCenterOf(spot);
         ChunkPos chunk = ChunkPos.containing(spot);
-        Iterable<BlockPos> floor = BlockPos.betweenClosed(spot.offset(-1, -1, -1), spot.offset(1, -1, 1));
-        List<ChunkPos> far = List.of(new ChunkPos(3400, -3001), new ChunkPos(3410, -3001), new ChunkPos(3420, -3001));
 
         checks.then("missing chunks: a player joins", () -> {
             this.level.setChunkForced(chunk.x(), chunk.z(), true);
-            for (BlockPos block : floor) {
-                this.level.setBlockAndUpdate(block, Blocks.STONE.defaultBlockState());
-            }
+            Fixtures.fillFloor(this.level, spot.below(), 1, Blocks.STONE);
             this.client = TestPlayer.joinAnswering(this.level, "Watcher", at, WatchingPlayer::new);
         });
 
@@ -478,15 +475,14 @@ final class MissingChunkChecks {
                 this.client.player().connection.hasClientLoaded() && this.level.isPositionEntityTicking(spot));
 
         checks.then("missing chunks: three watch blocks far away", () -> {
-            for (ChunkPos pos : far) {
-                check(this.chunks.getVisibleChunkIfPresent(pos.pack()) == null, "chunk " + pos + " is already tracked");
+            for (int x : new int[]{3400, 3410, 3420}) {
+                this.looks.add(new Look(this.untracked(x, -3001)));
             }
-
-            this.watcher = new Watcher(this.level, at, far.get(0).getWorldPosition());
-            this.serial = new SerialWatcher(this.level, at, far.get(1).getWorldPosition());
+            this.watcher = new Watcher(this.level, at, this.looks.get(0));
+            this.serial = new SerialWatcher(this.level, at, this.looks.get(1));
             check(this.level.addFreshEntity(this.watcher) && this.level.addFreshEntity(this.serial),
                     "the watchers were not added");
-            ((WatchingPlayer) this.client.player()).far = far.get(2).getWorldPosition();
+            ((WatchingPlayer) this.client.player()).look = this.looks.get(2);
             this.connectionTicks = this.ticksOfConnection();
         });
 
@@ -496,9 +492,7 @@ final class MissingChunkChecks {
             this.watcher.discard();
             this.serial.discard();
             this.client.close();
-            for (BlockPos block : floor) {
-                this.level.setBlockAndUpdate(block, Blocks.AIR.defaultBlockState());
-            }
+            Fixtures.fillFloor(this.level, spot.below(), 1, Blocks.AIR);
             this.level.setChunkForced(chunk.x(), chunk.z(), false);
         });
     }
@@ -510,34 +504,25 @@ final class MissingChunkChecks {
     /** Whether all three have seen their block. Until then they look for it once per tick. */
     private boolean haveSeen() {
         this.waited++;
-        Watcher watcher = this.watcher;
-        SerialWatcher serial = this.serial;
-        WatchingPlayer player = (WatchingPlayer) this.client.player();
-        check(watcher.begun == this.waited && serial.begun == this.waited && player.begun == this.waited,
-                "after " + this.waited + " ticks they have looked " + watcher.begun + ", " + serial.begun + " and "
-                        + player.begun + " times");
-        if (this.waited == 1) {
-            check(watcher.finished + serial.finished + player.finished == 0, "a tick waited for a chunk");
+        for (Look look : this.looks) {
+            check(look.begun == this.waited, "after " + this.waited + " ticks one has looked " + look.begun + " times");
+            check(this.waited > 1 || look.finished == 0, "a tick waited for a chunk");
         }
         check(this.ticksOfConnection() == this.connectionTicks + this.waited,
                 "the player's connection skipped a tick");
-        return watcher.finished > 0 && serial.finished > 0 && player.finished > 0;
+        return this.looks.stream().allMatch(look -> look.finished > 0);
     }
 
     private ChunkPos untracked(int x, int z) {
         ChunkPos pos = new ChunkPos(x, z);
-        check(!this.isLoaded(pos) && this.chunks.getVisibleChunkIfPresent(pos.pack()) == null,
+        check(!Fixtures.isLoaded(this.level, pos) && this.chunks.getVisibleChunkIfPresent(pos.pack()) == null,
                 "chunk " + pos + " is already tracked");
         return pos;
     }
 
-    private boolean isLoaded(ChunkPos pos) {
-        return this.chunks.getChunkNow(pos.x(), pos.z()) != null;
-    }
-
     /** Whether the work came to its end, as a tick that may start over. */
     private static boolean attempt(Runnable work) {
-        return Attempt.tick(Runnable::run, work);
+        return TickAttempt.tick(Runnable::run, work);
     }
 
     /** Runs the body on a worker and on the server thread at once. */
@@ -551,7 +536,8 @@ final class MissingChunkChecks {
     }
 
     private void awaitChunk(ChunkPos pos, ChunkStatus status) {
-        this.await("chunk " + pos + " (" + status + ")", () -> this.chunks.isAvailable(pos.pack(), status));
+        this.await("chunk " + pos + " (" + status + ")",
+                () -> this.chunks.getChunk(pos.x(), pos.z(), status, false) != null);
     }
 
     private void await(String what, BooleanSupplier condition) {

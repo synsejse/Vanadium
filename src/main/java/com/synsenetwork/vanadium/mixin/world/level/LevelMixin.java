@@ -3,7 +3,8 @@ package com.synsenetwork.vanadium.mixin.world.level;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.synsenetwork.vanadium.VanadiumServer;
-import com.synsenetwork.vanadium.concurrent.Interactions;
+import com.synsenetwork.vanadium.concurrent.ForeignWrite;
+import com.synsenetwork.vanadium.concurrent.OwnershipScope;
 import com.synsenetwork.vanadium.concurrent.PerThreadRandomSource;
 import com.synsenetwork.vanadium.stage.BlockEntityStage;
 import net.minecraft.core.BlockPos;
@@ -57,18 +58,12 @@ public abstract class LevelMixin {
     private boolean vanadium$setBlock(BlockPos pos, BlockState state, int flags, int limit,
                                       Operation<Boolean> original) {
         VanadiumServer vanadium = VanadiumServer.instance();
-        if (vanadium == null) {
-            return original.call(pos, state, flags, limit);
+        if (vanadium != null) {
+            vanadium.arrivals().beforeChange();
         }
 
-        vanadium.arrivals().beforeChange();
-        boolean scoped = vanadium.interactions().enterShared(Interactions.Write.BLOCK);
-        try {
+        try (OwnershipScope _ = OwnershipScope.enterShared(ForeignWrite.BLOCK)) {
             return original.call(pos, state, flags, limit);
-        } finally {
-            if (scoped) {
-                vanadium.interactions().exit();
-            }
         }
     }
 
@@ -77,18 +72,12 @@ public abstract class LevelMixin {
     private boolean vanadium$destroyBlock(BlockPos pos, boolean dropResources, Entity breaker, int limit,
                                           Operation<Boolean> original) {
         VanadiumServer vanadium = VanadiumServer.instance();
-        if (vanadium == null) {
-            return original.call(pos, dropResources, breaker, limit);
+        if (vanadium != null) {
+            vanadium.arrivals().beforeChange();
         }
 
-        vanadium.arrivals().beforeChange();
-        boolean scoped = vanadium.interactions().enterShared(Interactions.Write.BLOCK);
-        try {
+        try (OwnershipScope _ = OwnershipScope.enterShared(ForeignWrite.BLOCK)) {
             return original.call(pos, dropResources, breaker, limit);
-        } finally {
-            if (scoped) {
-                vanadium.interactions().exit();
-            }
         }
     }
 
@@ -97,8 +86,7 @@ public abstract class LevelMixin {
         if ((Object) this instanceof ServerLevel level) {
             VanadiumServer vanadium = Objects.requireNonNull(VanadiumServer.instance(),
                     "a level needs a running server");
-            this.vanadium$blockEntityStage = new BlockEntityStage(
-                    level, this.blockEntityTickers, vanadium.frame(), vanadium.scheduler());
+            this.vanadium$blockEntityStage = new BlockEntityStage(level, this.blockEntityTickers, vanadium.frame());
         }
     }
 

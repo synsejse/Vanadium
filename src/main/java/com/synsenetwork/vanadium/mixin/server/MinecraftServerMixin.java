@@ -5,7 +5,6 @@ import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.synsenetwork.vanadium.Vanadium;
 import com.synsenetwork.vanadium.VanadiumServer;
 import com.synsenetwork.vanadium.network.PlayerInput;
-import com.synsenetwork.vanadium.tick.CurrentWave;
 import net.minecraft.network.PacketProcessor;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.ServerTickRateManager;
@@ -167,9 +166,9 @@ public abstract class MinecraftServerMixin {
     }
 
     /**
-     * Nothing to do before the next tick: work that was put off gets a slice. Without any, in the last part of the wait
-     * (armed by the tick that just ended), spin a short slice instead of parking. The surrounding managedBlock loop
-     * keeps polling tasks between slices, so task processing during the wait is unchanged.
+     * Nothing to do before the next tick: work that was put off gets a slice. Without any, spin a short slice instead
+     * of parking if the tick that just ended has armed that. The surrounding managedBlock loop keeps polling tasks
+     * between slices, so task processing during the wait is unchanged.
      */
     @Inject(method = "waitForTasks", at = @At("HEAD"), cancellable = true)
     private void vanadium$useTheWait(CallbackInfo ci) {
@@ -252,23 +251,18 @@ public abstract class MinecraftServerMixin {
         }
     }
 
-    /**
-     * Wakes from the wait for the next tick when the spin window starts instead of when the tick is due, or for input.
-     */
+    /** Wakes from the wait for the next tick to look for input. */
     @ModifyArg(method = "waitForTasks", at = @At(value = "INVOKE",
             target = "Ljava/util/concurrent/locks/LockSupport;parkNanos(Ljava/lang/Object;J)V"), index = 1)
-    private long vanadium$parkUntilSpin(long nanos) {
+    private long vanadium$parkUntilInput(long nanos) {
         VanadiumServer vanadium = VanadiumServer.instance();
-        if (!this.waitingForNextTick || vanadium == null) {
-            return nanos;
-        }
-
-        return vanadium.playerInput().parkNanos(vanadium.serverSpin().parkNanos(this.nextTickTimeNanos, nanos));
+        return this.waitingForNextTick && vanadium != null ? vanadium.playerInput().parkNanos(nanos) : nanos;
     }
 
+    /** Vanilla stops the server until {@code /reload} has read the data packs, which it does in the background. */
     @Redirect(method = "reloadResources", at = @At(value = "INVOKE",
             target = "Lnet/minecraft/server/MinecraftServer;isSameThread()Z"))
-    private boolean vanadium$reloadWithoutWaiting(MinecraftServer minecraftServer) {
-        return CurrentWave.isWorkerThread();
+    private boolean vanadium$reloadWithoutWaiting(MinecraftServer server) {
+        return false;
     }
 }

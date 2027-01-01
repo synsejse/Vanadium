@@ -2,7 +2,6 @@ package com.synsenetwork.vanadium.coldexplosion;
 
 import com.synsenetwork.vanadium.live.LiveServer;
 import net.fabricmc.api.ModInitializer;
-import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 
 /**
  * Manual cold-first-use explosion benchmark; packaged only by {@code coldExplosionJar} and run by
@@ -26,13 +25,6 @@ import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 public final class ColdExplosion implements ModInitializer {
     @Override
     public void onInitialize() {
-        LiveServer.takeTurn();
-        ServerLifecycleEvents.SERVER_STARTED.register(server -> {
-            try {
-                new ColdExplosionRun(server).start();
-            } catch (Exception e) {
-                throw new IllegalStateException("Cold explosion setup failed", e);
-            }
-        });
+        LiveServer.run(server -> new ColdExplosionRun(server).start());
     }
 }

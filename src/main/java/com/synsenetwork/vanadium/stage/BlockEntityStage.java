@@ -2,10 +2,8 @@ package com.synsenetwork.vanadium.stage;
 
 import com.synsenetwork.vanadium.Vanadium;
 import com.synsenetwork.vanadium.config.VanadiumConfig;
-import com.synsenetwork.vanadium.diagnostics.WaveDiagnostics;
-import com.synsenetwork.vanadium.tick.Attempt;
-import com.synsenetwork.vanadium.tick.TickScheduler;
-import com.synsenetwork.vanadium.tick.Turns;
+import com.synsenetwork.vanadium.tick.TaskTurns;
+import com.synsenetwork.vanadium.tick.TickAttempt;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
@@ -25,12 +23,13 @@ import org.jspecify.annotations.Nullable;
 
 import java.util.List;
 import java.util.Queue;
+import java.util.Set;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.function.Consumer;
 
 /**
  * One server level's part of the BLOCK_ENTITY stage: what {@code Level.tickBlockEntities} queues for the wave of all
- * levels ({@link Frame#blockEntities}), created with the level.
+ * levels ({@link TickFrame#blockEntities}), created with the level.
  *
  * <p>A ticker runs in the wave only when parallel block entities are on, it ticks a block entity directly (not a
  * removed or rebound wrapper), and no serial type rule names it. Every other ticker ticks inline on the server thread,
@@ -44,8 +43,7 @@ public final class BlockEntityStage {
 
     /** The level's active ticker list, which only the server thread changes, at {@link #begin}. */
     private final List<TickingBlockEntity> tickers;
-    private final Frame frame;
-    private final TickScheduler scheduler;
+    private final TickFrame frame;
 
     /** Registrations from any thread, also during a wave; they join {@link #tickers} at the next {@link #begin}. */
     private final Queue<TickingBlockEntity> pending = new ConcurrentLinkedQueue<>();
@@ -55,12 +53,10 @@ public final class BlockEntityStage {
     private long lastChunk;
     private boolean lastReady;
 
-    public BlockEntityStage(ServerLevel level, List<TickingBlockEntity> tickers, Frame frame,
-                            TickScheduler scheduler) {
+    public BlockEntityStage(ServerLevel level, List<TickingBlockEntity> tickers, TickFrame frame) {
         this.level = level;
         this.tickers = tickers;
         this.frame = frame;
-        this.scheduler = scheduler;
     }
 
     /** Replaces {@code addBlockEntityTicker}. Any thread. */
@@ -95,7 +91,7 @@ public final class BlockEntityStage {
         }
 
         BlockEntity blockEntity = blockEntity(ticker);
-        Turns turns = this.frame.blockEntityTurns();
+        TaskTurns turns = this.frame.blockEntityTurns();
         if (!turns.next()) {
             if (blockEntity == null || canWait(blockEntity)) {
                 return;
@@ -104,23 +100,12 @@ public final class BlockEntityStage {
             turns.added();
         }
 
-        if (!config.parallelBlockEntities || blockEntity == null) {
-            Attempt.tick(TICK, ticker);
+        if (!config.parallelBlockEntities || blockEntity == null || isSerial(config, blockEntity)) {
+            TickAttempt.tick(TICK, ticker);
             return;
         }
 
-        BlockEntityTaskAccess task = (BlockEntityTaskAccess) ticker;
-        if (config.hasSerialBlockEntityRules() && isSerial(config, task, blockEntity)) {
-            Attempt.tick(TICK, ticker);
-            return;
-        }
-
-        if (this.scheduler.hasDetailedDiagnostics()) {
-            String label = String.valueOf(BuiltInRegistries.BLOCK_ENTITY_TYPE.getKey(blockEntity.getType()));
-            this.frame.blockEntities().enqueue(chunkX, chunkZ, new WaveDiagnostics.NamedTask(label, task));
-        } else {
-            this.frame.blockEntities().enqueue(chunkX, chunkZ, task);
-        }
+        this.frame.blockEntities().enqueue(chunkX, chunkZ, (Runnable) ticker);
     }
 
     /** What {@code ticker} ticks directly, or null. */
@@ -132,18 +117,15 @@ public final class BlockEntityStage {
         return null;
     }
 
-    /** Whether a rule names the type of {@code blockEntity}; {@code task} keeps the answer until the rules change. */
-    private static boolean isSerial(VanadiumConfig config, BlockEntityTaskAccess task, BlockEntity blockEntity) {
-        Object rulesKey = config.serialBlockEntityRulesKey();
-        if (task.vanadium$serialRulesKey() == rulesKey) {
-            return task.vanadium$isSerial();
+    private static boolean isSerial(VanadiumConfig config, BlockEntity blockEntity) {
+        Set<Identifier> serialTypes = config.serialBlockEntities();
+        if (serialTypes.isEmpty()) {
+            return false;
         }
 
         // No rule can name an unregistered type.
-        Identifier id = BuiltInRegistries.BLOCK_ENTITY_TYPE.getKey(blockEntity.getType());
-        boolean serial = id != null && config.isSerialBlockEntity(id);
-        task.vanadium$setSerial(rulesKey, serial);
-        return serial;
+        Identifier type = BuiltInRegistries.BLOCK_ENTITY_TYPE.getKey(blockEntity.getType());
+        return type != null && serialTypes.contains(type);
     }
 
     /**

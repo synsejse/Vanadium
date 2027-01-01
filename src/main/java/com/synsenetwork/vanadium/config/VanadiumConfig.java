@@ -5,11 +5,14 @@ import com.synsenetwork.vanadium.tick.RegionGrid;
 import net.minecraft.resources.Identifier;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 /**
- * The options of {@code config/vanadium.toml} ({@link ConfigFile}): each public field is one key ({@link Option}).
- * Fields are public for the file, {@code /vanadium set} and the mixins, which read them on every tick.
+ * The options of {@code config/vanadium.toml} ({@link ConfigFile}): each public field is one key
+ * ({@link ConfigOption}). Fields are public for the file, {@code /vanadium set} and the mixins, which read them on
+ * every tick.
  */
 public final class VanadiumConfig {
     @Comment("Master switch: false disables parallel ticking and optional optimizations; structural mixins, locks and "
@@ -58,7 +61,7 @@ public final class VanadiumConfig {
     @Comment("Run entity tracking (movement/data packets to watching players) in parallel")
     public boolean parallelTracking = true;
 
-    @Comment("Prepare chunk section packet data in parallel between world ticks")
+    @Comment("Prepare the chunk sections that players are sent in parallel, once the worlds have ticked")
     public boolean parallelChunkPackets = true;
 
     @Comment("Encode each player's packets in batches and write each batch at once, and encode a packet sent to "
@@ -78,8 +81,9 @@ public final class VanadiumConfig {
     public boolean crowdedSectionIndex = true;
 
     @Comment("Use Vanadium's own versions of pathfinding, line of sight, suffocation, block and fluid contact, the "
-            + "search for the nearest player and natural spawning: the same results as vanilla's without their "
-            + "per-call allocations, except that players are found where they were when the entities began to tick. "
+            + "search for the nearest player, the mob caps per player and the choice of chunks that spawn: the same "
+            + "results as vanilla's without their per-call allocations, except that players are found where they were "
+            + "when the entities began to tick. "
             + "false runs vanilla's code for them, including whatever other mods hook into it; try that first if a "
             + "modded mob or block misbehaves. Live next tick.")
     public boolean fastPaths = true;
@@ -109,62 +113,30 @@ public final class VanadiumConfig {
             + "a core (24 workers: 24 cores, against 11-25% each otherwise), and it halved 20 TPS tick times at times "
             + "when idle threads were slow, with little or no gain otherwise. Compare the modes on your own machine "
             + "with /vanadium profile. Live next tick.")
-    public String idleWorkers = "lean";
+    public IdleWorkers idleWorkers = IdleWorkers.LEAN;
 
     @Comment("Warn about waves exceeding this many milliseconds. 0 disables diagnostics; live next tick.")
     public int slowWaveMillis = 0;
 
-    @Comment("Include current task/type labels in slow-wave reports. Adds per-task overhead while diagnostics are "
-            + "enabled.")
-    public boolean detailedTickDiagnostics = false;
+    /** What the options of nearly the same name list, as of the last {@link #validate}. */
+    private Set<Identifier> serialEntities = Set.of();
+    private Set<Identifier> serialBlockEntities = Set.of();
 
-    private final transient TypeRules entityRules = new TypeRules();
-    private final transient TypeRules blockEntityRules = new TypeRules();
-
-    public boolean isSerialEntity(Identifier id) {
-        return this.entityRules.contains(id);
+    /** The types of the entities that tick on the server thread, besides those that always do. */
+    public Set<Identifier> serialEntities() {
+        return this.serialEntities;
     }
 
-    public boolean isSerialBlockEntity(Identifier id) {
-        return this.blockEntityRules.contains(id);
+    /** The types of the block entities that tick on the server thread. */
+    public Set<Identifier> serialBlockEntities() {
+        return this.serialBlockEntities;
     }
 
-    public boolean hasSerialEntityRules() {
-        return !this.entityRules.isEmpty();
-    }
-
-    public boolean hasSerialBlockEntityRules() {
-        return !this.blockEntityRules.isEmpty();
-    }
-
-    /** Identity changes whenever the entity rules do, including across config reloads. */
-    public Object serialEntityRulesKey() {
-        return this.entityRules.key();
-    }
-
-    /** Identity changes whenever the block-entity rules do, including across config reloads. */
-    public Object serialBlockEntityRulesKey() {
-        return this.blockEntityRules.key();
-    }
-
-    /** {@link #idleWorkers} as a mode. Parsed once per tick; the field is validated on load and by {@code set}. */
-    public IdleWorkers idleWorkersMode() {
-        IdleWorkers mode = IdleWorkers.parse(this.idleWorkers);
-        if (mode == null) {
-            throw new IllegalArgumentException("idleWorkers must be one of " + String.join(", ", IdleWorkers.NAMES)
-                    + " (got '" + this.idleWorkers + "').");
-        }
-        return mode;
-    }
-
-    /** Refresh once per tick so in-place list edits never add scans to individual ticker lookups. */
-    public void refreshSerialRules() {
-        this.entityRules.update(this.serialEntityTypes);
-        this.blockEntityRules.update(this.serialBlockEntityTypes);
-    }
-
-    /** Throws {@link IllegalArgumentException} naming the first invalid option; compiles the serial type rules. */
-    void validate() {
+    /**
+     * For whoever changed an option: throws {@link IllegalArgumentException} naming the first invalid one, and puts the
+     * lists of types into effect.
+     */
+    public void validate() {
         if (this.isolation < 1 || this.isolation > RegionGrid.MAX_ISOLATION) {
             throw new IllegalArgumentException("isolation must be within 1.." + RegionGrid.MAX_ISOLATION + " (got "
                     + this.isolation + ").");
@@ -173,7 +145,21 @@ public final class VanadiumConfig {
             throw new IllegalArgumentException("slowWaveMillis must be >= 0");
         }
 
-        this.idleWorkersMode();
-        this.refreshSerialRules();
+        this.serialEntities = types("serialEntityTypes", this.serialEntityTypes);
+        this.serialBlockEntities = types("serialBlockEntityTypes", this.serialBlockEntityTypes);
+    }
+
+    private static Set<Identifier> types(String option, List<String> names) {
+        Set<Identifier> types = new HashSet<>();
+        for (String name : names) {
+            // Vanilla adds a namespace that is missing, and accepts an empty type.
+            Identifier type = Identifier.tryParse(name);
+            if (type == null || name.indexOf(':') <= 0 || name.endsWith(":")) {
+                throw new IllegalArgumentException(option + " must list namespace:type IDs (got '" + name + "').");
+            }
+
+            types.add(type);
+        }
+        return types;
     }
 }

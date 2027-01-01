@@ -22,39 +22,28 @@ import java.util.function.Function;
  * {@code mixed.*} or {@code cold.*} value fails that run and never an unrelated task. (The run directory is not part of
  * it: Loom finalises run directories during configuration.)
  *
- * @param mode           the run's name, which its server writes down once everything has passed
- * @param jfr            whether the run is recorded
- * @param outputs        see {@link FixtureSettings#expectedOutputs}
- * @param expectedErrors see {@link FixtureSettings#expectedErrors}
+ * @param mode             the run's name, which its server writes down once everything has passed
+ * @param jfr              whether the run is recorded
+ * @param systemProperties for the fixture itself, in the server's JVM
  */
-public record LiveLaunch(String mode, long timeoutMinutes, boolean jfr, Map<String, String> systemProperties,
-                         List<String> jvmArgs, LiveSettings settings, Map<String, Long> outputs,
-                         List<String> expectedErrors) implements Serializable {
-    /** The only supported collector: generational ZGC, the only ZGC mode on Java 25. */
-    static final String ZGC = "-XX:+UseZGC";
-
-    /** For the fixtures that don't measure a whole server. */
-    static final List<String> SMALL_JVM = List.of("-Xms2g", "-Xmx2g", ZGC);
-
+public record LiveLaunch(String mode, boolean jfr, Map<String, String> systemProperties, FixtureSettings settings)
+        implements Serializable {
     /** @param property gives a {@code -P} property by its name, or null */
     public static LiveLaunch resolve(LiveFixture fixture, Function<String, @Nullable String> property) {
+        StrictProperties properties = new StrictProperties(property);
+        boolean jfr = properties.flag("live.jfr", false);
         FixtureSettings settings = switch (fixture) {
-            case INTEGRATION -> new IntegrationSettings(property);
-            case FEATURE_BENCH -> new FeatureBenchSettings(property);
-            case MIXED_BENCH -> new MixedBenchSettings(property);
-            case CROWD_BENCH -> new CrowdBenchSettings(property);
-            case COLD_EXPLOSION -> new ColdExplosionSettings(property);
+            case INTEGRATION -> IntegrationSettings.of(properties);
+            case FEATURE_BENCH -> FeatureBenchSettings.of(properties);
+            case MIXED_BENCH -> MixedBenchSettings.of(properties);
+            case CROWD_BENCH -> CrowdBenchSettings.of(properties);
+            case COLD_EXPLOSION -> ColdExplosionSettings.of(properties);
         };
 
-        // Passed through as given: the fixtures and the verifier read it leniently.
-        String jfr = new StrictProperties(property).text("live.jfr", "false");
         Map<String, String> systemProperties = new LinkedHashMap<>();
         systemProperties.put("vanadium.live.mode", fixture.runName());
-        systemProperties.put("vanadium.live.jfr", jfr);
-        systemProperties.putAll(settings.systemProperties());
-        return new LiveLaunch(fixture.runName(), settings.timeoutMinutes(), Boolean.parseBoolean(jfr),
-                systemProperties, settings.jvmArgs(), settings.liveSettings(), settings.expectedOutputs(),
-                settings.expectedErrors());
+        properties.values().forEach((name, value) -> systemProperties.put("vanadium." + name, value));
+        return new LiveLaunch(fixture.runName(), jfr, systemProperties, settings);
     }
 
     /**
@@ -72,7 +61,7 @@ public record LiveLaunch(String mode, long timeoutMinutes, boolean jfr, Map<Stri
             throw new IllegalStateException("Missing JFR recording in " + run);
         }
 
-        for (Map.Entry<String, Long> output : this.outputs.entrySet()) {
+        for (Map.Entry<String, Long> output : this.settings.outputs().entrySet()) {
             checkOutput(run, output.getKey(), output.getValue());
         }
 
@@ -119,6 +108,7 @@ public record LiveLaunch(String mode, long timeoutMinutes, boolean jfr, Map<Stri
     }
 
     private void checkLog(Path log) throws IOException {
+        List<String> expectedErrors = this.settings.expectedErrors();
         List<String> errors = new ArrayList<>();
         boolean hasUnknownOption = false;
         try (BufferedReader reader = read(log)) {
@@ -132,13 +122,13 @@ public record LiveLaunch(String mode, long timeoutMinutes, boolean jfr, Map<Stri
         }
 
         List<String> unexpected = new ArrayList<>(errors);
-        unexpected.removeIf(error -> this.expectedErrors.stream().anyMatch(error::contains));
+        unexpected.removeIf(error -> expectedErrors.stream().anyMatch(error::contains));
         if (!unexpected.isEmpty()) {
             throw new IllegalStateException("Server logged " + unexpected.size() + " errors, the first is '"
                     + unexpected.getFirst() + "'; inspect " + log);
         }
 
-        for (String expected : this.expectedErrors) {
+        for (String expected : expectedErrors) {
             if (errors.stream().noneMatch(error -> error.contains(expected))) {
                 throw new IllegalStateException("The error '" + expected + "' was not logged; inspect " + log);
             }

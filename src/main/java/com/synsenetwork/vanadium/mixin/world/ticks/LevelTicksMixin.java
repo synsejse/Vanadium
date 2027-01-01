@@ -5,7 +5,7 @@ import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.synsenetwork.vanadium.collections.ConcurrentLongLongMap;
 import com.synsenetwork.vanadium.collections.ConcurrentLongObjectMap;
-import com.synsenetwork.vanadium.stage.ScheduledTickAccess;
+import com.synsenetwork.vanadium.stage.LevelTicksAccess;
 import it.unimi.dsi.fastutil.longs.Long2LongMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
 import it.unimi.dsi.fastutil.objects.Object2IntOpenCustomHashMap;
@@ -46,7 +46,7 @@ import java.util.function.LongPredicate;
  * reads a lazily built immutable wave index without taking the {@code LevelTicks} monitor.
  */
 @Mixin(LevelTicks.class)
-public abstract class LevelTicksMixin<T> implements ScheduledTickAccess<T> {
+public abstract class LevelTicksMixin<T> implements LevelTicksAccess<T> {
     @Unique
     private static final int VANADIUM$STATE_PENDING = 0;
 
@@ -58,9 +58,6 @@ public abstract class LevelTicksMixin<T> implements ScheduledTickAccess<T> {
 
     @Unique
     private static final int VANADIUM$INDEX_ABSENT = -1;
-
-    @Unique
-    private static final int VANADIUM$INDEX_MULTIPLE = -2;
 
     @Shadow
     @Final
@@ -204,24 +201,8 @@ public abstract class LevelTicksMixin<T> implements ScheduledTickAccess<T> {
         if (index == null) {
             index = this.vanadium$buildWaveIndex();
         }
-        ScheduledTick<?> probe = ScheduledTick.probe(type, pos);
-        int slot = index.getInt(probe);
-        if (slot >= 0) {
-            return this.vanadium$waveStates.get(slot) == VANADIUM$STATE_PENDING;
-        }
-        if (slot == VANADIUM$INDEX_ABSENT) {
-            return false;
-        }
-
-        // Multiple due ticks shared (pos, type) in this wave: scan for any still pending.
-        int count = this.vanadium$waveTicks.size();
-        for (int i = 0; i < count; i++) {
-            if (this.vanadium$waveStates.get(i) == VANADIUM$STATE_PENDING
-                    && ScheduledTick.UNIQUE_TICK_HASH.equals(this.vanadium$waveTicks.get(i), probe)) {
-                return true;
-            }
-        }
-        return false;
+        int slot = index.getInt(ScheduledTick.probe(type, pos));
+        return slot != VANADIUM$INDEX_ABSENT && this.vanadium$waveStates.get(slot) == VANADIUM$STATE_PENDING;
     }
 
     @Unique
@@ -236,12 +217,9 @@ public abstract class LevelTicksMixin<T> implements ScheduledTickAccess<T> {
             Object2IntOpenCustomHashMap<ScheduledTick<?>> built =
                     new Object2IntOpenCustomHashMap<>(count, ScheduledTick.UNIQUE_TICK_HASH);
             built.defaultReturnValue(VANADIUM$INDEX_ABSENT);
+            // A saved chunk can hold the same tick twice. Both run in this order in their region: the last one counts.
             for (int i = 0; i < count; i++) {
-                ScheduledTick<T> tick = this.vanadium$waveTicks.get(i);
-                int prev = built.put(tick, i);
-                if (prev != VANADIUM$INDEX_ABSENT) {
-                    built.put(tick, VANADIUM$INDEX_MULTIPLE);
-                }
+                built.put(this.vanadium$waveTicks.get(i), i);
             }
             this.vanadium$waveIndex = built;
             return built;
@@ -293,7 +271,7 @@ public abstract class LevelTicksMixin<T> implements ScheduledTickAccess<T> {
             return;
         }
 
-        ((ScheduledTickAccess<T>) source).vanadium$syncWaveLists();
+        ((LevelTicksAccess<T>) source).vanadium$syncWaveLists();
         synchronized (this) {
             original.call(source, area, offset);
         }

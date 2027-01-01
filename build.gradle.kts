@@ -23,7 +23,7 @@ dependencies {
     include(implementation("com.electronwill.night-config:core:${property("night_config_version")}")!!)
     include(implementation("com.electronwill.night-config:toml:${property("night_config_version")}")!!)
 
-    // MixinSquared API for the C2ME-compat MixinCanceller; provided at runtime by C2ME, so compileOnly.
+    // MixinSquared's API, for CancelledMixins; C2ME brings it along at run time, so compileOnly.
     compileOnly("com.github.bawnorton.mixinsquared:mixinsquared-fabric:0.3.3")
 
     include(implementation("org.jctools:jctools-core:${property("jctools_version")}")!!)

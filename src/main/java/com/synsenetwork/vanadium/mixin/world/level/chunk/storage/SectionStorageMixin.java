@@ -5,8 +5,7 @@ import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.synsenetwork.vanadium.VanadiumServer;
 import com.synsenetwork.vanadium.collections.ConcurrentLongSet;
 import com.synsenetwork.vanadium.collections.SectionColumns;
-import com.synsenetwork.vanadium.concurrent.SectionStorageAccess;
-import com.synsenetwork.vanadium.tick.Attempt;
+import com.synsenetwork.vanadium.tick.TickAttempt;
 import it.unimi.dsi.fastutil.HashCommon;
 import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
 import it.unimi.dsi.fastutil.longs.LongLinkedOpenHashSet;
@@ -31,7 +30,7 @@ import java.util.concurrent.locks.LockSupport;
 
 /** Priority above Lithium's default so its constructor hook runs after Lithium's {@code ai.poi} replaces storage. */
 @Mixin(value = SectionStorage.class, priority = 1100)
-public abstract class SectionStorageMixin<R, P> implements SectionStorageAccess {
+public abstract class SectionStorageMixin<R, P> {
     /** A power of two. */
     @Unique
     private static final int VANADIUM$UNPACK_LOCKS = 32;
@@ -90,9 +89,7 @@ public abstract class SectionStorageMixin<R, P> implements SectionStorageAccess 
         this.vanadium$columns = new SectionColumns<>(this.levelHeightAccessor.getMinSectionY(),
                 this.levelHeightAccessor.getSectionsCount());
         this.storage = this.vanadium$columns;
-        ConcurrentLongSet dirty = new ConcurrentLongSet();
-        dirty.addAll(this.dirtyChunks);
-        this.dirtyChunks = dirty;
+        this.dirtyChunks = new ConcurrentLongSet();
     }
 
     /**
@@ -136,7 +133,7 @@ public abstract class SectionStorageMixin<R, P> implements SectionStorageAccess 
 
         ChunkPos pos = ChunkPos.unpack(chunk);
         VanadiumServer vanadium = VanadiumServer.instance();
-        boolean waits = vanadium == null || !Attempt.isRunning() || vanadium.arrivals().isSearching();
+        boolean waits = vanadium == null || !TickAttempt.isRunning() || vanadium.arrivals().isSearching();
         if (!waits && !this.prefetch(pos).isDone()) {
             return new BitSet();
         }
@@ -172,11 +169,5 @@ public abstract class SectionStorageMixin<R, P> implements SectionStorageAccess 
     @Unique
     private Object vanadium$unpackLock(long chunkPos) {
         return this.vanadium$unpackLocks[(int) HashCommon.mix(chunkPos) & (this.vanadium$unpackLocks.length - 1)];
-    }
-
-    @Override
-    public Object vanadium$installed(long sectionPos) {
-        Optional<R> section = this.storage.get(sectionPos);
-        return section == null ? null : section.orElse(null);
     }
 }

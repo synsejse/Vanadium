@@ -1,6 +1,6 @@
 package com.synsenetwork.vanadium.mixin.world.entity.ai.sensing;
 
-import com.synsenetwork.vanadium.concurrent.StableDistance;
+import com.synsenetwork.vanadium.concurrent.DistanceSort;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.sensing.PlayerSensor;
@@ -10,16 +10,19 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Redirect;
 
 import java.util.Comparator;
-import java.util.function.ToDoubleFunction;
+import java.util.List;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
-/** Players riding vehicles move in those vehicles' ticks while this sensor sorts them; see {@link StableDistance}. */
+/** Players riding vehicles move in those vehicles' ticks while this sensor sorts them; see {@link DistanceSort}. */
 @Mixin(PlayerSensor.class)
 public abstract class PlayerSensorMixin {
     @Redirect(method = "doTick", at = @At(value = "INVOKE",
-            target = "Ljava/util/Comparator;comparingDouble(Ljava/util/function/ToDoubleFunction;)"
-                    + "Ljava/util/Comparator;"))
-    private Comparator<Player> vanadium$stableOrder(ToDoubleFunction<? super Player> distance, ServerLevel level,
-                                                    LivingEntity body) {
-        return StableDistance.comparator(body);
+            target = "Ljava/util/stream/Stream;sorted(Ljava/util/Comparator;)Ljava/util/stream/Stream;"))
+    private Stream<Player> vanadium$sortByDistance(Stream<Player> found, Comparator<? super Player> comparator,
+                                                   ServerLevel level, LivingEntity body) {
+        List<Player> players = found.collect(Collectors.toList());
+        DistanceSort.sortByDistance(players, body);
+        return players.stream();
     }
 }

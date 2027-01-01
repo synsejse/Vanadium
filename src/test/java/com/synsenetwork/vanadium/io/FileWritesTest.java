@@ -33,7 +33,7 @@ final class FileWritesTest {
             List<Integer> order = Collections.synchronizedList(new ArrayList<>());
             AtomicInteger active = new AtomicInteger();
             AtomicInteger maxOverlap = new AtomicInteger();
-            CompletableFuture<Void> tail = writes.enqueue(key, "write-1", () -> {
+            CompletableFuture<Void> tail = writes.enqueue(key, () -> {
                 maxOverlap.accumulateAndGet(active.incrementAndGet(), Math::max);
                 firstStarted.countDown();
                 await(releaseFirst);
@@ -44,7 +44,7 @@ final class FileWritesTest {
             await(firstStarted);
             for (int i = 2; i <= 5; i++) {
                 int number = i;
-                tail = writes.enqueue(key, "write-" + number, () -> {
+                tail = writes.enqueue(key, () -> {
                     maxOverlap.accumulateAndGet(active.incrementAndGet(), Math::max);
                     order.add(number);
                     active.decrementAndGet();
@@ -69,8 +69,8 @@ final class FileWritesTest {
                 bothEntered.countDown();
                 await(bothEntered);
             };
-            CompletableFuture<Void> first = writes.enqueue(pathA, "a", meetTheOther, UNEXPECTED);
-            CompletableFuture<Void> second = writes.enqueue(pathB, "b", meetTheOther, UNEXPECTED);
+            CompletableFuture<Void> first = writes.enqueue(pathA, meetTheOther, UNEXPECTED);
+            CompletableFuture<Void> second = writes.enqueue(pathB, meetTheOther, UNEXPECTED);
             CompletableFuture.allOf(first, second).get(5, TimeUnit.SECONDS);
         }
     }
@@ -81,10 +81,10 @@ final class FileWritesTest {
         try (FileWrites writes = new FileWrites()) {
             AtomicReference<@Nullable Throwable> caught = new AtomicReference<>();
             CountDownLatch secondRan = new CountDownLatch(1);
-            writes.enqueue(key, "boom", () -> {
+            writes.enqueue(key, () -> {
                 throw new IllegalStateException("disk full");
             }, caught::set);
-            CompletableFuture<Void> second = writes.enqueue(key, "next", secondRan::countDown, UNEXPECTED);
+            CompletableFuture<Void> second = writes.enqueue(key, secondRan::countDown, UNEXPECTED);
             second.get(5, TimeUnit.SECONDS);
             await(secondRan);
             assertNotNull(caught.get());
@@ -99,7 +99,7 @@ final class FileWritesTest {
         AtomicInteger written = new AtomicInteger();
         for (int i = 1; i <= 5; i++) {
             Path path = Path.of("/tmp/vanadium-player-close-" + i + ".dat").toAbsolutePath().normalize();
-            writes.enqueue(path, "write-" + i, () -> {
+            writes.enqueue(path, () -> {
                 await(release);
                 written.incrementAndGet();
             }, UNEXPECTED);

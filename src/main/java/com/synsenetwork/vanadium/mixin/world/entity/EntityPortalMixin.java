@@ -5,8 +5,8 @@ import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.synsenetwork.vanadium.Vanadium;
 import com.synsenetwork.vanadium.VanadiumServer;
-import com.synsenetwork.vanadium.chunk.Arrivals;
-import com.synsenetwork.vanadium.chunk.TravellerAccess;
+import com.synsenetwork.vanadium.chunk.ArrivalSearches;
+import com.synsenetwork.vanadium.chunk.PortalTravelAccess;
 import com.synsenetwork.vanadium.tick.CurrentWave;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
@@ -27,9 +27,9 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** An entity leaves through a portal after the entity wave, once the other side is loaded ({@link Arrivals}). */
+/** An entity leaves through a portal after the entity wave, once the other side is loaded ({@link ArrivalSearches}). */
 @Mixin(Entity.class)
-public abstract class EntityPortalMixin implements TravellerAccess {
+public abstract class EntityPortalMixin implements PortalTravelAccess {
     @Shadow
     private int portalCooldown;
 
@@ -85,7 +85,7 @@ public abstract class EntityPortalMixin implements TravellerAccess {
     /** Who rides along stands still as well. */
     @ModifyReturnValue(method = "isInvulnerableToBase", at = @At("RETURN"))
     private boolean vanadium$protectTraveller(boolean invulnerable) {
-        return invulnerable || ((TravellerAccess) this.getRootVehicle()).vanadium$isTravelling();
+        return invulnerable || ((PortalTravelAccess) this.getRootVehicle()).vanadium$isTravelling();
     }
 
     /** Who has to wait in the portal first finds the other side loaded when they leave. */

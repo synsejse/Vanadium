@@ -2,8 +2,8 @@ package com.synsenetwork.vanadium.mixin.world.entity;
 
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
-import com.synsenetwork.vanadium.VanadiumServer;
-import com.synsenetwork.vanadium.concurrent.Interactions;
+import com.synsenetwork.vanadium.concurrent.ForeignWrite;
+import com.synsenetwork.vanadium.concurrent.OwnershipScope;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
@@ -16,14 +16,8 @@ public abstract class StabAttackMixin {
     @WrapMethod(method = "stabAttack")
     private boolean vanadium$ownTarget(EquipmentSlot slot, Entity target, float damage, boolean dealsDamage,
                                        boolean dealsKnockback, boolean dismounts, Operation<Boolean> original) {
-        VanadiumServer vanadium = VanadiumServer.instance();
-        boolean scoped = vanadium != null && vanadium.interactions().enterPair(target, Interactions.Write.HURT);
-        try {
+        try (OwnershipScope _ = OwnershipScope.enterPair(target, ForeignWrite.HURT)) {
             return original.call(slot, target, damage, dealsDamage, dealsKnockback, dismounts);
-        } finally {
-            if (scoped) {
-                vanadium.interactions().exitPair();
-            }
         }
     }
 }

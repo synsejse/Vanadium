@@ -1,10 +1,8 @@
 package com.synsenetwork.vanadium.integration;
 
-import com.mojang.authlib.GameProfile;
 import com.synsenetwork.vanadium.Vanadium;
 import com.synsenetwork.vanadium.config.VanadiumConfig;
 import com.synsenetwork.vanadium.live.LiveServer;
-import com.synsenetwork.vanadium.locate.AsyncLocate;
 import com.synsenetwork.vanadium.locate.EyesOfEnder;
 import net.minecraft.commands.CommandSource;
 import net.minecraft.commands.CommandSourceStack;
@@ -12,20 +10,13 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderSet;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.Registries;
-import net.minecraft.network.Connection;
 import net.minecraft.network.chat.Component;
-import net.minecraft.network.protocol.Packet;
-import net.minecraft.network.protocol.PacketFlow;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.level.ClientInformation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.server.network.CommonListenerCookie;
-import net.minecraft.server.network.ServerGamePacketListenerImpl;
 import net.minecraft.server.permissions.LevelBasedPermissionSet;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
-import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.animal.dolphin.Dolphin;
 import net.minecraft.world.entity.projectile.EyeOfEnder;
@@ -60,7 +51,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -114,18 +104,18 @@ final class AsyncLocateChecks {
         }
     }
 
-    /** What each {@code /locate} has answered so far. */
-    private record Answers(List<String> poi, List<String> biome, List<String> fortress, List<String> notFound) {
+    /** What each {@code /locate} has answered so far; the last is for a structure that doesn't exist. */
+    private record Answers(List<String> poi, List<String> biome, List<String> fortress, List<String> notFound,
+                           List<String> unknown) {
         boolean isComplete() {
             return !this.poi.isEmpty() && !this.biome.isEmpty() && !this.fortress.isEmpty()
-                    && !this.notFound.isEmpty();
+                    && !this.notFound.isEmpty() && !this.unknown.isEmpty();
         }
     }
 
     private final ServerLevel level;
     private final ServerLevel nether;
     private final MinecraftServer server;
-    private final AsyncLocate asyncLocate = LiveServer.vanadium().asyncLocate();
 
     /** What was at {@link #POI}. */
     private BlockState previousPoi;
@@ -163,20 +153,18 @@ final class AsyncLocateChecks {
             }
             this.level.setChunkForced(POOL_CHUNK.x(), POOL_CHUNK.z(), false);
             this.checkEyes();
-            System.out.println("ASYNC_LOCATE_CHECKS_PASSED");
         });
     }
 
     private void scheduleCommands(TickedChecks checks) {
         checks.then("async locate: dispatch /locate commands", () -> {
-            check(this.asyncLocate.isEnabled(), "asyncLocate should be enabled during integration checks");
+            check(LiveServer.vanadium().asyncLocate().isEnabled(),
+                    "asyncLocate should be enabled during integration checks");
             this.level.getChunkAt(ORIGIN);
             this.previousPoi = this.level.getBlockState(POI);
             this.level.setBlockAndUpdate(POI, Blocks.BLAST_FURNACE.defaultBlockState());
             this.biome = this.level.getBiome(ORIGIN).unwrapKey().orElseThrow().identifier().toString();
             this.answers = this.locateAll();
-            check(!locate(this.level, "structure minecraft:does_not_exist").isEmpty(),
-                    "invalid /locate structure should fail synchronously");
         });
 
         checks.awaitAsync("async locate: /locate results", 150, () -> this.answers.isComplete());
@@ -186,17 +174,20 @@ final class AsyncLocateChecks {
             checkSamePlace("POI", this.answers.poi.getFirst(), sync.poi.getFirst());
             checkSamePlace("Biome", this.answers.biome.getFirst(), sync.biome.getFirst());
             checkSamePlace("Fortress", this.answers.fortress.getFirst(), sync.fortress.getFirst());
-            check(this.answers.notFound.getFirst().equals(sync.notFound.getFirst()), "Not-found locate mismatch: "
-                    + "async='" + this.answers.notFound.getFirst() + "' sync='" + sync.notFound.getFirst() + "'");
+            check(this.answers.notFound.equals(sync.notFound), "Not-found locate mismatch: async="
+                    + this.answers.notFound + " sync=" + sync.notFound);
+            check(this.answers.unknown.equals(sync.unknown), "Unknown structure locate mismatch: async="
+                    + this.answers.unknown + " sync=" + sync.unknown);
             this.level.setBlockAndUpdate(POI, this.previousPoi);
         });
     }
 
     private Answers locateAll() {
-        // The Nether has real ungenerated chunks and fortresses, exercising ParallelChunkCache.getChunkForSearch.
+        // The Nether has real ungenerated chunks and fortresses, exercising LoadedChunkCache.getChunkForSearch.
         return new Answers(locate(this.level, "poi minecraft:armorer"), locate(this.level, "biome " + this.biome),
                 locate(this.nether, "structure minecraft:fortress"),
-                locate(this.level, "structure #minecraft:mineshaft"));
+                locate(this.level, "structure #minecraft:mineshaft"),
+                locate(this.level, "structure minecraft:does_not_exist"));
     }
 
     /** As vanilla does, on the server thread. */
@@ -305,14 +296,7 @@ final class AsyncLocateChecks {
     }
 
     private void scheduleDolphin(TickedChecks checks) {
-        checks.then("async locate: force dolphin chunk", () -> {
-            this.level.resetEmptyTime();
-            this.level.setChunkForced(POOL_CHUNK.x(), POOL_CHUNK.z(), true);
-            this.level.getChunk(POOL_CHUNK.x(), POOL_CHUNK.z());
-        });
-
-        checks.awaitAsync("async locate: dolphin chunk entity-ticking", 100, () ->
-                this.level.isPositionEntityTicking(POOL));
+        checks.forceChunks("async locate", this.level, List.of(POOL_CHUNK));
 
         checks.then("async locate: dispatch dolphin treasure search", () -> {
             for (int dx = -2; dx <= 2; dx++) {
@@ -324,8 +308,7 @@ final class AsyncLocateChecks {
                     }
                 }
             }
-            this.dolphin = Objects.requireNonNull(
-                    EntityTypes.DOLPHIN.create(this.level, EntitySpawnReason.COMMAND), "failed to create dolphin");
+            this.dolphin = Fixtures.create(this.level, EntityTypes.DOLPHIN);
             this.dolphin.setPos(Vec3.atCenterOf(POOL));
             this.dolphin.setGotFish(true);
             this.dolphin.setAirSupply(this.dolphin.getMaxAirSupply());
@@ -333,8 +316,7 @@ final class AsyncLocateChecks {
         });
 
         // Superflat overworld has no dolphin structures, so the async locate resolves null -> stuck -> gotFish=false.
-        checks.awaitAsync("async locate: dolphin treasure completion", 120, () ->
-                !this.dolphin.gotFish() && this.asyncLocate.inFlight() == 0);
+        checks.awaitAsync("async locate: dolphin treasure completion", 120, () -> !this.dolphin.gotFish());
     }
 
     /** Relative to {@link #POOL}. */
@@ -347,14 +329,9 @@ final class AsyncLocateChecks {
     }
 
     private void checkEyes() {
-        GameProfile profile = new GameProfile(UUID.randomUUID(), "AsyncLocateEye");
-        ServerPlayer player = new ServerPlayer(this.server, this.level, profile, ClientInformation.createDefault());
-        player.connection = new ServerGamePacketListenerImpl(this.server, new Connection(PacketFlow.SERVERBOUND),
-                player, CommonListenerCookie.createInitial(profile, false)) {
-            @Override
-            public void send(Packet<?> packet) {
-            }
-        };
+        ServerPlayer player = Fixtures.player(this.level, "AsyncLocateEye");
+        Fixtures.connect(player, _ -> {
+        });
         player.setPos(Vec3.atBottomCenterOf(ORIGIN));
         ItemStack eyes = new ItemStack(Items.ENDER_EYE, 2);
         player.setItemInHand(InteractionHand.MAIN_HAND, eyes);

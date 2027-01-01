@@ -1,7 +1,7 @@
 package com.synsenetwork.vanadium.integration;
 
 import com.mojang.authlib.GameProfile;
-import com.synsenetwork.vanadium.concurrent.Interactions;
+import com.synsenetwork.vanadium.concurrent.EntityOwnership;
 import com.synsenetwork.vanadium.live.LiveServer;
 import com.synsenetwork.vanadium.live.TestPlayer;
 import com.synsenetwork.vanadium.tick.CurrentWave;
@@ -34,7 +34,6 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.BedBlock;
-import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.entity.ChestBlockEntity;
 import net.minecraft.world.phys.AABB;
@@ -96,7 +95,7 @@ final class PlayerTickChecks {
         @Override
         public void doTick() {
             this.ticks++;
-            if (!LiveServer.vanadium().interactions().isActive()) {
+            if (!LiveServer.vanadium().ownership().isActive()) {
                 this.outsideWave++;
             }
             super.doTick();
@@ -116,8 +115,8 @@ final class PlayerTickChecks {
     }
 
     private final ServerLevel level;
-    private final Interactions interactions = LiveServer.vanadium().interactions();
-    private final long unprotected = this.interactions.unprotectedWrites();
+    private final EntityOwnership ownership = LiveServer.vanadium().ownership();
+    private final long unprotected = this.ownership.unprotectedWrites();
     private final SplittableRandom random = new SplittableRandom(28);
 
     /** Where the players stand. */
@@ -162,7 +161,7 @@ final class PlayerTickChecks {
             // The chunk would unload under them once if the last players around have just left.
             this.level.setChunkForced(this.chunk.x(), this.chunk.z(), true);
             check(this.level.noCollision(AABB.ofSize(this.spot, 4, 4, 4)), this.spot + " is not free");
-            this.fillFloor(Blocks.STONE);
+            Fixtures.fillFloor(this.level, this.pos.below(), 3, Blocks.STONE);
             for (int i = 0; i < PLAYERS; i++) {
                 this.clients.add(TestPlayer.joinAnswering(this.level, "Ticker" + i, this.spot, Player::new));
             }
@@ -183,27 +182,17 @@ final class PlayerTickChecks {
         this.scheduleLeaving(checks);
 
         checks.then("player ticks: clean up", () -> {
-            check(this.interactions.unprotectedWrites() == this.unprotected, "a player's tick wrote unprotected");
+            check(this.ownership.unprotectedWrites() == this.unprotected, "a player's tick wrote unprotected");
             for (TestPlayer client : this.clients) {
                 client.close();
             }
-            this.fillFloor(Blocks.AIR);
+            Fixtures.fillFloor(this.level, this.pos.below(), 3, Blocks.AIR);
             this.level.setChunkForced(this.chunk.x(), this.chunk.z(), false);
-            System.out.println("PLAYER_TICK_CHECKS_PASSED players=" + PLAYERS + " items=" + this.dropped
-                    + " experience=" + this.experience);
         });
     }
 
     private List<Player> players() {
         return this.clients.stream().map(client -> (Player) client.player()).toList();
-    }
-
-    /** Without a floor they are kicked for flying. */
-    private void fillFloor(Block block) {
-        BlockPos below = this.pos.below();
-        for (BlockPos pos : BlockPos.betweenClosed(below.offset(-3, 0, -3), below.offset(3, 0, 3))) {
-            this.level.setBlockAndUpdate(pos, block.defaultBlockState());
-        }
     }
 
     private void scheduleOnce(TickedChecks checks) {

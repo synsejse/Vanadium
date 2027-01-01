@@ -1,12 +1,11 @@
 package com.synsenetwork.vanadium.integration;
 
-import com.synsenetwork.vanadium.concurrent.Interactions;
+import com.synsenetwork.vanadium.concurrent.EntityOwnership;
 import com.synsenetwork.vanadium.live.LiveServer;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.Identifier;
-import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.EntityTypes;
@@ -15,11 +14,9 @@ import net.minecraft.world.entity.item.FallingBlockEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.ChunkPos;
-import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.entity.FurnaceBlockEntity;
-import net.minecraft.world.level.block.entity.TickingBlockEntity;
 
 import java.util.ArrayList;
 import java.util.Collection;
@@ -52,7 +49,7 @@ final class FrameChecks {
     }
 
     /** One of the levels, and what ticks there. */
-    private record Fixture(ServerLevel level, List<Pig> pigs, Ticker ticker) {
+    private record Fixture(ServerLevel level, List<Pig> pigs, TestTicker ticker) {
     }
 
     /** Tells when it ticks. */
@@ -81,33 +78,8 @@ final class FrameChecks {
         }
     }
 
-    /** Tells when it ticks. */
-    private final class Ticker implements TickingBlockEntity {
-        private boolean removed;
-
-        @Override
-        public void tick() {
-            FrameChecks.this.note(Step.BLOCK_ENTITY);
-        }
-
-        @Override
-        public boolean isRemoved() {
-            return this.removed;
-        }
-
-        @Override
-        public BlockPos getPos() {
-            return FURNACE;
-        }
-
-        @Override
-        public String getType() {
-            return "vanadium:frame_check";
-        }
-    }
-
     private final MinecraftServer server;
-    private final Interactions interactions = LiveServer.vanadium().interactions();
+    private final EntityOwnership ownership = LiveServer.vanadium().ownership();
     private final List<Fixture> fixtures = new ArrayList<>();
 
     /** In the order they happened. */
@@ -131,20 +103,14 @@ final class FrameChecks {
             }
         });
 
-        checks.then("force a chunk in every dimension", () -> {
-            for (ResourceKey<Level> key : List.of(Level.OVERWORLD, Level.NETHER, Level.END)) {
-                ServerLevel level = Objects.requireNonNull(this.server.getLevel(key), () -> "missing level " + key);
-                level.setChunkForced(CHUNK.x(), CHUNK.z(), true);
-                level.getChunk(CHUNK.x(), CHUNK.z());
-                this.fixtures.add(new Fixture(level, new ArrayList<>(), new Ticker()));
-            }
-        });
-
-        checks.awaitAsync("the chunks to tick entities", 100, () ->
-                this.fixtures.stream().allMatch(fixture -> fixture.level.isPositionEntityTicking(FURNACE)));
+        for (ServerLevel level : this.server.getAllLevels()) {
+            this.fixtures.add(new Fixture(level, new ArrayList<>(),
+                    new TestTicker(FURNACE, () -> this.note(Step.BLOCK_ENTITY))));
+            checks.forceChunks("frame in " + level.dimension().identifier(), level, List.of(CHUNK));
+        }
 
         checks.then("place pigs, a furnace, falling sand and a ticker in each", () -> {
-            this.unprotected = this.interactions.unprotectedWrites();
+            this.unprotected = this.ownership.unprotectedWrites();
             for (Fixture fixture : this.fixtures) {
                 this.fill(fixture);
             }
@@ -202,7 +168,7 @@ final class FrameChecks {
     }
 
     private void checkOrder() {
-        check(this.interactions.unprotectedWrites() == this.unprotected, "an interaction ran unprotected");
+        check(this.ownership.unprotectedWrites() == this.unprotected, "a foreign write ran unprotected");
         for (Fixture fixture : this.fixtures) {
             Identifier name = fixture.level.dimension().identifier();
             FurnaceBlockEntity furnace =
@@ -221,7 +187,6 @@ final class FrameChecks {
         long full = ticks.stream().filter(steps ->
                 Collections.frequency(steps, Step.BLOCK_ENTITY) == this.fixtures.size()).count();
         check(full >= 5, "only " + full + " ticks reached every level");
-        System.out.println("FRAME_CHECKS_PASSED levels=" + this.fixtures.size() + " ticks=" + full);
     }
 
     private Collection<List<Step>> stepsByTick() {
@@ -239,7 +204,7 @@ final class FrameChecks {
             for (Pig pig : fixture.pigs) {
                 pig.discard();
             }
-            fixture.ticker.removed = true;
+            fixture.ticker.remove();
             fixture.level.setBlock(FURNACE, Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL);
             fixture.level.setChunkForced(CHUNK.x(), CHUNK.z(), false);
         }

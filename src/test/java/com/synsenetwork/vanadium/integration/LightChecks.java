@@ -18,9 +18,7 @@ import org.jspecify.annotations.Nullable;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Objects;
 import java.util.concurrent.atomic.AtomicIntegerArray;
-import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static com.synsenetwork.vanadium.live.Checks.check;
@@ -84,7 +82,6 @@ final class LightChecks {
         /** How often each reader has read every position. */
         private final AtomicIntegerArray passes = new AtomicIntegerArray(READERS);
         private final AtomicReference<@Nullable String> failure = new AtomicReference<>();
-        private final AtomicLong reads = new AtomicLong();
         private final List<Thread> threads = new ArrayList<>();
         private volatile boolean isStopped;
 
@@ -125,17 +122,12 @@ final class LightChecks {
 
         /** Waits until each reader has made more passes than it had. */
         private void awaitPasses(int[] before, String what) {
-            long deadline = System.nanoTime() + WAIT_LIMIT.toNanos();
-            try {
-                for (int i = 0; i < READERS; i++) {
-                    while (this.passes.get(i) <= before[i]) {
-                        check(this.failure.get() == null, what + ": " + this.failure.get());
-                        check(System.nanoTime() < deadline, what + ": reader " + i + " made no progress");
-                        Thread.sleep(1);
-                    }
-                }
-            } catch (InterruptedException e) {
-                throw new IllegalStateException(e);
+            for (int i = 0; i < READERS; i++) {
+                int reader = i;
+                Threads.await(() -> {
+                    check(this.failure.get() == null, () -> what + ": " + this.failure.get());
+                    return this.passes.get(reader) > before[reader];
+                }, () -> what + ": reader " + reader + " made no progress");
             }
         }
 
@@ -163,7 +155,6 @@ final class LightChecks {
                     }
                 }
 
-                this.reads.addAndGet(2L * positions.size());
                 this.passes.incrementAndGet(index);
             }
         }
@@ -176,8 +167,7 @@ final class LightChecks {
     private final List<BlockPos> interior = new ArrayList<>();
 
     /** Of the transition that is under way. */
-    private @Nullable Readers readers;
-    private long reads;
+    private Readers readers;
 
     LightChecks(ServerLevel level) {
         this.level = level;
@@ -220,7 +210,6 @@ final class LightChecks {
         queue.queue(sections[LEAVING], layers[LEAVING]);
         queue.pass();
         check(queue.map() == second, "a new map was replaced at once");
-        System.out.println("LIGHT_QUEUE_CHECKS_PASSED");
     }
 
     void schedule(TickedChecks checks) {
@@ -244,17 +233,11 @@ final class LightChecks {
             checks.await("light: " + transition.name + " settles", SETTLE_TICKS, () ->
                     this.matches(transition.after));
 
-            checks.then("light: " + transition.name + " read consistently", () -> {
-                Readers finished = Objects.requireNonNull(this.readers);
-                finished.finish();
-                this.reads += finished.reads.get();
-            });
+            checks.then("light: " + transition.name + " read consistently", () -> this.readers.finish());
         }
 
         checks.then("light: release the chunk", () -> {
             this.level.setChunkForced(CHUNK.x(), CHUNK.z(), false);
-            System.out.println("LIGHT_CHECKS_PASSED transitions=" + transitions.size() + " positions="
-                    + this.interior.size() + " reads=" + this.reads);
         });
     }
 

@@ -16,24 +16,23 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-import java.util.ArrayList;
 import java.util.Collection;
-import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Predicate;
 
 /**
  * Entity sections are read by every AI query on every worker while entities move between them.
- * Per-class lists are copy-on-write and are never replaced, so {@link #find} returns one cached
- * read-only view per class: a hit takes no lock and allocates nothing, where vanilla allocated a
- * capturing lambda and a wrapper on every call (about 9% of all allocation with thousands of mobs).
+ * Per-class lists are copy-on-write and are never replaced, so {@link #find} hands out the list
+ * itself: a hit takes no lock and allocates nothing, where vanilla allocated a capturing lambda
+ * and a wrapper on every call (about 9% of all allocation with thousands of mobs).
  * Adds, removes and the first lookup of a class serialize, so a list built for a new class cannot
  * miss an entity added concurrently.
  *
  * <p>Also provides Lithium's entity class groups (in place of Lithium's own single-threaded lists, whose
- * mixin {@code compat.Lithium} cancels) with the same copy-on-write rules. Lithium's entity collision,
+ * mixin {@code CancelledMixins} names) with the same copy-on-write rules. Lithium's entity collision,
  * cramming and projectile-collision shortcuts query them; without them those shortcuts stay off.
  */
 @Mixin(ClassInstanceMultiMap.class)
@@ -53,13 +52,7 @@ public abstract class ClassInstanceMultiMapMixin<T> implements ClassGroupFiltera
     private Class<T> baseClass;
 
     @Unique
-    private Map<Class<?>, Collection<?>> vanadium$views;
-
-    @Unique
     private Map<EntityClassGroup, List<T>> vanadium$groups;
-
-    @Unique
-    private Map<EntityClassGroup, Collection<T>> vanadium$groupViews;
 
     /** Installed explicitly; see AGENTS.md on shadowed field initializers. The map is still empty here. */
     @Inject(method = "<init>", at = @At("RETURN"))
@@ -67,9 +60,7 @@ public abstract class ClassInstanceMultiMapMixin<T> implements ClassGroupFiltera
         this.allInstances = new CopyOnWriteArrayList<>();
         this.byClass = new ConcurrentHashMap<>();
         this.byClass.put(baseClass, this.allInstances);
-        this.vanadium$views = new ConcurrentHashMap<>();
         this.vanadium$groups = new ConcurrentHashMap<>();
-        this.vanadium$groupViews = new ConcurrentHashMap<>();
     }
 
     /** Vanilla's add to every matching class list, serialized with class-list creation, then Lithium's groups. */
@@ -104,63 +95,42 @@ public abstract class ClassInstanceMultiMapMixin<T> implements ClassGroupFiltera
 
     /**
      * @author Vanadium
-     * @reason Cached views: lock-free and allocation-free after the first lookup of a class.
+     * @reason Lock-free and allocation-free after the first lookup of a class.
      */
     @SuppressWarnings("unchecked")
     @Overwrite
     public <S> Collection<S> find(Class<S> index) {
-        Collection<?> view = this.vanadium$views.get(index);
-        if (view != null) {
-            return (Collection<S>) view;
-        }
-        if (!this.baseClass.isAssignableFrom(index)) {
-            throw new IllegalArgumentException("Don't know how to search for " + index);
-        }
-
-        synchronized (this) {
-            view = this.vanadium$views.get(index);
-            if (view == null) {
-                List<T> instances = this.byClass.get(index);
-                if (instances == null) {
-                    List<T> matching = new ArrayList<>();
-                    for (T instance : this.allInstances) {
-                        if (index.isInstance(instance)) {
-                            matching.add(instance);
-                        }
-                    }
-                    instances = new CopyOnWriteArrayList<>(matching);
-                    this.byClass.put(index, instances);
-                }
-                view = Collections.unmodifiableCollection(instances);
-                this.vanadium$views.put(index, view);
+        List<T> instances = this.byClass.get(index);
+        if (instances == null) {
+            if (!this.baseClass.isAssignableFrom(index)) {
+                throw new IllegalArgumentException("Don't know how to search for " + index);
             }
-            return (Collection<S>) view;
+
+            instances = this.vanadium$listOf(this.byClass, index, index::isInstance);
         }
+        return (Collection<S>) instances;
     }
 
     /** Lithium's class-group lookup; same lock-free hits and serialized creation as {@link #find}. */
     @Override
     public Collection<T> lithium$getAllOfGroupType(EntityClassGroup group) {
-        Collection<T> view = this.vanadium$groupViews.get(group);
-        if (view != null) {
-            return view;
+        List<T> members = this.vanadium$groups.get(group);
+        if (members == null) {
+            members = this.vanadium$listOf(this.vanadium$groups, group, entity -> group.contains((Entity) entity));
         }
+        return members;
+    }
 
+    /** The list for a class or group, which this first lookup of it creates. */
+    @Unique
+    private <K> List<T> vanadium$listOf(Map<K, List<T>> lists, K key, Predicate<T> belongs) {
         synchronized (this) {
-            view = this.vanadium$groupViews.get(group);
-            if (view == null) {
-                List<T> matching = new ArrayList<>();
-                for (T instance : this.allInstances) {
-                    if (group.contains((Entity) instance)) {
-                        matching.add(instance);
-                    }
-                }
-                List<T> members = new CopyOnWriteArrayList<>(matching);
-                this.vanadium$groups.put(group, members);
-                view = Collections.unmodifiableCollection(members);
-                this.vanadium$groupViews.put(group, view);
+            List<T> list = lists.get(key);
+            if (list == null) {
+                list = new CopyOnWriteArrayList<>(this.allInstances.stream().filter(belongs).toList());
+                lists.put(key, list);
             }
-            return view;
+            return list;
         }
     }
 }

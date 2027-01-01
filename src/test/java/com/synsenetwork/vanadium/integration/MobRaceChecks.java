@@ -65,7 +65,6 @@ final class MobRaceChecks {
             this.races.race("golems", this::golems);
             this.placeGround(Blocks.AIR);
         });
-        System.out.println("MOB_RACE_CHECKS_PASSED");
     }
 
     /** Below what a round clears. A golem comes up to eight blocks away. */

@@ -1,13 +1,21 @@
 package com.synsenetwork.vanadium.integration;
 
 import com.mojang.datafixers.util.Pair;
-import com.synsenetwork.vanadium.entity.ColumnScan;
+import com.synsenetwork.vanadium.Vanadium;
+import com.synsenetwork.vanadium.compat.C2MESpawnFilter;
+import com.synsenetwork.vanadium.config.VanadiumConfig;
+import com.synsenetwork.vanadium.diagnostics.WaveWatchdog;
+import com.synsenetwork.vanadium.entity.EntityScan;
+import com.synsenetwork.vanadium.entity.PlayerPositions;
+import com.synsenetwork.vanadium.entity.PlayerPositionsAccess;
 import com.synsenetwork.vanadium.live.LiveServer;
 import com.synsenetwork.vanadium.live.Reflection;
-import com.synsenetwork.vanadium.spawning.SpawnPreparation;
+import com.synsenetwork.vanadium.spawning.LevelSpawnCount;
+import com.synsenetwork.vanadium.spawning.LocalMobCapCalculatorAccess;
+import com.synsenetwork.vanadium.spawning.ParallelSpawnCount;
+import com.synsenetwork.vanadium.spawning.PlayerMobCaps;
 import com.synsenetwork.vanadium.tick.TickScheduler;
 import com.synsenetwork.vanadium.tick.WorkerPool;
-import it.unimi.dsi.fastutil.objects.Object2IntMap;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
 import net.minecraft.server.MinecraftServer;
@@ -17,7 +25,6 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.level.TicketType;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.Mob;
@@ -29,15 +36,17 @@ import net.minecraft.world.level.NaturalSpawner;
 import net.minecraft.world.level.PotentialCalculator;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.biome.Biomes;
-import org.jspecify.annotations.Nullable;
+import net.minecraft.world.phys.Vec3;
 
 import java.lang.reflect.Field;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.SplittableRandom;
 import java.util.function.Predicate;
+import java.util.stream.Stream;
 
 import static com.synsenetwork.vanadium.live.Checks.check;
 
@@ -62,11 +71,17 @@ final class SpawnCountChecks {
     /** Spawnable chunks, for the caps: as many as around one player. */
     private static final int CHUNK_COUNT = 289;
 
-    /** C2ME's filter around the entities that count: only those in chunks that it simulates do. */
-    private static final String C2ME_FILTER = "com.ishland.c2me.base.common.util.FilteringIterable";
+    /** So many blocks from the center, a player is near the chunks of the center's row and of all beyond it. */
+    private static final int HALF_AWAY = 120;
 
     private static final Field CHARGE_POS = Reflection.field(PotentialCalculator.PointCharge.class, "pos");
     private static final Field CHARGE = Reflection.field(PotentialCalculator.PointCharge.class, "charge");
+
+    /** Where vanilla keeps the players near each chunk, and the counts of each player. */
+    private static final Field PLAYERS_NEAR_CHUNK =
+            Reflection.field(LocalMobCapCalculator.class, "playersNearChunk");
+
+    private static final Field PLAYER_MOB_COUNTS = Reflection.field(LocalMobCapCalculator.class, "playerMobCounts");
 
     private final ServerLevel level;
     private final ServerChunkCache source;
@@ -94,20 +109,23 @@ final class SpawnCountChecks {
         this.blockY = valley.getFirst().getY();
         this.westPlayer = Fixtures.player(this.level, "SpawnCount0");
         this.northPlayer = Fixtures.player(this.level, "SpawnCount1");
+        this.westPlayer.setPos(this.center.getMiddleBlockX() - HALF_AWAY, this.blockY, this.center.getMiddleBlockZ());
+        this.northPlayer.setPos(this.center.getMiddleBlockX(), this.blockY, this.center.getMiddleBlockZ() - HALF_AWAY);
     }
 
     void run() {
-        List<ChunkPos> forced = area(this.center, FORCED_RADIUS);
+        List<ChunkPos> forced = ChunkPos.rangeClosed(this.center, FORCED_RADIUS).toList();
         ChunkPos unsimulated = new ChunkPos(this.center.x() + UNSIMULATED_OFFSET, this.center.z());
-        List<ChunkPos> loaded = new ArrayList<>(area(this.center, LOADED_RADIUS));
-        loaded.addAll(area(unsimulated, UNSIMULATED_RADIUS));
+        List<ChunkPos> loaded = Stream.concat(ChunkPos.rangeClosed(this.center, LOADED_RADIUS),
+                ChunkPos.rangeClosed(unsimulated, UNSIMULATED_RADIUS)).toList();
 
         try {
             for (ChunkPos chunk : forced) {
                 this.level.setChunkForced(chunk.x(), chunk.z(), true);
             }
             this.source.addTicketWithRadius(TicketType.PLAYER_LOADING, unsimulated, UNSIMULATED_RADIUS);
-            Fixtures.awaitChunks(this.level, () -> loaded.stream().allMatch(this::isLoaded),
+            Fixtures.awaitChunks(this.level,
+                    () -> loaded.stream().allMatch(chunk -> Fixtures.isLoaded(this.level, chunk)),
                     () -> "fixture chunks around " + this.center + " did not reach full status");
             this.spawn(loaded);
 
@@ -117,31 +135,13 @@ final class SpawnCountChecks {
                             + " fixture entities did not become visible");
             this.compare();
         } finally {
-            for (Entity entity : this.entities) {
-                if (!entity.isRemoved()) {
-                    entity.discard();
-                }
-            }
+            ((PlayerPositionsAccess) this.level).vanadium$setPlayerPositions(null);
+            this.entities.forEach(Entity::discard);
             for (ChunkPos chunk : forced) {
                 this.level.setChunkForced(chunk.x(), chunk.z(), false);
             }
             this.source.removeTicketWithRadius(TicketType.PLAYER_LOADING, unsimulated, UNSIMULATED_RADIUS);
         }
-    }
-
-    /** The chunks of a square, those so many chunks around the center. */
-    static List<ChunkPos> area(ChunkPos center, int radius) {
-        List<ChunkPos> chunks = new ArrayList<>();
-        for (int x = center.x() - radius; x <= center.x() + radius; x++) {
-            for (int z = center.z() - radius; z <= center.z() + radius; z++) {
-                chunks.add(new ChunkPos(x, z));
-            }
-        }
-        return chunks;
-    }
-
-    private boolean isLoaded(ChunkPos chunk) {
-        return this.source.getChunkNow(chunk.x(), chunk.z()) != null;
     }
 
     private boolean isVisible(Entity entity) {
@@ -154,66 +154,97 @@ final class SpawnCountChecks {
         List<EntityType<?>> types = List.of(EntityTypes.SKELETON, EntityTypes.GHAST, EntityTypes.ENDERMAN,
                 EntityTypes.STRIDER, EntityTypes.ZOMBIFIED_PIGLIN, EntityTypes.PIG, EntityTypes.ARMOR_STAND);
         for (int i = 0; i < ENTITIES; i++) {
-            // Several entities share a section; one dense section in the center holds a job's worth.
+            // Several entities share a section; one dense section in the center holds a slice's worth.
             ChunkPos chunk = i % 5 == 0 ? this.center : chunks.get(random.nextInt(chunks.size()));
             EntityType<?> type = types.get(i % types.size());
-            Entity entity = Objects.requireNonNull(type.create(this.level, EntitySpawnReason.COMMAND));
-            entity.setPos(chunk.getMinBlockX() + random.nextDouble(16), this.blockY + random.nextDouble(-20, 20),
-                    chunk.getMinBlockZ() + random.nextDouble(16));
-            entity.setNoGravity(true);
-            if (entity instanceof Mob mob) {
-                mob.setNoAi(true);
-                if (i % 11 == 0) {
-                    mob.setPersistenceRequired();
-                }
+            Entity entity = Fixtures.floating(this.level, type, new Vec3(chunk.getMinBlockX() + random.nextDouble(16),
+                    this.blockY + random.nextDouble(-20, 20), chunk.getMinBlockZ() + random.nextDouble(16)));
+            if (i % 11 == 0 && entity instanceof Mob mob) {
+                mob.setPersistenceRequired();
             }
-            check(this.level.addFreshEntity(entity), "fixture " + type + " was not added");
             this.entities.add(entity);
         }
     }
 
     private void compare() {
         NaturalSpawner.ChunkGetter chunks = fullChunksNow(this.source);
+        this.compareSharedCaps(chunks);
+        ((PlayerPositionsAccess) this.level).vanadium$setPlayerPositions(
+                new PlayerPositions(List.of(this.westPlayer, this.northPlayer)));
         NaturalSpawner.SpawnState reference =
                 NaturalSpawner.createState(CHUNK_COUNT, this.level, chunks, this.caps());
 
-        // The captured input is Lithium's sliceable section iteration, possibly inside C2ME's filter. The reference
-        // count went through it, so each column's entity count (the next split's weights) is known.
-        Iterable<Entity> captured = SpawnPreparation.capture(CHUNK_COUNT, this.level, chunks, this.caps());
-        Object scan = isC2meFilter(captured)
-                ? Reflection.get(Reflection.field(captured.getClass(), "delegate"), captured)
-                : captured;
-        check(scan instanceof ColumnScan<?>, () -> "spawn count input " + captured.getClass().getName()
-                + " is not the sliceable section iteration");
-        ColumnScan<?> columns = (ColumnScan<?>) scan;
-        long scanned = columns.weight();
+        // The captured input is Lithium's sliceable section iteration inside C2ME's filter. The reference count went
+        // through it, so each column's entity count (the next split's weights) is known.
+        C2MESpawnFilter captured = simulated(ParallelSpawnCount.capture(CHUNK_COUNT, this.level, chunks, this.caps()));
+        check(captured.entities() instanceof EntityScan<?>, () -> "spawn count input "
+                + captured.entities().getClass().getName() + " is not the sliceable section iteration");
+        long scanned = ((EntityScan<?>) captured.entities()).weight();
         check(scanned >= this.entities.size() && scanned >= 1024,
                 "only " + scanned + " entities in accessible sections");
-        Predicate<Entity> filter = c2meFilter(captured);
-        this.checkReference(reference, filter);
+        this.checkReference(reference, captured.predicate());
 
         for (int workers : new int[]{1, 3, 8}) {
             try (WorkerPool pool = new WorkerPool(workers)) {
-                TickScheduler scheduler = new TickScheduler(pool, LiveServer.vanadium().interactions(), 1, null);
-                NaturalSpawner.SpawnState parallel = SpawnPreparation.count(scheduler, CHUNK_COUNT, this.level,
-                        SpawnPreparation.capture(CHUNK_COUNT, this.level, chunks, this.caps()), chunks, this.caps(),
-                        this::caps);
+                TickScheduler scheduler = new TickScheduler(pool, new WaveWatchdog(System.out::println), 1);
+                NaturalSpawner.SpawnState parallel = ParallelSpawnCount.count(scheduler, CHUNK_COUNT, this.level,
+                        ParallelSpawnCount.capture(CHUNK_COUNT, this.level, chunks, this.caps()), chunks, this.caps());
                 same(reference, parallel, "workers=" + workers);
+                sameNearPlayers(reference, parallel, "workers=" + workers);
             }
         }
-        // The production entry point, on the live scheduler. Its job calculators ask the chunk map, which knows no fake
-        // players: compare only what doesn't depend on players.
-        sameWithoutPlayers(reference, SpawnPreparation.count(LiveServer.vanadium().scheduler(), CHUNK_COUNT,
-                this.level, chunks, this.caps()), "entry point");
-        System.out.println("SPAWN_COUNT_CHECKS_PASSED entities=" + scanned + " columns=" + columns.size()
-                + " filtered=" + (filter != null) + " charges=" + reference.spawnPotential.charges.size()
-                + " counts=" + reference.mobCategoryCounts);
+        // The production entry point, on the live scheduler.
+        NaturalSpawner.SpawnState live = ParallelSpawnCount.count(LiveServer.vanadium().scheduler(), CHUNK_COUNT,
+                this.level, chunks, this.caps());
+        same(reference, live, "entry point");
+        sameNearPlayers(reference, live, "entry point");
+        this.compareSerial(reference, chunks);
     }
 
-    /** Knows the two players near the fixture's halves. Any thread. */
+    /**
+     * The stage's own way with the option off, on a count state of its own: the level's notes which counts it skips.
+     */
+    private void compareSerial(NaturalSpawner.SpawnState reference, NaturalSpawner.ChunkGetter chunks) {
+        VanadiumConfig config = Vanadium.config();
+        boolean previous = config.parallelSpawning;
+        config.parallelSpawning = false;
+        try {
+            same(reference, new LevelSpawnCount(this.level, LiveServer.vanadium().scheduler())
+                    .count(CHUNK_COUNT, chunks, this.caps()), "parallelSpawning off");
+        } finally {
+            config.parallelSpawning = previous;
+        }
+    }
+
     private LocalMobCapCalculator caps() {
-        LocalMobCapCalculator caps = new LocalMobCapCalculator(this.source.chunkMap);
-        for (ChunkPos chunk : area(this.center, UNSIMULATED_OFFSET + UNSIMULATED_RADIUS)) {
+        return new LocalMobCapCalculator(this.source.chunkMap);
+    }
+
+    /** Without {@link PlayerPositions}, as with {@code fastPaths} off, all slices count in the same maps, vanilla's. */
+    private void compareSharedCaps(NaturalSpawner.ChunkGetter chunks) {
+        LocalMobCapCalculator serial = this.capsInMaps();
+        NaturalSpawner.createState(CHUNK_COUNT, this.level, chunks, serial);
+        LocalMobCapCalculator parallel = this.capsInMaps();
+        ParallelSpawnCount.count(LiveServer.vanadium().scheduler(), CHUNK_COUNT, this.level, chunks, parallel);
+
+        Map<ServerPlayer, Object> expected = countsInMaps(serial);
+        check(expected.size() == 2, "fixture mobs are not near both players");
+        check(countsInMaps(parallel).equals(expected),
+                () -> "counts in vanilla's maps: " + countsInMaps(parallel) + " != " + expected);
+    }
+
+    private static Map<ServerPlayer, Object> countsInMaps(LocalMobCapCalculator caps) {
+        Map<ServerPlayer, Object> counts = new HashMap<>();
+        Reflection.<Map<ServerPlayer, Object>>get(PLAYER_MOB_COUNTS, caps).forEach((player, mobs) ->
+                counts.put(player, Reflection.get(Reflection.field(mobs.getClass(), "counts"), mobs)));
+        return counts;
+    }
+
+    /** Knows the two players near the fixture's halves, whom the chunk map doesn't. */
+    private LocalMobCapCalculator capsInMaps() {
+        LocalMobCapCalculator caps = this.caps();
+        Map<Long, List<ServerPlayer>> playersNearChunk = Reflection.get(PLAYERS_NEAR_CHUNK, caps);
+        for (ChunkPos chunk : ChunkPos.rangeClosed(this.center, UNSIMULATED_OFFSET + UNSIMULATED_RADIUS).toList()) {
             List<ServerPlayer> near = new ArrayList<>();
             if (chunk.x() <= this.center.x()) {
                 near.add(this.westPlayer);
@@ -221,27 +252,28 @@ final class SpawnCountChecks {
             if (chunk.z() <= this.center.z()) {
                 near.add(this.northPlayer);
             }
-            caps.playersNearChunk.put(chunk.pack(), near);
+            playersNearChunk.put(chunk.pack(), near);
         }
         return caps;
     }
 
     /** The fixture reaches every part of the serial count that the parallel ones are compared with. */
-    private void checkReference(NaturalSpawner.SpawnState reference, @Nullable Predicate<Entity> filter) {
-        List<Entity> simulated = this.entities;
-        if (filter != null) {
-            simulated = this.entities.stream().filter(filter).toList();
-            check(!simulated.isEmpty() && simulated.size() < this.entities.size(),
-                    "fixture entities do not span simulated (" + simulated.size() + ") and unsimulated chunks");
-        }
+    private void checkReference(NaturalSpawner.SpawnState reference, Predicate<Entity> isSimulated) {
+        List<Entity> simulated = this.entities.stream().filter(isSimulated).toList();
+        check(!simulated.isEmpty() && simulated.size() < this.entities.size(),
+                "fixture entities do not span simulated (" + simulated.size() + ") and unsimulated chunks");
         long countable = simulated.stream().filter(SpawnCountChecks::isCounted).count();
         check(reference.mobCategoryCounts.values().intStream().sum() >= countable,
                 "serial reference missed fixture entities: " + reference.mobCategoryCounts);
         check(!reference.spawnPotential.charges.isEmpty(),
                 "no spawn charges at " + this.center + ": fixture is not in a charged biome");
-        Map<ServerPlayer, LocalMobCapCalculator.MobCounts> local = reference.localMobCapCalculator.playerMobCounts;
-        check(local.containsKey(this.westPlayer) && local.containsKey(this.northPlayer),
-                "fixture mobs are not near both players");
+        PlayerMobCaps caps = ((LocalMobCapCalculatorAccess) reference.localMobCapCalculator).vanadium$caps();
+        check(caps != null, "the calculator does not use the players' positions");
+        for (int player = 0; player < 2; player++) {
+            int near = caps.count(MobCategory.MONSTER, player);
+            check(near > 0 && near < reference.mobCategoryCounts.getInt(MobCategory.MONSTER),
+                    near + " fixture monsters near player " + player);
+        }
     }
 
     /** Vanilla counts neither persistent mobs nor what is no mob. */
@@ -267,34 +299,28 @@ final class SpawnCountChecks {
         };
     }
 
-    /** Which entities C2ME lets count, or null if it filters none. */
-    static @Nullable Predicate<Entity> c2meFilter(Iterable<Entity> source) {
-        return isC2meFilter(source)
-                ? Reflection.get(Reflection.field(source.getClass(), "predicate"), source)
-                : null;
+    /** C2ME's filter around the entities that count: only those in chunks that it simulates do. */
+    static C2MESpawnFilter simulated(Iterable<Entity> captured) {
+        return Objects.requireNonNull(C2MESpawnFilter.of(captured),
+                () -> captured.getClass() + " is not C2ME's filter");
     }
 
-    private static boolean isC2meFilter(Iterable<Entity> source) {
-        return source.getClass().getName().equals(C2ME_FILTER);
-    }
-
-    static void same(NaturalSpawner.SpawnState expected, NaturalSpawner.SpawnState actual, String what) {
-        sameWithoutPlayers(expected, actual, what);
-        LocalMobCapCalculator expectedCaps = expected.localMobCapCalculator;
-        LocalMobCapCalculator actualCaps = actual.localMobCapCalculator;
-        check(expectedCaps.playerMobCounts.keySet().equals(actualCaps.playerMobCounts.keySet()),
-                what + ": players with local counts");
-        for (ServerPlayer player : expectedCaps.playerMobCounts.keySet()) {
-            Object2IntMap<MobCategory> expectedCounts = expectedCaps.playerMobCounts.get(player).counts;
-            Object2IntMap<MobCategory> actualCounts = actualCaps.playerMobCounts.get(player).counts;
-            check(expectedCounts.equals(actualCounts), what + ": local counts for " + player.getGameProfile().name()
-                    + ": " + actualCounts + " != " + expectedCounts);
+    private static void sameNearPlayers(NaturalSpawner.SpawnState expected, NaturalSpawner.SpawnState actual,
+                                        String what) {
+        PlayerMobCaps expectedCaps = ((LocalMobCapCalculatorAccess) expected.localMobCapCalculator).vanadium$caps();
+        PlayerMobCaps actualCaps = ((LocalMobCapCalculatorAccess) actual.localMobCapCalculator).vanadium$caps();
+        check(expectedCaps != null && actualCaps != null, what + ": players' positions not used");
+        for (int player = 0; player < 2; player++) {
+            for (MobCategory category : MobCategory.values()) {
+                check(actualCaps.count(category, player) == expectedCaps.count(category, player), what + ": "
+                        + actualCaps.count(category, player) + " of " + category + " near player " + player
+                        + ", not " + expectedCaps.count(category, player));
+            }
         }
-        check(expectedCaps.playersNearChunk.equals(actualCaps.playersNearChunk), what + ": players near chunks");
     }
 
-    private static void sameWithoutPlayers(NaturalSpawner.SpawnState expected, NaturalSpawner.SpawnState actual,
-                                           String what) {
+    /** Compares what doesn't depend on players. */
+    static void same(NaturalSpawner.SpawnState expected, NaturalSpawner.SpawnState actual, String what) {
         check(expected.getSpawnableChunkCount() == actual.getSpawnableChunkCount(), what + ": spawnable chunk count");
         check(expected.mobCategoryCounts.equals(actual.mobCategoryCounts),
                 what + ": counts " + actual.mobCategoryCounts + " != " + expected.mobCategoryCounts);

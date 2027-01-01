@@ -1,14 +1,12 @@
 package com.synsenetwork.vanadium.locate;
 
 import com.synsenetwork.vanadium.Vanadium;
-import com.synsenetwork.vanadium.tick.Attempt;
+import com.synsenetwork.vanadium.tick.TickAttempt;
 
 import java.util.Locale;
 import java.util.concurrent.Callable;
-import java.util.concurrent.CancellationException;
 import java.util.concurrent.Executor;
 import java.util.concurrent.LinkedBlockingQueue;
-import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -21,7 +19,7 @@ import java.util.function.Consumer;
  * everybody waits.
  *
  * <p>It owns the threads. A chunk that a search needs is requested by the server thread, which does not wait for it
- * ({@code ParallelChunkCache.getChunk}).
+ * ({@code LoadedChunkCache.getChunk}).
  */
 public final class AsyncLocate {
     private static final int MAX_THREADS = 4;
@@ -40,9 +38,6 @@ public final class AsyncLocate {
     private final BooleanSupplier hasServerStopped;
     private final ThreadPoolExecutor pool;
     private final AtomicInteger threads = new AtomicInteger();
-
-    /** Searches that wait for a thread or run. */
-    private final AtomicInteger inFlight = new AtomicInteger();
     private volatile boolean stopped;
 
     /**
@@ -56,23 +51,22 @@ public final class AsyncLocate {
         this.hasServerStopped = hasServerStopped;
         this.pool = new ThreadPoolExecutor(size, size, KEEP_ALIVE_SECONDS, TimeUnit.SECONDS,
                 new LinkedBlockingQueue<>(),
-                task -> new SearchThread(task, "Vanadium-Async-" + this.threads.incrementAndGet()));
+                task -> new SearchThread(task, "Vanadium-Async-" + this.threads.incrementAndGet()),
+                new ThreadPoolExecutor.DiscardPolicy());
         this.pool.allowCoreThreadTimeOut(true);
     }
 
-    /** What an {@link Attempt} searches for is always searched here: it would start over at every chunk it lacks. */
+    /**
+     * What a {@link TickAttempt} searches for is always searched here: it would start over at every chunk it lacks.
+     */
     public boolean isEnabled() {
-        return Vanadium.config().enabled && (Vanadium.config().asyncLocate || Attempt.isRunning()) && !this.isStopped();
+        return Vanadium.config().enabled && (Vanadium.config().asyncLocate || TickAttempt.isRunning())
+                && !this.isStopped();
     }
 
     /** Any thread. Once this is true, searches end without a result. */
     public boolean isStopped() {
         return this.stopped || this.hasServerStopped.getAsBoolean();
-    }
-
-    /** How many searches wait for a thread or run, for live checks. */
-    public int inFlight() {
-        return this.inFlight.get();
     }
 
     /**
@@ -82,23 +76,32 @@ public final class AsyncLocate {
      * @param label what is searched, for the log
      */
     public <T> void locate(String label, Callable<T> search, Consumer<T> arrive) {
-        this.inFlight.incrementAndGet();
-        boolean submitted = this.submit(this::isStopped, () -> {
+        this.pool.execute(() -> {
+            if (this.isStopped()) {
+                return;
+            }
+
             long start = System.nanoTime();
-            T found = search.call();
+            T found;
+            try {
+                found = search.call();
+            } catch (Throwable failure) {
+                // One that is interrupted, or finds that the server stops, may throw anything.
+                if (!this.isStopped()) {
+                    Vanadium.LOGGER.warn("Async locate ({}) failed", label, failure);
+                }
+                return;
+            }
+
             Vanadium.LOGGER.info("Async locate ({}) took {} ms on {}", label,
                     String.format(Locale.ROOT, "%.1f", (System.nanoTime() - start) / 1e6),
                     Thread.currentThread().getName());
-            return found;
-        }, found -> this.serverThread.execute(() -> {
-            if (!this.isStopped()) {
-                arrive.accept(found);
-            }
-        }), failure -> Vanadium.LOGGER.warn("Async locate ({}) failed", label, failure),
-        this.inFlight::decrementAndGet);
-        if (!submitted) {
-            this.inFlight.decrementAndGet();
-        }
+            this.serverThread.execute(() -> {
+                if (!this.isStopped()) {
+                    arrive.accept(found);
+                }
+            });
+        });
     }
 
     /**
@@ -118,47 +121,6 @@ public final class AsyncLocate {
             }
         } catch (InterruptedException _) {
             Thread.currentThread().interrupt();
-        }
-        this.inFlight.set(0);
-    }
-
-    /**
-     * Runs {@code work} on one of the threads and passes on what it returned or threw, but neither once
-     * {@code isCancelled}. {@code last} runs in any case. Returns false if it is too late to begin. Apart from
-     * {@link #locate} so that this can be tested without a server.
-     */
-    <T> boolean submit(BooleanSupplier isCancelled, Callable<T> work, Consumer<T> onResult, Consumer<Throwable> onError,
-                       Runnable last) {
-        if (isCancelled.getAsBoolean()) {
-            return false;
-        }
-
-        try {
-            this.pool.execute(() -> {
-                try {
-                    if (isCancelled.getAsBoolean()) {
-                        return;
-                    }
-
-                    T result = work.call();
-                    if (!isCancelled.getAsBoolean() && !Thread.currentThread().isInterrupted()) {
-                        onResult.accept(result);
-                    }
-                } catch (CancellationException _) {
-                    // The server is stopping.
-                } catch (InterruptedException _) {
-                    Thread.currentThread().interrupt();
-                } catch (Throwable failure) {
-                    if (!isCancelled.getAsBoolean()) {
-                        onError.accept(failure);
-                    }
-                } finally {
-                    last.run();
-                }
-            });
-            return true;
-        } catch (RejectedExecutionException _) {
-            return false;
         }
     }
 }

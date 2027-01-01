@@ -52,7 +52,7 @@ Without SMT, one worker per core plus the server thread oversubscribes the cores
 
 ## Players in a crowd
 
-What 100 players feel who share 64×64 blocks with 1,000 mobs, on a six-core desktop processor. The [crowd benchmark](profiling#crowd-benchmark) connects them to a server at 20 TPS over real connections. `a413ce0` is the last commit whose ticks wait for chunks, joins and saves, and which encodes every packet anew for each player.
+What 100 players feel who share 64×64 blocks with 1,000 mobs, on a six-core desktop processor. The [crowd benchmark](profiling#crowd-benchmark) connects them to a server at 20 TPS over real connections. `a413ce0` is the last commit whose ticks wait for chunks, joins and saves, and which encodes every packet anew for each player. The column Vanadium is `4160775`.
 
 |                                           |    `a413ce0` |   Vanadium |
 | ----------------------------------------- | -----------: | ---------: |
@@ -67,6 +67,8 @@ What 100 players feel who share 64×64 blocks with 1,000 mobs, on a six-core des
 A standstill lasts from the end of one tick to the end of the next or as long as a client receives nothing, whichever is longer. At 20 TPS the longest one cannot be under 50 ms.
 
 With 250 players and 2,000 mobs in the same place (two servers), ticks take 7.0–7.2 ms on average, and the longest standstill is 54–55 ms.
+
+Without the cell grids of crowded sections ([`crowdedSectionIndex`](configuration)) the average tick takes 7.5 % (± 6.7) longer, and 7.9 % (± 3.0) longer with the same crowd on 32×32 blocks. That is one server each at `f0fb63a`, with the option changed in every other of 16 windows of 200 ticks (`-Pcrowd.compare=crowdedSectionIndex=false`).
 
 ### Stutters
 

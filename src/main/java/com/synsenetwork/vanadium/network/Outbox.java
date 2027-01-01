@@ -69,10 +69,7 @@ public final class Outbox implements Runnable {
 
     private final PacketContextProvider packetContext;
     private final Channel channel;
-    private final ProtocolInfo<?> protocol;
-
-    /** Of the compression, in bytes; -1 without one. */
-    private final int threshold;
+    private final FrameFormat format;
 
     /** Whether {@link FrameEncoder}'s frames are what the pipeline would have made. */
     private final boolean framed;
@@ -93,9 +90,9 @@ public final class Outbox implements Runnable {
     public Outbox(Connection connection, Channel channel, ProtocolInfo<?> protocol) {
         this.packetContext = connection;
         this.channel = channel;
-        this.protocol = protocol;
-        this.threshold = channel.pipeline().get(HandlerNames.COMPRESS) instanceof CompressionEncoder compressor
+        int threshold = channel.pipeline().get(HandlerNames.COMPRESS) instanceof CompressionEncoder compressor
                 ? compressor.getThreshold() : -1;
+        this.format = new FrameFormat(protocol, threshold);
         this.framed = knows(channel.pipeline());
         // Releases what is queued at that moment; sendFrames looks after what is added later.
         channel.closeFuture().addListener(_ -> this.drain());
@@ -121,7 +118,7 @@ public final class Outbox implements Runnable {
             return;
         }
 
-        if (!last.isUnshareable && (last.shared == null || last.shared.threshold != this.threshold)) {
+        if (!last.isUnshareable && (last.shared == null || last.shared.threshold != this.format.threshold())) {
             last.shared = this.share(packet);
             last.isUnshareable = last.shared == null;
         }
@@ -170,13 +167,13 @@ public final class Outbox implements Runnable {
         ByteBuf out = this.channel.alloc().heapBuffer();
         try {
             FrameEncoder encoder = FrameEncoder.get();
-            if (!encoder.forEverybody(() -> encoder.encode(packet, this.protocol, this.threshold, out))) {
+            if (!encoder.forEverybody(() -> encoder.encode(packet, this.format, out))) {
                 return null;
             }
 
             byte[] frames = new byte[out.readableBytes()];
             out.readBytes(frames);
-            return new SharedPacket(packet, this.threshold, frames);
+            return new SharedPacket(packet, this.format.threshold(), frames);
         } finally {
             out.release();
         }
@@ -210,7 +207,7 @@ public final class Outbox implements Runnable {
             boolean batching = this.isBatching() && !this.ended;
             switch (message) {
                 case PacketWithListener listened -> this.writeThrough(listened.packet, listened.listener);
-                case Frames frames when batching && frames.threshold == this.threshold -> {
+                case Frames frames when batching && frames.threshold == this.format.threshold() -> {
                     this.writeBatch();
                     this.writeFrames(frames.bytes);
                 }
@@ -219,7 +216,7 @@ public final class Outbox implements Runnable {
                 case SharedPacket shared -> this.writeThrough(shared.packet, null);
                 default -> {
                     Packet<?> packet = (Packet<?>) message;
-                    if (!batching || !FrameEncoder.get().encode(packet, this.protocol, this.threshold, this.batch())) {
+                    if (!batching || !FrameEncoder.get().encode(packet, this.format, this.batch())) {
                         this.writeThrough(packet, null);
                     }
                 }

@@ -26,7 +26,7 @@ import static com.synsenetwork.vanadium.live.Checks.check;
 /** The ring of arenas, the cow pen and the observer, in chunks that stay force-loaded for the whole run. */
 final class Arenas implements AutoCloseable {
     /** Arena 0 belongs to the arm; 1..11 are measured. */
-    static final int COUNT = 12;
+    private static final int COUNT = 12;
 
     /** Ring radius around the observer and the witness pig's distance beyond each creeper, in blocks. */
     private static final int RING = 32;

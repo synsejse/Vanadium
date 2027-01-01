@@ -6,10 +6,10 @@ import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.synsenetwork.vanadium.Vanadium;
 import com.synsenetwork.vanadium.VanadiumServer;
-import com.synsenetwork.vanadium.chunk.ParallelChunkCache;
-import com.synsenetwork.vanadium.spawning.SpawnCounts;
+import com.synsenetwork.vanadium.chunk.LoadedChunkCache;
+import com.synsenetwork.vanadium.spawning.LevelSpawnCount;
 import com.synsenetwork.vanadium.stage.ChunkStage;
-import com.synsenetwork.vanadium.stage.ChunkTickAccess;
+import com.synsenetwork.vanadium.stage.ChunkStageAccess;
 import net.minecraft.server.level.ChunkHolder;
 import net.minecraft.server.level.ChunkMap;
 import net.minecraft.server.level.ServerChunkCache;
@@ -21,7 +21,6 @@ import net.minecraft.world.level.NaturalSpawner;
 import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
-import org.objectweb.asm.Opcodes;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Mutable;
@@ -32,16 +31,15 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 
-/** Hooks of the level's SPAWNING and CHUNK stages ({@link ChunkStage}) and the chunk cache's thread rules. */
+/** Hooks of the level's SPAWNING and CHUNK stages ({@link ChunkStage}), and a chunk cache without shared arrays. */
 @Mixin(ServerChunkCache.class)
-public abstract class ServerChunkCacheMixin implements ChunkTickAccess {
+public abstract class ServerChunkCacheMixin implements ChunkStageAccess {
     @Shadow
     @Final
     ServerLevel level;
@@ -60,10 +58,10 @@ public abstract class ServerChunkCacheMixin implements ChunkTickAccess {
     /** Installed explicitly: Mixin may drop shadow-field initializers once the class adds fields of its own. */
     @Inject(method = "<init>", at = @At("RETURN"))
     private void vanadium$install(CallbackInfo ci) {
-        this.chunkHoldersToBroadcast = Collections.newSetFromMap(new ConcurrentHashMap<>());
+        this.chunkHoldersToBroadcast = ConcurrentHashMap.newKeySet();
         VanadiumServer vanadium = Objects.requireNonNull(VanadiumServer.instance(), "a level needs a running server");
         this.vanadium$chunkStage = new ChunkStage(
-                (ServerChunkCache) (Object) this, this.level, vanadium.frame(), vanadium.scheduler());
+                (LoadedChunkCache) (Object) this, this.level, vanadium.frame(), vanadium.scheduler());
     }
 
     @Override
@@ -86,10 +84,10 @@ public abstract class ServerChunkCacheMixin implements ChunkTickAccess {
         return this.vanadium$chunkStage.countMobs(count, chunks, caps);
     }
 
-    /** A count skipped while nothing used it is made when first read; see {@link SpawnCounts}. */
+    /** A count skipped while nothing used it is made when first read; see {@link LevelSpawnCount}. */
     @ModifyReturnValue(method = "getLastSpawnState", at = @At("RETURN"))
     private NaturalSpawner.SpawnState vanadium$countWhenAsked(NaturalSpawner.SpawnState stored) {
-        NaturalSpawner.SpawnState state = this.vanadium$chunkStage.spawnCounts().observe(stored);
+        NaturalSpawner.SpawnState state = this.vanadium$chunkStage.spawnCount().observe(stored);
         if (state != stored && state != null) {
             this.lastSpawnState = state;
         }
@@ -122,13 +120,12 @@ public abstract class ServerChunkCacheMixin implements ChunkTickAccess {
      */
     @WrapMethod(method = "getFullChunk")
     private void vanadium$getFullChunk(long pos, Consumer<LevelChunk> output, Operation<Void> original) {
-        if ((Object) this instanceof ParallelChunkCache cache) {
-            LevelChunk loaded = cache.getChunkNow(pos);
-            if (loaded != null) {
-                output.accept(loaded);
-                return;
-            }
+        LevelChunk loaded = ((LoadedChunkCache) (Object) this).getChunkNow(pos);
+        if (loaded != null) {
+            output.accept(loaded);
+            return;
         }
+
         original.call(pos, output);
     }
 
@@ -138,17 +135,9 @@ public abstract class ServerChunkCacheMixin implements ChunkTickAccess {
         this.vanadium$chunkStage.tickChunks(map, consumer, original);
     }
 
-    @Redirect(method = {"getChunk(IILnet/minecraft/world/level/chunk/status/ChunkStatus;Z)"
-            + "Lnet/minecraft/world/level/chunk/ChunkAccess;", "getChunkNow"}, at = @At(value = "FIELD",
-            target = "Lnet/minecraft/server/level/ServerChunkCache;mainThread:Ljava/lang/Thread;",
-            opcode = Opcodes.GETFIELD))
-    private Thread vanadium$answerAnyThread(ServerChunkCache cache) {
-        return Thread.currentThread();
-    }
-
     /**
      * Vanilla's four-entry cache stores positions, statuses and chunks in three parallel non-volatile arrays that
-     * {@code getChunk} scans without synchronization; {@link ParallelChunkCache} already serves loaded FULL chunks and
+     * {@code getChunk} scans without synchronization; {@link LoadedChunkCache} already serves loaded FULL chunks and
      * spawning-wave structure chunks lock-free. Skipping writes after {@code <init>}'s initial {@code clearCache()}
      * leaves the arrays immutable ({@code INVALID_CHUNK_POS}/null), removing both the {@code storeInCache} monitor and
      * torn parallel-array reads on misses.

@@ -1,15 +1,12 @@
 package com.synsenetwork.vanadium.concurrent;
 
 import com.synsenetwork.vanadium.live.Threads;
-import com.synsenetwork.vanadium.tick.TickThread;
-import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutorService;
@@ -18,13 +15,10 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.atomic.AtomicReference;
-import java.util.function.BooleanSupplier;
 
 import static com.synsenetwork.vanadium.live.Threads.await;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -139,7 +133,7 @@ final class OwnerLocksTest {
             await(writerEntering);
 
             // The writer can only be queued behind the owner: wait until it is, then let the owner finish.
-            spinUntil(target::hasQueuedThreads, "writer never waited for the owner");
+            await(target::hasQueuedThreads, "writer never waited for the owner");
             assertFalse(writer.isDone());
             releaseOwner.countDown();
             owner.get(10, TimeUnit.SECONDS);
@@ -151,14 +145,6 @@ final class OwnerLocksTest {
 
         assertEquals(List.of("owner done", "write"), order);
         assertEquals(0, locks.timeouts() + locks.cycles());
-    }
-
-    private static void spinUntil(BooleanSupplier condition, String failure) {
-        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
-        while (!condition.getAsBoolean()) {
-            assertTrue(System.nanoTime() < deadline, failure);
-            Thread.onSpinWait();
-        }
     }
 
     @Test
@@ -307,102 +293,26 @@ final class OwnerLocksTest {
     }
 
     @Test
-    void multipleParkedWaitersAllWakeAndPreserveInterruptStatus() throws Exception {
+    void anInterruptedWaitGoesOnAndTheInterruptIsKept() {
         OwnerLocks locks = new OwnerLocks(TIMEOUT_NANOS);
-        OwnerLocks.Lock shared = new OwnerLocks.Lock();
-        int waiters = 6;
-        CountDownLatch ownerReady = new CountDownLatch(1);
-        CountDownLatch releaseOwner = new CountDownLatch(1);
-        AtomicInteger completed = new AtomicInteger();
-        AtomicInteger interruptedObserved = new AtomicInteger();
-        ExecutorService pool = Executors.newFixedThreadPool(waiters + 1);
-        try {
-            Future<?> owner = pool.submit(() -> {
-                assertTrue(shared.tryLock());
-                // Reentrant hold must stay locked until final unlock.
-                assertTrue(shared.tryLock());
-                ownerReady.countDown();
-                await(releaseOwner);
-                shared.unlock();
-                assertTrue(shared.isHeldByCurrentThread());
-                shared.unlock();
-            });
-            await(ownerReady);
+        OwnerLocks.Lock target = new OwnerLocks.Lock();
+        assertTrue(target.tryLock());
+        AtomicBoolean gotBoth = new AtomicBoolean();
+        Thread writer = new Thread(() -> {
+            OwnerLocks.Context context = new OwnerLocks.Context();
+            locks.enterForeign(context, target);
+            gotBoth.set(target.isHeldByCurrentThread() && Thread.interrupted());
+            locks.exitForeign(context);
+        });
+        writer.start();
 
-            CompletableFuture<Thread> firstWaiter = new CompletableFuture<>();
-            List<Future<?>> jobs = new ArrayList<>();
-            for (int i = 0; i < waiters; i++) {
-                boolean first = i == 0;
-                jobs.add(pool.submit(() -> {
-                    if (first) {
-                        firstWaiter.complete(Thread.currentThread());
-                    }
+        await(target::hasQueuedThreads, "the writer never waited");
+        writer.interrupt();
+        target.unlock();
+        Threads.join(writer, Duration.ofSeconds(10));
 
-                    OwnerLocks.Context context = new OwnerLocks.Context();
-                    locks.enterForeign(context, shared);
-                    try {
-                        completed.incrementAndGet();
-                    } finally {
-                        locks.exitForeign(context);
-                    }
-                    if (first && Thread.interrupted()) {
-                        interruptedObserved.incrementAndGet();
-                    }
-                }));
-            }
-
-            Thread waiter = firstWaiter.get(10, TimeUnit.SECONDS);
-            spinUntil(shared::hasQueuedThreads, "waiters never queued");
-            waiter.interrupt();
-            releaseOwner.countDown();
-            owner.get(10, TimeUnit.SECONDS);
-            for (Future<?> job : jobs) {
-                job.get(10, TimeUnit.SECONDS);
-            }
-        } finally {
-            releaseOwner.countDown();
-            pool.shutdownNow();
-        }
-
-        assertEquals(waiters, completed.get());
-        assertEquals(1, interruptedObserved.get(), "interrupt status was not preserved across wait");
+        assertTrue(gotBoth.get(), "the writer lost the lock or its interrupt");
         assertEquals(0, locks.cycles() + locks.timeouts());
-        assertFalse(shared.isLocked());
-        assertFalse(shared.hasQueuedThreads());
-    }
-
-    @Test
-    void tickThreadWorkersDetectCyclesViaContextWaitingFor() {
-        OwnerLocks locks = new OwnerLocks(TIMEOUT_NANOS);
-        OwnerLocks.Lock x = new OwnerLocks.Lock();
-        OwnerLocks.Lock y = new OwnerLocks.Lock();
-        CyclicBarrier bothHolding = new CyclicBarrier(2);
-        AtomicReference<@Nullable Throwable> failure = new AtomicReference<>();
-        List<TickThread> workers = new ArrayList<>();
-
-        for (int i = 0; i < 2; i++) {
-            OwnerLocks.Lock first = i == 0 ? x : y;
-            OwnerLocks.Lock second = i == 0 ? y : x;
-            TickThread worker = new TickThread("OwnerLocksTest-Worker-" + i) {
-                @Override
-                public void run() {
-                    OwnerLocks.Context own = new OwnerLocks.Context();
-                    this.context = own;
-                    try {
-                        writeNested(locks, own, first, second, bothHolding);
-                    } catch (Throwable t) {
-                        failure.compareAndSet(null, t);
-                    }
-                }
-            };
-            worker.start();
-            workers.add(worker);
-        }
-
-        for (TickThread worker : workers) {
-            Threads.join(worker, Duration.ofSeconds(15));
-        }
-        assertNull(failure.get());
-        assertReleasedByTheCycleCheck(locks, x, y);
+        assertFalse(target.isLocked());
     }
 }

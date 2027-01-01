@@ -2,11 +2,7 @@ package com.synsenetwork.vanadium.mixin.world.entity.ai.village.poi;
 
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
-import com.synsenetwork.vanadium.concurrent.PoiSectionAccess;
-import it.unimi.dsi.fastutil.shorts.Short2ObjectMap;
-import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
-import net.minecraft.core.SectionPos;
 import net.minecraft.world.entity.ai.village.poi.PoiRecord;
 import net.minecraft.world.entity.ai.village.poi.PoiSection;
 import net.minecraft.world.entity.ai.village.poi.PoiType;
@@ -31,14 +27,10 @@ import java.util.function.Function;
  * itself is only read and written under the section's monitor, including by {@code PoiClaims}.
  */
 @Mixin(PoiSection.class)
-public abstract class PoiSectionMixin implements PoiSectionAccess {
+public abstract class PoiSectionMixin {
     @Unique
     private static final Function<Holder<PoiType>, Set<PoiRecord>> VANADIUM$NEW_TYPE_SET = _ ->
             ConcurrentHashMap.newKeySet();
-
-    @Shadow
-    @Final
-    private Short2ObjectMap<PoiRecord> records;
 
     @Shadow
     @Final
@@ -59,10 +51,5 @@ public abstract class PoiSectionMixin implements PoiSectionAccess {
     private Object vanadium$concurrentTypeSet(Map<Holder<PoiType>, Set<PoiRecord>> byType, Object type,
                                               Function<?, ?> vanilla, Operation<Object> original) {
         return original.call(byType, type, VANADIUM$NEW_TYPE_SET);
-    }
-
-    @Override
-    public PoiRecord vanadium$recordAt(BlockPos pos) {
-        return this.records.get(SectionPos.sectionRelativePos(pos));
     }
 }

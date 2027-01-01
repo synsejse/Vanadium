@@ -1,14 +1,11 @@
 package com.synsenetwork.vanadium.entity;
 
 import com.synsenetwork.vanadium.live.Threads;
-import com.synsenetwork.vanadium.tick.TickThread;
-import net.minecraft.core.BlockPos;
+import com.synsenetwork.vanadium.tick.WorkerThread;
 import net.minecraft.core.SectionPos;
 import net.minecraft.util.AbortableIterationConsumer;
 import net.minecraft.util.Continuation;
-import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.entity.EntityAccess;
-import net.minecraft.world.level.entity.EntityInLevelCallback;
 import net.minecraft.world.level.entity.EntitySection;
 import net.minecraft.world.level.entity.EntityTypeTest;
 import net.minecraft.world.level.entity.Visibility;
@@ -23,14 +20,12 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Set;
 import java.util.SplittableRandom;
-import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
-import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -43,102 +38,15 @@ final class CrowdGridTest {
     /** Blocks x -16..-1, y 48..63, z 32..47: negative on X. */
     private static final long KEY = SectionPos.asLong(-1, 3, 2);
 
-    /** An entity whose box writes follow {@code EntityMixin.vanadium$moveInCells}. */
-    private static class Fake implements EntityAccess, CrowdAccess {
-        private AABB box;
-        private volatile CrowdGrid.@Nullable Member<?> crowd;
-
-        private Fake(AABB box) {
-            this.box = box;
-        }
-
-        void move(AABB next) {
-            CrowdGrid.Member<?> member = this.crowd;
-            if (member == null || !member.beginMove(next)) {
-                this.box = next;
-                return;
-            }
-
-            try {
-                this.box = next;
-            } finally {
-                member.endMove();
-            }
-        }
-
-        @Override
-        public CrowdGrid.@Nullable Member<?> vanadium$crowd() {
-            return this.crowd;
-        }
-
-        @Override
-        public void vanadium$setCrowd(CrowdGrid.@Nullable Member<?> member) {
-            this.crowd = member;
-        }
-
-        @Override
-        public AABB getBoundingBox() {
-            return this.box;
-        }
-
-        @Override
-        public int getId() {
-            return 0;
-        }
-
-        @Override
-        public UUID getUUID() {
-            return new UUID(0, 0);
-        }
-
-        @Override
-        public BlockPos blockPosition() {
-            return BlockPos.containing(this.box.getCenter());
-        }
-
-        @Override
-        public void setLevelCallback(EntityInLevelCallback callback) {
-        }
-
-        @Override
-        public Stream<? extends EntityAccess> getSelfAndPassengers() {
-            return Stream.of(this);
-        }
-
-        @Override
-        public Stream<? extends EntityAccess> getPassengersAndSelf() {
-            return Stream.of(this);
-        }
-
-        @Override
-        public void setRemoved(Entity.RemovalReason reason) {
-        }
-
-        @Override
-        public boolean isRemoved() {
-            return false;
-        }
-
-        @Override
-        public boolean shouldBeSaved() {
-            return false;
-        }
-
-        @Override
-        public boolean isAlwaysTicking() {
-            return false;
-        }
-    }
-
     /** One of another type. */
-    private static final class Other extends Fake {
+    private static final class Other extends TestEntity {
         private Other(AABB box) {
             super(box);
         }
     }
 
     /** One that leaves its section and comes back. */
-    private static final class Churner extends Fake {
+    private static final class Churner extends TestEntity {
         /** Bumped after every removal and before every add, by the entity's writer: odd while it is certainly gone. */
         private final AtomicInteger changes = new AtomicInteger();
 
@@ -230,21 +138,21 @@ final class CrowdGridTest {
 
     /** A storage of one section, which is indexed as {@code EntitySectionMixin} does it. */
     private static final class Storage {
-        private final CrowdGrids<EntityAccess> crowds = new CrowdGrids<>();
+        private final CrowdedSections<EntityAccess> crowds = new CrowdedSections<>();
 
         private final EntitySection<EntityAccess> section =
                 new EntitySection<>(EntityAccess.class, Visibility.TICKING);
 
-        private final CrowdSlot<EntityAccess> slot = new CrowdSlot<>(this.section, KEY, this.crowds);
+        private final SectionCrowd<EntityAccess> crowd = new SectionCrowd<>(this.section, KEY, this.crowds);
 
         /** Writes without their owner's lock. */
         private long unprotected;
 
-        private void add(Fake entity) {
-            CrowdGrid<EntityAccess> grid = this.slot.grid();
+        private void add(TestEntity entity) {
+            CrowdGrid<EntityAccess> grid = this.crowd.grid();
             if (grid == null) {
                 this.section.add(entity);
-                this.slot.offer();
+                this.crowd.offer();
                 return;
             }
 
@@ -254,8 +162,8 @@ final class CrowdGridTest {
             }
         }
 
-        private void remove(Fake entity) {
-            CrowdGrid<EntityAccess> grid = this.slot.grid();
+        private void remove(TestEntity entity) {
+            CrowdGrid<EntityAccess> grid = this.crowd.grid();
             if (grid == null) {
                 this.section.remove(entity);
                 return;
@@ -264,7 +172,7 @@ final class CrowdGridTest {
             synchronized (grid) {
                 this.section.remove(entity);
                 grid.removeLocked(entity);
-                this.slot.removedLocked(grid);
+                this.crowd.removedLocked(grid);
             }
         }
 
@@ -296,28 +204,28 @@ final class CrowdGridTest {
         private final Section b = new Section(SectionPos.asLong(0, 3, 2));
 
         /** These stand in the {@link #QUERY} box. */
-        private final List<Fake> anchors = new ArrayList<>();
+        private final List<TestEntity> anchors = new ArrayList<>();
 
         /** These slide across cell boundaries, always intersecting the box. */
-        private final List<Fake> jitterers = new ArrayList<>();
+        private final List<TestEntity> jitterers = new ArrayList<>();
 
         /**
          * These hop between the first and the last cells the query visits, staying in the box: a reader that did not
          * validate could read the first cell before a hop and the last one after it.
          */
-        private final List<Fake> jumpers = new ArrayList<>();
+        private final List<TestEntity> jumpers = new ArrayList<>();
 
         /** All of the above. */
-        private final List<Fake> staying = new ArrayList<>();
+        private final List<TestEntity> staying = new ArrayList<>();
 
         /** These leave {@link #a} and come back; half of them always to a place in the box. */
         private final List<Churner> churners = new ArrayList<>();
 
         /** Those that wander through the box and between {@link #a} and {@link #b}, then the {@link #churners}. */
-        private final List<Fake> wandering = new ArrayList<>();
+        private final List<TestEntity> wandering = new ArrayList<>();
 
         /** Those of the crossing ones that are in {@link #a}. */
-        private final Set<Fake> crossersInA = ConcurrentHashMap.newKeySet();
+        private final Set<TestEntity> crossersInA = ConcurrentHashMap.newKeySet();
 
         private final CyclicBarrier barrier = new CyclicBarrier(WRITERS + READERS);
         private final AtomicReference<Throwable> failure = new AtomicReference<>();
@@ -327,21 +235,21 @@ final class CrowdGridTest {
 
         private Traffic(SplittableRandom random) {
             for (int i = 0; i < 10; i++) {
-                this.anchors.add(new Fake(new AABB(-5.8 + i * 0.3, 50.5, 37, -5.5 + i * 0.3, 51.5, 37.6)));
+                this.anchors.add(new TestEntity(new AABB(-5.8 + i * 0.3, 50.5, 37, -5.5 + i * 0.3, 51.5, 37.6)));
             }
             for (int i = 0; i < 16; i++) {
                 double z = 36.2 + i * 0.22;
-                this.jitterers.add(new Fake(new AABB(-6.6, 50, z, -5.9, 51.9, z + 0.6)));
+                this.jitterers.add(new TestEntity(new AABB(-6.6, 50, z, -5.9, 51.9, z + 0.6)));
             }
             for (int i = 0; i < 12; i++) {
-                this.jumpers.add(new Fake(far(i)));
+                this.jumpers.add(new TestEntity(far(i)));
             }
             this.staying.addAll(this.anchors);
             this.staying.addAll(this.jitterers);
             this.staying.addAll(this.jumpers);
 
             for (int i = 0; i < 24; i++) {
-                this.wandering.add(new Fake(randomBox(random)));
+                this.wandering.add(new TestEntity(randomBox(random)));
             }
             this.crossersInA.addAll(this.wandering);
             for (int i = 0; i < 10; i++) {
@@ -368,7 +276,7 @@ final class CrowdGridTest {
             List<Thread> threads = new ArrayList<>();
             for (int i = 0; i < WRITERS + READERS; i++) {
                 int index = i;
-                threads.add(new TickThread("crowd-grid-test") {
+                threads.add(new WorkerThread("crowd-grid-test") {
                     @Override
                     public void run() {
                         Traffic.this.participate(index);
@@ -403,7 +311,7 @@ final class CrowdGridTest {
         /** Each entity has one writer. */
         private void write(int writer) throws Exception {
             SplittableRandom random = new SplittableRandom(writer);
-            List<Fake> own = new ArrayList<>();
+            List<TestEntity> own = new ArrayList<>();
             for (int i = writer; i < this.wandering.size(); i += WRITERS) {
                 own.add(this.wandering.get(i));
             }
@@ -415,10 +323,10 @@ final class CrowdGridTest {
                         slide(this.jitterers.get(i), random.nextDouble(-0.5, 0.5));
                     }
                     for (int i = writer; i < this.jumpers.size(); i += WRITERS) {
-                        Fake jumper = this.jumpers.get(i);
+                        TestEntity jumper = this.jumpers.get(i);
                         jumper.move(jumper.getBoundingBox().minX < -4 ? far(i) : near(i));
                     }
-                    Fake entity = own.get(random.nextInt(own.size()));
+                    TestEntity entity = own.get(random.nextInt(own.size()));
                     if (entity instanceof Churner churner) {
                         churner.leaveOrReturn(this.a);
                     } else {
@@ -431,14 +339,14 @@ final class CrowdGridTest {
         }
 
         /** Crosses the cells at x = -6, -4 and -2. */
-        private static void slide(Fake entity, double distance) {
+        private static void slide(TestEntity entity, double distance) {
             AABB box = entity.getBoundingBox();
             double x = Math.clamp(box.minX + distance, -6.6, -2.1);
             entity.move(new AABB(x, box.minY, box.minZ, x + 0.7, box.maxY, box.maxZ));
         }
 
         /** Leaves the section as the move callback does (old section first), then writes the box. */
-        private void cross(Fake entity, SplittableRandom random) {
+        private void cross(TestEntity entity, SplittableRandom random) {
             boolean leaves = this.crossersInA.remove(entity);
             if (leaves) {
                 this.a.remove(entity);
@@ -453,7 +361,8 @@ final class CrowdGridTest {
         }
 
         private void read() throws Exception {
-            List<Fake> inOneCell = this.anchors.stream().filter(entity -> entity.getBoundingBox().intersects(ONE_CELL))
+            List<TestEntity> inOneCell = this.anchors.stream()
+                    .filter(entity -> entity.getBoundingBox().intersects(ONE_CELL))
                     .toList();
             for (int round = 0; round < ROUNDS; round++) {
                 this.barrier.await(30, TimeUnit.SECONDS);
@@ -474,7 +383,7 @@ final class CrowdGridTest {
         }
 
         /** Returns whether the section's grid answered. */
-        private boolean checkBox(Section section, AABB box, List<Fake> required) {
+        private boolean checkBox(Section section, AABB box, List<TestEntity> required) {
             // Removed before the query started, and not touched until it ended: must not come back.
             List<Gone> gone = new ArrayList<>();
             for (Churner churner : this.churners) {
@@ -493,7 +402,7 @@ final class CrowdGridTest {
             for (EntityAccess entity : found) {
                 assertTrue(seen.add(entity), () -> "returned twice: " + entity.getBoundingBox());
             }
-            for (Fake entity : required) {
+            for (TestEntity entity : required) {
                 assertTrue(seen.contains(entity), () -> "missed " + entity.getBoundingBox());
             }
             for (Gone before : gone) {
@@ -522,13 +431,13 @@ final class CrowdGridTest {
     void queriesMatchTheFullScanInListOrder() {
         SplittableRandom random = new SplittableRandom(11);
         Section section = new Section(KEY);
-        List<Fake> entities = new ArrayList<>();
+        List<TestEntity> entities = new ArrayList<>();
         for (int i = 0; i < 120; i++) {
-            entities.add(new Fake(randomBox(random)));
+            entities.add(new TestEntity(randomBox(random)));
         }
         section.addAll(entities);
         for (int step = 0; step < 3000; step++) {
-            Fake entity = entities.get(random.nextInt(entities.size()));
+            TestEntity entity = entities.get(random.nextInt(entities.size()));
             if (random.nextInt(10) == 0) {
                 section.remove(entity);
                 section.add(entity); // Back at the end of the list, as a section change and return would put it.
@@ -559,10 +468,10 @@ final class CrowdGridTest {
     void cellsFollowBoxesOutsideTheSection() {
         Section section = new Section(KEY);
         // Positions inside the section, boxes reaching up to two blocks past each face.
-        Fake west = new Fake(new AABB(-17.9, 50, 40, -15.5, 51, 41));
-        Fake east = new Fake(new AABB(-1.5, 50, 40, 1.9, 51, 41));
-        Fake top = new Fake(new AABB(-8, 62, 40, -7, 65.5, 41));
-        Fake bottom = new Fake(new AABB(-8, 46, 33, -7, 48.5, 34));
+        TestEntity west = new TestEntity(new AABB(-17.9, 50, 40, -15.5, 51, 41));
+        TestEntity east = new TestEntity(new AABB(-1.5, 50, 40, 1.9, 51, 41));
+        TestEntity top = new TestEntity(new AABB(-8, 62, 40, -7, 65.5, 41));
+        TestEntity bottom = new TestEntity(new AABB(-8, 46, 33, -7, 48.5, 34));
         section.addAll(List.of(west, east, top, bottom));
         assertEquals(List.of(west), section.queryGrid(new AABB(-18, 50, 40, -17, 51, 41)));
         assertEquals(List.of(east), section.queryGrid(new AABB(1, 50.5, 40.5, 3, 50.6, 40.6)));
@@ -576,9 +485,9 @@ final class CrowdGridTest {
     void typedQueriesAndAbortMatchVanilla() {
         SplittableRandom random = new SplittableRandom(5);
         Section section = new Section(KEY);
-        List<Fake> entities = new ArrayList<>();
+        List<TestEntity> entities = new ArrayList<>();
         for (int i = 0; i < 80; i++) {
-            entities.add(i % 3 == 0 ? new Other(randomBox(random)) : new Fake(randomBox(random)));
+            entities.add(i % 3 == 0 ? new Other(randomBox(random)) : new TestEntity(randomBox(random)));
         }
         section.addAll(entities);
         for (int i = 0; i < 500; i++) {
@@ -611,7 +520,7 @@ final class CrowdGridTest {
         Section section = new Section(KEY);
         for (int row = 0; row < 5; row++) {
             for (int column = 0; column < 8; column++) {
-                section.add(new Fake(new AABB(-15.5 + column * 1.9, 50, 33 + row * 2.5,
+                section.add(new TestEntity(new AABB(-15.5 + column * 1.9, 50, 33 + row * 2.5,
                         -15 + column * 1.9, 52, 34.2 + row * 2.5)));
             }
         }
@@ -628,7 +537,7 @@ final class CrowdGridTest {
     @Test
     void openMovesRemainConsistentAndUnprotectedWritesFallBack() {
         Section section = new Section(KEY);
-        Fake entity = new Fake(new AABB(-15.5, 50, 33, -15, 51, 33.5));
+        TestEntity entity = new TestEntity(new AABB(-15.5, 50, 33, -15, 51, 33.5));
         section.add(entity);
         AABB before = new AABB(-16, 49, 32, -14, 52, 34);
         AABB after = new AABB(-4, 49, 44, -2, 52, 46);
@@ -636,7 +545,7 @@ final class CrowdGridTest {
         assertEquals(List.of(entity), section.queryGrid(before));
         assertEquals(List.of(), section.queryGrid(after));
 
-        CrowdGrid.Member<?> member = entity.vanadium$crowd();
+        CrowdGrid.Member<?> member = entity.vanadium$crowdMember();
         AABB target = new AABB(-3.5, 50, 45, -3, 51, 45.5);
         // beginMove only adds the target cells without opening seq: queries see exact live boxes throughout.
         assertTrue(member.beginMove(target));
@@ -655,12 +564,12 @@ final class CrowdGridTest {
     }
 
     @Test
-    void oneTwoAndLargeMultiCellQueriesMatchFullScanInListOrder() {
+    void queriesOfOneAndMoreCellsMatchFullScanInListOrder() {
         SplittableRandom random = new SplittableRandom(31);
         Section section = new Section(KEY);
         for (int i = 0; i < 90; i++) {
             AABB box = randomBox(random, 1);
-            section.add(i % 3 == 0 ? new Other(box) : new Fake(box));
+            section.add(i % 3 == 0 ? new Other(box) : new TestEntity(box));
         }
         // Add an entity explicitly straddling cell boundaries along X, Y and Z to verify 2-cell dedupe.
         section.add(new Other(new AABB(-14.3, 51.5, 33.7, -13.7, 52.5, 34.3)));
@@ -674,7 +583,7 @@ final class CrowdGridTest {
                 new AABB(-15.5, 51.2, 32.5, -14.5, 52.8, 33.5),
                 // Two cells where one cell is outside all entities (empty cell shortcut).
                 new AABB(-15.8, 61, 32.2, -13.2, 63, 33.8),
-                // Many cells (4×4×4 = 64 <= MAX_QUERY_CELLS, >32 candidates) exercising Scratch mergeSort + dedupe.
+                // As many cells as a query may have: 4×4×4.
                 new AABB(-15.5, 48.5, 32.5, -8.5, 63, 39.5));
 
         for (AABB query : queries) {
@@ -688,78 +597,76 @@ final class CrowdGridTest {
     @Test
     void duplicateOrUntrackableMembersDropTheGrid() {
         Section section = new Section(KEY);
-        Fake entity = new Fake(new AABB(-15.5, 50, 33, -15, 51, 33.5));
+        TestEntity entity = new TestEntity(new AABB(-15.5, 50, 33, -15, 51, 33.5));
         section.add(entity);
         section.add(entity);
         assertTrue(section.grid.isDead());
-        assertNull(entity.vanadium$crowd());
+        assertNull(entity.vanadium$crowdMember());
         assertNull(section.queryGrid(entity.box));
     }
 
     @Test
     void crowdGridsBuildAndDropAtTheThreshold() {
-        int threshold = CrowdGrids.THRESHOLD;
+        int threshold = CrowdedSections.THRESHOLD;
         Storage storage = new Storage();
-        List<Fake> entities = new ArrayList<>();
+        List<TestEntity> entities = new ArrayList<>();
         for (int i = 0; i < threshold; i++) {
             int x = i % 8;
             int z = i / 8;
-            entities.add(new Fake(new AABB(-15.5 + x, 50, 33 + z, -15 + x, 51, 33.5 + z)));
+            entities.add(new TestEntity(new AABB(-15.5 + x, 50, 33 + z, -15 + x, 51, 33.5 + z)));
         }
-        Fake first = entities.getFirst();
-        Fake last = entities.getLast();
-        for (Fake entity : entities) {
+        TestEntity first = entities.getFirst();
+        TestEntity last = entities.getLast();
+        for (TestEntity entity : entities) {
             storage.add(entity);
         }
         storage.refresh();
-        assertNull(storage.slot.grid(), "an unarmed storage queued a section");
+        assertNull(storage.crowd.grid(), "an unarmed storage queued a section");
         storage.remove(last);
         storage.add(last); // Armed now: reaching the threshold queues it.
         storage.refresh();
-        CrowdGrid<EntityAccess> grid = storage.slot.grid();
+        CrowdGrid<EntityAccess> grid = storage.crowd.grid();
         assertNotNull(grid);
-        for (Fake entity : entities) {
-            assertSame(grid, entity.vanadium$crowd().grid);
+        for (TestEntity entity : entities) {
+            assertSame(grid, entity.vanadium$crowdMember().grid);
         }
-        assertEquals(1, storage.crowds.indexedCount());
 
         // An unprotected write: the grid stops validating and is rebuilt at the next refresh.
         storage.unprotected = 3;
         assertNull(grid.query(first.box, _ -> Continuation.CONTINUE));
         storage.refresh();
-        CrowdGrid<EntityAccess> rebuilt = storage.slot.grid();
+        CrowdGrid<EntityAccess> rebuilt = storage.crowd.grid();
         assertNotNull(rebuilt);
         assertTrue(grid.isDead() && rebuilt != grid && !rebuilt.isOutdated());
         assertNotNull(rebuilt.query(first.box, _ -> Continuation.CONTINUE));
 
         // Shrinking below half drops it at once; growing back queues it again.
-        List<Fake> removed = entities.subList(0, threshold - threshold / 2 + 1);
-        for (Fake entity : removed) {
+        List<TestEntity> removed = entities.subList(0, threshold - threshold / 2 + 1);
+        for (TestEntity entity : removed) {
             storage.remove(entity);
         }
-        assertNull(storage.slot.grid());
+        assertNull(storage.crowd.grid());
         assertTrue(rebuilt.isDead());
-        for (Fake entity : entities) {
-            assertNull(entity.vanadium$crowd());
+        for (TestEntity entity : entities) {
+            assertNull(entity.vanadium$crowdMember());
         }
-        for (Fake entity : removed) {
+        for (TestEntity entity : removed) {
             storage.add(entity);
         }
         storage.refresh();
-        assertNotNull(storage.slot.grid());
+        assertNotNull(storage.crowd.grid());
 
         // Disabled: dropped; a section that left the storage is dropped too.
         storage.crowds.clear();
-        assertNull(storage.slot.grid());
-        assertEquals(0, storage.crowds.indexedCount());
+        assertNull(storage.crowd.grid());
         storage.remove(first);
         storage.add(first);
         storage.refresh(); // Not armed while disabled, so nothing was queued.
-        assertNull(storage.slot.grid());
+        assertNull(storage.crowd.grid());
         storage.remove(first);
         storage.add(first);
         storage.crowds.refresh(() -> storage.unprotected, _ -> null);
-        assertNull(storage.slot.grid());
+        assertNull(storage.crowd.grid());
     }
 
     /**
@@ -784,12 +691,12 @@ final class CrowdGridTest {
                 assertEquals(section.scan(box), section.queryGrid(box));
             }
             for (EntityAccess entity : section.list) {
-                assertSame(section.grid, ((Fake) entity).vanadium$crowd().grid);
+                assertSame(section.grid, ((TestEntity) entity).vanadium$crowdMember().grid);
             }
         }
         for (Churner churner : traffic.churners) {
             if (churner.isRemoved()) {
-                assertNull(churner.vanadium$crowd());
+                assertNull(churner.vanadium$crowdMember());
             }
         }
         assertFalse(traffic.a.grid.isDead() || traffic.b.grid.isDead());

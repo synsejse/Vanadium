@@ -9,19 +9,32 @@ import java.util.Objects;
 import java.util.function.Function;
 
 /**
- * Optional {@code -P} properties of a manual fixture: an absent property takes its default, and any value that is set
- * must be valid, so a typo fails before launch instead of silently measuring the default.
+ * Optional {@code -P} properties of a fixture: an absent property takes its default, and any value that is set must be
+ * valid, so a typo fails before launch instead of silently measuring the default. It keeps what it has read, for the
+ * fixture in the server's JVM.
  */
 final class StrictProperties {
+    private static final String COLLECTOR_FLAG = "-XX:[+-]Use\\w+GC";
+
     /** A property's value by its name, null for one that isn't set. */
     private final Function<String, @Nullable String> property;
+
+    /** What has been read, set or not. */
+    private final Map<String, String> values = new LinkedHashMap<>();
 
     StrictProperties(Function<String, @Nullable String> property) {
         this.property = property;
     }
 
+    /** The value of each property that has been read, by its name. */
+    Map<String, String> values() {
+        return this.values;
+    }
+
     String text(String name, String fallback) {
-        return Objects.requireNonNullElse(this.property.apply(name), fallback);
+        String value = Objects.requireNonNullElse(this.property.apply(name), fallback);
+        this.values.put(name, value);
+        return value;
     }
 
     String choice(String name, String fallback, List<String> choices) {
@@ -42,17 +55,7 @@ final class StrictProperties {
     }
 
     int integer(String name, int fallback, int min, int max) {
-        Integer value = this.optionalInteger(name, min, max);
-        return value == null ? fallback : value;
-    }
-
-    /** Null when unset; a set value must still be an integer in the range. */
-    @Nullable Integer optionalInteger(String name, int min, int max) {
-        String text = this.property.apply(name);
-        if (text == null) {
-            return null;
-        }
-
+        String text = this.text(name, String.valueOf(fallback));
         try {
             int value = Integer.parseInt(text);
             if (value >= min && value <= max) {
@@ -63,6 +66,25 @@ final class StrictProperties {
         }
         throw new IllegalArgumentException(
                 name + " must be an integer in " + min + ".." + max + ", not '" + text + "'");
+    }
+
+    /** Null when unset; a set value must still be an integer in the range. */
+    @Nullable Integer optionalInteger(String name, int min, int max) {
+        return this.property.apply(name) == null ? null : this.integer(name, min, min, max);
+    }
+
+    /** A finite number above zero. */
+    double factor(String name, double fallback) {
+        String text = this.text(name, String.valueOf(fallback));
+        try {
+            double value = Double.parseDouble(text);
+            if (value > 0 && Double.isFinite(value)) {
+                return value;
+            }
+        } catch (NumberFormatException _) {
+            // Refused below, like a number out of range.
+        }
+        throw new IllegalArgumentException(name + " must be a number above 0, not '" + text + "'");
     }
 
     /** The size of a JVM's heap, as {@code -Xmx} takes it. */
@@ -77,8 +99,8 @@ final class StrictProperties {
     /** Entries written as {@code key=value,key=value}, none by default. */
     Map<String, String> assignments(String name) {
         Map<String, String> assignments = new LinkedHashMap<>();
-        String text = this.property.apply(name);
-        if (text == null) {
+        String text = this.text(name, "");
+        if (text.isEmpty()) {
             return assignments;
         }
 
@@ -93,9 +115,19 @@ final class StrictProperties {
         return assignments;
     }
 
-    /** Arguments with white space between them, none by default. */
-    List<String> arguments(String name) {
+    /**
+     * More arguments for the server's JVM with white space between them, none by default. They can't select a
+     * collector: every run uses ZGC.
+     */
+    List<String> jvmArgs(String name) {
         String text = this.text(name, "").strip();
-        return text.isEmpty() ? List.of() : List.of(text.split("\\s+"));
+        List<String> args = text.isEmpty() ? List.of() : List.of(text.split("\\s+"));
+        for (String arg : args) {
+            if (arg.matches(COLLECTOR_FLAG)) {
+                throw new IllegalArgumentException(
+                        name + " must not select a collector ('" + arg + "'); every run uses ZGC");
+            }
+        }
+        return args;
     }
 }

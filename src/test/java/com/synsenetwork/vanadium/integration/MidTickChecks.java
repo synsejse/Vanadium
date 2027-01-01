@@ -1,9 +1,9 @@
 package com.synsenetwork.vanadium.integration;
 
-import com.synsenetwork.vanadium.concurrent.InteractionAccess;
-import com.synsenetwork.vanadium.concurrent.Interactions;
+import com.synsenetwork.vanadium.concurrent.EntityOwnershipAccess;
+import com.synsenetwork.vanadium.concurrent.ForeignWrite;
 import com.synsenetwork.vanadium.concurrent.OwnerLocks;
-import com.synsenetwork.vanadium.live.LiveServer;
+import com.synsenetwork.vanadium.concurrent.OwnershipScope;
 import com.synsenetwork.vanadium.live.Reflection;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
@@ -36,7 +36,6 @@ final class MidTickChecks {
     private static final Method LIFT = Reflection.method(Shulker.class, "onPeekAmountChange");
 
     private final ServerLevel level;
-    private final Interactions interactions = LiveServer.vanadium().interactions();
     private final Races races;
 
     MidTickChecks(ServerLevel level) {
@@ -51,7 +50,6 @@ final class MidTickChecks {
             this.races.raceOnce("shulkerLid", this::shulkerLid);
             this.races.raceOnce("allayMusic", this::allayMusic);
         });
-        System.out.println("MID_TICK_CHECKS_PASSED");
     }
 
     /**
@@ -85,12 +83,10 @@ final class MidTickChecks {
         this.add(boat);
         this.races.wave(List.of(
                 this.races.tick(pig, () -> {
-                    check(this.interactions.enter(victim, Interactions.Write.HURT), "the victim needs no scope");
-                    try {
+                    try (OwnershipScope scope = OwnershipScope.enter(victim, ForeignWrite.HURT)) {
+                        check(scope != null, "the victim needs no scope");
                         hitting.countDown();
                         await(aboard);
-                    } finally {
-                        this.interactions.exit();
                     }
                     waited.set(isBoatDone.get());
                 }),
@@ -123,13 +119,10 @@ final class MidTickChecks {
         Pig pig = new Pig(EntityTypes.PIG, this.level) {
             @Override
             public void rideTick() {
-                Interactions interactions = MidTickChecks.this.interactions;
-                check(interactions.enter(victim, Interactions.Write.HURT), "the victim needs no scope");
-                try {
+                try (OwnershipScope scope = OwnershipScope.enter(victim, ForeignWrite.HURT)) {
+                    check(scope != null, "the victim needs no scope");
                     hitting.countDown();
                     await(refused);
-                } finally {
-                    interactions.exit();
                 }
                 ownsItself.set(isOwned(this) && !isOwned(boat));
             }
@@ -191,7 +184,7 @@ final class MidTickChecks {
         check(allay.isDancing(), "the allay does not dance");
         CountDownLatch dancing = new CountDownLatch(1);
         AtomicBoolean hasStopped = new AtomicBoolean();
-        OwnerLocks.Lock lock = ((InteractionAccess) allay).vanadium$tickLock();
+        OwnerLocks.Lock lock = ((EntityOwnershipAccess) allay).vanadium$tickLock();
         this.races.wave(List.of(
                 this.races.tick(allay, () -> {
                     dancing.countDown();
@@ -216,6 +209,6 @@ final class MidTickChecks {
     }
 
     private static boolean isOwned(Entity entity) {
-        return ((InteractionAccess) entity).vanadium$tickLock().isHeldByCurrentThread();
+        return ((EntityOwnershipAccess) entity).vanadium$tickLock().isHeldByCurrentThread();
     }
 }

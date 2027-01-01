@@ -1,17 +1,18 @@
 package com.synsenetwork.vanadium.stage;
 
 import com.synsenetwork.vanadium.Vanadium;
-import com.synsenetwork.vanadium.chunk.TravellerAccess;
-import com.synsenetwork.vanadium.concurrent.Interactions;
+import com.synsenetwork.vanadium.chunk.PortalTravelAccess;
+import com.synsenetwork.vanadium.concurrent.EntityOwnership;
 import com.synsenetwork.vanadium.config.DeveloperProperties;
 import com.synsenetwork.vanadium.config.VanadiumConfig;
 import com.synsenetwork.vanadium.diagnostics.TickProfile;
 import com.synsenetwork.vanadium.navigation.BlockChangesAccess;
-import com.synsenetwork.vanadium.tick.Attempt;
 import com.synsenetwork.vanadium.tick.Stage;
+import com.synsenetwork.vanadium.tick.TickAttempt;
 import com.synsenetwork.vanadium.tick.TickScheduler;
 import com.synsenetwork.vanadium.tick.WaveHomes;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.DistanceManager;
 import net.minecraft.server.level.ServerLevel;
@@ -45,12 +46,11 @@ import java.util.function.Consumer;
 
 /**
  * The ENTITY stage: every level's entities in one wave with no regions. Each task owns its entity
- * ({@link Interactions}) and runs what vanilla's {@code ServerLevel.tick} does for it. Tasks persist across ticks
- * ({@link PersistentTickTasks}): the levels' tick lists report adds and removes ({@code EntityTickListMixin}), and
- * mounting reports possible serial-rule changes ({@code EntityTickRuleMixin}), so an unchanged server dispatches
- * without visiting its entities.
+ * ({@link EntityOwnership}) and runs what vanilla's {@code ServerLevel.tick} does for it. Tasks persist across ticks
+ * ({@link EntityTickTasks}): the levels' tick lists report adds and removes ({@code EntityTickListMixin}), so an
+ * unchanged server dispatches without visiting its entities.
  */
-public final class EntityStage implements PersistentTickTasks.TickList<Entity> {
+public final class EntityStage implements EntityTickTasks.TickList<Entity> {
     /** Whether the entity wave has homes ({@link WaveHomes}); false claims it in list order. */
     private static final boolean HOMES = DeveloperProperties.flag("vanadium.entityHomes", true);
 
@@ -59,7 +59,7 @@ public final class EntityStage implements PersistentTickTasks.TickList<Entity> {
 
     /**
      * Exact-class whitelist of vanilla projectiles whose foreign writes (damage, effects, fire, block hits, arrow
-     * pickup, redirection) are covered by {@link Interactions} scopes and whose ticks never teleport immediately.
+     * pickup, redirection) are covered by {@link EntityOwnership} scopes and whose ticks never teleport immediately.
      * Modded subclasses and player-coupled/explosive/AoE/teleporting projectiles (ender pearls, fishing hooks,
      * fireworks, tridents, shulker bullets, potions, large fireballs, wither skulls, dragon fireballs, wind charges)
      * stay serial on the server thread.
@@ -69,38 +69,37 @@ public final class EntityStage implements PersistentTickTasks.TickList<Entity> {
 
     private final MinecraftServer server;
     private final TickScheduler scheduler;
-    private final Interactions interactions;
-    private final PersistentTickTasks<Entity> tasks = new PersistentTickTasks<>(this);
+    private final EntityOwnership ownership;
+    private final EntityTickTasks<Entity> tasks = new EntityTickTasks<>(this);
 
     // Kept as objects: a reference made per entity would allocate.
     private final Consumer<Entity> tickNonPassenger =
             entity -> ((ServerLevel) entity.level()).tickNonPassenger(entity);
 
-    private final Consumer<Entity> attempt = entity -> Attempt.tick(this.tickNonPassenger, entity);
+    private final Consumer<Entity> attempt = entity -> TickAttempt.tick(this.tickNonPassenger, entity);
     private final Consumer<Entity> body = this::tickEntity;
 
-    EntityStage(MinecraftServer server, TickScheduler scheduler, Interactions interactions) {
+    EntityStage(MinecraftServer server, TickScheduler scheduler, EntityOwnership ownership) {
         this.server = server;
         this.scheduler = scheduler;
-        this.interactions = interactions;
+        this.ownership = ownership;
     }
 
-    public PersistentTickTasks<Entity> tasks() {
+    public EntityTickTasks<Entity> tasks() {
         return this.tasks;
     }
 
     /**
      * Runs this tick's entities: serial-rule entities inline, in order, then the rest as one wave, entity types with
-     * the costliest ticks first ({@link PersistentTickTasks}), on as many threads as finish the rest while the longest
+     * the costliest ticks first ({@link EntityTickTasks}), on as many threads as finish the rest while the longest
      * tick runs ({@link TickScheduler#flatParticipants}). The wave has a home per possible participant
      * ({@link WaveHomes}): each thread ticks the same entities from tick to tick, so their data stays in its core's
      * caches.
      *
      * <p>When the game does not run ({@code /tick freeze}, between {@code /tick step}s), only players and vehicles
      * carrying one tick ({@code TickRateManager.isEntityFrozen}), so a wave would wake workers only to check each
-     * entity. The tick lists are then visited on this thread, as vanilla does; the tasks keep collecting membership
-     * changes, and the next normal tick dispatches them. With parallel entities off the tasks drop their state as well
-     * ({@link PersistentTickTasks#stop}).
+     * entity. The tick lists are then visited on this thread, as vanilla does and as with parallel entities off, and
+     * the tasks drop their state until the next normal tick ({@link EntityTickTasks#stop}).
      *
      * <p>After {@code nanos} ({@link Long#MAX_VALUE} for no limit) only what {@link #canWait} says no to still ticks.
      */
@@ -110,23 +109,20 @@ public final class EntityStage implements PersistentTickTasks.TickList<Entity> {
         }
 
         VanadiumConfig config = Vanadium.config();
-        if (!config.parallelEntities) {
-            this.tasks.stop();
-        }
         if (!config.parallelEntities || !this.server.tickRateManager().runsNormally()) {
+            this.tasks.stop();
             this.forEachMember(this.body);
             return;
         }
 
         int homes = HOMES ? this.scheduler.workerCount() + 1 : 0;
-        long deadline = nanos == Long.MAX_VALUE ? PersistentTickTasks.NO_DEADLINE : System.nanoTime() + nanos;
-        long waited = this.tasks.waited();
-        this.tasks.dispatch(config.serialEntityRulesKey(), homes, this.body, deadline);
+        long deadline = nanos == Long.MAX_VALUE ? EntityTickTasks.NO_DEADLINE : System.nanoTime() + nanos;
+        this.tasks.dispatch(config.serialEntities(), homes, deadline);
 
+        this.scheduler.recordCarriedOver(Stage.ENTITY, this.tasks.waiting());
         TickProfile profile = this.scheduler.profile();
         if (profile != null) {
-            this.tasks.recordLastWave(profile, Stage.ENTITY);
-            profile.recordCarriedOver(Stage.ENTITY, this.tasks.waited() - waited);
+            this.tasks.recordGroups(profile, Stage.ENTITY);
         }
     }
 
@@ -137,7 +133,7 @@ public final class EntityStage implements PersistentTickTasks.TickList<Entity> {
             return;
         }
 
-        TravellerAccess traveller = (TravellerAccess) entity;
+        PortalTravelAccess traveller = (PortalTravelAccess) entity;
         if (traveller.vanadium$isTravelling()) {
             return;
         }
@@ -177,7 +173,7 @@ public final class EntityStage implements PersistentTickTasks.TickList<Entity> {
      * so the strictest member decides their thread.
      */
     public boolean requiresSerial(Entity entity) {
-        return this.fixedSerial(entity) || this.changingSerial(entity);
+        return this.fixedSerial(entity) || this.carriesSerial(entity);
     }
 
     /** Unsafe/modded projectiles, entities that change many others, and configured serial types. */
@@ -187,9 +183,8 @@ public final class EntityStage implements PersistentTickTasks.TickList<Entity> {
             return true;
         }
 
-        VanadiumConfig config = Vanadium.config();
-        return config.hasSerialEntityRules()
-                && config.isSerialEntity(BuiltInRegistries.ENTITY_TYPE.getKey(item.getType()));
+        Set<Identifier> serialTypes = Vanadium.config().serialEntities();
+        return !serialTypes.isEmpty() && serialTypes.contains(BuiltInRegistries.ENTITY_TYPE.getKey(item.getType()));
     }
 
     /**
@@ -207,9 +202,8 @@ public final class EntityStage implements PersistentTickTasks.TickList<Entity> {
         };
     }
 
-    /** Serial passengers, which a hook on mounting reports ({@code EntityTickRuleMixin}). */
     @Override
-    public boolean changingSerial(Entity item) {
+    public boolean carriesSerial(Entity item) {
         for (Entity passenger : item.getPassengers()) {
             if (this.requiresSerial(passenger)) {
                 return true;
@@ -255,8 +249,13 @@ public final class EntityStage implements PersistentTickTasks.TickList<Entity> {
     }
 
     @Override
-    public void tick(Entity item, Consumer<Entity> body) {
-        this.interactions.tick(item, body);
+    public void tick(Entity item) {
+        this.ownership.tick(item, this.body);
+    }
+
+    @Override
+    public void tickSerially(Entity item) {
+        this.tickEntity(item);
     }
 
     @Override
@@ -273,6 +272,7 @@ public final class EntityStage implements PersistentTickTasks.TickList<Entity> {
 
     @Override
     public void runWave(List<? extends Runnable> groups, int members, int participants, @Nullable WaveHomes homes) {
-        this.scheduler.runFlat(Stage.ENTITY, groups, members, participants, homes);
+        this.ownership.runWave(
+                () -> this.scheduler.runFlat(Stage.ENTITY, groups, members, participants, homes));
     }
 }

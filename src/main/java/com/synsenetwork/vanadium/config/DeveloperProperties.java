@@ -13,8 +13,8 @@ import java.util.function.UnaryOperator;
 
 /**
  * {@code -Dvanadium.*} developer and measurement inputs, read once per JVM. A malformed or out-of-range value never
- * silently changes behaviour: it logs a warning and the default applies, except for {@link #participantLimit}, which
- * stops the launch. The overloads with a text and a warner are for tests.
+ * silently changes behaviour: it logs a warning and the default applies. The overloads with a text and a warner are for
+ * tests.
  */
 public final class DeveloperProperties {
     /** Removed JVM overrides, with what replaces them, or null where nothing does; setting one only logs a warning. */
@@ -28,7 +28,7 @@ public final class DeveloperProperties {
         retired.put("vanadium.idleWorkers",
                 "set idleWorkers in config/vanadium.toml or with /vanadium set idleWorkers");
         for (String name : List.of("workerSpinMicros", "callerSpinMicros", "serverSpinMicros", "callerWakes", "prewake",
-                "prewakeLeadMicros", "prewakeGraceMicros")) {
+                "prewakeLeadMicros", "prewakeGraceMicros", "spawnParticipants", "interactionTimeoutMillis")) {
             retired.put("vanadium." + name, null);
         }
         return Collections.unmodifiableMap(retired);
@@ -109,33 +109,6 @@ public final class DeveloperProperties {
 
         warn.accept("Ignoring -D" + name + "=" + text + ": expected true or false; using the default " + defaultValue);
         return defaultValue;
-    }
-
-    /**
-     * {@code name} as a participant limit: absent, empty or {@code auto} is null (no limit), a positive integer is the
-     * limit. Anything else fails, {@code 0} included: it would read as both "no limit" and "no threads", and a mistyped
-     * experiment must not quietly measure {@code auto}.
-     */
-    public static @Nullable Integer participantLimit(String name) {
-        return participantLimit(name, System.getProperty(name));
-    }
-
-    static @Nullable Integer participantLimit(String name, @Nullable String text) {
-        String value = text != null ? text.strip() : "";
-        if (value.isEmpty() || value.equalsIgnoreCase("auto")) {
-            return null;
-        }
-
-        try {
-            int limit = Integer.parseInt(value);
-            if (limit >= 1) {
-                return limit;
-            }
-        } catch (NumberFormatException _) {
-            // Fails below, with what is allowed.
-        }
-        throw new IllegalArgumentException(name + " must be 'auto' or a participant count of at least 1, the server "
-                + "thread included (1 = inline on the server thread), not '" + text + "'");
     }
 
     /** Warns once for each {@link #RETIRED} property that is set: it was removed and is ignored. */

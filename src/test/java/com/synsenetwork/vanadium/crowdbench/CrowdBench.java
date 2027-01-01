@@ -3,10 +3,6 @@ package com.synsenetwork.vanadium.crowdbench;
 import com.synsenetwork.vanadium.live.BotClient;
 import com.synsenetwork.vanadium.live.LiveServer;
 import net.fabricmc.api.ModInitializer;
-import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
-
-import java.io.IOException;
-import java.io.UncheckedIOException;
 
 /**
  * Manual crowd benchmark, packaged only by {@code crowdBenchJar} and run by {@code runCrowdBench}: many players and
@@ -31,13 +27,6 @@ import java.io.UncheckedIOException;
 public final class CrowdBench implements ModInitializer {
     @Override
     public void onInitialize() {
-        LiveServer.takeTurn();
-        ServerLifecycleEvents.SERVER_STARTED.register(server -> {
-            try {
-                new CrowdBenchRun(server).start();
-            } catch (IOException e) {
-                throw new UncheckedIOException(e);
-            }
-        });
+        LiveServer.run(server -> new CrowdBenchRun(server).start());
     }
 }

@@ -1,18 +1,16 @@
 package com.synsenetwork.vanadium.integration;
 
-import com.synsenetwork.vanadium.chunk.TravellerAccess;
+import com.synsenetwork.vanadium.chunk.PortalTravelAccess;
 import com.synsenetwork.vanadium.live.LiveServer;
 import com.synsenetwork.vanadium.live.TestPlayer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.protocol.game.ClientboundGameEventPacket;
-import net.minecraft.network.protocol.game.ServerboundClientCommandPacket;
 import net.minecraft.network.protocol.game.ServerboundPlayerLoadedPacket;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.level.TicketType;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.ai.village.poi.PoiManager;
 import net.minecraft.world.entity.ai.village.poi.PoiTypes;
@@ -79,7 +77,7 @@ final class ArrivalChecks {
 
     void schedule(TickedChecks checks) {
         checks.then("arrivals: a player joins", () -> {
-            this.fillFloor(Blocks.STONE);
+            Fixtures.fillFloor(this.level, this.portal.below(), 2, Blocks.STONE);
             this.client = TestPlayer.joinRecording(this.level, "Wanderer", Vec3.atBottomCenterOf(this.portal));
         });
 
@@ -96,15 +94,8 @@ final class ArrivalChecks {
         checks.then("arrivals: clean up", () -> {
             this.pig.discard();
             this.client.close();
-            this.fillFloor(Blocks.AIR);
-            System.out.println("ARRIVAL_CHECKS_PASSED");
+            Fixtures.fillFloor(this.level, this.portal.below(), 2, Blocks.AIR);
         });
-    }
-
-    private void fillFloor(Block block) {
-        for (BlockPos pos : BlockPos.betweenClosed(this.portal.offset(-2, -1, -2), this.portal.offset(2, -1, 2))) {
-            this.level.setBlockAndUpdate(pos, block.defaultBlockState());
-        }
     }
 
     /** Neither finds a portal in the Nether when it leaves, but the second to arrive uses what the first has built. */
@@ -115,7 +106,7 @@ final class ArrivalChecks {
             this.level.setBlock(entrance, Blocks.NETHER_PORTAL.defaultBlockState(),
                     Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
             for (int i = 0; i < 2; i++) {
-                this.pair.add(floatingPig(this.level, entrance));
+                this.pair.add(Fixtures.floating(this.level, EntityTypes.PIG, Vec3.atBottomCenterOf(entrance)));
             }
         });
 
@@ -139,14 +130,6 @@ final class ArrivalChecks {
     private long countPortalBlocks(BlockPos exit) {
         return this.nether.getPoiManager().getInSquare(type -> type.is(PoiTypes.NETHER_PORTAL), exit,
                 PORTAL_SEARCH_RADIUS, PoiManager.Occupancy.ANY).count();
-    }
-
-    private static Pig floatingPig(ServerLevel level, BlockPos pos) {
-        Pig pig = Objects.requireNonNull(EntityTypes.PIG.create(level, EntitySpawnReason.COMMAND), "no pig");
-        pig.setNoGravity(true);
-        pig.setPos(Vec3.atBottomCenterOf(pos));
-        check(level.addFreshEntity(pig), "the pig was not added");
-        return pig;
     }
 
     private void scheduleEndPortal(TickedChecks checks) {
@@ -200,7 +183,7 @@ final class ArrivalChecks {
 
         checks.then("arrivals: they have seen enough", () -> {
             check(this.before.isRemoved() && this.before.wonGame, "they are still in the End");
-            this.respawn();
+            this.client.respawn();
         });
 
         this.awaitRespawn(checks, "at the world's spawn", () ->
@@ -216,22 +199,18 @@ final class ArrivalChecks {
                     LevelData.RespawnData.of(Level.OVERWORLD, FAR, 0, 0), true), false);
             this.before.kill(this.level);
             check(this.before.isDeadOrDying(), "they live");
-            this.respawn();
+            this.client.respawn();
         });
 
         checks.then("arrivals: the tick did not wait for the terrain", () -> {
             check(this.client.player() == this.before && !isThere(this.level, FAR), "they respawned at once");
             // An impatient player clicks again.
-            this.respawn();
+            this.client.respawn();
         });
 
         this.awaitRespawn(checks, "in the new terrain", () ->
                 check(this.client.player().blockPosition().equals(FAR) && isThere(this.level, FAR),
                         "they respawned at " + this.client.player().position()));
-    }
-
-    private void respawn() {
-        this.client.send(new ServerboundClientCommandPacket(ServerboundClientCommandPacket.Action.PERFORM_RESPAWN));
     }
 
     /** @param verify what else is true of the {@link #client}'s new player */
@@ -315,7 +294,7 @@ final class ArrivalChecks {
     private void scheduleGateway(TickedChecks checks) {
         checks.then("arrivals: a pig enters a new gateway", () -> {
             this.end.setBlockAndUpdate(GATEWAY, Blocks.END_GATEWAY.defaultBlockState());
-            this.pig = floatingPig(this.end, GATEWAY);
+            this.pig = Fixtures.floating(this.end, EntityTypes.PIG, Vec3.atBottomCenterOf(GATEWAY));
         });
 
         checks.awaitAsync("arrivals: the pig comes out far away", 600, () -> {
@@ -336,11 +315,10 @@ final class ArrivalChecks {
     }
 
     private static boolean isTravelling(Entity entity) {
-        return ((TravellerAccess) entity).vanadium$isTravelling();
+        return ((PortalTravelAccess) entity).vanadium$isTravelling();
     }
 
     private static boolean isThere(ServerLevel level, BlockPos pos) {
-        ChunkPos chunk = ChunkPos.containing(pos);
-        return level.getChunkSource().getChunkNow(chunk.x(), chunk.z()) != null;
+        return Fixtures.isLoaded(level, ChunkPos.containing(pos));
     }
 }

@@ -108,6 +108,6 @@ public abstract class ConnectionMixin implements ConnectionAccess {
     @Redirect(method = "*", at = @At(value = "INVOKE",
             target = "Lio/netty/channel/Channel;isOpen()Z", remap = false))
     private boolean vanadium$isOpenAndNotClosing(Channel instance) {
-        return this.channel != null && this.channel.isOpen() && !this.vanadium$closing;
+        return instance.isOpen() && !this.vanadium$closing;
     }
 }

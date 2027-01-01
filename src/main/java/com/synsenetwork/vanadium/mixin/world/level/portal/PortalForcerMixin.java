@@ -1,7 +1,7 @@
 package com.synsenetwork.vanadium.mixin.world.level.portal;
 
 import com.synsenetwork.vanadium.VanadiumServer;
-import com.synsenetwork.vanadium.chunk.Arrivals;
+import com.synsenetwork.vanadium.chunk.ArrivalSearches;
 import com.synsenetwork.vanadium.chunk.ChunkArea;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -22,7 +22,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import java.util.Optional;
 
 /**
- * A search for a Nether portal's counterpart names what it needs before it starts ({@link Arrivals}): it would
+ * A search for a Nether portal's counterpart names what it needs before it starts ({@link ArrivalSearches}): it would
  * otherwise find out chunk by chunk. Priority above Lithium's default: {@code ai.poi.fast_portals} replaces the search.
  */
 @Mixin(value = PortalForcer.class, priority = 1100)

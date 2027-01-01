@@ -2,14 +2,13 @@ package com.synsenetwork.vanadium.integration;
 
 import com.google.common.collect.Lists;
 import com.synsenetwork.vanadium.live.Reflection;
-import com.synsenetwork.vanadium.spawning.SpawnPreparation;
+import com.synsenetwork.vanadium.spawning.ParallelSpawnCount;
 import net.caffeinemc.mods.lithium.common.entity.PositionedEntityTrackingSection;
 import net.caffeinemc.mods.lithium.common.world.ChunkAwareEntityIterable;
 import net.minecraft.core.SectionPos;
 import net.minecraft.server.level.ServerChunkCache;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.MobCategory;
 import net.minecraft.world.entity.monster.zombie.Zombie;
@@ -21,15 +20,14 @@ import net.minecraft.world.level.entity.EntitySection;
 import net.minecraft.world.level.entity.EntitySectionStorage;
 import net.minecraft.world.level.entity.EntityTypeTest;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 
 import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
-import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
 import static com.synsenetwork.vanadium.live.Checks.check;
@@ -82,17 +80,11 @@ final class EntitySectionChecks {
             this.checkQueries();
             this.checkSpawnCounts();
         } finally {
-            for (Zombie zombie : this.zombies) {
-                if (!zombie.isRemoved()) {
-                    zombie.discard();
-                }
-            }
+            this.zombies.forEach(Entity::discard);
             for (ChunkPos chunk : CHUNKS) {
                 this.level.setChunkForced(chunk.x(), chunk.z(), false);
             }
         }
-
-        System.out.println("ENTITY_SECTION_CHECKS_PASSED");
     }
 
     /** They straddle X/Z zero and a section boundary in Y (112). */
@@ -100,13 +92,7 @@ final class EntitySectionChecks {
         for (double x : new double[]{-7.5, -0.5, 0.5, 9.5}) {
             for (double z : new double[]{-9.5, -0.5, 0.5, 6.5}) {
                 for (double y : new double[]{110, 114}) {
-                    Zombie zombie = Objects.requireNonNull(
-                            EntityTypes.ZOMBIE.create(this.level, EntitySpawnReason.COMMAND));
-                    zombie.setPos(x, y, z);
-                    zombie.setNoGravity(true);
-                    zombie.setNoAi(true);
-                    check(this.level.addFreshEntity(zombie), "zombie was not added");
-                    this.zombies.add(zombie);
+                    this.zombies.add(Fixtures.floating(this.level, EntityTypes.ZOMBIE, new Vec3(x, y, z)));
                 }
             }
         }
@@ -123,9 +109,8 @@ final class EntitySectionChecks {
     }
 
     private boolean isSimulated() {
-        Predicate<Entity> filter = SpawnCountChecks.c2meFilter(
-                SpawnPreparation.capture(0, this.level, this.spawnChunks, this.caps()));
-        return filter == null || this.zombies.stream().allMatch(filter);
+        return this.zombies.stream().allMatch(SpawnCountChecks.simulated(
+                ParallelSpawnCount.capture(0, this.level, this.spawnChunks, this.caps())).predicate());
     }
 
     private LocalMobCapCalculator caps() {
@@ -196,7 +181,7 @@ final class EntitySectionChecks {
         NaturalSpawner.SpawnState world =
                 NaturalSpawner.createState(CHUNK_COUNT, this.level, this.spawnChunks, this.caps());
         NaturalSpawner.SpawnState reference =
-                SpawnPreparation.createState(CHUNK_COUNT, this.level, visible, this.spawnChunks, this.caps());
+                ParallelSpawnCount.createState(CHUNK_COUNT, this.level, visible, this.spawnChunks, this.caps());
         check(world.mobCategoryCounts.equals(reference.mobCategoryCounts),
                 "spawn counts " + world.mobCategoryCounts + " != " + reference.mobCategoryCounts);
         check(world.mobCategoryCounts.getInt(MobCategory.MONSTER) >= this.zombies.size(),

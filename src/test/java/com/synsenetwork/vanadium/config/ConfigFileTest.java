@@ -1,6 +1,7 @@
 package com.synsenetwork.vanadium.config;
 
 import com.electronwill.nightconfig.toml.TomlParser;
+import com.synsenetwork.vanadium.tick.IdleWorkers;
 import net.minecraft.resources.Identifier;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -91,7 +92,7 @@ final class ConfigFileTest {
         VanadiumConfig config = new VanadiumConfig();
         config.isolation = 5;
         config.asyncPlayerIo = false;
-        config.idleWorkers = "hot";
+        config.idleWorkers = IdleWorkers.HOT;
         config.serialEntityTypes.addAll(List.of("minecraft:villager", "example:machine"));
         Path file = this.directory.resolve("config/vanadium.toml");
         ConfigFile.write(config, file);
@@ -104,7 +105,8 @@ final class ConfigFileTest {
         for (Field field : VanadiumConfig.class.getFields()) {
             assertEquals(field.get(config), field.get(loaded), field.getName());
         }
-        assertTrue(loaded.isSerialEntity(Identifier.parse("example:machine")), "rules compile on load");
+        assertTrue(loaded.serialEntities().contains(Identifier.parse("example:machine")),
+                "the types are not in effect once loaded");
     }
 
     @Test
@@ -128,6 +130,12 @@ final class ConfigFileTest {
         assertRejected("isolation = 0", "isolation");
         assertRejected("idleWorkers = \"warm\"", "idleWorkers");
         assertThrows(IllegalArgumentException.class, () -> read("serialEntityTypes = [\"pig\"]"));
+    }
+
+    @Test
+    void modesAreReadWhateverTheirCase() {
+        assertEquals(IdleWorkers.HOT, read("idleWorkers = \" Hot \"").idleWorkers);
+        assertEquals(IdleWorkers.BALANCED, read("idleWorkers = \"balanced\"").idleWorkers);
     }
 
     private static void assertRejected(String text, String option) {

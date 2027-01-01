@@ -1,6 +1,5 @@
 package com.synsenetwork.vanadium.integration;
 
-import com.mojang.authlib.GameProfile;
 import com.synsenetwork.vanadium.Vanadium;
 import com.synsenetwork.vanadium.chunk.ChunkPacketPreparation;
 import com.synsenetwork.vanadium.config.VanadiumConfig;
@@ -9,29 +8,22 @@ import com.synsenetwork.vanadium.tick.TickScheduler;
 import io.netty.buffer.ByteBufUtil;
 import io.netty.buffer.Unpooled;
 import net.minecraft.core.BlockPos;
-import net.minecraft.network.Connection;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.protocol.Packet;
-import net.minecraft.network.protocol.PacketFlow;
 import net.minecraft.network.protocol.game.ClientboundChunkBatchFinishedPacket;
 import net.minecraft.network.protocol.game.ClientboundChunkBatchStartPacket;
 import net.minecraft.network.protocol.game.ClientboundLevelChunkPacketData;
 import net.minecraft.network.protocol.game.ClientboundLevelChunkWithLightPacket;
 import net.minecraft.server.level.ChunkMap;
-import net.minecraft.server.level.ClientInformation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.server.network.CommonListenerCookie;
 import net.minecraft.server.network.PlayerChunkSender;
-import net.minecraft.server.network.ServerGamePacketListenerImpl;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.chunk.LevelChunk;
 
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
-import java.util.UUID;
-import java.util.function.Consumer;
 
 import static com.synsenetwork.vanadium.live.Checks.check;
 
@@ -48,13 +40,12 @@ final class ChunkPacketChecks {
 
     /** What vanilla sends of each. */
     private final List<byte[]> reference = new ArrayList<>();
-    private final GameProfile profile = new GameProfile(UUID.randomUUID(), "PacketChecks");
     private final ServerPlayer player;
     private final List<Packet<?>> packets = new ArrayList<>();
 
     ChunkPacketChecks(ServerLevel level) {
         this.level = level;
-        this.player = new ServerPlayer(level.getServer(), level, this.profile, ClientInformation.createDefault());
+        this.player = Fixtures.player(level, "PacketChecks");
     }
 
     void run() {
@@ -72,7 +63,6 @@ final class ChunkPacketChecks {
             Fixtures.awaitChunks(this.level, this::areSendable, () -> "fixture chunks not ready for sending");
             this.checkSending();
             this.checkFailingSend();
-            System.out.println("CHUNK_PACKET_CHECKS_PASSED chunks=" + CHUNKS + " blockEntity=chest");
         } finally {
             for (int x = 0; x < CHUNKS; x++) {
                 this.level.setChunkForced(x, 0, false);
@@ -121,7 +111,7 @@ final class ChunkPacketChecks {
     }
 
     private void checkSending() {
-        this.player.connection = this.connection(this::receive);
+        Fixtures.connect(this.player, this::receive);
         this.player.setPos(0, 100, 0);
         PlayerChunkSender sender = this.sender();
         sender.sendNextChunks(this.player);
@@ -134,16 +124,6 @@ final class ChunkPacketChecks {
         int sent = this.packets.size();
         sender.sendNextChunks(this.player);
         check(this.packets.size() == sent, "sender ignored batch acknowledgment limit");
-    }
-
-    private ServerGamePacketListenerImpl connection(Consumer<Packet<?>> onSend) {
-        return new ServerGamePacketListenerImpl(this.level.getServer(), new Connection(PacketFlow.SERVERBOUND),
-                this.player, CommonListenerCookie.createInitial(this.profile, false)) {
-            @Override
-            public void send(Packet<?> packet) {
-                onSend.accept(packet);
-            }
-        };
     }
 
     private void receive(Packet<?> packet) {
@@ -167,7 +147,7 @@ final class ChunkPacketChecks {
     }
 
     private void checkFailingSend() {
-        this.player.connection = this.connection(_ -> {
+        Fixtures.connect(this.player, _ -> {
             throw new IllegalStateException("fixture send failure");
         });
         PlayerChunkSender failing = this.sender();

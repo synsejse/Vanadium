@@ -4,8 +4,8 @@ import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Cancellable;
 import com.llamalad7.mixinextras.sugar.Local;
-import com.synsenetwork.vanadium.VanadiumServer;
-import com.synsenetwork.vanadium.concurrent.Interactions;
+import com.synsenetwork.vanadium.concurrent.ForeignWrite;
+import com.synsenetwork.vanadium.concurrent.OwnershipScope;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.monster.Enderman;
 import net.minecraft.world.item.ItemStack;
@@ -33,16 +33,13 @@ public abstract class EndermanTakeBlockGoalMixin {
     private boolean vanadium$takeBlockOnce(Level level, BlockPos pos, boolean movedByPiston,
                                            Operation<Boolean> original, @Local BlockState seen,
                                            @Cancellable CallbackInfo ci) {
-        VanadiumServer vanadium = VanadiumServer.instance();
-        if (vanadium == null || !vanadium.interactions().enterShared(Interactions.Write.BLOCK)) {
-            return original.call(level, pos, movedByPiston);
-        }
-
         boolean taken;
-        try {
+        try (OwnershipScope scope = OwnershipScope.enterShared(ForeignWrite.BLOCK)) {
+            if (scope == null) {
+                return original.call(level, pos, movedByPiston);
+            }
+
             taken = level.getBlockState(pos) == seen && original.call(level, pos, movedByPiston);
-        } finally {
-            vanadium.interactions().exit();
         }
         if (taken && this.enderman.isDeadOrDying()) {
             Block.popResource(level, pos, new ItemStack(seen.getBlock()));

@@ -1,22 +1,19 @@
 package com.synsenetwork.vanadium;
 
-import com.synsenetwork.vanadium.chunk.Arrivals;
-import com.synsenetwork.vanadium.concurrent.Interactions;
-import com.synsenetwork.vanadium.concurrent.PerThreadRandValue;
-import com.synsenetwork.vanadium.config.DeveloperProperties;
+import com.synsenetwork.vanadium.chunk.ArrivalSearches;
+import com.synsenetwork.vanadium.concurrent.EntityOwnership;
 import com.synsenetwork.vanadium.config.VanadiumConfig;
 import com.synsenetwork.vanadium.config.WorkerCount;
 import com.synsenetwork.vanadium.diagnostics.ServerTickEvent;
 import com.synsenetwork.vanadium.diagnostics.TickBenchmark;
 import com.synsenetwork.vanadium.diagnostics.TickProfiler;
-import com.synsenetwork.vanadium.diagnostics.WaveDiagnostics;
+import com.synsenetwork.vanadium.diagnostics.WaveWatchdog;
 import com.synsenetwork.vanadium.io.AsyncPlayerIo;
 import com.synsenetwork.vanadium.locate.AsyncLocate;
 import com.synsenetwork.vanadium.network.PlayerInput;
-import com.synsenetwork.vanadium.stage.Frame;
-import com.synsenetwork.vanadium.tick.IdleWorkers;
+import com.synsenetwork.vanadium.stage.TickFrame;
 import com.synsenetwork.vanadium.tick.ServerSpin;
-import com.synsenetwork.vanadium.tick.SpareTime;
+import com.synsenetwork.vanadium.tick.SpareTimeQueue;
 import com.synsenetwork.vanadium.tick.TickScheduler;
 import com.synsenetwork.vanadium.tick.WorkerPool;
 import com.synsenetwork.vanadium.tracking.TrackingStage;
@@ -36,14 +33,14 @@ public final class VanadiumServer {
 
     private final MinecraftServer server;
     private final WorkerPool pool;
-    private final Interactions interactions;
-    private final WaveDiagnostics diagnostics = new WaveDiagnostics(Vanadium.LOGGER::warn);
+    private final EntityOwnership ownership;
+    private final WaveWatchdog waveWatchdog = new WaveWatchdog(Vanadium.LOGGER::warn);
     private final TickScheduler scheduler;
-    private final Frame frame;
+    private final TickFrame frame;
     private final TrackingStage tracking;
-    private final SpareTime spareTime = new SpareTime();
+    private final SpareTimeQueue spareTime = new SpareTimeQueue();
     private final ServerSpin serverSpin = new ServerSpin();
-    private final Arrivals arrivals;
+    private final ArrivalSearches arrivals;
     private final PlayerInput playerInput;
     private final AsyncLocate asyncLocate;
     private final AsyncPlayerIo asyncPlayerIo;
@@ -54,9 +51,6 @@ public final class VanadiumServer {
     private @Nullable ServerTickEvent tickEvent;
 
     private VanadiumServer(MinecraftServer server) {
-        // Before any thread starts: a mistyped experiment fails the launch instead of measuring `auto`.
-        Integer spawnParticipants = DeveloperProperties.participantLimit(TickScheduler.SPAWN_PARTICIPANTS_PROPERTY);
-
         VanadiumConfig config = Vanadium.config();
         int workers = WorkerCount.resolve(config.workers);
         if (config.workers <= 0) {
@@ -65,26 +59,20 @@ public final class VanadiumServer {
         } else {
             Vanadium.LOGGER.info("Will use {} threads, isolation {} chunks", workers, config.isolation);
         }
-        if (spawnParticipants != null) {
-            Vanadium.LOGGER.warn("Experimental: natural spawn attempts use at most {} of {} threads (-D{})",
-                    spawnParticipants, workers + 1, TickScheduler.SPAWN_PARTICIPANTS_PROPERTY);
-        }
         ZgcCheck.warnIfNotZgc(ZgcCheck.collectors(), Vanadium.LOGGER::warn);
 
         this.server = server;
         this.pool = new WorkerPool(workers);
-        this.interactions = new Interactions(this.pool);
-        this.scheduler = new TickScheduler(this.pool, this.interactions, config.isolation, spawnParticipants);
-        this.scheduler.setDiagnostics(this.diagnostics);
-        this.frame = new Frame(server, this.scheduler, this.interactions);
+        this.ownership = new EntityOwnership(this.pool);
+        this.scheduler = new TickScheduler(this.pool, this.waveWatchdog, config.isolation);
+        this.frame = new TickFrame(server, this.scheduler, this.ownership);
         this.tracking = new TrackingStage(server, this.scheduler);
-        this.arrivals = new Arrivals(server, this.spareTime);
+        this.arrivals = new ArrivalSearches(server, this.spareTime);
         this.playerInput = new PlayerInput(server);
         this.asyncLocate = new AsyncLocate(server, server::isStopped, workers);
         this.asyncPlayerIo = new AsyncPlayerIo(server);
         this.profiler = new TickProfiler(this.scheduler);
         this.benchmark = new TickBenchmark(server, this.scheduler);
-        PerThreadRandValue.setServerThread(Thread.currentThread());
     }
 
     /** The running server's, or null while none runs. Any thread. */
@@ -114,15 +102,15 @@ public final class VanadiumServer {
         }
     }
 
-    public Interactions interactions() {
-        return this.interactions;
+    public EntityOwnership ownership() {
+        return this.ownership;
     }
 
     public TickScheduler scheduler() {
         return this.scheduler;
     }
 
-    public Frame frame() {
+    public TickFrame frame() {
         return this.frame;
     }
 
@@ -130,7 +118,7 @@ public final class VanadiumServer {
         return this.tracking;
     }
 
-    public SpareTime spareTime() {
+    public SpareTimeQueue spareTime() {
         return this.spareTime;
     }
 
@@ -138,7 +126,7 @@ public final class VanadiumServer {
         return this.serverSpin;
     }
 
-    public Arrivals arrivals() {
+    public ArrivalSearches arrivals() {
         return this.arrivals;
     }
 
@@ -162,22 +150,15 @@ public final class VanadiumServer {
         return this.benchmark;
     }
 
-    /** What the pool's idle workers do: the config's mode, from the next tick on; for live checks. */
-    public IdleWorkers idleWorkers() {
-        return this.pool.idleWorkers();
-    }
-
     void beginTick() {
         this.tickEvent = new ServerTickEvent();
         this.tickEvent.begin();
 
         VanadiumConfig config = Vanadium.config();
-        config.refreshSerialRules();
-        this.pool.configureIdle(config.idleWorkersMode());
+        this.pool.configureIdle(config.idleWorkers);
         this.pool.tickStarted();
         this.profiler.beginTick();
-        this.diagnostics.setThreshold(config.slowWaveMillis);
-        this.diagnostics.setDetailed(config.detailedTickDiagnostics);
+        this.waveWatchdog.setThreshold(config.slowWaveMillis);
     }
 
     void endTick() {
@@ -185,7 +166,11 @@ public final class VanadiumServer {
         // woken again.
         long nextTick = this.server.getNextTickTime();
         this.pool.tickEnded(nextTick - Util.getNanos(), this.server.tickRateManager().isSprinting());
-        this.serverSpin.arm(nextTick, this.pool.serverSpinNanos());
+        if (this.pool.serverSpins()) {
+            this.serverSpin.arm(nextTick);
+        } else {
+            this.serverSpin.disarm();
+        }
 
         if (this.tickEvent != null) {
             this.tickEvent.commit();
@@ -205,8 +190,7 @@ public final class VanadiumServer {
         // Again, for a server that never said that it is about to stop.
         this.asyncLocate.stop();
         this.asyncPlayerIo.close();
-        PerThreadRandValue.setServerThread(null);
-        this.diagnostics.close();
+        this.waveWatchdog.close();
         this.pool.close();
     }
 }

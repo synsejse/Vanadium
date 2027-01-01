@@ -92,6 +92,8 @@ final class EntityRaceChecks {
             Reflection.field(ServerGamePacketListenerImpl.class, "waitingForRespawn");
 
     private static final Method HIT = Reflection.method(AbstractArrow.class, "onHitEntity", EntityHitResult.class);
+    private static final Method SET_IN_GROUND = Reflection.method(AbstractArrow.class, "setInGround", boolean.class);
+    private static final Method MERGE = Reflection.method(ItemEntity.class, "tryToMerge", ItemEntity.class);
 
     private static final Method SET_LEFT_SHOULDER =
             Reflection.method(ServerPlayer.class, "setShoulderEntityLeft", CompoundTag.class);
@@ -102,9 +104,15 @@ final class EntityRaceChecks {
     private final ServerLevel level;
     private final Races races;
 
+    /** The server keeps the statistics of every player it has seen, so all rounds share these. */
+    private final List<ServerPlayer> archers = new ArrayList<>();
+
     EntityRaceChecks(ServerLevel level) {
         this.level = level;
         this.races = new Races(level);
+        for (int i = 0; i < RACERS; i++) {
+            this.archers.add(Fixtures.player(level, "Archer" + i));
+        }
     }
 
     void run() {
@@ -119,6 +127,9 @@ final class EntityRaceChecks {
                 this.races.race("itemFrame", this::itemFrame);
                 this.races.race("armorStand", this::armorStand);
                 this.races.race("flameArrows", this::flameArrows);
+                this.races.race("arrowPickup", this::arrowPickup);
+                this.races.race("itemMerges", this::itemMerges);
+                this.races.race("oneSword", this::oneSword);
                 this.races.race("burntShulkerBox", this::burntShulkerBox);
                 this.races.race("sheepGrass", this::sheepGrass);
                 this.races.race("turtles", this::turtles);
@@ -138,8 +149,6 @@ final class EntityRaceChecks {
                 this.races.race("beacons", () -> this.beacons(player));
             });
         }
-
-        System.out.println("ENTITY_RACE_CHECKS_PASSED");
     }
 
     /** All hit it hard enough to break it. */
@@ -176,14 +185,67 @@ final class EntityRaceChecks {
     /** The first to hit hurts and ignites it, the others do nothing. */
     private boolean flameArrows() {
         Pig target = this.races.create(EntityTypes.PIG);
+        Zombie shooter = this.races.create(EntityTypes.ZOMBIE);
         List<Arrow> arrows = this.races.racers(EntityTypes.ARROW);
         for (Arrow arrow : arrows) {
+            arrow.setOwner(shooter);
             arrow.setDeltaMovement(2, 0, 0);
             arrow.igniteForSeconds(5);
         }
         this.races.together(arrows, arrow -> Reflection.call(HIT, arrow, new EntityHitResult(target)));
         return target.isOnFire() && target.getHealth() < target.getMaxHealth()
                 && arrows.stream().filter(Entity::isRemoved).count() == 1;
+    }
+
+    private boolean arrowPickup() {
+        Arrow arrow = this.races.create(EntityTypes.ARROW);
+        arrow.pickup = AbstractArrow.Pickup.ALLOWED;
+        Reflection.call(SET_IN_GROUND, arrow, true);
+        this.races.together(this.archers, arrow::playerTouch);
+
+        int pickedUp = 0;
+        for (ServerPlayer archer : this.archers) {
+            pickedUp += archer.getInventory().countItem(Items.ARROW);
+            archer.getInventory().clearContent();
+        }
+        return pickedUp == 1 && arrow.isRemoved();
+    }
+
+    /**
+     * Each stack merges with both its neighbours, which do the same the other way round. Two fit into one, three don't.
+     */
+    private boolean itemMerges() {
+        List<ItemEntity> items = this.races.racers(EntityTypes.ITEM);
+        for (ItemEntity item : items) {
+            item.setItem(new ItemStack(Items.STONE, 24));
+        }
+        this.races.together(items, item -> {
+            int index = items.indexOf(item);
+            Reflection.call(MERGE, item, items.get((index + 1) % RACERS));
+            Reflection.call(MERGE, item, items.get((index + RACERS - 1) % RACERS));
+        });
+
+        List<ItemEntity> left = items.stream().filter(item -> !item.isRemoved()).toList();
+        return left.size() == RACERS / 2 && left.stream().allMatch(item -> item.getItem().getCount() == 48);
+    }
+
+    private boolean oneSword() {
+        ItemEntity sword = new ItemEntity(this.level, ORIGIN.getX() + 0.5, ORIGIN.getY(), ORIGIN.getZ() + 0.5,
+                new ItemStack(Items.IRON_SWORD));
+        check(this.level.addFreshEntity(sword), "the sword was not added");
+        List<Zombie> zombies = this.looters();
+        this.races.together(zombies, Zombie::aiStep);
+        return sword.isRemoved()
+                && zombies.stream().filter(zombie -> zombie.getMainHandItem().is(Items.IRON_SWORD)).count() == 1;
+    }
+
+    private List<Zombie> looters() {
+        List<Zombie> zombies = this.races.racers(EntityTypes.ZOMBIE);
+        for (Zombie zombie : zombies) {
+            zombie.setItemSlot(EquipmentSlot.MAINHAND, ItemStack.EMPTY);
+            zombie.setCanPickUpLoot(true);
+        }
+        return zombies;
     }
 
     /**
@@ -193,11 +255,7 @@ final class EntityRaceChecks {
         ItemEntity item = new ItemEntity(this.level, ORIGIN.getX() + 0.5, ORIGIN.getY(), ORIGIN.getZ() + 0.5,
                 boxOfFiveStones());
         check(this.level.addFreshEntity(item), "the shulker box was not added");
-        List<Zombie> zombies = this.races.racers(EntityTypes.ZOMBIE);
-        for (Zombie zombie : zombies) {
-            zombie.setItemSlot(EquipmentSlot.MAINHAND, ItemStack.EMPTY);
-            zombie.setCanPickUpLoot(true);
-        }
+        List<Zombie> zombies = this.looters();
         this.races.together(zombies, zombie -> {
             if (zombies.indexOf(zombie) < 2) {
                 item.hurtServer(this.level, this.level.damageSources().onFire(), 100);

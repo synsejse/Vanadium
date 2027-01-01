@@ -1,9 +1,8 @@
 package com.synsenetwork.vanadium.integration;
 
-import com.synsenetwork.vanadium.chunk.ParallelChunkCache;
+import com.synsenetwork.vanadium.chunk.LoadedChunkCache;
 import com.synsenetwork.vanadium.collections.ConcurrentIntObjectMap;
 import com.synsenetwork.vanadium.collections.SectionColumns;
-import com.synsenetwork.vanadium.concurrent.PerThreadRandValue;
 import com.synsenetwork.vanadium.live.Reflection;
 import com.synsenetwork.vanadium.live.Threads;
 import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
@@ -23,13 +22,12 @@ import net.minecraft.core.registries.Registries;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.ClassInstanceMultiMap;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.EntitySpawnReason;
-import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.ai.village.poi.PoiManager;
 import net.minecraft.world.entity.ai.village.poi.PoiType;
 import net.minecraft.world.entity.ai.village.poi.PoiTypes;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.storage.SectionStorage;
 import net.minecraft.world.level.gameevent.BlockPositionSource;
@@ -45,8 +43,9 @@ import java.lang.reflect.Modifier;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashSet;
 import java.util.List;
-import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.CyclicBarrier;
 import java.util.stream.LongStream;
 
@@ -56,8 +55,7 @@ import static com.synsenetwork.vanadium.live.Checks.check;
 final class LithiumChecks {
     private static final Duration LIMIT = Duration.ofSeconds(30);
 
-    /** What vanilla's {@code getBlockRandomPos} adds to the {@code randValue}, after multiplying it by 3. */
-    private static final int RAND_VALUE_ADDEND = 1013904223;
+    private static final Field RAND_VALUE = Reflection.field(Level.class, "randValue");
 
     private static final Field POI_STORAGE = Reflection.field(SectionStorage.class, "storage");
 
@@ -100,12 +98,11 @@ final class LithiumChecks {
         this.checkLoadedPoi();
         this.checkGameEventStorage();
         this.checkChunkTracking();
-        this.checkPerThreadRandValue();
+        this.checkRandomTickPositions();
         this.checkClassGroups();
         this.checkListenerSections();
         checkSynchronized(LithiumInterner.class, "getCanonical");
         checkSynchronized(WorldBorderPositionListenerMulti.class, "add");
-        System.out.println("LITHIUM_CHECKS_PASSED");
     }
 
     private void checkPoiStorage() {
@@ -122,7 +119,7 @@ final class LithiumChecks {
 
     /** Threads that ask for the same columns while they load find all that is in them, or wait. */
     private void checkLoadedPoi() {
-        PoiEvictionChecks.C2meUnload c2me = PoiEvictionChecks.C2meUnload.require(this.poi);
+        C2MEPoiUnload c2me = new C2MEPoiUnload(this.poi);
         Holder<PoiType> librarian = this.level.registryAccess().lookupOrThrow(Registries.POINT_OF_INTEREST_TYPE)
                 .getOrThrow(PoiTypes.LIBRARIAN);
         List<BlockPos> centers = new ArrayList<>();
@@ -177,7 +174,7 @@ final class LithiumChecks {
 
     /** Every published full chunk reached Lithium's load callbacks, whichever C2ME path loaded it. */
     private void checkChunkTracking() {
-        long[] loaded = ((ParallelChunkCache) this.level.getChunkSource()).loadedChunkPositions();
+        long[] loaded = ((LoadedChunkCache) this.level.getChunkSource()).loadedChunkPositions();
         LongSet tracked = this.gameEventDispatchers().loadedChunks();
         check(loaded.length > 0, "no loaded chunks to compare");
         long[] missing = LongStream.of(loaded).filter(chunk -> !tracked.contains(chunk)).toArray();
@@ -189,22 +186,17 @@ final class LithiumChecks {
         return ((LithiumData) this.level).lithium$getData().gameEventDispatchers();
     }
 
-    /** Random-tick positions draw from the calling thread's LCG, in vanilla and in Lithium's shortcut. */
-    private void checkPerThreadRandValue() {
-        int before = PerThreadRandValue.get(this.level);
-        Threads.runTogether(1, Duration.ofSeconds(10), _ -> {
-            for (int i = 0; i < 1_000; i++) {
-                this.level.getBlockRandomPos(0, 0, 0, 15);
-            }
-        });
-        check(PerThreadRandValue.get(this.level) == before, "another thread advanced this thread's randValue");
-        this.level.getBlockRandomPos(0, 0, 0, 15);
-        int afterVanilla = PerThreadRandValue.get(this.level);
-        check(afterVanilla == before * 3 + RAND_VALUE_ADDEND,
-                "vanilla getBlockRandomPos does not use per-thread state");
-        Reflection.call(RANDOM_TICK_INDEX, this.level);
-        check(PerThreadRandValue.get(this.level) == afterVanilla * 3 + RAND_VALUE_ADDEND,
-                "Lithium's random tick does not use per-thread state");
+    /** Random ticks draw their positions without the level's number, in vanilla and in Lithium's shortcut. */
+    private void checkRandomTickPositions() {
+        int shared = Reflection.get(RAND_VALUE, this.level);
+        Set<Object> vanillas = new HashSet<>();
+        Set<Object> lithiums = new HashSet<>();
+        for (int i = 0; i < 100; i++) {
+            vanillas.add(this.level.getBlockRandomPos(0, 0, 0, 15));
+            lithiums.add(Reflection.call(RANDOM_TICK_INDEX, this.level));
+        }
+        check(vanillas.size() > 50 && lithiums.size() > 50, "random ticks keep to a few positions");
+        check(Reflection.<Integer>get(RAND_VALUE, this.level) == shared, "a random tick changed the level's randValue");
     }
 
     /** Lithium's collision, cramming and projectile shortcuts see Vanadium's class groups, safely. */
@@ -213,8 +205,8 @@ final class LithiumChecks {
         EntityClassGroup group = CollisionEntityClassGroups.BOAT_SHULKER_LIKE_COLLISION;
         ClassInstanceMultiMap<Entity> entities = new ClassInstanceMultiMap<>(Entity.class);
         ClassGroupFilterableList<?> groups = (ClassGroupFilterableList<?>) entities;
-        Entity shulker = this.create(EntityTypes.SHULKER);
-        entities.add(this.create(EntityTypes.PIG));
+        Entity shulker = Fixtures.create(this.level, EntityTypes.SHULKER);
+        entities.add(Fixtures.create(this.level, EntityTypes.PIG));
         entities.add(shulker);
         Collection<?> view = groups.lithium$getAllOfGroupType(group);
         check(List.copyOf(view).equals(List.of(shulker)), "class group built wrong: " + view);
@@ -238,10 +230,6 @@ final class LithiumChecks {
             }
         });
         check(view.isEmpty() && entities.size() == 1, "class group churn left " + view.size() + " shulkers");
-    }
-
-    private Entity create(EntityType<?> type) {
-        return Objects.requireNonNull(type.create(this.level, EntitySpawnReason.COMMAND));
     }
 
     /** Lithium's dispatch reads per-chunk listener maps without the chunk's monitor; they are concurrent. */

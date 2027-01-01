@@ -10,8 +10,7 @@ import com.mojang.brigadier.suggestion.SuggestionsBuilder;
 import com.synsenetwork.vanadium.Vanadium;
 import com.synsenetwork.vanadium.VanadiumServer;
 import com.synsenetwork.vanadium.config.ConfigFile;
-import com.synsenetwork.vanadium.config.LiveOptions;
-import com.synsenetwork.vanadium.config.Option;
+import com.synsenetwork.vanadium.config.ConfigOption;
 import com.synsenetwork.vanadium.config.VanadiumConfig;
 import com.synsenetwork.vanadium.config.WorkerCount;
 import net.fabricmc.loader.api.FabricLoader;
@@ -61,7 +60,7 @@ public final class VanadiumCommand {
                 .then(literal("set").requires(operator)
                         .then(argument("option", StringArgumentType.word())
                                 .suggests((_, builder) ->
-                                        SharedSuggestionProvider.suggest(LiveOptions.names(), builder))
+                                        SharedSuggestionProvider.suggest(ConfigOption.LIVE.keySet(), builder))
                                 .then(argument("value", StringArgumentType.word())
                                         .suggests(VanadiumCommand::suggestValues)
                                         .executes(VanadiumCommand::set))))
@@ -89,7 +88,7 @@ public final class VanadiumCommand {
         MutableComponent message = Component.literal("Vanadium " + version + " — ").append(config.enabled
                 ? Component.literal("enabled").withStyle(ChatFormatting.GREEN)
                 : Component.literal("disabled").withStyle(ChatFormatting.RED));
-        for (Option option : Option.ALL) {
+        for (ConfigOption option : ConfigOption.ALL) {
             if (!option.name().equals("enabled")) {
                 message.append("\n  " + option.name() + ": ").append(switch (option.name()) {
                     case "workers" -> describeWorkers(config);
@@ -140,21 +139,27 @@ public final class VanadiumCommand {
 
     private static CompletableFuture<Suggestions> suggestValues(CommandContext<CommandSourceStack> context,
                                                                 SuggestionsBuilder builder) {
-        String option = StringArgumentType.getString(context, "option");
-        List<String> choices = LiveOptions.isBoolean(option) ? List.of("on", "off") : LiveOptions.choices(option);
-        return choices != null ? SharedSuggestionProvider.suggest(choices, builder) : builder.buildFuture();
+        ConfigOption option = ConfigOption.LIVE.get(StringArgumentType.getString(context, "option"));
+        return option != null
+                ? SharedSuggestionProvider.suggest(option.choices(), builder) : builder.buildFuture();
     }
 
     /** Runtime-only change for A/B comparisons; {@code /vanadium reload} restores the file's values. */
     private static int set(CommandContext<CommandSourceStack> context) {
-        String option = StringArgumentType.getString(context, "option");
-        String error = LiveOptions.set(Vanadium.config(), option, StringArgumentType.getString(context, "value"));
-        if (error != null) {
-            return fail(context, error);
+        String name = StringArgumentType.getString(context, "option");
+        ConfigOption option = ConfigOption.LIVE.get(name);
+        if (option == null) {
+            return fail(context, "unknown option '" + name + "'; live options: "
+                    + String.join(", ", ConfigOption.LIVE.keySet()));
         }
 
-        Object value = Objects.requireNonNull(LiveOptions.get(Vanadium.config(), option));
-        return confirm(context, option + " = " + describe(value).getString()
+        VanadiumConfig config = Vanadium.config();
+        try {
+            option.change(config, StringArgumentType.getString(context, "value"));
+        } catch (IllegalArgumentException e) {
+            return fail(context, e.getMessage());
+        }
+        return confirm(context, name + " = " + describe(option.get(config)).getString()
                 + " (not saved; /vanadium reload restores the config file)");
     }
 

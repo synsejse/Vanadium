@@ -2,23 +2,36 @@ package com.synsenetwork.vanadium.integration;
 
 import com.mojang.authlib.GameProfile;
 import com.synsenetwork.vanadium.Vanadium;
-import com.synsenetwork.vanadium.concurrent.InteractionAccess;
+import com.synsenetwork.vanadium.concurrent.EntityOwnershipAccess;
 import com.synsenetwork.vanadium.concurrent.OwnerLocks;
 import com.synsenetwork.vanadium.config.VanadiumConfig;
 import com.synsenetwork.vanadium.live.Reflection;
+import com.synsenetwork.vanadium.live.Threads;
 import net.minecraft.core.BlockPos;
+import net.minecraft.network.Connection;
+import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.PacketFlow;
 import net.minecraft.server.level.ClientInformation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.network.CommonListenerCookie;
+import net.minecraft.server.network.ServerGamePacketListenerImpl;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntitySpawnReason;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.Mob;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.entity.EntitySectionStorage;
 import net.minecraft.world.level.entity.PersistentEntitySectionManager;
+import net.minecraft.world.phys.Vec3;
 
 import java.lang.reflect.Field;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 import static com.synsenetwork.vanadium.live.Checks.check;
@@ -31,7 +44,6 @@ final class Fixtures {
             Reflection.field(PersistentEntitySectionManager.class, "sectionStorage");
 
     private static final long LOADING_SECONDS = 60;
-    private static final long WRITER_SECONDS = 10;
 
     private Fixtures() {
     }
@@ -56,10 +68,51 @@ final class Fixtures {
         check(condition.getAsBoolean(), failure);
     }
 
+    static boolean isLoaded(ServerLevel level, ChunkPos chunk) {
+        return level.getChunkSource().getChunkNow(chunk.x(), chunk.z()) != null;
+    }
+
+    /** Fills a square, so many blocks around the one in its middle. */
+    static void fillFloor(ServerLevel level, BlockPos middle, int radius, Block block) {
+        for (BlockPos pos : BlockPos.betweenClosed(middle.offset(-radius, 0, -radius),
+                middle.offset(radius, 0, radius))) {
+            level.setBlockAndUpdate(pos, block.defaultBlockState());
+        }
+    }
+
+    /** An entity that is not in the level yet. */
+    static <T extends Entity> T create(ServerLevel level, EntityType<T> type) {
+        return Objects.requireNonNull(type.create(level, EntitySpawnReason.COMMAND), () -> "no " + type);
+    }
+
+    /** An entity in the level that stays where it is, without gravity and AI. */
+    static <T extends Entity> T floating(ServerLevel level, EntityType<T> type, Vec3 at) {
+        T entity = create(level, type);
+        entity.setPos(at);
+        entity.setNoGravity(true);
+        if (entity instanceof Mob mob) {
+            mob.setNoAi(true);
+        }
+        check(level.addFreshEntity(entity), () -> type + " was not added");
+        return entity;
+    }
+
     /** A player without a connection, whom the level does not know. */
     static ServerPlayer player(ServerLevel level, String name) {
         return new ServerPlayer(level.getServer(), level, new GameProfile(UUID.randomUUID(), name),
                 ClientInformation.createDefault());
+    }
+
+    /** Gives the player a connection that hands on what it is told to send. */
+    static void connect(ServerPlayer player, Consumer<Packet<?>> onSend) {
+        player.connection = new ServerGamePacketListenerImpl(player.level().getServer(),
+                new Connection(PacketFlow.SERVERBOUND), player,
+                CommonListenerCookie.createInitial(player.getGameProfile(), false)) {
+            @Override
+            public void send(Packet<?> packet) {
+                onSend.accept(packet);
+            }
+        };
     }
 
     static PersistentEntitySectionManager<Entity> entityManager(ServerLevel level) {
@@ -72,12 +125,8 @@ final class Fixtures {
 
     /** Returns when another thread waits for the entity's tick to end. */
     static void awaitWriter(Entity entity) {
-        OwnerLocks.Lock lock = ((InteractionAccess) entity).vanadium$tickLock();
-        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(WRITER_SECONDS);
-        while (!lock.hasQueuedThreads()) {
-            check(System.nanoTime() < deadline, () -> "nobody waited for the tick of " + entity);
-            Thread.onSpinWait();
-        }
+        OwnerLocks.Lock lock = ((EntityOwnershipAccess) entity).vanadium$tickLock();
+        Threads.await(lock::hasQueuedThreads, () -> "nobody waited for the tick of " + entity);
     }
 
     /** What the calls give with {@code fastPaths} off, so vanilla's own methods: the reference for a fast path. */

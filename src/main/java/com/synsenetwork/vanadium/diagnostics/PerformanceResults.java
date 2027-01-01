@@ -2,9 +2,9 @@ package com.synsenetwork.vanadium.diagnostics;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
-import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.synsenetwork.vanadium.Vanadium;
+import com.synsenetwork.vanadium.config.ConfigOption;
 import com.synsenetwork.vanadium.tick.TickScheduler;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.ChatFormatting;
@@ -21,11 +21,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
-import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.List;
-import java.util.Locale;
-import java.util.Map;
 
 /**
  * Machine-readable command results. Each result is logged as one {@code VANADIUM_RESULT {json}} line, so scripts can
@@ -41,14 +37,7 @@ public final class PerformanceResults {
 
     private static final DateTimeFormatter FILE_TIME = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss-SSS");
 
-    /** Stages that a profile's summary names, the slowest first. */
-    private static final int SUMMARY_STAGES = 3;
-
-    private static final List<String> MODS = List.of("vanadium", "c2me", "fabricloader", "fabric-api");
-
-    /** A stage's part of a server tick. */
-    private record StageTime(String stage, double millisPerTick) {
-    }
+    private static final List<String> MODS = List.of("vanadium", "c2me", "lithium", "fabricloader", "fabric-api");
 
     private PerformanceResults() {
     }
@@ -80,13 +69,14 @@ public final class PerformanceResults {
     }
 
     /**
-     * Publishes a finished capture, then logs a short summary with the result file's path and sends it to
-     * {@code recipient}. Returns the summary, which {@code /vanadium <kind> report} shows again.
+     * Publishes a finished capture, then logs {@code summary}, its headline numbers, with the result file's path and
+     * sends that to {@code recipient}. Returns it, since {@code /vanadium <kind> report} shows it again.
      */
-    static Component report(CommandSourceStack recipient, TickScheduler scheduler, String kind, JsonObject body) {
+    static Component report(CommandSourceStack recipient, TickScheduler scheduler, String kind, String summary,
+                            JsonObject body) {
         MinecraftServer server = recipient.getServer();
         Path file = publish(server, scheduler, kind, body);
-        MutableComponent message = Component.literal("Vanadium " + kind + " · " + summary(kind, body) + "\n");
+        MutableComponent message = Component.literal("Vanadium " + kind + " · " + summary + "\n");
         if (file == null) {
             message.append(Component.literal("Result file not saved; the full JSON is in the server log's "
                     + LOG_PREFIX + " line").withStyle(ChatFormatting.YELLOW));
@@ -101,54 +91,6 @@ public final class PerformanceResults {
         Vanadium.LOGGER.info(message.getString());
         recipient.sendSuccess(() -> message, false);
         return message;
-    }
-
-    /** The headline numbers of a {@code profile} or {@code benchmark} result; the result file holds the rest. */
-    static String summary(String kind, JsonObject result) {
-        return kind.equals("benchmark") ? benchmarkSummary(result) : profileSummary(result);
-    }
-
-    private static String benchmarkSummary(JsonObject result) {
-        return String.format(Locale.ROOT, "%.1f TPS uncapped average · %d ticks in %.1fs · best ~1s window %d ticks",
-                number(result, "avgTps"), (long) number(result, "ticks"), number(result, "seconds"),
-                (long) number(result, "peakTps"));
-    }
-
-    private static String profileSummary(JsonObject result) {
-        double seconds = number(result, "seconds");
-        JsonObject profile = result.getAsJsonObject("profile");
-        JsonObject ticks = profile.getAsJsonObject("ticks");
-        double count = number(ticks, "count");
-        if (count == 0) {
-            return String.format(Locale.ROOT, "no ticks captured in %.1fs", seconds);
-        }
-
-        StringBuilder summary = new StringBuilder(String.format(Locale.ROOT,
-                "%d ticks in %.1fs · tick avg %.2f ms, p95 %.2f ms",
-                (long) count, seconds, number(ticks, "avgMs"), number(ticks, "p95Ms")));
-
-        // Stage totals cover every dimension: per server tick, not per dimension's run of the stage.
-        List<StageTime> stages = new ArrayList<>();
-        for (Map.Entry<String, JsonElement> entry : profile.getAsJsonObject("stages").entrySet()) {
-            JsonObject stage = entry.getValue().getAsJsonObject();
-            if (number(stage, "tasks") > 0) {
-                double totalMillis = number(stage.getAsJsonObject("execution"), "totalMs");
-                stages.add(new StageTime(entry.getKey(), totalMillis / count));
-            }
-        }
-        stages.sort(Comparator.comparingDouble(StageTime::millisPerTick).reversed());
-        for (int i = 0; i < Math.min(SUMMARY_STAGES, stages.size()); i++) {
-            StageTime stage = stages.get(i);
-            summary.append(i == 0 ? "\nSlowest stages, ms per tick: " : " · ")
-                    .append(String.format(Locale.ROOT, "%s %.2f", stage.stage(), stage.millisPerTick()));
-        }
-        return summary.toString();
-    }
-
-    /** 0 where the result lacks the number. */
-    private static double number(JsonObject json, String key) {
-        JsonElement value = json.get(key);
-        return value != null ? value.getAsDouble() : 0;
     }
 
     /** From the server's directory, for chat messages; absolute where that is impossible. */
@@ -177,8 +119,11 @@ public final class PerformanceResults {
 
         environment.addProperty("activeWorkers", scheduler.workerCount());
         environment.addProperty("isolation", scheduler.isolation());
-        environment.addProperty("spawnParticipants", scheduler.spawnParticipantsLabel());
-        environment.add("config", COMPACT.toJsonTree(Vanadium.config()));
+        JsonObject config = new JsonObject();
+        for (ConfigOption option : ConfigOption.ALL) {
+            config.add(option.name(), COMPACT.toJsonTree(option.get(Vanadium.config())));
+        }
+        environment.add("config", config);
         return environment;
     }
 }

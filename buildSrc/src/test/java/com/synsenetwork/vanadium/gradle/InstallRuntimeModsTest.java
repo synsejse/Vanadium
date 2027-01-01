@@ -26,7 +26,7 @@ final class InstallRuntimeModsTest {
     /** The task with C2ME and Lithium in its cache. */
     private InstallRuntimeMods task() throws IOException {
         Project project = ProjectBuilder.builder().withProjectDir(this.directory.toFile()).build();
-        InstallRuntimeMods task = project.getTasks().register("setupRuntimeMods", InstallRuntimeMods.class).get();
+        InstallRuntimeMods task = project.getTasks().register("installRuntimeMods", InstallRuntimeMods.class).get();
         task.getRuntimeMods().from(this.jar("cache/c2me-pinned.jar", "c2me", "1").toFile(),
                 this.jar("cache/lithium-pinned.jar", "lithium", "1").toFile());
         task.getModsDirectory().set(this.directory.resolve("run/mods").toFile());

@@ -1,7 +1,7 @@
 package com.synsenetwork.vanadium.mixin.server.level;
 
-import com.synsenetwork.vanadium.chunk.PlayerDistances;
-import com.synsenetwork.vanadium.chunk.PlayerDistancesAccess;
+import com.synsenetwork.vanadium.chunk.NearestPlayerDistances;
+import com.synsenetwork.vanadium.chunk.NearestPlayerDistancesAccess;
 import com.synsenetwork.vanadium.collections.ConcurrentLongByteMap;
 import it.unimi.dsi.fastutil.longs.Long2ByteMap;
 import net.minecraft.server.level.ChunkTracker;
@@ -17,11 +17,12 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
- * Keeps the distances to the nearest player with {@link PlayerDistances} instead of the inherited graph propagation, in
- * a map that workers read without a lock: {@code hasPlayersNearby} is asked in every spawn attempt.
+ * Keeps the distances to the nearest player with {@link NearestPlayerDistances} instead of the inherited graph
+ * propagation, in a map that workers read without a lock: {@code hasPlayersNearby} is asked in every spawn attempt.
  */
 @Mixin(DistanceManager.FixedPlayerDistanceChunkTracker.class)
-public abstract class FixedPlayerDistanceChunkTrackerMixin extends ChunkTracker implements PlayerDistancesAccess {
+public abstract class FixedPlayerDistanceChunkTrackerMixin extends ChunkTracker
+        implements NearestPlayerDistancesAccess {
     @Shadow
     @Final
     @Mutable
@@ -32,7 +33,7 @@ public abstract class FixedPlayerDistanceChunkTrackerMixin extends ChunkTracker 
     protected int maxDistance;
 
     @Unique
-    private PlayerDistances vanadium$distances;
+    private NearestPlayerDistances vanadium$distances;
 
     protected FixedPlayerDistanceChunkTrackerMixin(int levels, int expectedLevelSize, int expectedTotalSize) {
         super(levels, expectedLevelSize, expectedTotalSize);
@@ -44,11 +45,11 @@ public abstract class FixedPlayerDistanceChunkTrackerMixin extends ChunkTracker 
         ConcurrentLongByteMap replacement = new ConcurrentLongByteMap();
         replacement.defaultReturnValue(this.chunks.defaultReturnValue());
         this.chunks = replacement;
-        this.vanadium$distances = new PlayerDistances(replacement, this.maxDistance, this::setLevel);
+        this.vanadium$distances = new NearestPlayerDistances(replacement, this.maxDistance, this::setLevel);
     }
 
     @Override
-    public PlayerDistances vanadium$playerDistances() {
+    public NearestPlayerDistances vanadium$nearestPlayerDistances() {
         return this.vanadium$distances;
     }
 

@@ -2,7 +2,7 @@ package com.synsenetwork.vanadium.mixin.compat.lithium;
 
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
-import com.synsenetwork.vanadium.compat.LithiumCompat;
+import com.synsenetwork.vanadium.compat.LithiumMovementTracking;
 import com.synsenetwork.vanadium.mixin.world.level.entity.EntitySectionMovementTrackingMixin;
 import com.synsenetwork.vanadium.tick.CurrentWave;
 import net.caffeinemc.mods.lithium.common.tracking.entity.SectionedEntityMovementTracker;
@@ -19,7 +19,7 @@ import org.spongepowered.asm.mixin.Mixin;
 public abstract class SectionedEntityMovementTrackerMixin {
     @WrapMethod(method = "register")
     private void vanadium$register(ServerLevel level, Operation<Void> original) {
-        synchronized (LithiumCompat.MOVEMENT_TRACKING) {
+        synchronized (LithiumMovementTracking.LOCK) {
             original.call(level);
         }
     }
@@ -31,7 +31,7 @@ public abstract class SectionedEntityMovementTrackerMixin {
     @WrapMethod(method = "unRegister")
     private void vanadium$unRegisterAfterWave(ServerLevel level, Operation<Void> original) {
         CurrentWave.runAfterParallelWave(() -> {
-            synchronized (LithiumCompat.MOVEMENT_TRACKING) {
+            synchronized (LithiumMovementTracking.LOCK) {
                 original.call(level);
             }
         });

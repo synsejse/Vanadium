@@ -1,8 +1,6 @@
 package com.synsenetwork.vanadium.diagnostics;
 
 import com.google.gson.JsonObject;
-import com.synsenetwork.vanadium.concurrent.Interactions;
-import com.synsenetwork.vanadium.tick.PreparationKind;
 import com.synsenetwork.vanadium.tick.RegionGrid;
 import com.synsenetwork.vanadium.tick.Stage;
 import com.synsenetwork.vanadium.tick.TickScheduler;
@@ -13,24 +11,21 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.atomic.AtomicLong;
-import java.util.function.LongConsumer;
 import java.util.stream.LongStream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 final class TickProfileTest {
     /** What the ticks' time divides into. */
-    private static final List<String> SHARES = List.of("stageWaves", "preparation", "serial");
+    private static final List<String> SHARES = List.of("stageWaves", "serial");
 
     /** The fields of a stage that has no wave to measure. */
     private static final List<String> COMMON_FIELDS = List.of("execution", "regionExecution", "callerTailWaitMs",
-            "waves", "regions", "tasks", "carriedOver", "maxTasksPerRegion");
+            "waves", "regions", "tasks", "carriedOver");
 
     @Test
-    void timeSharesHandleEmptyCapturesAndOverlappingTimings() {
+    void timeSharesHandleEmptyCapturesAndUnfinishedTicks() {
         JsonObject empty = new TickProfile().toJson().getAsJsonObject("split");
         for (String name : SHARES) {
             assertEquals(0.0, empty.get(name).getAsDouble(), name);
@@ -38,34 +33,55 @@ final class TickProfileTest {
 
         TickProfile profile = new TickProfile();
         profile.recordTick(100);
-        profile.recordStage(Stage.ENTITY, 80);
-        profile.recordPreparation(PreparationKind.SPAWN_COUNTS, 1, 30);
+        profile.recordStage(Stage.SPAWN_COUNTS, 30);
+        profile.recordStage(Stage.ENTITY, 50);
         JsonObject split = profile.toJson().getAsJsonObject("split");
         assertEquals(0.8, split.get("stageWaves").getAsDouble());
-        assertEquals(0.3, split.get("preparation").getAsDouble());
-        assertEquals(0.0, split.get("serial").getAsDouble(),
-                "overlapping measurements cannot make the remainder negative");
+        assertEquals(0.2, split.get("serial").getAsDouble());
+
+        // The waves of a tick whose own time is not recorded.
+        profile.recordStage(Stage.ENTITY, 50);
+        assertEquals(0.0, profile.toJson().getAsJsonObject("split").get("serial").getAsDouble());
+    }
+
+    @Test
+    void summaryAveragesStagesPerServerTickNotPerLevel() {
+        TickProfile profile = new TickProfile();
+        assertEquals("no ticks captured in 1.3s", profile.summary(1.25));
+
+        profile.recordTick(10_000_000);
+        profile.recordTick(30_000_000);
+        for (int run = 0; run < 2 * 3; run++) {
+            profile.recordStage(Stage.SPAWNING, 2_000_000);
+            profile.recordStage(Stage.ENTITY, 500_000);
+            profile.recordStage(Stage.CHUNK, 1_000_000);
+            profile.recordStage(Stage.TRACKING, 250_000);
+        }
+        for (Stage stage : List.of(Stage.SPAWNING, Stage.ENTITY, Stage.CHUNK, Stage.TRACKING)) {
+            profile.recordWave(stage, 0, 10);
+        }
+        profile.recordStage(Stage.BLOCK_ENTITY, 90_000_000); // It had nothing to do.
+        assertEquals("2 ticks in 30.0s · tick avg 20.00 ms, p95 30.00 ms\n"
+                + "Slowest stages, ms per tick: SPAWNING 6.00 · CHUNK 3.00 · ENTITY 1.50", profile.summary(30));
     }
 
     @Test
     void stageFieldsKeepTheirNamesAndOrder() {
         TickProfile profile = new TickProfile();
         profile.recordStage(Stage.ENTITY, 1_000);
-        profile.recordFlatWave(Stage.ENTITY, 40);
+        profile.recordWave(Stage.ENTITY, 0, 40);
         profile.recordWaveCapacity(Stage.ENTITY, 1_000, 4);
-        profile.recordFlatGroups(Stage.ENTITY, 8, 400, 100, 2);
-        profile.recordFlatGroups(Stage.ENTITY, 6, 600, 0, 1);
+        profile.recordGroups(Stage.ENTITY, 8, 400);
+        profile.recordGroups(Stage.ENTITY, 6, 600);
         profile.recordStage(Stage.CHUNK, 2_000);
         profile.recordRegions(Stage.CHUNK, new long[]{500, 700}, 2);
         profile.recordWaveCapacity(Stage.CHUNK, 2_000, 2);
         JsonObject stages = profile.toJson().getAsJsonObject("stages");
         JsonObject entity = stages.getAsJsonObject("ENTITY");
-        assertEquals(commonFieldsAnd("utilization", "avgParticipants", "groups", "longestGroup", "longestGroupStart",
-                "groupsRunningAtTailStart"), List.copyOf(entity.keySet()));
+        assertEquals(commonFieldsAnd("utilization", "avgParticipants", "groups", "longestGroup"),
+                List.copyOf(entity.keySet()));
         assertEquals(14, entity.get("groups").getAsInt());
-        assertEquals(1.5, entity.get("groupsRunningAtTailStart").getAsDouble());
         assertEquals(0.0006, entity.getAsJsonObject("longestGroup").get("p99Ms").getAsDouble(), 1e-12);
-        assertEquals(0.0001, entity.getAsJsonObject("longestGroupStart").get("p99Ms").getAsDouble(), 1e-12);
         JsonObject chunk = stages.getAsJsonObject("CHUNK");
         assertEquals(commonFieldsAnd("utilization", "avgParticipants"), List.copyOf(chunk.keySet()));
         assertEquals(0.3, chunk.get("utilization").getAsDouble(), 1e-12);
@@ -90,7 +106,7 @@ final class TickProfileTest {
     @Test
     void captureCountsRegionsTasksAndWaitWithoutChangingDispatch() {
         try (WorkerPool pool = new WorkerPool(2)) {
-            TickScheduler scheduler = new TickScheduler(pool, new Interactions(pool), 2, null);
+            TickScheduler scheduler = new TickScheduler(pool, new WaveWatchdog(System.out::println), 2);
             TickProfile profile = new TickProfile();
             AtomicInteger calls = new AtomicInteger();
             scheduler.setProfile(profile);
@@ -101,12 +117,9 @@ final class TickProfileTest {
             }
             scheduler.run(grid);
             assertEquals(3, calls.get());
-            scheduler.prepare(PreparationKind.SPAWN_COUNTS, Collections.nCopies(3, calls::incrementAndGet));
-            assertEquals(6, calls.get());
             // Entities: one flat wave, no regions.
-            scheduler.runFlat(Stage.ENTITY, Collections.nCopies(5, () -> calls.addAndGet(100)));
-            assertEquals(506, calls.get());
-            calls.addAndGet(-500);
+            scheduler.runFlat(Stage.ENTITY, Collections.nCopies(5, calls::incrementAndGet));
+            assertEquals(8, calls.get());
 
             profile.recordPhase("entities", 1_000_000);
             // Longer than any fixture wave, so the serial share is positive.
@@ -118,7 +131,6 @@ final class TickProfileTest {
             assertEquals(3, blockEntities.get("tasks").getAsInt());
             assertEquals(2, blockEntities.get("regions").getAsInt());
             assertEquals(1, blockEntities.get("waves").getAsInt());
-            assertEquals(2, blockEntities.get("maxTasksPerRegion").getAsInt());
             assertEquals(2, blockEntities.getAsJsonObject("regionExecution").get("count").getAsInt());
 
             JsonObject flat = json.getAsJsonObject("stages").getAsJsonObject("ENTITY");
@@ -129,8 +141,6 @@ final class TickProfileTest {
 
             double utilization = blockEntities.get("utilization").getAsDouble();
             assertTrue(utilization >= 0 && utilization <= 1);
-            assertEquals(3,
-                    json.getAsJsonObject("preparations").getAsJsonObject("SPAWN_COUNTS").get("jobs").getAsInt());
 
             double shares = 0;
             for (String name : SHARES) {
@@ -142,8 +152,8 @@ final class TickProfileTest {
             scheduler.begin(grid);
             grid.enqueue(0, 0, calls::incrementAndGet);
             scheduler.run(grid);
-            scheduler.prepare(PreparationKind.SPAWN_COUNTS, Collections.nCopies(2, calls::incrementAndGet));
-            assertEquals(9, calls.get());
+            scheduler.runFlat(Stage.ENTITY, Collections.nCopies(2, calls::incrementAndGet));
+            assertEquals(11, calls.get());
             assertEquals(json, profile.toJson());
         }
     }
@@ -158,23 +168,5 @@ final class TickProfileTest {
         JsonObject ticks = profile.toJson().getAsJsonObject("ticks");
         assertEquals(TickProfile.MAX_SAMPLES + 1, ticks.get("count").getAsInt());
         assertEquals(TickProfile.MAX_SAMPLES, ticks.get("percentileSamples").getAsInt());
-    }
-
-    @Test
-    void waitCallbackRunsAfterCompletionEvenWhenATaskFails() {
-        AtomicInteger finished = new AtomicInteger();
-        AtomicLong waited = new AtomicLong(-1);
-        List<Runnable> tasks = List.of(() -> {
-            finished.incrementAndGet();
-            throw new IllegalStateException("fixture");
-        }, finished::incrementAndGet);
-        LongConsumer callerWait = nanos -> {
-            assertEquals(2, finished.get());
-            waited.set(nanos);
-        };
-        try (WorkerPool pool = new WorkerPool(2)) {
-            assertThrows(RuntimeException.class, () -> pool.runWave(tasks, callerWait, 2, null));
-            assertTrue(waited.get() >= 0);
-        }
     }
 }

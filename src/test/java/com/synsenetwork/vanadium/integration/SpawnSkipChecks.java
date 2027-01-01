@@ -2,13 +2,12 @@ package com.synsenetwork.vanadium.integration;
 
 import com.synsenetwork.vanadium.live.Reflection;
 import com.synsenetwork.vanadium.live.Threads;
-import com.synsenetwork.vanadium.spawning.SpawnCounts;
-import com.synsenetwork.vanadium.spawning.SpawnPreparation;
-import com.synsenetwork.vanadium.stage.ChunkTickAccess;
+import com.synsenetwork.vanadium.spawning.LevelSpawnCount;
+import com.synsenetwork.vanadium.spawning.ParallelSpawnCount;
+import com.synsenetwork.vanadium.stage.ChunkStageAccess;
 import net.minecraft.server.level.ServerChunkCache;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.Mob;
@@ -16,13 +15,13 @@ import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.LocalMobCapCalculator;
 import net.minecraft.world.level.NaturalSpawner;
 import net.minecraft.world.level.gamerules.GameRules;
+import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
 
 import java.lang.reflect.Field;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Objects;
 import java.util.SplittableRandom;
 import java.util.function.Predicate;
 
@@ -41,13 +40,13 @@ final class SpawnSkipChecks {
     private static final Duration READING_LIMIT = Duration.ofSeconds(10);
     private static final Field LAST_SPAWN_STATE = Reflection.field(ServerChunkCache.class, "lastSpawnState");
 
-    /** The placeholder {@link SpawnCounts} stores in place of a count; null while the stored state is real. */
-    private static final Field DEFERRED = Reflection.field(SpawnCounts.class, "deferred");
+    /** The placeholder {@link LevelSpawnCount} stores in place of a count; null while the stored state is real. */
+    private static final Field DEFERRED = Reflection.field(LevelSpawnCount.class, "deferred");
 
     private final ServerLevel level;
     private final ServerChunkCache source;
     private final NaturalSpawner.ChunkGetter chunks;
-    private final List<ChunkPos> area = SpawnCountChecks.area(CENTER, RADIUS);
+    private final List<ChunkPos> area = ChunkPos.rangeClosed(CENTER, RADIUS).toList();
     private final List<Entity> entities = new ArrayList<>();
 
     /** What {@code spawn_mobs} was before the checks. */
@@ -90,15 +89,10 @@ final class SpawnSkipChecks {
 
         checks.then("spawn skip cleanup", () -> {
             this.setSpawnMobs(this.previousRule);
-            for (Entity entity : this.entities) {
-                if (!entity.isRemoved()) {
-                    entity.discard();
-                }
-            }
+            this.entities.forEach(Entity::discard);
             for (ChunkPos chunk : this.area) {
                 this.level.setChunkForced(chunk.x(), chunk.z(), false);
             }
-            System.out.println("SPAWN_SKIP_CHECKS_PASSED entities=" + this.entities.size());
         });
     }
 
@@ -117,26 +111,20 @@ final class SpawnSkipChecks {
             ChunkPos chunk = this.area.get(i % this.area.size());
             check(this.level.getChunk(chunk.x(), chunk.z()).getPos().equals(chunk), "fixture chunk " + chunk);
             EntityType<?> type = types.get(i % types.size());
-            Entity entity = Objects.requireNonNull(type.create(this.level, EntitySpawnReason.COMMAND));
-            entity.setPos(chunk.getMinBlockX() + random.nextDouble(16), 120 + random.nextDouble(60),
-                    chunk.getMinBlockZ() + random.nextDouble(16));
-            entity.setNoGravity(true);
-            if (entity instanceof Mob mob) {
-                mob.setNoAi(true);
-                if (i % 13 == 0) {
-                    mob.setPersistenceRequired();
-                }
+            Entity entity = Fixtures.floating(this.level, type, new Vec3(chunk.getMinBlockX() + random.nextDouble(16),
+                    120 + random.nextDouble(60), chunk.getMinBlockZ() + random.nextDouble(16)));
+            if (i % 13 == 0 && entity instanceof Mob mob) {
+                mob.setPersistenceRequired();
             }
-            check(this.level.addFreshEntity(entity), "fixture " + type + " was not added");
             this.entities.add(entity);
         }
     }
 
     private boolean isFixtureSimulated() {
-        Predicate<Entity> filter = SpawnCountChecks.c2meFilter(SpawnPreparation.capture(0, this.level, this.chunks,
-                new LocalMobCapCalculator(this.source.chunkMap)));
+        Predicate<Entity> isSimulated = SpawnCountChecks.simulated(ParallelSpawnCount.capture(0, this.level,
+                this.chunks, new LocalMobCapCalculator(this.source.chunkMap))).predicate();
         return this.entities.stream().allMatch(entity ->
-                this.level.getEntity(entity.getId()) == entity && (filter == null || filter.test(entity)));
+                this.level.getEntity(entity.getId()) == entity && isSimulated.test(entity));
     }
 
     private void checkCounted() {
@@ -184,7 +172,7 @@ final class SpawnSkipChecks {
 
     /** Whether the last tick skipped its count. */
     private boolean isDeferred() {
-        return Reflection.get(DEFERRED, ((ChunkTickAccess) this.source).vanadium$chunkStage().spawnCounts()) != null;
+        return Reflection.get(DEFERRED, ((ChunkStageAccess) this.source).vanadium$chunkStage().spawnCount()) != null;
     }
 
     /** What the last tick stored, without the read that would make it count. */

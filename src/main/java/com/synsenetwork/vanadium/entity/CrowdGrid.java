@@ -1,6 +1,5 @@
 package com.synsenetwork.vanadium.entity;
 
-import com.synsenetwork.vanadium.tick.TickThread;
 import it.unimi.dsi.fastutil.objects.Reference2ObjectOpenHashMap;
 import net.minecraft.core.SectionPos;
 import net.minecraft.util.AbortableIterationConsumer;
@@ -37,16 +36,11 @@ import java.util.function.LongSupplier;
  * window, and not at all when the new range covers the old one.
  * </ul>
  *
- * <p>Readers have three paths:
- * <ul>
- * <li>Single-cell queries are wait-free: a box contained in one cell cannot suffer the multi-cell jumper race, so one
- * volatile read of the cell suffices, with a check afterwards that the grid was still valid.
- * <li>Two-cell queries validate both cell arrays under {@link #seq} and merge the two, which are sorted already.
- * <li>Larger queries (up to {@link #MAX_QUERY_CELLS}) collect the cells into a buffer of the thread ({@link Scratch}),
- * validate {@link #seq}, sort by {@link Member#order} and deduplicate.
- * </ul>
+ * <p>A query of one cell is wait-free: a box contained in one cell cannot suffer the multi-cell jumper race, so one
+ * volatile read of the cell suffices, with a check afterwards that the grid was still valid. One of more cells (up to
+ * {@link #MAX_QUERY_CELLS}) merges them in a buffer of the thread ({@link Scratch}) and validates {@link #seq}.
  *
- * <p>The only box writers are the entity's owner and writers inside its {@code Interactions} scope
+ * <p>The only box writers are the entity's owner and writers inside its {@code EntityOwnership} scope
  * ({@code EntityMixin}), so one member's moves never overlap. Writes that ran unprotected after an ownership timeout or
  * cycle break are counted: a grid built before the count changed is bypassed and rebuilt.
  */
@@ -64,7 +58,7 @@ public final class CrowdGrid<T extends EntityAccess> {
     private static final long OPEN_MASK = (1L << OPEN_BITS) - 1;
     private static final long VERSION = 1L << OPEN_BITS;
 
-    /** A range without any cell: it covers none, and {@link #hull} with it leaves a range as it is. */
+    /** A range without any cell. */
     private static final int NO_RANGE = pack(7, 0, 3, 0, 7, 0);
 
     private static final Member<?>[] EMPTY = {};
@@ -151,46 +145,29 @@ public final class CrowdGrid<T extends EntityAccess> {
 
         /** The entity's box has no cells to keep any more. */
         private void detach() {
-            CrowdAccess access = (CrowdAccess) this.entity;
-            if (access.vanadium$crowd() == this) {
-                access.vanadium$setCrowd(null);
+            CrowdMemberAccess access = (CrowdMemberAccess) this.entity;
+            if (access.vanadium$crowdMember() == this) {
+                access.vanadium$setCrowdMember(null);
             }
         }
     }
 
     /**
-     * A thread's buffer for the candidates of a query over many cells ({@link TickThread#crowdScratch}); a query within
-     * a query gets its own.
+     * A thread's buffer for the candidates of a query over several cells, in list order; a query within a query gets
+     * its own.
      */
     private static final class Scratch<T extends EntityAccess> {
         private static final int INITIAL_CAPACITY = 64;
-
-        /** Up to so many are sorted by insertion. */
-        private static final int INSERTION_CUTOFF = 24;
-
         private static final ThreadLocal<Scratch<?>> LOCAL = ThreadLocal.withInitial(Scratch::new);
 
         private Member<T>[] items = newArray(INITIAL_CAPACITY);
-
-        /** The left half of what is being merged. */
-        private Member<T>[] left = newArray(INITIAL_CAPACITY);
-
         private int size;
         private boolean busy;
 
         /** This thread's, or a new one for a query within a query. {@link #release} gives it back. */
         @SuppressWarnings("unchecked")
         private static <T extends EntityAccess> Scratch<T> take() {
-            Scratch<?> scratch;
-            if (Thread.currentThread() instanceof TickThread worker) {
-                if (worker.crowdScratch == null) {
-                    worker.crowdScratch = new Scratch<>();
-                }
-                scratch = (Scratch<?>) worker.crowdScratch;
-            } else {
-                scratch = LOCAL.get();
-            }
-
+            Scratch<?> scratch = LOCAL.get();
             if (scratch.busy) {
                 scratch = new Scratch<>();
             }
@@ -198,23 +175,27 @@ public final class CrowdGrid<T extends EntityAccess> {
             return (Scratch<T>) scratch;
         }
 
-        private void addAll(Member<T>[] list) {
-            if (list.length == 0) {
-                return;
+        /** Merges a cell's members into those of other cells, from the last to the first, so in place. */
+        private void merge(Member<T>[] cell) {
+            int left = this.size - 1;
+            this.size += cell.length;
+            if (this.size > this.items.length) {
+                this.items = Arrays.copyOf(this.items, Math.max(this.items.length * 2, this.size));
             }
 
-            int needed = this.size + list.length;
-            if (needed > this.items.length) {
-                this.items = Arrays.copyOf(this.items, Math.max(this.items.length * 2, needed));
+            Member<T>[] items = this.items;
+            int right = cell.length - 1;
+            for (int to = this.size - 1; right >= 0; to--) {
+                if (left >= 0 && items[left].order > cell[right].order) {
+                    items[to] = items[left--];
+                } else {
+                    items[to] = cell[right--];
+                }
             }
-            System.arraycopy(list, 0, this.items, this.size, list.length);
-            this.size = needed;
         }
 
-        /** By list order; one member may sit in several visited cells. */
-        private void sortAndDedupe() {
-            this.sort(0, this.size);
-
+        /** Leaves one of each member: it is in every cell that its box overlaps. */
+        private void dedupe() {
             Member<T>[] items = this.items;
             int kept = 0;
             for (int i = 0; i < this.size; i++) {
@@ -224,56 +205,6 @@ public final class CrowdGrid<T extends EntityAccess> {
             }
             Arrays.fill(items, kept, this.size, null);
             this.size = kept;
-        }
-
-        /** A merge sort of {@code from} until {@code to}. */
-        private void sort(int from, int to) {
-            if (to - from <= INSERTION_CUTOFF) {
-                this.insertionSort(from, to);
-                return;
-            }
-
-            int middle = (from + to) >>> 1;
-            this.sort(from, middle);
-            this.sort(middle, to);
-            if (this.items[middle - 1].order > this.items[middle].order) {
-                this.merge(from, middle, to);
-            }
-        }
-
-        private void insertionSort(int from, int to) {
-            Member<T>[] items = this.items;
-            for (int i = from + 1; i < to; i++) {
-                Member<T> item = items[i];
-                int j = i;
-                while (j > from && items[j - 1].order > item.order) {
-                    items[j] = items[j - 1];
-                    j--;
-                }
-                items[j] = item;
-            }
-        }
-
-        private void merge(int from, int middle, int to) {
-            int leftSize = middle - from;
-            if (this.left.length < leftSize) {
-                this.left = newArray(this.items.length);
-            }
-            Member<T>[] items = this.items;
-            Member<T>[] left = this.left;
-            System.arraycopy(items, from, left, 0, leftSize);
-
-            // Once the left half is used up, what is left of the right one is in place.
-            int fromLeft = 0;
-            int fromRight = middle;
-            for (int i = from; fromLeft < leftSize; i++) {
-                if (fromRight < to && left[fromLeft].order > items[fromRight].order) {
-                    items[i] = items[fromRight++];
-                } else {
-                    items[i] = left[fromLeft++];
-                }
-            }
-            Arrays.fill(left, 0, leftSize, null);
         }
 
         private void clear() {
@@ -321,7 +252,7 @@ public final class CrowdGrid<T extends EntityAccess> {
         if (this.dead) {
             return;
         }
-        if (!(entity instanceof CrowdAccess access) || this.members.containsKey(entity)) {
+        if (!(entity instanceof CrowdMemberAccess access) || this.members.containsKey(entity)) {
             // Not trackable, or listed twice (vanilla's list allows it): only vanilla's scan is right.
             this.dropLocked();
             return;
@@ -333,7 +264,7 @@ public final class CrowdGrid<T extends EntityAccess> {
             member.range = this.rangeOf(entity.getBoundingBox());
             this.insertAll(member.range, NO_RANGE, member);
             this.members.put(entity, member);
-            access.vanadium$setCrowd(member);
+            access.vanadium$setCrowdMember(member);
         } finally {
             this.close();
         }
@@ -354,7 +285,9 @@ public final class CrowdGrid<T extends EntityAccess> {
         try {
             member.removed = true;
             // The target is read first: a move that ends meanwhile sets the range before it takes the target back.
-            this.deleteAll(hull(member.target, member.range), NO_RANGE, member);
+            int target = member.target;
+            this.deleteAll(member.range, target, member);
+            this.deleteAll(target, NO_RANGE, member);
             member.detach();
         } finally {
             this.close();
@@ -389,127 +322,59 @@ public final class CrowdGrid<T extends EntityAccess> {
     /**
      * Vanilla's {@code EntitySection.getEntities(AABB, consumer)} over the cells {@code box} overlaps; null when a
      * write overlapped the read or the box covers too much of the section, and the caller must scan the section.
-     *
-     * <p>Kept small, with the paths for two and for many cells in methods of their own, so that the JIT can inline it.
-     * What follows for entities of any type and for those of one type is written twice, so that the calls of each
-     * kind's consumers keep a type profile of their own.
      */
     public @Nullable Continuation query(AABB box, AbortableIterationConsumer<T> output) {
-        int range = this.rangeOf(box);
-        int count = count(range);
-        if (count == 1) {
-            Member<T>[] list = this.readCell(firstCell(range));
-            return list == null ? null : scan(list, 0, box, output);
-        }
-        if (count == 2) {
-            return this.queryTwo(range, null, box, output);
-        }
-        if (count > MAX_QUERY_CELLS) {
-            return null;
-        }
-        return this.queryMany(range, box, output);
+        return this.query(null, box, output);
     }
 
     /**
-     * Vanilla's typed {@code EntitySection.getEntities}, as {@link #query(AABB, AbortableIterationConsumer)}; the
-     * caller has checked that the section has entities of the type's class.
+     * Vanilla's typed {@code EntitySection.getEntities}, as {@link #query(AABB, AbortableIterationConsumer)}.
+     *
+     * @param type null for entities of any
      */
-    public <U extends T> @Nullable Continuation query(EntityTypeTest<T, U> type, AABB box,
+    public <U extends T> @Nullable Continuation query(@Nullable EntityTypeTest<T, U> type, AABB box,
                                                       AbortableIterationConsumer<? super U> output) {
         int range = this.rangeOf(box);
         int count = count(range);
-        if (count == 1) {
-            Member<T>[] list = this.readCell(firstCell(range));
-            return list == null ? null : scan(list, 0, type, box, output);
-        }
-        if (count == 2) {
-            return this.queryTwo(range, type, box, output);
-        }
         if (count > MAX_QUERY_CELLS) {
             return null;
         }
-        return this.queryMany(range, type, box, output);
-    }
+        if (count > 1) {
+            return this.queryMany(range, type, box, output);
+        }
 
-    /** A cell's list, or null if the grid may not know every member; checked after the read, as a drop empties it. */
-    private Member<T> @Nullable [] readCell(int cell) {
-        Member<T>[] list = this.cells.get(cell);
-        return this.dead || this.isOutdated() ? null : list;
-    }
-
-    /** @param type null for entities of any */
-    @SuppressWarnings("unchecked")
-    private <U extends T> @Nullable Continuation queryTwo(int range, @Nullable EntityTypeTest<T, U> type, AABB box,
-                                                          AbortableIterationConsumer<? super U> output) {
-        if (this.dead) {
+        Member<T>[] list = this.cells.get(cell(minX(range), minY(range), minZ(range)));
+        // Checked after the read, as a drop empties the cells.
+        if (this.dead || this.isOutdated()) {
             return null;
         }
-
-        for (int attempt = 0; attempt <= RETRIES; attempt++) {
-            long start = this.seq;
-            if ((start & OPEN_MASK) != 0) {
-                Thread.onSpinWait();
-                continue;
-            }
-
-            Member<T>[] first = this.cells.get(firstCell(range));
-            Member<T>[] second = this.cells.get(lastCell(range));
-            if (this.seq != start) {
-                continue;
-            }
-            if (this.isOutdated()) {
-                return null;
-            }
-            return type == null
-                    ? merge(first, second, box, (AbortableIterationConsumer<T>) output)
-                    : merge(first, second, type, box, output);
-        }
-        return null;
+        return scan(list, list.length, type, box, output);
     }
 
-    private @Nullable Continuation queryMany(int range, AABB box, AbortableIterationConsumer<T> output) {
-        Scratch<T> scratch = Scratch.take();
-        try {
-            if (!this.collect(range, scratch)) {
-                return null;
-            }
-
-            Member<T>[] found = scratch.items;
-            int size = scratch.size;
-            for (int i = 0; i < size; i++) {
-                T entity = found[i].entity;
-                if (entity.getBoundingBox().intersects(box) && output.accept(entity).shouldAbort()) {
-                    return Continuation.ABORT;
-                }
-            }
-            return Continuation.CONTINUE;
-        } finally {
-            scratch.release();
-        }
-    }
-
-    private <U extends T> @Nullable Continuation queryMany(int range, EntityTypeTest<T, U> type, AABB box,
+    /** Apart from {@link #query}, so that the JIT can inline that. */
+    private <U extends T> @Nullable Continuation queryMany(int range, @Nullable EntityTypeTest<T, U> type, AABB box,
                                                            AbortableIterationConsumer<? super U> output) {
         Scratch<T> scratch = Scratch.take();
         try {
-            if (!this.collect(range, scratch)) {
-                return null;
-            }
-
-            Class<? extends T> base = type.getBaseClass();
-            Member<T>[] found = scratch.items;
-            int size = scratch.size;
-            for (int i = 0; i < size; i++) {
-                T entity = found[i].entity;
-                U cast = base.isInstance(entity) ? type.tryCast(entity) : null;
-                if (cast != null && entity.getBoundingBox().intersects(box) && output.accept(cast).shouldAbort()) {
-                    return Continuation.ABORT;
-                }
-            }
-            return Continuation.CONTINUE;
+            return this.collect(range, scratch) ? scan(scratch.items, scratch.size, type, box, output) : null;
         } finally {
             scratch.release();
         }
+    }
+
+    /** Vanilla's test on the live box of each of the first {@code count} members. */
+    @SuppressWarnings("unchecked")
+    private static <T extends EntityAccess, U extends T> Continuation scan(
+            Member<T>[] members, int count, @Nullable EntityTypeTest<T, U> type, AABB box,
+            AbortableIterationConsumer<? super U> output) {
+        for (int i = 0; i < count; i++) {
+            T entity = members[i].entity;
+            U cast = type == null ? (U) entity : type.tryCast(entity);
+            if (cast != null && entity.getBoundingBox().intersects(box) && output.accept(cast).shouldAbort()) {
+                return Continuation.ABORT;
+            }
+        }
+        return Continuation.CONTINUE;
     }
 
     /**
@@ -530,7 +395,7 @@ public final class CrowdGrid<T extends EntityAccess> {
             for (int x = minX(range); x <= maxX(range); x++) {
                 for (int z = minZ(range); z <= maxZ(range); z++) {
                     for (int y = minY(range); y <= maxY(range); y++) {
-                        scratch.addAll(this.cells.get(cell(x, y, z)));
+                        scratch.merge(this.cells.get(cell(x, y, z)));
                     }
                 }
             }
@@ -542,82 +407,10 @@ public final class CrowdGrid<T extends EntityAccess> {
                 return false;
             }
 
-            scratch.sortAndDedupe();
+            scratch.dedupe();
             return true;
         }
         return false;
-    }
-
-    /** Vanilla's test on the live box of each member in {@code list} from {@code from} on. */
-    private static <T extends EntityAccess> Continuation scan(Member<T>[] list, int from, AABB box,
-                                                              AbortableIterationConsumer<T> output) {
-        for (int i = from; i < list.length; i++) {
-            T entity = list[i].entity;
-            if (entity.getBoundingBox().intersects(box) && output.accept(entity).shouldAbort()) {
-                return Continuation.ABORT;
-            }
-        }
-        return Continuation.CONTINUE;
-    }
-
-    private static <T extends EntityAccess, U extends T> Continuation scan(
-            Member<T>[] list, int from, EntityTypeTest<T, U> type, AABB box,
-            AbortableIterationConsumer<? super U> output) {
-        Class<? extends T> base = type.getBaseClass();
-        for (int i = from; i < list.length; i++) {
-            T entity = list[i].entity;
-            U cast = base.isInstance(entity) ? type.tryCast(entity) : null;
-            if (cast != null && entity.getBoundingBox().intersects(box) && output.accept(cast).shouldAbort()) {
-                return Continuation.ABORT;
-            }
-        }
-        return Continuation.CONTINUE;
-    }
-
-    /** {@link #scan} of two cells in list order; a member that lies in both is listed in both, and comes once. */
-    private static <T extends EntityAccess> Continuation merge(Member<T>[] first, Member<T>[] second, AABB box,
-                                                               AbortableIterationConsumer<T> output) {
-        int i = 0;
-        int j = 0;
-        while (i < first.length && j < second.length) {
-            Member<T> member = first[i].order <= second[j].order ? first[i] : second[j];
-            if (first[i] == member) {
-                i++;
-            }
-            if (second[j] == member) {
-                j++;
-            }
-
-            T entity = member.entity;
-            if (entity.getBoundingBox().intersects(box) && output.accept(entity).shouldAbort()) {
-                return Continuation.ABORT;
-            }
-        }
-        return i < first.length ? scan(first, i, box, output) : scan(second, j, box, output);
-    }
-
-    private static <T extends EntityAccess, U extends T> Continuation merge(
-            Member<T>[] first, Member<T>[] second, EntityTypeTest<T, U> type, AABB box,
-            AbortableIterationConsumer<? super U> output) {
-        Class<? extends T> base = type.getBaseClass();
-        int i = 0;
-        int j = 0;
-        while (i < first.length && j < second.length) {
-            Member<T> member = first[i].order <= second[j].order ? first[i] : second[j];
-            if (first[i] == member) {
-                i++;
-            }
-            if (second[j] == member) {
-                j++;
-            }
-
-            T entity = member.entity;
-            U cast = base.isInstance(entity) ? type.tryCast(entity) : null;
-            if (cast != null && entity.getBoundingBox().intersects(box) && output.accept(cast).shouldAbort()) {
-                return Continuation.ABORT;
-            }
-        }
-        return i < first.length ? scan(first, i, type, box, output) : scan(second, j, type, box, output);
     }
 
     private void open() {
@@ -777,14 +570,6 @@ public final class CrowdGrid<T extends EntityAccess> {
         return (maxX(range) - minX(range) + 1) * (maxZ(range) - minZ(range) + 1) * (maxY(range) - minY(range) + 1);
     }
 
-    private static int firstCell(int range) {
-        return cell(minX(range), minY(range), minZ(range));
-    }
-
-    private static int lastCell(int range) {
-        return cell(maxX(range), maxY(range), maxZ(range));
-    }
-
     private static boolean contains(int range, int x, int y, int z) {
         return x >= minX(range) && x <= maxX(range)
                 && z >= minZ(range) && z <= maxZ(range)
@@ -796,13 +581,5 @@ public final class CrowdGrid<T extends EntityAccess> {
         return minX(outer) <= minX(inner) && maxX(outer) >= maxX(inner)
                 && minY(outer) <= minY(inner) && maxY(outer) >= maxY(inner)
                 && minZ(outer) <= minZ(inner) && maxZ(outer) >= maxZ(inner);
-    }
-
-    /** The smallest range that covers both. */
-    private static int hull(int a, int b) {
-        return pack(
-                Math.min(minX(a), minX(b)), Math.max(maxX(a), maxX(b)),
-                Math.min(minY(a), minY(b)), Math.max(maxY(a), maxY(b)),
-                Math.min(minZ(a), minZ(b)), Math.max(maxZ(a), maxZ(b)));
     }
 }

@@ -7,7 +7,7 @@ import com.synsenetwork.vanadium.live.LiveServer;
 import com.synsenetwork.vanadium.live.Reflection;
 import com.synsenetwork.vanadium.stage.BlockEntityStage;
 import com.synsenetwork.vanadium.stage.ChunkStage;
-import com.synsenetwork.vanadium.stage.ChunkTickAccess;
+import com.synsenetwork.vanadium.stage.ChunkStageAccess;
 import com.synsenetwork.vanadium.tick.RegionGrid;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerChunkCache;
@@ -186,12 +186,10 @@ final class StageDispatchChecks {
             config.parallelChunkTicks = previousChunkTicks;
             config.parallelSpawning = previousSpawning;
         }
-
-        System.out.println("SPAWN_DISPATCH_CHECKS_PASSED chunk=" + this.pos);
     }
 
     private void checkSpawning(SpawningCase tested, LevelChunk chunk, NaturalSpawner.SpawnState state) {
-        RegionGrid grid = Reflection.get(SPAWNING, ((ChunkTickAccess) this.source).vanadium$chunkStage());
+        RegionGrid grid = Reflection.get(SPAWNING, ((ChunkStageAccess) this.source).vanadium$chunkStage());
         Dispatch ran = this.dispatch(grid, () ->
                 Reflection.call(TICK_SPAWNING_CHUNK, this.source, chunk, List.of(MobCategory.MONSTER), state));
         check(ran.equals(tested.expected), "enabled=" + tested.enabled + " parallelSpawning=" + tested.parallelSpawning
@@ -232,8 +230,7 @@ final class StageDispatchChecks {
 
         try {
             // A stage of its own: the level's keeps its pending tickers and cached neighbourhood answer.
-            BlockEntityStage stage = new BlockEntityStage(this.level, new ArrayList<>(), this.vanadium.frame(),
-                    this.vanadium.scheduler());
+            BlockEntityStage stage = new BlockEntityStage(this.level, new ArrayList<>(), this.vanadium.frame());
             check(stage.ready(this.pos.pack()), "block-entity fixture chunk " + this.pos + " is not ready");
 
             for (BlockEntityCase tested : cases) {
@@ -241,7 +238,7 @@ final class StageDispatchChecks {
                 config.enabled = tested.enabled;
                 config.parallelBlockEntities = tested.parallelBlockEntities;
                 config.serialBlockEntityTypes = tested.serial;
-                config.refreshSerialRules();
+                config.validate();
                 stage.begin();
                 Dispatch ran = this.dispatch(this.vanadium.frame().blockEntities(), () -> stage.tick(ticker));
                 check(ran.equals(tested.expected), "enabled=" + tested.enabled + " parallelBlockEntities="
@@ -252,11 +249,9 @@ final class StageDispatchChecks {
             config.enabled = true;
             config.parallelBlockEntities = previousParallel;
             config.serialBlockEntityTypes = previousRules;
-            config.refreshSerialRules();
+            config.validate();
             this.level.setBlock(block, Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL);
         }
-
-        System.out.println("BLOCK_ENTITY_DISPATCH_CHECKS_PASSED chunk=" + this.pos);
     }
 
     /** A fresh furnace each time: Lithium puts an idle one to sleep after its first tick. */

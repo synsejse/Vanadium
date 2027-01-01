@@ -36,7 +36,7 @@ public final class WorkerPoolBench {
     private enum Start {
         SPINNING,
 
-        /** The wave wakes all of them, by the fan-out or by the caller alone (the old serial loop). */
+        /** The wave wakes all of them. */
         PARKED,
 
         /** Woken in advance by {@link WorkerPool#tickStarted} 200 µs before the wave. */
@@ -164,24 +164,23 @@ public final class WorkerPoolBench {
      */
     private static void wakeLatency() throws InterruptedException {
         System.out.println(
-                "workers,start,callerWakes,joined us p50,joined us p90,caller us p50,caller us p90,caller unparks");
+                "workers,start,joined us p50,joined us p90,caller us p50,caller us p90,caller unparks");
         for (int workers : new int[]{24, 48, 72}) {
             if (workers <= Runtime.getRuntime().availableProcessors()) {
-                measureWakeLatency(workers, Start.SPINNING, 2);
-                measureWakeLatency(workers, Start.PARKED, 2);
-                measureWakeLatency(workers, Start.PARKED, Integer.MAX_VALUE);
-                measureWakeLatency(workers, Start.PREWOKEN, 2);
+                for (Start start : Start.values()) {
+                    measureWakeLatency(workers, start);
+                }
             }
         }
     }
 
-    private static void measureWakeLatency(int workers, Start start, int callerWakes) throws InterruptedException {
+    private static void measureWakeLatency(int workers, Start start) throws InterruptedException {
         long longSpinNanos = start == Start.SPINNING ? MINUTE_NANOS : 2_000_000;
         int rounds = start == Start.SPINNING ? 2000 : 300;
         long[] joined = new long[rounds];
         long[] caller = new long[rounds];
         long unparks = 0;
-        try (WorkerPool pool = new WorkerPool(workers, new SpinPolicy(longSpinNanos, MINUTE_NANOS), callerWakes)) {
+        try (WorkerPool pool = new WorkerPool(workers, new WorkerSpin(longSpinNanos, MINUTE_NANOS))) {
             for (int round = -WAKE_WARMUP; round < rounds; round++) {
                 if (start != Start.SPINNING) {
                     parkAll(pool, workers);
@@ -206,8 +205,8 @@ public final class WorkerPoolBench {
 
         Arrays.sort(joined);
         Arrays.sort(caller);
-        System.out.println(String.format(Locale.ROOT, "%d,%s,%s,%.1f,%.1f,%.1f,%.1f,%.1f",
-                workers, start.name().toLowerCase(Locale.ROOT), callerWakes == Integer.MAX_VALUE ? "all" : callerWakes,
+        System.out.println(String.format(Locale.ROOT, "%d,%s,%.1f,%.1f,%.1f,%.1f,%.1f",
+                workers, start.name().toLowerCase(Locale.ROOT),
                 joined[rounds / 2] / 1000.0, joined[rounds * 9 / 10] / 1000.0,
                 caller[rounds / 2] / 1000.0, caller[rounds * 9 / 10] / 1000.0, (double) unparks / rounds));
     }
@@ -237,8 +236,7 @@ public final class WorkerPoolBench {
         }
         System.out.println(header);
 
-        SpinPolicy spinning = new SpinPolicy(MINUTE_NANOS, MINUTE_NANOS);
-        try (WorkerPool pool = new WorkerPool(workers, spinning, WorkerPool.CALLER_WAKES)) {
+        try (WorkerPool pool = new WorkerPool(workers, new WorkerSpin(MINUTE_NANOS, MINUTE_NANOS))) {
             // Next to spinning workers, as in the waves: a processor alone is faster.
             BurnTask sample = new BurnTask(100_000);
             double nanosPerIteration = nanosPerIteration(sample);

@@ -12,6 +12,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 
 /** Threads of a test's own that use one thing at the same time, and how they wait for each other. */
@@ -82,6 +83,36 @@ public final class Threads {
             Checks.check(gate.await(WAIT_SECONDS, TimeUnit.SECONDS), failure);
         } catch (InterruptedException e) {
             throw new AssertionError(failure.get(), e);
+        }
+    }
+
+    /** Waits until the condition holds. Asks all the time, because what waits for it may be a tick. */
+    public static void await(BooleanSupplier condition, String failure) {
+        await(condition, () -> failure);
+    }
+
+    /** For a message that only makes sense once it fails. */
+    public static void await(BooleanSupplier condition, Supplier<String> failure) {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(WAIT_SECONDS);
+        while (!condition.getAsBoolean()) {
+            Checks.check(System.nanoTime() < deadline, failure);
+            Thread.onSpinWait();
+        }
+    }
+
+    /** Is busy for so long, as real work would be. */
+    public static void spin(long nanos) {
+        long end = System.nanoTime() + nanos;
+        while (System.nanoTime() < end) {
+            Thread.onSpinWait();
+        }
+    }
+
+    public static void sleep(long millis) {
+        try {
+            Thread.sleep(millis);
+        } catch (InterruptedException e) {
+            throw new IllegalStateException(e);
         }
     }
 

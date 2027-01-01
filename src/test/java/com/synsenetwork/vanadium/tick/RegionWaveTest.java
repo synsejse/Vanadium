@@ -1,5 +1,6 @@
 package com.synsenetwork.vanadium.tick;
 
+import com.synsenetwork.vanadium.live.Threads;
 import org.junit.jupiter.api.Test;
 
 import java.time.Duration;
@@ -12,10 +13,11 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicIntegerArray;
 
 import static com.synsenetwork.vanadium.live.Threads.await;
+import static com.synsenetwork.vanadium.live.Threads.spin;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 final class RegionWaveTest {
@@ -52,7 +54,6 @@ final class RegionWaveTest {
                     new int[]{0, 1, 2, 2}, new int[]{1, 0}, new int[]{0, 1, 0});
             try (WorkerPool pool = new WorkerPool(2)) {
                 pool.runWave(wave.participants(3));
-                assertNull(wave.failure());
             }
             assertEquals(3, completed.get());
         }
@@ -88,8 +89,9 @@ final class RegionWaveTest {
             RegionWave wave = wave(policy, List.of(failing, completed::incrementAndGet, completed::incrementAndGet),
                     new int[]{0, 1, 3, 4}, new int[]{1, 0, 2, 1}, new int[]{0, 1, 0});
             try (WorkerPool pool = new WorkerPool(2)) {
-                pool.runWave(wave.participants(3));
-                assertSame(boom, wave.failure());
+                RuntimeException failure = assertThrows(RuntimeException.class,
+                        () -> pool.runWave(wave.participants(3)));
+                assertSame(boom, failure.getCause());
             }
             assertEquals(2, completed.get(), "failure left another region unfinished");
         }
@@ -123,7 +125,7 @@ final class RegionWaveTest {
                             "conflicting regions " + region + " and " + neighbor + " overlapped");
                 }
                 // Long enough for participants without a region to stop spinning and park.
-                sleepOneMillisecond();
+                Threads.sleep(1);
                 ran.incrementAndGet(region);
                 active.decrementAndGet(region);
             });
@@ -137,7 +139,6 @@ final class RegionWaveTest {
                     }
                     RegionWave wave = wave(policy, work, neighborStart, neighbors, colours);
                     pool.runWave(wave.participants(12));
-                    assertNull(wave.failure());
                     for (int i = 0; i < count; i++) {
                         assertEquals(1, ran.get(i), "region " + i + " ran " + ran.get(i) + " times");
                     }
@@ -166,14 +167,6 @@ final class RegionWaveTest {
         return conflicts;
     }
 
-    private static void sleepOneMillisecond() {
-        try {
-            Thread.sleep(1);
-        } catch (InterruptedException e) {
-            throw new IllegalStateException(e);
-        }
-    }
-
     /** A region takes long when the system has suspended its thread, which then needs a processor of one that waits. */
     @Test
     void aParticipantThatWaitsLongLeavesItsProcessor() throws Exception {
@@ -186,7 +179,7 @@ final class RegionWaveTest {
                 while (other.getState() != Thread.State.WAITING) {
                     assertTrue(System.nanoTime() < deadline,
                             "the waiting participant is " + other.getState() + " (" + policy + ")");
-                    sleepOneMillisecond();
+                    Threads.sleep(1);
                 }
                 completed.incrementAndGet();
             };
@@ -202,7 +195,6 @@ final class RegionWaveTest {
             for (Thread thread : threads) {
                 assertTrue(thread.join(Duration.ofSeconds(10)), "a participant was never woken (" + policy + ")");
             }
-            assertNull(wave.failure());
             assertEquals(2, completed.get());
         }
     }
@@ -219,7 +211,6 @@ final class RegionWaveTest {
                 Thread.currentThread().interrupt();
                 try {
                     pool.runWave(wave.participants(4));
-                    assertNull(wave.failure());
                     assertTrue(Thread.currentThread().isInterrupted(), "caller interrupt flag was lost");
                 } finally {
                     Thread.interrupted();
@@ -227,13 +218,6 @@ final class RegionWaveTest {
             }
             assertEquals(4, completed.get());
             assertFalse(Thread.currentThread().isInterrupted());
-        }
-    }
-
-    private static void spin(long nanos) {
-        long end = System.nanoTime() + nanos;
-        while (System.nanoTime() < end) {
-            Thread.onSpinWait();
         }
     }
 
@@ -250,7 +234,6 @@ final class RegionWaveTest {
             RegionWave wave = chainOfFour(policy, () -> spin(50_000), durations);
             try (WorkerPool pool = new WorkerPool(3)) {
                 pool.runWave(wave.participants(4));
-                assertNull(wave.failure());
             }
             for (int i = 0; i < durations.length; i++) {
                 assertTrue(durations[i] > 0, "region " + i + " duration was not recorded (" + policy + ")");
