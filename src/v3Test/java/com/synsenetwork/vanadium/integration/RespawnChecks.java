@@ -19,6 +19,7 @@ import net.minecraft.server.level.PlayerSpawnFinder;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.level.Ticket;
+import net.minecraft.server.network.config.PrepareSpawnTask;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.Level;
@@ -144,7 +145,8 @@ final class RespawnChecks {
             this.goHome(this.player(OTHER_NAME));
         });
         checks.await("respawns: the terrain is there", LIMIT, () ->
-                this.isReady() && this.isOtherReady() && this.overworld.isPositionEntityTicking(this.home));
+                this.isReady() && this.isOtherReady() && this.overworld.isPositionEntityTicking(this.home)
+                        && this.isLoginAreaLoaded());
 
         this.scheduleHold(checks);
         this.scheduleSearches(checks);
@@ -375,6 +377,12 @@ final class RespawnChecks {
     /** Nothing hurts a player before their client says that it has loaded. */
     private boolean canDie() {
         return this.isReady() && this.player(NAME).connection.hasClientLoaded();
+    }
+
+    /** The player logs in twice while the generation is held, and each login waits for all of these chunks. */
+    private boolean isLoginAreaLoaded() {
+        return ChunkPos.rangeClosed(ChunkPos.containing(this.home), PrepareSpawnTask.PREPARE_CHUNK_RADIUS)
+                .allMatch(pos -> this.overworld.getChunkSource().getChunkNow(pos.x(), pos.z()) != null);
     }
 
     private void goHome(ServerPlayer player) {

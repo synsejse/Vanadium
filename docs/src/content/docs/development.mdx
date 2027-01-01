@@ -344,8 +344,9 @@ portal while the player waits. The player reconnects, uses that portal and retur
 negative coordinates and one includes a moving border. Vehicles, falling blocks, a sudden border
 change and restarts during a journey remain untested.
 
-`RespawnChecks` holds generation while a dead player waits and another plays. It changes a respawn
-point, removes tickets, reconnects the player and races two players for an anchor's last charge.
+`RespawnChecks` waits for the full login area before it holds generation. While one player waits to
+respawn, the other plays. It changes a respawn point, removes tickets, reconnects the player twice
+and races two players for an anchor's last charge.
 `SpawnSearchTest` checks cancellation, late callbacks and overlapping searches at negative chunk edges.
 `RespawnWaitTest` changes beds and blocks while a player waits for the destination.
 
