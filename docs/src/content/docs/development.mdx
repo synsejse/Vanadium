@@ -168,7 +168,8 @@ slot, range and spectator state and checks a player's death and a helmet that we
 `DryLandTest` compares support, movement, fluid and eye checks with Minecraft's own searches.
 `ProjectionChecks` changes the floor under an adopted cow. It checks where the animal stands and how
 redstone ore, a pressure plate, water and fire react to it.
-`ProjectionEvidenceChecks` holds the next turn. It changes the floor, adds water and a block at eye level,
+`ProjectionEvidenceChecks` invalidates a held turn's terrain during setup and waits for a later turn
+with current evidence. It changes the floor, adds water and a block at eye level,
 edits a distant block in the same section and teleports the cow. The host must respond before the release.
 
 `GenerationChecks` holds all the background workers, asks for distant chunks in the Nether and the End and

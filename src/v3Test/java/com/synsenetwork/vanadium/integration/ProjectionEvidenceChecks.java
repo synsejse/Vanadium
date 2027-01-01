@@ -1,10 +1,13 @@
 package com.synsenetwork.vanadium.integration;
 
+import com.synsenetwork.vanadium.VanadiumMod;
 import com.synsenetwork.vanadium.live.TickedChecks;
 import com.synsenetwork.vanadium.mob.EvidenceTrace;
 import com.synsenetwork.vanadium.mob.TurnGate;
 import com.synsenetwork.vanadium.world.WorldSimulation;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.minecraft.core.BlockPos;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.EntitySpawnReason;
@@ -31,6 +34,9 @@ import static com.synsenetwork.vanadium.live.Checks.check;
  * goes on.
  */
 final class ProjectionEvidenceChecks {
+    /** The phase of {@code SERVER_STOPPING} that lets the held turn go, before the turns have to end. */
+    private static final Identifier RELEASE = Identifier.fromNamespaceAndPath("vanadium_evidence_checks", "release");
+
     /** How many layers of blocks the fixture's flat world has. */
     private static final int GROUND_LAYERS = 4;
 
@@ -58,6 +64,7 @@ final class ProjectionEvidenceChecks {
     private final BlockPos floor;
     private final BlockPos otherFloor;
     private float healthBefore;
+    private int holdsBefore;
 
     ProjectionEvidenceChecks(MinecraftServer server) {
         this.level = server.overworld();
@@ -68,6 +75,10 @@ final class ProjectionEvidenceChecks {
         this.cow.setNoActionTime(IDLE_TICKS);
         this.trace = new EvidenceTrace(Objects.requireNonNull(WorldSimulation.of(this.level),
                 "Vanadium does not simulate the level"), this.cow);
+
+        // Also after a failed step.
+        ServerLifecycleEvents.SERVER_STOPPING.addPhaseOrdering(RELEASE, VanadiumMod.STOP_TURNS);
+        ServerLifecycleEvents.SERVER_STOPPING.register(RELEASE, _ -> this.trace.release());
     }
 
     private BlockPos inChunk(int offset) {
@@ -86,6 +97,7 @@ final class ProjectionEvidenceChecks {
             check(this.level.addFreshEntity(this.cow), "the cow was not added");
         });
 
+        this.scheduleLostProof(checks);
         this.scheduleEdits(checks);
         this.scheduleEditBeside(checks);
         this.scheduleTeleport(checks);
@@ -98,6 +110,31 @@ final class ProjectionEvidenceChecks {
             this.build(this.otherFloor, Blocks.AIR.defaultBlockState());
             this.level.setChunkForced(CHUNK.x(), CHUNK.z(), false);
         });
+    }
+
+    /**
+     * Grass that turns to dirt below the pen ends the evidence, too, and a held turn can't renew it. Here an edit does
+     * so as soon as the next turn is to be held, and the setup has to let that turn go and hold a later one.
+     */
+    private void scheduleLostProof(TickedChecks checks) {
+        BlockPos beside = this.inChunk(EDIT_IN_CHUNK);
+        checks.await("evidence: lose the proof while a turn is about to be held", LIMIT, () -> {
+            this.keepIdle();
+            if (!this.trace.isProven()) {
+                return false;
+            }
+            this.trace.hold();
+            this.holdsBefore = this.trace.holds();
+            check(this.level.setBlockAndUpdate(beside, Blocks.STONE.defaultBlockState()), "no block was placed");
+            check(!this.trace.isProven(), "the evidence outlives an edit before the turn is held");
+            return true;
+        });
+        this.editHeld(checks, "take the block away behind a later turn", () -> {
+            check(this.trace.holds() > this.holdsBefore, "the turn without proof is still the one that is held");
+            check(this.level.setBlockAndUpdate(beside, Blocks.AIR.defaultBlockState()), "no block was taken away");
+            check(!this.trace.isProven(), "the later evidence outlives an edit in its section");
+        });
+        checks.then("evidence: let the later turn go", this.trace::release);
     }
 
     /** One for each of vanilla's searches that the evidence stands in for. */
@@ -119,10 +156,9 @@ final class ProjectionEvidenceChecks {
 
     /** Holds a turn, changes a block behind its back, waits for what comes of it and puts the old block back. */
     private void changeUnseen(TickedChecks checks, String label, BlockPos pos, Block block, BooleanSupplier isDone) {
-        this.holdProven(checks);
         // Written by the step that places the block.
         BlockState[] replaced = new BlockState[1];
-        checks.then("evidence: place " + block.getDescriptionId(), () -> {
+        this.editHeld(checks, "place " + block.getDescriptionId(), () -> {
             replaced[0] = this.level.getBlockState(pos);
             check(this.level.setBlockAndUpdate(pos, block.defaultBlockState()), "a block could not be placed");
             check(!this.trace.isProven(), "the evidence outlives the block that it is about");
@@ -140,8 +176,7 @@ final class ProjectionEvidenceChecks {
     /** The server thread can't tell that the block is too far away to matter. The next turn can. */
     private void scheduleEditBeside(TickedChecks checks) {
         BlockPos beside = this.inChunk(EDIT_IN_CHUNK);
-        this.holdProven(checks);
-        checks.then("evidence: place a block elsewhere in the section", () -> {
+        this.editHeld(checks, "place a block elsewhere in the section", () -> {
             check(this.level.setBlockAndUpdate(beside, Blocks.STONE.defaultBlockState()), "no block was placed");
             check(!this.trace.isProven(), "the evidence outlives an edit in its section");
         });
@@ -156,9 +191,8 @@ final class ProjectionEvidenceChecks {
     }
 
     private void scheduleTeleport(TickedChecks checks) {
-        this.holdProven(checks);
         Vec3 place = Vec3.atBottomCenterOf(this.otherFloor.above());
-        checks.then("evidence: put the cow elsewhere", () -> {
+        this.editHeld(checks, "put the cow elsewhere", () -> {
             this.cow.teleportTo(place.x, place.y, place.z);
             check(!this.trace.isProven(), "the evidence has come along with the cow");
         });
@@ -170,17 +204,36 @@ final class ProjectionEvidenceChecks {
                 && this.cow.isSupportedBy(this.otherFloor));
     }
 
-    /** The evidence has to be there first: else nothing would have to notice that it is old. */
-    private void holdProven(TickedChecks checks) {
-        checks.await("evidence: a turn has proven the cow's place", LIMIT, () -> {
-            check(this.cow.isAlive(), "the cow is gone");
-            // Pain makes it active again, and then it could jump while its turn is held.
-            this.cow.setNoActionTime(IDLE_TICKS);
-            return this.trace.isProven();
+    /**
+     * Holds a turn and makes the edit while the evidence before it holds: else nothing would have to notice that it is
+     * old. Both are checked in the call that makes the edit, so nothing comes between. A turn whose evidence is lost
+     * before that is let go, and a later one is held.
+     */
+    private void editHeld(TickedChecks checks, String label, Runnable edit) {
+        checks.await("evidence: " + label + ", with a turn held and the cow's place proven", LIMIT, () -> {
+            this.keepIdle();
+            if (!this.trace.isHolding()) {
+                if (this.trace.isProven()) {
+                    this.trace.hold();
+                }
+                return false;
+            }
+
+            if (this.trace.isHeld() && this.trace.isProven()) {
+                edit.run();
+                return true;
+            }
+            if (this.trace.hasLostProof()) {
+                this.trace.release();
+            }
+            return false;
         });
-        checks.then("evidence: hold the next turn", this.trace::hold);
-        checks.await("evidence: the turn is held, and the cow has the pose before it", LIMIT,
-                () -> this.trace.isHeld() && this.trace.isProven());
+    }
+
+    /** Pain makes the cow active again, and then it could jump while its turn is held. */
+    private void keepIdle() {
+        check(this.cow.isAlive(), "the cow is gone");
+        this.cow.setNoActionTime(IDLE_TICKS);
     }
 
     /** The floor and the walls around the cow, whose place is air. */

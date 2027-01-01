@@ -34,6 +34,12 @@ public final class EvidenceTrace implements TurnGate {
     /** Null if no turn is to be held. Written by the server thread, read by workers. */
     private volatile @Nullable Hold hold;
 
+    /** The hold that a turn of a later owner has passed, or null. Written by workers. */
+    private volatile @Nullable Hold passed;
+
+    /** How many turns were to be held so far. */
+    private int holds;
+
     public EvidenceTrace(WorldSimulation simulation, Mob mob) {
         this.simulation = simulation;
         this.mob = mob;
@@ -54,12 +60,41 @@ public final class EvidenceTrace implements TurnGate {
     public void hold() {
         check(this.hold == null, "a turn is held already");
         this.hold = new Hold();
+        this.holds++;
     }
 
-    /** Whether the turn has come, and has not been released. */
+    /** How many times {@link #hold} was called. */
+    public int holds() {
+        return this.holds;
+    }
+
+    /** Whether a turn is held or will be. */
+    public boolean isHolding() {
+        return this.hold != null;
+    }
+
+    /** Whether the turn has come and has not been released, and no later owner's turn has passed it. */
     public boolean isHeld() {
         Hold current = this.hold;
-        return current != null && current.entered.getCount() == 0;
+        return current != null && current.entered.getCount() == 0 && this.passed != current;
+    }
+
+    /**
+     * Whether the turn has come, but the evidence before it is of no use any more. Only a release brings another. Not
+     * while the vanilla mob has yet to get the pose that was published last: its evidence can still hold.
+     */
+    public boolean hasLostProof() {
+        Hold current = this.hold;
+        if (current == null || current.entered.getCount() != 0) {
+            return false;
+        }
+
+        AdoptedMob known = this.simulation.mobs().adopted(this.mob);
+        MobBody body = known == null ? null : known.body();
+        if (body == null || this.passed == current) {
+            return true;
+        }
+        return known.evidence == body.evidence() && !this.simulation.mobs().isProven(known);
     }
 
     /** Lets the held turn go on. Does nothing if there is none. */
@@ -74,8 +109,12 @@ public final class EvidenceTrace implements TurnGate {
     @Override
     public void drafted(UUID mob, Vec3 published, Vec3 planned) {
         Hold current = this.hold;
-        // If vanilla gets the mob meanwhile and gives it back, that is another owner, whose turns go on.
-        if (current == null || !mob.equals(this.id) || current.entered.getCount() == 0) {
+        if (current == null || !mob.equals(this.id)) {
+            return;
+        }
+        if (current.entered.getCount() == 0) {
+            // Vanilla got the mob meanwhile and gave it back: that is another owner, whose turns go on.
+            this.passed = current;
             return;
         }
 
