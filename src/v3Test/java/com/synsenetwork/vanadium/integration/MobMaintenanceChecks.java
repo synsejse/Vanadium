@@ -109,6 +109,9 @@ final class MobMaintenanceChecks {
     private final BlockPos floor;
     private final BlockPos otherFloor;
 
+    /** Whether {@link #makeStale} has run, and the level's tick after it has not been looked at. */
+    private boolean hasOldNotes;
+
     /** What the save has of the cow's leash. From the step that reads it on. */
     private @Nullable Tag savedLeash;
 
@@ -161,31 +164,57 @@ final class MobMaintenanceChecks {
     }
 
     private void scheduleRoutine(TickedChecks checks) {
-        this.awaitRoutine(checks);
-        checks.then("maintenance: an ordinary tick does all that vanilla's does", () -> {
+        this.whenRoutine(checks, "an ordinary tick does all that vanilla's does", () -> {
             this.compareWithVanilla(SILENT);
             this.compareWithVanilla(LOUD);
         });
 
         // The level's own ticks have to do the same, not only one that is called here.
-        this.awaitRoutine(checks);
-        checks.then("maintenance: make old notes of the cow, and let it low", () -> {
-            this.makeStale(LOUD);
-            check(this.trace.isRoutine(), "old notes need vanilla");
-        });
-        checks.then("maintenance: the next tick has renewed them", () -> {
-            check(this.cow.ambientSoundTime < 0, "the cow was silent");
-            check(this.cow.yHeadRotO == this.cow.yHeadRot && this.cow.yBodyRotO == this.cow.yBodyRot,
-                    "the cow's old angles are not its last ones");
-            check(this.cow.blockPosition().equals(Reflection.get(LAST_BLOCK, this.cow)), "the cow's block is old");
-        });
+        checks.await("maintenance: a tick of the level renews old notes of the cow, and lets it low", LIMIT,
+                this::hasRenewedNotes);
 
-        this.awaitRoutine(checks);
-        checks.then("maintenance: swing an arm", () -> {
+        this.whenRoutine(checks, "lose the proof to a block elsewhere in the section", this::loseProof);
+        this.whenRoutine(checks, "swing an arm", () -> {
             this.cow.swingForAttack(InteractionHand.MAIN_HAND);
             check(this.cow.isSwinging() && this.trace.isRoutine(), "a swing needs vanilla, or there is none");
         });
         checks.await("maintenance: the arm comes to rest", LIMIT, () -> !this.cow.isSwinging());
+    }
+
+    /**
+     * Both paths must refresh the notes. Repeat the check if the evidence expires, since vanilla could have
+     * done the work in that case.
+     */
+    private boolean hasRenewedNotes() {
+        if (!this.hasOldNotes) {
+            if (this.isRoutine()) {
+                this.makeStale(LOUD);
+                check(this.trace.isRoutine(), "old notes need vanilla");
+                this.hasOldNotes = true;
+            }
+            return false;
+        }
+
+        this.hasOldNotes = false;
+        check(this.cow.ambientSoundTime < 0, "the cow was silent");
+        check(this.cow.yHeadRotO == this.cow.yHeadRot && this.cow.yBodyRotO == this.cow.yBodyRot,
+                "the cow's old angles are not its last ones");
+        check(this.cow.blockPosition().equals(Reflection.get(LAST_BLOCK, this.cow)), "the cow's block is old");
+        return this.isRoutine();
+    }
+
+    /**
+     * Grass that spreads beside the pen ends the proof in the same way at any time. Putting the old block back doesn't
+     * bring it back: a later turn has to find it out anew, and the step after this one has to wait for that.
+     */
+    private void loseProof() {
+        // In the air outside both pens, and in the cow's section.
+        BlockPos beside = this.floor.offset(-4, 2, -4);
+        BlockState replaced = this.level.getBlockState(beside);
+        check(this.level.setBlockAndUpdate(beside, Blocks.STONE.defaultBlockState()), "no block was placed");
+        check(!this.trace.isRoutine(), "the proof outlives an edit in its section");
+        check(this.level.setBlockAndUpdate(beside, replaced), "the old block was not put back");
+        check(!this.trace.isRoutine(), "the proof has come back without a turn");
     }
 
     /** From the same state, both have to leave the same behind. Two more ticks don't hurt the cow. */
@@ -259,8 +288,7 @@ final class MobMaintenanceChecks {
     private void scheduleMemories(TickedChecks checks) {
         this.runsOut(checks, "an attacker", () -> this.cow.setLastHurtByMob(this.other),
                 () -> this.cow.getLastHurtByMob() == null);
-        this.awaitRoutine(checks);
-        checks.then("maintenance: remember a victim that lives", () -> {
+        this.whenRoutine(checks, "remember a victim that lives", () -> {
             this.cow.setLastHurtMob(this.other);
             check(this.trace.isRoutine(), "a living victim needs vanilla");
         });
@@ -275,8 +303,7 @@ final class MobMaintenanceChecks {
 
     /** Something that vanilla's {@code baseTick} ends within the cow's turns. */
     private void runsOut(TickedChecks checks, String label, Runnable begin, BooleanSupplier isOver) {
-        this.awaitRoutine(checks);
-        checks.then("maintenance: begin " + label, () -> {
+        this.whenRoutine(checks, "begin " + label, () -> {
             begin.run();
             check(!isOver.getAsBoolean(), () -> label + " has not begun");
             check(!this.trace.isRoutine(), () -> label + " is taken for nothing");
@@ -303,8 +330,7 @@ final class MobMaintenanceChecks {
     }
 
     private void handsBack(TickedChecks checks, String label, Runnable begin, BooleanSupplier isOver) {
-        this.awaitRoutine(checks);
-        checks.then("maintenance: begin " + label + " during a cooldown", () -> {
+        this.whenRoutine(checks, "begin " + label + " during a cooldown", () -> {
             this.cow.setPortalCooldown(LONG_COOLDOWN_TICKS);
             begin.run();
         });
@@ -327,8 +353,7 @@ final class MobMaintenanceChecks {
     }
 
     private void scheduleLeashes(TickedChecks checks) {
-        this.awaitRoutine(checks);
-        checks.then("maintenance: leash the cow", () -> {
+        this.whenRoutine(checks, "leash the cow", () -> {
             this.cow.setLeashedTo(this.other, true);
             this.savedLeash = Leashable.LeashData.CODEC
                     .encodeStart(NbtOps.INSTANCE, Objects.requireNonNull(this.cow.getLeashData())).getOrThrow();
@@ -337,8 +362,7 @@ final class MobMaintenanceChecks {
         checks.then("maintenance: take the leash away", this.cow::removeLeash);
 
         // Such a leash has no holder before baseTick looks for it, so the cow still counts as free.
-        this.awaitRoutine(checks);
-        checks.then("maintenance: give the cow a leash from the save", () -> {
+        this.whenRoutine(checks, "give the cow a leash from the save", () -> {
             this.cow.setLeashData(Leashable.LeashData.CODEC
                     .parse(NbtOps.INSTANCE, Objects.requireNonNull(this.savedLeash, "no leash")).getOrThrow());
             check(!this.cow.isLeashed() && !this.trace.isRoutine(), "a leash from the save is taken for nothing");
@@ -352,22 +376,19 @@ final class MobMaintenanceChecks {
     /** What is left of a fluid needs vanilla for one more tick, which the cow has to get wherever it ticks. */
     private void scheduleWater(TickedChecks checks) {
         BlockPos feet = this.floor.above();
-        this.awaitRoutine(checks);
-        checks.then("maintenance: pour water over the cow", () -> {
+        this.whenRoutine(checks, "pour water over the cow", () -> {
             this.level.setBlockAndUpdate(feet, Blocks.WATER.defaultBlockState());
             check(!this.trace.isRoutine(), "water is taken for nothing");
         });
         checks.await("maintenance: the cow is in water", LIMIT, this.cow::isInWater);
         checks.then("maintenance: take the water away", () ->
                 this.level.setBlockAndUpdate(feet, Blocks.AIR.defaultBlockState()));
-        this.awaitRoutine(checks);
-        checks.then("maintenance: nothing is left of it", () ->
+        this.whenRoutine(checks, "nothing is left of it", () ->
                 check(!this.cow.isInWater(), "an ordinary cow is in water"));
     }
 
     private void scheduleDeath(TickedChecks checks) {
-        this.awaitRoutine(checks);
-        checks.then("maintenance: kill the cow", () -> {
+        this.whenRoutine(checks, "kill the cow", () -> {
             this.cow.kill(this.level);
             check(this.cow.isDeadOrDying() && !this.trace.isRoutine(), "a dying cow is taken for an ordinary one");
         });
@@ -376,13 +397,26 @@ final class MobMaintenanceChecks {
                 check(!this.trace.isAdopted(), "a cow that is gone has turns"));
     }
 
-    private void awaitRoutine(TickedChecks checks) {
-        checks.await("maintenance: the cow needs nothing of vanilla's", LIMIT, () -> {
-            check(this.cow.isAlive(), "the cow is gone");
-            // Pain makes it active again, and then it could stroll or jump during a check.
-            this.cow.setNoActionTime(IDLE_TICKS);
-            return this.trace.isRoutine();
+    /**
+     * Run the action in the same visit that finds current evidence. An edit anywhere in the section can
+     * invalidate it before the next visit.
+     */
+    private void whenRoutine(TickedChecks checks, String label, Runnable action) {
+        checks.await("maintenance: " + label, LIMIT, () -> {
+            if (!this.isRoutine()) {
+                return false;
+            }
+            action.run();
+            return true;
         });
+    }
+
+    /** Whether the cow needs nothing of vanilla's now. Keeps it idle, too. */
+    private boolean isRoutine() {
+        check(this.cow.isAlive(), "the cow is gone");
+        // Pain makes it active again, and then it could stroll or jump during a check.
+        this.cow.setNoActionTime(IDLE_TICKS);
+        return this.trace.isRoutine();
     }
 
     private CompoundTag saved() {
