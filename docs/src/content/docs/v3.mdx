@@ -982,6 +982,7 @@ cover a subset of the target machine.
 | `structure`   | Per-start counts and choices for strongholds and Nether fortresses, and per-box block selectors.                                   |
 | `blast`       | Turns that trace the blocks reached by ordinary primed TNT, and the final check for changes to its path.                           |
 | `projectile`  | Independent traces for arrows in flight and checks against their current motion and terrain.                                       |
+| `poi`         | Path probes for a villager's bed, job site or meeting place and the checks before claiming it.                                     |
 
 `Plan.require` pins a specific image. `Publisher.publish` tries the changed slots in key order and checks the
 remaining inputs against their exact heads. Readers can use the last committed value during a claim. A competing
@@ -1062,6 +1063,16 @@ The first step runs in Minecraft. An arrow with an unfinished trace skips its ti
 velocity, terrain revision or border crossing leaves the search to Minecraft, as do missing terrain and
 unsupported shapes. The host checks entities along the path and applies damage and other effects. A save
 uses the live arrow, with no pending step recorded.
+
+For an ordinary villager, `PoiSearch` looks for a free bed, job site or meeting place in loaded sections.
+The lookup skips any section whose record would need a disk read. Each `PoiProbe` works on up to 32
+places per turn. The villager keeps ticking while the answer is pending. A level admits up to 64 probes
+and stops waiting for a search after 600 game ticks.
+
+The host checks that the same villager and brain still need the same record, the path is open and inside
+the world border and the ticket is still free. Only then does it take the ticket and write the memory.
+The search treats dynamic shapes conservatively and uses block tags from level startup. Walking the route,
+breeding and the other behaviours that look for points of interest still run in Minecraft.
 
 `MobTurns` lets a suitable animal settle before taking over `ServerLevel.tickNonPassenger`. A worker runs
 `MobTurn` against terrain images, privately computes acceleration, gravity, step-up, friction and a next pose,

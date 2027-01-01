@@ -47,6 +47,7 @@ public final class ServerIntegrationChecks implements DedicatedServerModInitiali
             new LivestockChecks(server).schedule(checks);
             new BlastChecks(server, independence).schedule(checks);
             new ArrowChecks(server, independence).schedule(checks);
+            new PoiChecks(server, independence).schedule(checks);
             checks.start(() -> LiveServer.finish(() -> {
                 checkPlacedBlock(server.overworld());
                 independence.checkSettled();

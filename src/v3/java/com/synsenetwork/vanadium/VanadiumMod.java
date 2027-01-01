@@ -56,6 +56,7 @@ public final class VanadiumMod implements DedicatedServerModInitializer {
                 simulation.machines().endTick();
                 simulation.due().endTick();
                 simulation.blasts().endTick();
+                simulation.probes().tick();
             }
         });
         ServerLifecycleEvents.SERVER_STOPPING.addPhaseOrdering(STOP_TURNS, Event.DEFAULT_PHASE);

@@ -125,6 +125,10 @@ and checks that all 150 in a pile explode once. Unit tests cover missing terrain
 arrow while a second lands and a third hits a cow. A block placed across the held path must stop the arrow.
 A target killed before the worker returns must let the shot through to the wall behind it.
 
+`PoiProbeTest` covers missing terrain, blocked ways, doors, jumps and the work per turn. `PoiChecks` holds
+one villager's answer while another claims a bed, then breaks or replaces beds and removes a villager.
+A stale answer must leave the ticket free.
+
 `SpatialChecks` compares small box queries with the live lists in the same sections. A player, animals,
 a boat and a happy ghast move near the corner of four chunks at negative coordinates. The comparisons
 cover size changes, crossings between sections and levels, unloading and reloading.

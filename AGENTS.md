@@ -71,6 +71,8 @@ V3 has its own entry point and resources in `src/v3/` and its tests in `src/v3Te
   the blocks that resisted the rays as well as those they reached before giving the result to Minecraft.
 - `projectile/` in `src/v3/java/`: `ArrowFlight` traces the next `FlightStep`. `ArrowTurns` checks the arrow
   and the captured sections. Minecraft applies the hit to the live target.
+- `poi/` in `src/v3/java/`: `PoiSearch` selects free records in loaded sections on the host. `PoiProbes` starts
+  a `PoiProbe` per path search. A claim rechecks the villager, record, route and ticket on the host.
 - `world/` and `mob/` in `src/v3/java/`: `WorldSimulation` belongs to one level. `MobTurns` adopts eligible
   animals and projects their poses. `MobTurn` computes its next body from immutable inputs on any turn worker.
   `MobCells` changes membership in the body's plan. `MobContacts` reads nearby bodies and pushes only its own.
