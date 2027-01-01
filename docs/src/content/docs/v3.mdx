@@ -985,6 +985,7 @@ cover a subset of the target machine.
 | `poi`         | Path probes for a villager's bed, job site or meeting place and the checks before claiming it.                                     |
 | `light`       | Block and sky light from private copies of the sections around one output section.                                                 |
 | `storage`     | One queue per region file for chunk data, entities and points of interest, with a bound on simultaneous file operations.           |
+| `blending`    | Old terrain searches and the biome and terrain steps waiting for them.                                                             |
 
 `Plan.require` pins a specific image. `Publisher.publish` tries the changed slots in key order and checks the
 remaining inputs against their exact heads. Readers can use the last committed value during a claim. A competing
@@ -1102,6 +1103,12 @@ A failed write stays available to readers and retries on a later write or save. 
 512 failed writes. Beyond that limit it reports lost changes in the log and fails the save. An encoder
 failure leaves the previous chunk intact and reaches the next save or close. A flushed save still has
 to wait for all its files. The queues do not make a change to multiple files atomic across a crash.
+
+The biome and terrain steps of generation need to know about older chunks nearby. `OldTerrain` shares
+one search per region file. Only the steps that need an unfinished search wait. When all their files
+answer, those steps resume on Minecraft's generation dispatcher. A step reads its own answer for the
+duration of the call to Minecraft's blender. The storage remembers the last 1,024 completed regions
+and cancels waiting steps when it closes. An unprepared request for blending data fails explicitly.
 
 `MobTurns` lets a suitable animal settle before taking over `ServerLevel.tickNonPassenger`. A worker runs
 `MobTurn` against terrain images, privately computes acceleration, gravity, step-up, friction and a next pose,

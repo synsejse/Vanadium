@@ -1,5 +1,6 @@
 package com.synsenetwork.vanadium.mixin.world.level.chunk.storage;
 
+import com.synsenetwork.vanadium.blending.OldTerrainAccess;
 import com.synsenetwork.vanadium.storage.ChunkFiles;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.StreamTagVisitor;
@@ -26,7 +27,7 @@ import java.util.function.Supplier;
 /**
  * Vanilla does everything for one kind of a level's chunk data in a single queue, where a slow operation on one region
  * file delays all others. Here each file has its own. Vanilla's queue and storage stay unused: they have no thread and
- * open no file. {@link IOWorker#isOldChunkAround} and its cache stay vanilla's.
+ * open no file. {@link IOWorkerBlendingMixin} keeps what the search for old chunks finds.
  */
 @Mixin(IOWorker.class)
 public abstract class IOWorkerMixin {
@@ -98,6 +99,7 @@ public abstract class IOWorkerMixin {
      */
     @Overwrite
     public void close() throws IOException {
+        ((OldTerrainAccess) this).vanadium$oldTerrain().close();
         try {
             this.vanadium$files.close();
         } catch (IOException e) {

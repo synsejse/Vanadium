@@ -177,6 +177,11 @@ chunks and damaged files. In `runTerrain`, `StorageChecks` edits four adjacent c
 Minecraft reads copies of the files after a flush. A held scan must let the other three files answer
 while a later scan of its own file waits. The chunks load again with the edits intact.
 
+`OldTerrainTest` exercises shared searches, failure, eviction, cancellation and a step that asks about
+the wrong chunk. `BlendingChecks` in `runTerrain` holds a file containing an old chunk. A distant chunk
+must finish while the neighbouring one waits. Once the file is released, the new chunk has to pick up
+the old one's distinctive biome along the border.
+
 `runRemoval` includes `runIntegration`. It checks the world for unexpected files and opens a copy in a sibling
 directory ending in `-vanilla`. The task checks Mojang's server jar against the version manifest and launches it
 without Fabric. Console commands check the placed stone, the mined grass, the diamond in the barrel and the

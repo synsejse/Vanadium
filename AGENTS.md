@@ -78,6 +78,8 @@ V3 has its own entry point and resources in `src/v3/` and its tests in `src/v3Te
   groups edits on the host. The light thread installs the results between batches of Minecraft's engine.
 - `storage/` in `src/v3/java/`: `ChunkFiles` owns a `RegionQueue` per region file. `DiskSlots` bounds disk
   operations across levels. `VanillaRegion` reads and writes through Minecraft's own `RegionFileStorage`.
+- `blending/` in `src/v3/java/`: `OldTerrain` shares searches for old chunks and resumes the biome and terrain
+  steps that need their results.
 - `world/` and `mob/` in `src/v3/java/`: `WorldSimulation` belongs to one level. `MobTurns` adopts eligible
   animals and projects their poses. `MobTurn` computes its next body from immutable inputs on any turn worker.
   `MobCells` changes membership in the body's plan. `MobContacts` reads nearby bodies and pushes only its own.
