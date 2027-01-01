@@ -135,6 +135,10 @@ each movement they see with the positions the workers published.
 the laying timer. A sheep regains wool from a meal. A second bite pauses after choosing the grass. Replacing
 it with stone must leave the sheep shorn and the new block intact.
 
+`MobPursuitTest` checks steering and attack decisions. `HostileChecks` holds one zombie after planning
+and has a second hunt and strike a player. Both observers follow the hunt across teleports and a change
+of equipment. The player leaves and peaceful difficulty removes the zombies.
+
 `NeighbourhoodsTest` compares shared searches with a full scan across seeded crowds and negative coordinates.
 `MobHostChecks` keeps an animal with vanilla to check that adopted cows still push it. It adds and removes
 a boat to check handback and adoption, then puts cows together to check cramming damage.

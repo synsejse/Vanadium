@@ -5,11 +5,14 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.PathfinderMob;
 import net.minecraft.world.entity.animal.Animal;
 import net.minecraft.world.entity.animal.chicken.Chicken;
 import net.minecraft.world.entity.animal.cow.Cow;
 import net.minecraft.world.entity.animal.pig.Pig;
 import net.minecraft.world.entity.animal.sheep.Sheep;
+import net.minecraft.world.entity.monster.zombie.Zombie;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.border.WorldBorder;
 import net.minecraft.world.phys.AABB;
@@ -20,9 +23,9 @@ import java.util.List;
 
 /**
  * Which mobs can have turns of their own, and when: grown pigs, cows, sheep and chickens without equipment on dry
- * ground, as long as they have nothing to do but stroll, look around, graze and lay eggs. Everything else about them,
- * such as panic, breeding, riding, leashes, effects, teams that don't push everybody and dying, is vanilla's. Server
- * thread.
+ * ground, as long as they have nothing to do but stroll, look around, graze and lay eggs, and grown zombies, which also
+ * hunt players ({@link HostileMobs}). Everything else about them, such as panic, breeding, riding, leashes, effects,
+ * teams that don't push everybody and dying, is vanilla's. Server thread.
  */
 final class OrdinaryMobs {
     /** How far from the world border, in blocks. Its turns keep within {@link HostInput#RANGE} of a place near it. */
@@ -35,10 +38,11 @@ final class OrdinaryMobs {
     }
 
     /** The entity if it is of a type that can have turns, else null. A mod's subclass may do something else. */
-    static @Nullable Animal ofPortedType(Entity entity) {
+    static @Nullable Mob ofPortedType(Entity entity) {
         Class<?> type = entity.getClass();
-        boolean ported = type == Pig.class || type == Cow.class || type == Sheep.class || type == Chicken.class;
-        return ported ? (Animal) entity : null;
+        boolean ported = type == Pig.class || type == Cow.class || type == Sheep.class || type == Chicken.class
+                || type == Zombie.class;
+        return ported ? (Mob) entity : null;
     }
 
     /**
@@ -46,20 +50,24 @@ final class OrdinaryMobs {
      *
      * @param border the level's, which vanilla looks up in the saved data each time
      */
-    static boolean isSuitable(WorldBorder border, Animal mob) {
+    static boolean isSuitable(WorldBorder border, Mob mob) {
         boolean alone = !mob.isPassenger() && !mob.isVehicle() && !mob.isLeashed();
         if (!alone || !mob.isAlive() || mob.isRemoved() || mob.isNoAi() || mob.noPhysics || mob.isNoGravity()
                 || mob.isSleeping() || mob.isUsingItem()) {
             return false;
         }
 
-        boolean grown = mob.getAge() == 0 && !mob.isInLove() && mob.getForcedAgeTimer() == 0;
+        boolean ready = switch (mob) {
+            case Animal animal -> animal.getAge() == 0 && !animal.isInLove() && animal.getForcedAgeTimer() == 0;
+            case Zombie zombie -> HostileMobs.isSuitable(zombie);
+            default -> throw new IllegalArgumentException(mob + " is of no type that can have turns");
+        };
         boolean unharmed = mob.getLastDamageSource() == null && mob.getRemainingFireTicks() <= 0
                 && mob.getTicksFrozen() == 0 && mob.getActiveEffects().isEmpty() && mob.getArrowCount() == 0
                 && mob.getStingerCount() == 0;
         boolean dry = !mob.isInLiquid() && !mob.isInPowderSnow && !mob.wasInPowderSnow;
         // Vanilla's tick takes over changed attributes.
-        if (!grown || !unharmed || !dry || !mob.getAttributes().getAttributesToUpdate().isEmpty()) {
+        if (!ready || !unharmed || !dry || !mob.getAttributes().getAttributesToUpdate().isEmpty()) {
             return false;
         }
 
@@ -82,7 +90,7 @@ final class OrdinaryMobs {
     }
 
     /** Whether no team keeps the mob from pushing others and from being pushed. */
-    private static boolean isPushedByAll(Animal mob) {
+    private static boolean isPushedByAll(Mob mob) {
         Team team = mob.getTeam();
         return team == null || team.getCollisionRule() == Team.CollisionRule.ALWAYS;
     }
@@ -92,7 +100,7 @@ final class OrdinaryMobs {
      *
      * @param outsiders the entities around it that have no turns. Those that have are not solid
      */
-    static boolean isUndisturbed(Animal mob, Onlookers onlookers, List<Entity> outsiders) {
+    static boolean isUndisturbed(Mob mob, Onlookers onlookers, List<Entity> outsiders) {
         if (onlookers.tempting()) {
             return false;
         }
@@ -110,8 +118,8 @@ final class OrdinaryMobs {
     }
 
     /** Whether the mob can have its first turn here. */
-    static boolean canBegin(ServerLevel level, Animal mob, GroundTable ground) {
-        if (!mob.onGround() || mob.isPanicking()) {
+    static boolean canBegin(ServerLevel level, Mob mob, GroundTable ground) {
+        if (!mob.onGround() || mob instanceof PathfinderMob walker && walker.isPanicking()) {
             return false;
         }
         // Sample halfway through the tick. At the start of the first tick its head is still up.

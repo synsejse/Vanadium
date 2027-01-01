@@ -7,10 +7,10 @@ import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Where a strolling body walks in its turn: straight to its target as long as it can, which takes a few lookups, and
- * otherwise along a way that {@link PathSearch} finds. It stands while the search goes on, or while terrain is missing
- * for its next step, and is moved and pushed there like any other body. Each step of the way is checked again in every
- * turn on the ground, against the terrain as it is.
+ * Where a strolling or hunting body walks in its turn: straight to its target as long as it can, which takes a few
+ * lookups, and otherwise along a way that {@link PathSearch} finds. It stands while the search goes on, or while
+ * terrain is missing for its next step, and is moved and pushed there like any other body. Each step of the way is
+ * checked again in every turn on the ground, against the terrain as it is.
  *
  * <p>Keeps buffers between calls: one per worker, used by one thread at a time.
  */
@@ -40,6 +40,7 @@ final class MobNavigation {
     /** Where the body walks in the turn of the last call, or null if it stands. */
     private @Nullable Vec3 heading;
     private boolean climbing;
+    private boolean givenUp;
 
     MobNavigation(GroundTable ground) {
         this.ground = ground;
@@ -57,10 +58,16 @@ final class MobNavigation {
         return this.climbing;
     }
 
+    /** Whether the walk has ended in the last call because no way leads nearer to the target. */
+    boolean hasGivenUp() {
+        return this.givenUp;
+    }
+
     /** Forgets where the last body walked. Before each body's turn, whether or not it walks. */
     void clear() {
         this.heading = null;
         this.climbing = false;
+        this.givenUp = false;
     }
 
     /**
@@ -77,10 +84,25 @@ final class MobNavigation {
             if (intent.route() instanceof MobRoute.Search begun) {
                 // In the air it would only find out that it has come down elsewhere.
                 return body.pose().onGround()
-                        ? withResult(intent, this.search.resume(begun, body.traits(), input), intent.searches())
+                        ? this.withResult(intent, this.search.resume(begun, body.traits(), input), intent.searches())
                         : intent;
             }
             return this.walkStraight(intent, body, input);
+        } finally {
+            this.steps.end();
+        }
+    }
+
+    /**
+     * Turns a walk on a way to another target. The body stays on the way that it has if the first slice of a search
+     * finds no other, so it never has to stand for this. Before {@link #advance}, for a body on the ground.
+     */
+    MobIntent redirect(MobIntent intent, double targetX, double targetZ, MobBody body, HostInput input,
+                       TerrainView terrain) {
+        this.steps.begin(terrain);
+        try {
+            return this.search.begin(body, targetX, targetZ, input) instanceof MobRoute.Path path
+                    ? intent.walkTo(targetX, targetZ, MAX_WALK_TURNS).withRoute(path, MAX_WALK_TURNS, 1) : intent;
         } finally {
             this.steps.end();
         }
@@ -148,15 +170,17 @@ final class MobNavigation {
 
     private MobIntent beginSearch(MobIntent intent, MobBody body, HostInput input) {
         if (intent.searches() == MAX_SEARCHES) {
+            this.givenUp = true;
             return intent.stand();
         }
-        return withResult(intent.withTurns(MAX_WAITING_TURNS, 0),
+        return this.withResult(intent.withTurns(MAX_WAITING_TURNS, 0),
                 this.search.begin(body, intent.targetX(), intent.targetZ(), input), intent.searches() + 1);
     }
 
     /** What becomes of a walk after a slice of its search. A path is first followed in the next turn. */
-    private static MobIntent withResult(MobIntent intent, @Nullable MobRoute route, int searches) {
+    private MobIntent withResult(MobIntent intent, @Nullable MobRoute route, int searches) {
         if (route == null) {
+            this.givenUp = true;
             return intent.stand();
         }
         int turns = route instanceof MobRoute.Path ? MAX_WALK_TURNS : intent.walkTurns();

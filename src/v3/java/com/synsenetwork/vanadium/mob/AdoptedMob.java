@@ -1,7 +1,7 @@
 package com.synsenetwork.vanadium.mob;
 
 import com.synsenetwork.vanadium.turn.TurnHandle;
-import net.minecraft.world.entity.animal.Animal;
+import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.animal.chicken.Chicken;
 import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
@@ -12,7 +12,7 @@ import org.jspecify.annotations.Nullable;
  * thread's, except {@link #body} and {@link #home}.
  */
 final class AdoptedMob {
-    final Animal mob;
+    final Mob mob;
     final MobTurn turn;
     final TurnHandle handle;
 
@@ -35,6 +35,13 @@ final class AdoptedMob {
     /** What a vanilla chicken's {@code eggTime} was given last, in ticks. 0 for others. */
     int eggTime;
 
+    /** The game time at which a hostile mob last saw its prey, and from which on it may hit again. */
+    long preySeen;
+    long nextAttack;
+
+    /** The slot of the last turn that got a hit, before which there was none. */
+    long attackTurn = Long.MIN_VALUE;
+
     /** The {@code moveDist} at which it makes its next step. */
     float nextStep;
 
@@ -47,7 +54,7 @@ final class AdoptedMob {
     private float yRot;
     private float xRot;
 
-    AdoptedMob(Animal mob, MobTurn turn, TurnHandle handle, HostInput input) {
+    AdoptedMob(Mob mob, MobTurn turn, TurnHandle handle, HostInput input) {
         this.mob = mob;
         this.turn = turn;
         this.handle = handle;

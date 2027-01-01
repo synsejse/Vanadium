@@ -17,10 +17,10 @@ import net.minecraft.sounds.SoundEvents;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntitySelector;
 import net.minecraft.world.entity.Mob;
-import net.minecraft.world.entity.animal.Animal;
 import net.minecraft.world.entity.animal.chicken.Chicken;
 import net.minecraft.world.entity.animal.pig.Pig;
 import net.minecraft.world.entity.animal.sheep.Sheep;
+import net.minecraft.world.entity.monster.zombie.Zombie;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.border.WorldBorder;
 import net.minecraft.world.level.gameevent.GameEvent;
@@ -39,7 +39,7 @@ import java.util.UUID;
  * The mobs of one level that have turns of their own ({@link OrdinaryMobs}). Their behaviour and motion run on workers,
  * whether or not the server thread gets anywhere. In each of its ticks the vanilla mob is given the newest published
  * pose, and the server thread does what needs the world: damage, effects of blocks, sounds, game events, and pushes
- * between the mob and whatever has no turns.
+ * between the mob and whatever has no turns. It tells hostile mobs where their prey is, and hits it for them.
  *
  * <p>What the world does to the vanilla mob goes the other way. A push is added to its turns, and a teleport replaces
  * its pose, which makes a turn under way begin again. A mob whose state its turns don't know goes back to vanilla in
@@ -81,6 +81,7 @@ public final class MobTurns implements AutoCloseable {
     private final GroundTable ground = GroundTable.ofRegisteredBlocks();
     private final MobProjection projection;
     private final AnimalChores chores;
+    private final HostileMobs hostiles;
     private final MobSimulation simulation;
     private final PublishedMobs published;
 
@@ -110,6 +111,7 @@ public final class MobTurns implements AutoCloseable {
         this.columns = columns;
         this.projection = new MobProjection(level);
         this.chores = new AnimalChores(level);
+        this.hostiles = new HostileMobs(level);
         this.pool = server.turns();
         MobCells cells = new MobCells(server.publications().slots(), columns.dimension());
         this.simulation = new MobSimulation(server.publications(), this.pool.workerCount(), server.clock(),
@@ -124,7 +126,7 @@ public final class MobTurns implements AutoCloseable {
      * the tick is done; if not, vanilla has to do all of it.
      */
     public boolean tick(Entity entity) {
-        Animal mob = OrdinaryMobs.ofPortedType(entity);
+        Mob mob = OrdinaryMobs.ofPortedType(entity);
         if (mob == null || this.closed) {
             return false;
         }
@@ -196,6 +198,14 @@ public final class MobTurns implements AutoCloseable {
         this.neighbourhoods.clear();
     }
 
+    /**
+     * For vanilla's melee goal: how many ticks after its current one a mob may hit again, because its turns can have
+     * hit somebody just before. 0 if it may now, and for mobs that never have turns.
+     */
+    public int ticksUntilAttack(Mob mob) {
+        return OrdinaryMobs.ofPortedType(mob) == null ? 0 : HostileMobs.ticksUntilAttack(mob);
+    }
+
     /** For tests: what the turns of a mob look like, or null if vanilla ticks it. */
     @Nullable AdoptedMob adopted(Entity entity) {
         return this.adopted.get(entity.getId());
@@ -207,7 +217,7 @@ public final class MobTurns implements AutoCloseable {
     }
 
     /** Gives a mob its own turns after enough ticks in a suitable state, or returns null. */
-    private @Nullable AdoptedMob adoptIfSettled(Animal mob) {
+    private @Nullable AdoptedMob adoptIfSettled(Mob mob) {
         int settled = this.settling.get(mob.getId()) + 1;
         if (settled <= 0) {
             this.settling.put(mob.getId(), settled);
@@ -228,10 +238,15 @@ public final class MobTurns implements AutoCloseable {
             this.settling.remove(mob.getId());
             return null;
         }
+        if (mob instanceof Zombie zombie && !this.hostiles.canBegin(zombie, this.outsidersAround(mob))) {
+            // Looking around for that again in every other tick would cost more than vanilla's goals do.
+            this.settling.put(mob.getId(), -REST_TICKS);
+            return null;
+        }
         return this.adopt(mob, onlookers);
     }
 
-    private @Nullable AdoptedMob adopt(Animal mob, Onlookers onlookers) {
+    private @Nullable AdoptedMob adopt(Mob mob, Onlookers onlookers) {
         UUID uuid = mob.getUUID();
         // The slot that is due is the first one's: vanilla doesn't tick the mob in this tick any more.
         long lastTurn = this.simulation.clock().slot() - 1;
@@ -267,13 +282,16 @@ public final class MobTurns implements AutoCloseable {
         this.settling.remove(mob.getId());
         AdoptedMob known = new AdoptedMob(mob, turn, handle, input);
         this.adopted.put(mob.getId(), known);
+        if (mob instanceof Zombie) {
+            this.hostiles.begin(known);
+        }
         handle.signal();
         return known;
     }
 
     /** Tells the turns what is new, or gives the mob back to vanilla and returns false. */
     private boolean keeps(AdoptedMob known) {
-        Animal mob = known.mob;
+        Mob mob = known.mob;
         MobBody body = known.body();
         if (body == null || body.handedBack()) {
             this.release(known);
@@ -286,6 +304,7 @@ public final class MobTurns implements AutoCloseable {
         }
 
         Vec3 watched = known.input.watched();
+        Prey prey = known.input.prey();
         // As often as vanilla's goals look around.
         if ((mob.tickCount + mob.getId()) % Mob.UPDATE_GOAL_SELECTOR_EVERY_N_TICKS == 0) {
             Onlookers onlookers = Onlookers.of(this.level, mob);
@@ -298,6 +317,15 @@ public final class MobTurns implements AutoCloseable {
                     || eyes.distanceToSqr(watched) > WATCH_TOLERANCE * WATCH_TOLERANCE) {
                 watched = eyes;
             }
+
+            if (mob instanceof Zombie zombie) {
+                prey = this.hostiles.look(known, zombie);
+                if (this.hostiles.needsVanilla(zombie, this.outsidersAround(mob), prey != null)) {
+                    this.release(known);
+                    this.settling.put(mob.getId(), -REST_TICKS);
+                    return false;
+                }
+            }
         }
 
         known.collectPushes();
@@ -307,7 +335,7 @@ public final class MobTurns implements AutoCloseable {
             centerX = mob.getX();
             centerZ = mob.getZ();
         }
-        HostInput input = new HostInput(known.impulse, isIdle(mob), watched, centerX, centerZ);
+        HostInput input = new HostInput(known.impulse, isIdle(mob), watched, centerX, centerZ, prey);
         if (!input.equals(known.input) && this.published.tell(known.turn, input)) {
             known.input = input;
         }
@@ -320,12 +348,16 @@ public final class MobTurns implements AutoCloseable {
         this.adopted.remove(known.mob.getId());
         known.handle.retire();
         this.giveLastPose(known);
+        if (known.mob instanceof Zombie) {
+            // Vanilla's goal raises the arms when it goes on with the hunt, and only lowers what it has raised.
+            known.mob.setAggressive(false);
+        }
         this.published.retire(known.turn);
         EntityMotion.of(known.mob).end();
     }
 
     private void giveLastPose(AdoptedMob known) {
-        Animal mob = known.mob;
+        Mob mob = known.mob;
         if (this.isGone(mob) || mob.isPassenger() || mob.isVehicle() || known.wasMoved() || this.missedTicks(known)) {
             return;
         }
@@ -338,7 +370,7 @@ public final class MobTurns implements AutoCloseable {
 
     /** A tick of the vanilla mob, whose behaviour and motion are already published. */
     private void follow(AdoptedMob known) {
-        Animal mob = known.mob;
+        Mob mob = known.mob;
         known.lastTick = this.level.getGameTime();
         Vec3 from = mob.position();
         mob.commonTick();
@@ -347,9 +379,16 @@ public final class MobTurns implements AutoCloseable {
             MobBody body = known.body();
             if (body != null) {
                 this.project(known, body);
+                // Before everything else that the tick does, which can move, hurt or remove the mob.
+                if (mob instanceof Zombie zombie) {
+                    this.hostiles.attack(known, zombie, body);
+                }
             }
         }
         Vec3 to = mob.position();
+        if (this.isGone(mob)) {
+            return;
+        }
 
         // After the pose: whatever these do to the mob is found in the next tick.
         mob.baseTick();
@@ -360,6 +399,9 @@ public final class MobTurns implements AutoCloseable {
             mob.getCombatTracker().recheckStatus();
         }
         mob.setNoActionTime(mob.getNoActionTime() + 1);
+        if (mob instanceof Zombie zombie) {
+            this.hostiles.updateNoActionTime(zombie);
+        }
         this.projection.applyEffectsFromBlocks(mob, from, to);
         if (!this.isGone(mob)) {
             this.pushNeighbours(mob);
@@ -379,7 +421,7 @@ public final class MobTurns implements AutoCloseable {
 
     /** Gives the vanilla mob the published pose, and the world what comes of it. */
     private void project(AdoptedMob known, MobBody body) {
-        Animal mob = known.mob;
+        Mob mob = known.mob;
         Vec3 displacement = body.pose().position().subtract(mob.position());
         this.give(known, body);
 
@@ -409,7 +451,7 @@ public final class MobTurns implements AutoCloseable {
 
     /** Only the pose. What the vanilla mob was pushed meanwhile stays in its velocity. */
     private void give(AdoptedMob known, MobBody body) {
-        Animal mob = known.mob;
+        Mob mob = known.mob;
         MobPose pose = body.pose();
         Vec3 displacement = pose.position().subtract(mob.position());
         mob.setPos(pose.position());
@@ -427,13 +469,16 @@ public final class MobTurns implements AutoCloseable {
     }
 
     /** Only grown mobs have turns. */
-    private static SoundEvent stepSound(Animal mob) {
+    private static SoundEvent stepSound(Mob mob) {
         if (mob instanceof Pig) {
             return Objects.requireNonNull(mob.get(DataComponents.PIG_SOUND_VARIANT)).value().adultSounds()
                     .stepSound().value();
         }
         if (mob instanceof Sheep) {
             return SoundEvents.SHEEP_STEP;
+        }
+        if (mob instanceof Zombie) {
+            return SoundEvents.ZOMBIE_STEP;
         }
         if (mob instanceof Chicken) {
             return Objects.requireNonNull(mob.get(DataComponents.CHICKEN_SOUND_VARIANT)).value().adultSounds()
@@ -442,16 +487,19 @@ public final class MobTurns implements AutoCloseable {
         return Objects.requireNonNull(mob.get(DataComponents.COW_SOUND_VARIANT)).value().stepSound().value();
     }
 
-    private boolean isUndisturbed(Animal mob, Onlookers onlookers) {
-        return OrdinaryMobs.isUndisturbed(mob, onlookers,
-                this.neighbourhoods.around(mob.getBoundingBox()).outsiders());
+    private boolean isUndisturbed(Mob mob, Onlookers onlookers) {
+        return OrdinaryMobs.isUndisturbed(mob, onlookers, this.outsidersAround(mob));
+    }
+
+    private List<Entity> outsidersAround(Mob mob) {
+        return this.neighbourhoods.around(mob.getBoundingBox()).outsiders();
     }
 
     /**
      * Vanilla's {@code LivingEntity.pushEntities}, which mods' entities and players take part in. Mobs with turns count
      * for cramming, but push each other in their turns ({@link MobContacts}).
      */
-    private void pushNeighbours(Animal mob) {
+    private void pushNeighbours(Mob mob) {
         AABB box = mob.getBoundingBox();
         Neighbourhoods.Neighbourhood<Entity> neighbourhood = this.neighbourhoods.around(box);
         // Vanilla counts first and then hurts one in four. The chance is the same, and three of four need no search.
@@ -474,7 +522,7 @@ public final class MobTurns implements AutoCloseable {
         }
     }
 
-    private void hurtIfCrammed(Animal mob) {
+    private void hurtIfCrammed(Mob mob) {
         int count = 0;
         for (Entity neighbour : this.level.getPushableEntities(mob, mob.getBoundingBox())) {
             if (!neighbour.isPassenger()) {
@@ -498,7 +546,7 @@ public final class MobTurns implements AutoCloseable {
         return entity.isRemoved() || entity.level() != this.level;
     }
 
-    private static boolean isIdle(Animal mob) {
+    private static boolean isIdle(Mob mob) {
         return mob.getNoActionTime() >= IDLE_TICKS;
     }
 }

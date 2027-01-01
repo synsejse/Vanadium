@@ -5,7 +5,7 @@ import net.minecraft.core.SectionPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.Mth;
 import net.minecraft.util.debug.DebugSubscriptions;
-import net.minecraft.world.entity.animal.Animal;
+import net.minecraft.world.entity.Mob;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.phys.Vec3;
@@ -46,7 +46,7 @@ final class MobProjection {
      *
      * @param movement how it came there
      */
-    void setOnGround(Animal mob, boolean onGround, boolean horizontalCollision, Vec3 movement) {
+    void setOnGround(Mob mob, boolean onGround, boolean horizontalCollision, Vec3 movement) {
         int supportY = onGround ? this.land.supportY(mob.position()) : DryLand.UNKNOWN;
         if (supportY == DryLand.UNKNOWN) {
             mob.setOnGroundWithMovement(onGround, horizontalCollision, movement);
@@ -64,7 +64,7 @@ final class MobProjection {
     }
 
     /** {@code Entity.applyEffectsFromBlocks} for a mob that has moved straight from one position to the other. */
-    void applyEffectsFromBlocks(Animal mob, Vec3 from, Vec3 to) {
+    void applyEffectsFromBlocks(Mob mob, Vec3 from, Vec3 to) {
         // Without fire, rain has nothing to put out, and the fire ticks stay what vanilla would set them to.
         boolean unaffected = mob.getRemainingFireTicks() == 0 && this.ignoresStep(mob)
                 && this.land.ignoresMovement(from, to, mob.getBbWidth(), mob.getBbHeight())
@@ -76,7 +76,7 @@ final class MobProjection {
     }
 
     /** Whether the block that the mob steps on does nothing. */
-    private boolean ignoresStep(Animal mob) {
+    private boolean ignoresStep(Mob mob) {
         if (!mob.onGround()) {
             return true;
         }

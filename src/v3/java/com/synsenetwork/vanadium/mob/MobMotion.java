@@ -16,8 +16,8 @@ import static com.synsenetwork.vanadium.mob.GroundTable.TOUCH_TOLERANCE;
 
 /**
  * Works out a body's next turn from nothing but its state, what the server thread told it and the terrain: where it
- * strolls and looks, when it eats or lays an egg, and vanilla's {@code LivingEntity.aiStep} and {@code travelInAir}
- * for a mob on dry ground. The same input always gives the same turn.
+ * strolls, hunts and looks, when it eats or lays an egg, and vanilla's {@code LivingEntity.aiStep} and
+ * {@code travelInAir} for a mob on dry ground. The same input always gives the same turn.
  *
  * <p>Keeps buffers between calls: one per worker, used by one thread at a time.
  */
@@ -35,6 +35,8 @@ final class MobMotion {
     /** Vanilla's probability of looking at a player or elsewhere, per turn. */
     private static final float LOOK_PROBABILITY = 0.02F;
     private static final float HEAD_TURN_DEGREES = 10.0F;
+    /** The same for a body that hunts. */
+    private static final float HUNTING_TURN_DEGREES = 30.0F;
     private static final float MAX_HEAD_DEGREES = 75.0F;
     private static final float MAX_PITCH_DEGREES = 40.0F;
     /** How far a walking body turns per turn, in degrees. */
@@ -64,6 +66,7 @@ final class MobMotion {
 
     private final GroundTable ground;
     private final MobNavigation navigation;
+    private final MobPursuit pursuit;
     private final MotionSolver solver = new MotionSolver();
 
     /** The body's random state during a call. */
@@ -72,6 +75,7 @@ final class MobMotion {
     MobMotion(GroundTable ground) {
         this.ground = ground;
         this.navigation = new MobNavigation(ground);
+        this.pursuit = new MobPursuit(this.navigation);
     }
 
     /**
@@ -86,14 +90,19 @@ final class MobMotion {
         MobTraits traits = body.traits();
         MobPose pose = body.pose();
         this.random = body.intent().random();
-        MobIntent intent = this.doChores(body, terrain, slot);
-        intent = this.chooseLook(this.chooseWalk(intent, body, input, terrain), input);
+        MobIntent intent = this.chooseWalk(this.doChores(body, terrain, slot), body, input, terrain, slot);
+        if (intent == null) {
+            return body.handBack();
+        }
+        intent = this.chooseLook(intent, input);
 
         float yRot = pose.yRot();
         Vec3 heading = this.navigation.heading();
-        if (heading != null) {
+        // Where it stands, a hunter turns to its prey.
+        Vec3 faced = heading == null && input.prey() != null ? input.prey().position() : heading;
+        if (faced != null) {
             yRot = Mth.wrapDegrees(Mth.approachDegrees(yRot,
-                    yRotTowards(heading.x - pose.position().x, heading.z - pose.position().z), MAX_TURN_DEGREES));
+                    yRotTowards(faced.x - pose.position().x, faced.z - pose.position().z), MAX_TURN_DEGREES));
         }
 
         float friction = 1.0F;
@@ -203,11 +212,21 @@ final class MobMotion {
         return feet != null && below != null && pasture.feeds(feet.stateId(), below.stateId());
     }
 
-    /** Begins a stroll now and then, and goes on with one until it ends or a meal begins. */
-    private MobIntent chooseWalk(MobIntent intent, MobBody body, HostInput input, TerrainView terrain) {
+    /**
+     * Hunts the prey if there is one. Otherwise begins a stroll now and then, and goes on with one until it ends or a
+     * meal begins. Null if only vanilla may find a way to the prey.
+     */
+    private @Nullable MobIntent chooseWalk(MobIntent intent, MobBody body, HostInput input, TerrainView terrain,
+                                           long slot) {
         this.navigation.clear();
         if (intent.chores().isEating()) {
             return intent.stand();
+        }
+        if (input.prey() != null) {
+            return this.pursuit.advance(intent, body, input, input.prey(), terrain, slot);
+        }
+        if (intent.hunt().isHunting()) {
+            return intent.stand().withHunt(MobHunt.NONE);
         }
 
         MobPose pose = body.pose();
@@ -234,6 +253,9 @@ final class MobMotion {
 
     /** Looks at a player or elsewhere now and then, as {@code LookAtPlayerGoal} and {@code RandomLookAroundGoal} do. */
     private MobIntent chooseLook(MobIntent intent, HostInput input) {
+        if (input.prey() != null) {
+            return intent.withLook(0, false, intent.lookYRot());
+        }
         int lookTurns = Math.max(0, intent.lookTurns() - 1);
         boolean watching = intent.watching();
         float lookYRot = intent.lookYRot();
@@ -255,10 +277,12 @@ final class MobMotion {
     private static MobPose turnHead(MobPose pose, MobTraits traits, MobIntent intent, HostInput input) {
         float wantedY = pose.yRot();
         float wantedX = 0.0F;
-        Vec3 watched = input.watched();
-        if (intent.lookTurns() > 0 && !intent.watching()) {
+        Prey prey = input.prey();
+        Vec3 watched = prey == null ? input.watched() : prey.eyes();
+        boolean looking = prey != null || intent.lookTurns() > 0;
+        if (looking && prey == null && !intent.watching()) {
             wantedY = intent.lookYRot();
-        } else if (intent.lookTurns() > 0 && watched != null) {
+        } else if (looking && watched != null) {
             double distanceX = watched.x - pose.position().x;
             double distanceY = watched.y - pose.position().y - traits.eyeHeight();
             double distanceZ = watched.z - pose.position().z;
@@ -267,7 +291,8 @@ final class MobMotion {
                     -MAX_PITCH_DEGREES, MAX_PITCH_DEGREES);
         }
 
-        float headYRot = Mth.approachDegrees(pose.headYRot(), wantedY, HEAD_TURN_DEGREES);
+        float headYRot = Mth.approachDegrees(pose.headYRot(), wantedY,
+                prey == null ? HEAD_TURN_DEGREES : HUNTING_TURN_DEGREES);
         headYRot = Mth.wrapDegrees(Mth.rotateIfNecessary(headYRot, pose.yRot(), MAX_HEAD_DEGREES));
         return new MobPose(pose.position(), pose.velocity(), pose.yRot(),
                 Mth.approachDegrees(pose.xRot(), wantedX, MAX_PITCH_DEGREES), headYRot, pose.onGround(),

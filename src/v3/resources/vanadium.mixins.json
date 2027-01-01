@@ -43,6 +43,7 @@
     "world.entity.PlayerCollisionMixin",
     "world.entity.StruckCombatMixin",
     "world.entity.ai.behavior.AcquirePoiMixin",
+    "world.entity.ai.goal.HostileAttackGoalMixin",
     "world.entity.ai.navigation.PathNavigationAccessor",
     "world.entity.ai.village.poi.PoiRecordInvoker",
     "world.entity.item.ItemEntityMixin",

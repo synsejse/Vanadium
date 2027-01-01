@@ -954,8 +954,9 @@ save only after every required write succeeds. Test the actual files with an unm
 
 Use the [v3 build](development#the-v3-build) only with disposable worlds. The live checks exercise a flat
 survival world and a separate normal Overworld. No test establishes that an existing world is safe.
-The dedicated entry point in `src/v3/` loads without v2's mixins, Lithium or C2ME. **Adult pigs, cows, sheep
-and chickens on ordinary dry ground** can run movement and simple behaviour independently. Workers also check player movement.
+The dedicated entry point in `src/v3/` loads without v2's mixins, Lithium or C2ME. **Adult pigs, cows, sheep,
+chickens and zombies on ordinary dry ground** can run movement and simple behaviour independently.
+Workers also check player movement.
 Some survival attacks use turns. Final damage, player movement and much of gameplay still run on the host.
 The [hub comparison](performance#the-same-hub-on-fabric-api-v2-and-v3) covers eight cores on one socket.
 In that test v2 uses less CPU and answers players sooner. The
@@ -1174,10 +1175,20 @@ answer, those steps resume on Minecraft's generation dispatcher. A step reads it
 duration of the call to Minecraft's blender. The storage remembers the last 1,024 completed regions
 and cancels waiting steps when it closes. An unprepared request for blending data fails explicitly.
 
-`MobTurns` lets a suitable animal settle before taking over `ServerLevel.tickNonPassenger`. A worker runs
+`MobTurns` lets a suitable mob settle before taking over `ServerLevel.tickNonPassenger`. A worker runs
 `MobTurn` against terrain images, privately computes acceleration, gravity, step-up, friction and a next pose,
 and tries to publish it. A held turn occupies one worker. Neighbours may read the previous pose. Pushes
 accumulate separately. A teleport replaces the body and invalidates a turn drafted from the old pose.
+
+Adult zombies can pursue a player. `HostileMobs` gives the worker a copy of the prey's position and size.
+`MobPursuit` follows it, trying a path around obstructions. It asks for a strike when in reach. The host
+checks the target, reach, sight and cooldown again before attacking. A zombie can keep walking while the
+host is late. Damage waits for the host. A zombie forgets unseen prey after 60 ticks. The delay before
+raising its arms differs from vanilla. A blocked blow can lose its cooldown on handback.
+
+The host hands the zombie back for daylight burning, doors, other prey, nearby turtle eggs, villages at
+night and loot it wants. A palette can still report eggs after the last one is gone. A zombie that finds
+no path can spend another 100 ticks with Minecraft before trying again.
 
 `MobChores` records when a sheep eats and when a chicken lays its next egg. The host checks a bite against
 the live block before regrowing wool and respects `mob_griefing`. A delayed host applies only the latest
@@ -1204,7 +1215,7 @@ changing across the bounded rereads, a body can be missed or counted twice for o
 
 The host still ticks base effects, handles pushes involving other entities, checks cramming and projects the latest pose for live
 interactions and saves. It returns control to vanilla for breeding, panic, vehicles, leashes, equipment, fluids, special blocks
-and long falls. Bodies wider than one block or taller than 1.5 blocks and teams with restricted collision
+and long falls. Bodies wider than one block or taller than 1.95 blocks and teams with restricted collision
 rules stay with vanilla. Other species stay with vanilla. Unloading uses the last projected pose. At shutdown the host
 applies the final published pose unless an external move or a change of ownership supersedes it.
 

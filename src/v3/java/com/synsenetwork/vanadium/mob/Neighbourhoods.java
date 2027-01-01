@@ -34,7 +34,8 @@ final class Neighbourhoods<T extends EntityAccess> {
      * which has its feet, and half a block for entities that move in the same tick.
      */
     private static final int MARGIN = 2;
-    private static final int VERTICAL_MARGIN = 3;
+    /** The same upwards and downwards, where up to {@link MobCells#MAX_HEIGHT} of a mob sticks out. */
+    private static final int VERTICAL_MARGIN = 4;
 
     /** Of a neighbourhood, along x and z. Each is a block wide. */
     private static final int COLUMNS = SIZE + 2 * MARGIN;

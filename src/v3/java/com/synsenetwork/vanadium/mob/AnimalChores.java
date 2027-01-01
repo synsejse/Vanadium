@@ -5,7 +5,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.world.entity.EntityEvent;
-import net.minecraft.world.entity.animal.Animal;
+import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.animal.chicken.Chicken;
 import net.minecraft.world.entity.animal.sheep.Sheep;
 import net.minecraft.world.level.block.Block;
@@ -31,7 +31,7 @@ final class AnimalChores {
     }
 
     /** The body of a mob that is about to get its own turns, with what its species does. */
-    MobBody equip(Animal mob, MobBody body) {
+    MobBody equip(Mob mob, MobBody body) {
         if (mob instanceof Sheep) {
             return body.withTraits(body.traits().withPasture(this.pasture));
         }

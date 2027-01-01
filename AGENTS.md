@@ -92,10 +92,11 @@ V3 has its own entry point and resources in `src/v3/` and its tests in `src/v3Te
 - `blending/` in `src/v3/java/`: `OldTerrain` shares searches for old chunks and resumes the biome and terrain
   steps that need their results.
 - `world/` and `mob/` in `src/v3/java/`: `WorldSimulation` belongs to one level. `MobTurns` adopts eligible
-  animals and projects their poses. `MobTurn` computes its next body from immutable inputs on any turn worker.
+  mobs and projects their poses. `MobTurn` computes the next body from immutable inputs on any turn worker.
   `MobCells` changes membership in the body's plan. `MobContacts` reads nearby bodies and pushes only its own.
   `MobNavigation` follows the body's route. `PathSearch` keeps its working arrays on one worker and stores
   unfinished searches in `MobIntent`.
+  `HostileMobs` captures a zombie's prey and checks its attacks. `MobPursuit` chooses a route and when to strike.
   `MobChores` keeps a sheep's meals and a chicken's eggs. `AnimalChores` settles them against the live level.
   `MobProjection` uses `DryLand` for support and block effects that can be decided on ordinary ground.
   `Neighbourhoods` shares the host's search for unowned neighbours across nearby animals in a tick.
