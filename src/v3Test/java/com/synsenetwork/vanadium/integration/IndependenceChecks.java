@@ -23,6 +23,7 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.level.TicketType;
 import net.minecraft.world.Container;
 import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityType;
@@ -84,6 +85,7 @@ final class IndependenceChecks {
 
     /** Around the section, for the search through the saved entities. */
     private static final int SAVED_CHUNK_RADIUS = 4;
+    private static final TicketType KEEP_SCENE = new TicketType(TicketType.NO_TIMEOUT, TicketType.FLAG_LOADING);
 
     private static final Duration LOADING_LIMIT = Duration.ofSeconds(60);
     private static final Duration TURN_LIMIT = Duration.ofSeconds(30);
@@ -238,6 +240,9 @@ final class IndependenceChecks {
 
         // Not setChunkForced, which waits for the chunk.
         this.end.getChunkSource().updateChunkForced(ChunkPos.containing(END_BARREL), true);
+        // The visibility checks take both players away. Keep these same entities until the shutdown save.
+        this.level.getChunkSource().addTicketWithRadius(KEEP_SCENE, ChunkPos.containing(this.grass),
+                SAVED_CHUNK_RADIUS);
     }
 
     private void setScene() {
@@ -386,8 +391,10 @@ final class IndependenceChecks {
         for (Transfer transfer : this.transfers) {
             check(transfer.isDone(), "an item went back into its hopper");
         }
-        check(this.pig.isAlive() && !this.pig.isRemoved(), "the pig is gone");
-        check(this.cow.isAlive() && !this.cow.isRemoved(), "the cow is gone");
+        check(this.pig.isAlive() && !this.pig.isRemoved(), () -> "the pig is gone: " + this.pig.getRemovalReason());
+        check(this.cow.isAlive() && !this.cow.isRemoved(), () -> "the cow is gone: " + this.cow.getRemovalReason());
+        this.level.getChunkSource().removeTicketWithRadius(KEEP_SCENE, ChunkPos.containing(this.grass),
+                SAVED_CHUNK_RADIUS);
         this.isSettled = true;
     }
 

@@ -986,6 +986,7 @@ cover a subset of the target machine.
 | `light`       | Block and sky light from private copies of the sections around one output section.                                                 |
 | `storage`     | One queue per region file for chunk data, entities and points of interest, with a bound on simultaneous file operations.           |
 | `blending`    | Old terrain searches and the biome and terrain steps waiting for them.                                                             |
+| `interest`    | Viewer counts by tracked chunk, with range checks for players and passengers.                                                      |
 
 `Plan.require` pins a specific image. `Publisher.publish` tries the changed slots in key order and checks the
 remaining inputs against their exact heads. Readers can use the last committed value during a claim. A competing
@@ -1200,6 +1201,12 @@ the stream can bring the turn forward. The first viewer to encode a pose shares 
 can encode concurrently without waiting. `FrameBatch` frames consecutive moves in one buffer for each
 viewer and leaves encryption to Minecraft. A move large enough for compression goes through Minecraft's
 encoder. An unsupported pipeline does the same for all moves and logs the reason when the output opens.
+
+On the host, `InterestIndex` groups tracked entities by chunk. Each connection has a count for each
+group it sees. A group wholly in range and already sent needs no individual checks for a player move.
+An unseen group outside the range or in a chunk the player lacks also needs none. Entities with their
+own visibility rules and groups on the boundary still go through Minecraft's check. A mount's range
+follows its passengers. The host still visits every tracker for the normal change packets.
 
 `PredictedActions` orders a connection's block acknowledgements. A break of an ordinary flower or dry plant
 with an unenchanted hand can start a `BreakTurn`. The worker checks the captured block and reach. The host
