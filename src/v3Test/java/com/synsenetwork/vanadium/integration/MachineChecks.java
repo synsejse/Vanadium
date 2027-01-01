@@ -1,5 +1,6 @@
 package com.synsenetwork.vanadium.integration;
 
+import com.synsenetwork.vanadium.live.TickedChecks;
 import com.synsenetwork.vanadium.machine.HopperAccess;
 import com.synsenetwork.vanadium.world.WorldSimulation;
 import net.minecraft.core.BlockPos;

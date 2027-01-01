@@ -1,4 +1,4 @@
-package com.synsenetwork.vanadium.integration;
+package com.synsenetwork.vanadium.live;
 
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.minecraft.server.MinecraftServer;
@@ -15,7 +15,7 @@ import static com.synsenetwork.vanadium.live.Checks.check;
  * server thread never waits for one. A step that throws or takes longer than its limit fails the live run. The limits
  * only end a run that is stuck: what has to happen first is for the steps to say. Server thread.
  */
-final class TickedChecks {
+public final class TickedChecks {
     private record Step(String label, Duration limit, BooleanSupplier isDone) {
     }
 
@@ -28,25 +28,25 @@ final class TickedChecks {
     private long stepStartNanos;
 
     /** @param onFailure lets go of what the steps hold, before the server goes down */
-    TickedChecks(MinecraftServer server, Runnable onFailure) {
+    public TickedChecks(MinecraftServer server, Runnable onFailure) {
         this.server = server;
         this.onFailure = onFailure;
     }
 
     /** A step that is done after one call. */
-    void then(String label, Runnable action) {
+    public void then(String label, Runnable action) {
         this.await(label, Duration.ZERO, () -> {
             action.run();
             return true;
         });
     }
 
-    void await(String label, Duration limit, BooleanSupplier isDone) {
+    public void await(String label, Duration limit, BooleanSupplier isDone) {
         this.steps.add(new Step(label, limit, isDone));
     }
 
     /** Runs all steps from the next tick on, one per tick at most, and then this. */
-    void start(Runnable onDone) {
+    public void start(Runnable onDone) {
         this.then("the end", onDone);
         this.stepStartNanos = System.nanoTime();
         ServerTickEvents.END_SERVER_TICK.register(current -> {

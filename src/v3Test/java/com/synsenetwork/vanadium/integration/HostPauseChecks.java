@@ -9,6 +9,7 @@ import com.synsenetwork.vanadium.live.Observation.EntityMoved;
 import com.synsenetwork.vanadium.live.Observation.EntityRemoved;
 import com.synsenetwork.vanadium.live.Observation.UnknownEntity;
 import com.synsenetwork.vanadium.live.TestClient;
+import com.synsenetwork.vanadium.live.TickedChecks;
 import com.synsenetwork.vanadium.mob.MobTurns;
 import com.synsenetwork.vanadium.mob.TurnGate;
 import com.synsenetwork.vanadium.turn.TurnHandle;

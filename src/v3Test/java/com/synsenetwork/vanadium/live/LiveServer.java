@@ -1,4 +1,4 @@
-package com.synsenetwork.vanadium.integration;
+package com.synsenetwork.vanadium.live;
 
 import jdk.jfr.Configuration;
 import jdk.jfr.Recording;
@@ -17,7 +17,7 @@ import java.text.ParseException;
 import java.time.Duration;
 
 /** What the live suite does around its checks: takes its turn, records if asked to, and ends the run. */
-final class LiveServer {
+public final class LiveServer {
     /**
      * The byte of the lock that belongs to the server; {@code LiveServerTurn} locks the one before it for the build.
      */
@@ -43,7 +43,7 @@ final class LiveServer {
      * build that is cancelled or runs out of time gives up its part while its server may still be stopping, or hang
      * there. After a minute of that this process ends itself.
      */
-    static void takeTurn() {
+    public static void takeTurn() {
         try {
             turn = FileChannel.open(Path.of(System.getProperty("vanadium.live.lock")), StandardOpenOption.WRITE);
             turn.lock(SERVER_PART, 1, false);
@@ -64,7 +64,7 @@ final class LiveServer {
     }
 
     /** Records into {@code live.jfr} until the JVM exits, so a run that fails leaves one too. */
-    static void record() {
+    public static void record() {
         try {
             Recording recording = new Recording(Configuration.getConfiguration("profile"));
             recording.enable("jdk.JavaMonitorEnter").withThreshold(MONITOR_THRESHOLD);
@@ -81,7 +81,7 @@ final class LiveServer {
      * Ends a run. It only counts once this last check has passed at the end of a real tick, and after a flushed save
      * and vanilla's own shutdown.
      */
-    static void finish(Runnable check) {
+    public static void finish(Runnable check) {
         LiveServer ending = new LiveServer(check);
         ServerTickEvents.END_SERVER_TICK.register(ending::endTick);
         ServerLifecycleEvents.SERVER_STOPPED.register(_ -> ending.stopped());

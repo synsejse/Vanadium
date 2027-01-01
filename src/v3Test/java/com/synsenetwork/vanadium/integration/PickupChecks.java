@@ -5,6 +5,7 @@ import com.synsenetwork.vanadium.live.Observation;
 import com.synsenetwork.vanadium.live.Observation.EntityRemoved;
 import com.synsenetwork.vanadium.live.Observation.ItemTaken;
 import com.synsenetwork.vanadium.live.TestClient;
+import com.synsenetwork.vanadium.live.TickedChecks;
 import com.synsenetwork.vanadium.pickup.PickupProgress;
 import com.synsenetwork.vanadium.pickup.PickupTurns;
 import com.synsenetwork.vanadium.world.WorldSimulation;
