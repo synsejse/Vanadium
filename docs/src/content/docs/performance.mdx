@@ -135,6 +135,32 @@ and measured for 20 s. The hold occupied one worker before publication and used 
 One pair of short runs tests progress. It cannot establish a speedup, isolate the cost of the delay or
 predict performance on all 36 cores. The other measurements on this page cover v2.
 
+### Crowded section queries and animal movement
+
+On 2027-01-01 four fresh servers ran the same 100 ms hold workload with the settings above. The first
+and last ran [b4aae5b](https://github.com/synsejse/Vanadium/commit/b4aae5b7409b75843402c0c73d9c3cd262f4d1b9).
+The middle two ran [27ce1f6](https://github.com/synsejse/Vanadium/commit/27ce1f61bc657d069d19f3a89d6ed2c388e5997e)
+with the crowd index and the checks for ordinary ground. Each run recorded 401 host ticks, 20 holds,
+60 client observations of movement during holds, 1,600 hopper transfers and 252 terrain jobs.
+
+| In run order                   | b4aae5b | 27ce1f6 | 27ce1f6 | b4aae5b |
+| ------------------------------ | ------: | ------: | ------: | ------: |
+| Mean host tick                 | 12.2 ms |  9.2 ms |  9.0 ms | 11.9 ms |
+| Host tick p99                  | 26.7 ms | 21.8 ms | 22.5 ms | 26.2 ms |
+| Host CPU time                  |  5.46 s |  4.22 s |  4.19 s |  5.31 s |
+| Interval between tick ends p99 | 66.6 ms | 64.5 ms | 66.6 ms | 65.5 ms |
+| Client movement gap p99        | 46.7 ms | 51.4 ms | 46.1 ms | 51.4 ms |
+| Block acknowledgement p99      | 81.9 ms | 77.2 ms | 81.8 ms | 86.9 ms |
+| Published animal turns         |  99,558 |  99,773 |  99,925 |  99,977 |
+
+Averaged over the two runs of each build, host tick time fell by 24.6% and host CPU time fell by 21.9%.
+Client movement gaps overlapped. These short runs do not separate the two changes or show a reduction
+in client latency.
+
+Over the full recordings, `MobTurns` appeared in 332 of 1,019 and 332 of 1,028 host execution samples
+on b4aae5b and 155 of 815 and 150 of 816 on 27ce1f6. The estimated weight of host allocation samples
+under `MobTurns` fell from 525–544 MiB to 217–244 MiB. Retained heap was not measured.
+
 ## JVM flags
 
 **Run Generational ZGC (`-XX:+UseZGC`) on every machine.** It is the only collector Vanadium supports: its parallel workers allocate heavily across cores, and a stop-the-world collector pauses every one of them at once. Vanadium prints a prominent startup warning when ZGC is not active.
