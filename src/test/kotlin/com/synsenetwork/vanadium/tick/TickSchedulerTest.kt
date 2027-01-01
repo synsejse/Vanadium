@@ -18,12 +18,13 @@ class TickSchedulerTest {
     fun runsEveryEnqueuedTaskExactlyOnce() {
         val pool = WorkerPool(4)
         val scheduler = TickScheduler(pool, 8)
+        val grid = RegionGrid(Stage.CHUNK)
         val counts = ConcurrentHashMap<String, Int>()
-        scheduler.begin(Stage.CHUNK)
+        scheduler.begin(grid)
         for (x in 0 until 16) for (z in 0 until 16) {
-            scheduler.enqueue(Stage.CHUNK, x, z, { counts.merge("$x,$z", 1, Int::plus) }, null)
+            grid.enqueue(x, z, { counts.merge("$x,$z", 1, Int::plus) })
         }
-        scheduler.run(Stage.CHUNK)
+        scheduler.run(grid)
         assertEquals(256, counts.size)
         assertTrue(counts.values.all { it == 1 })
         pool.close()
@@ -33,11 +34,12 @@ class TickSchedulerTest {
     fun runClearsStageSoNextTickStartsFresh() {
         val pool = WorkerPool(2)
         val scheduler = TickScheduler(pool, 8)
+        val grid = RegionGrid(Stage.CHUNK)
         var runs = 0
-        scheduler.begin(Stage.CHUNK)
-        scheduler.enqueue(Stage.CHUNK, 0, 0, { runs++ }, null)
-        scheduler.run(Stage.CHUNK)
-        scheduler.run(Stage.CHUNK) // nothing queued this time
+        scheduler.begin(grid)
+        grid.enqueue(0, 0, { runs++ })
+        scheduler.run(grid)
+        scheduler.run(grid) // nothing queued this time
         assertEquals(1, runs)
         pool.close()
     }
@@ -46,15 +48,16 @@ class TickSchedulerTest {
     fun wavesNeverRunChunksWithinIsolationTogether() {
         val pool = WorkerPool(8)
         val scheduler = TickScheduler(pool, 1)
+        val grid = RegionGrid(Stage.BLOCK_ENTITY)
         val size = 12
         val running = Array(size) { Array(size) { AtomicInteger() } }
         val violations = AtomicInteger()
         val executed = AtomicInteger()
         fun tasksAt(x: Int, z: Int, round: Int) = 1 + (x * 7 + z * 3 + round) % 4
         repeat(40) { round ->
-            scheduler.begin(Stage.BLOCK_ENTITY)
+            scheduler.begin(grid)
             for (x in 0 until size) for (z in 0 until size) repeat(tasksAt(x, z, round)) {
-                scheduler.enqueue(Stage.BLOCK_ENTITY, x, z, {
+                grid.enqueue(x, z, {
                     running[x][z].incrementAndGet()
                     for (dx in -1..1) for (dz in -1..1) {
                         val nx = x + dx
@@ -66,9 +69,9 @@ class TickSchedulerTest {
                     Thread.onSpinWait()
                     executed.incrementAndGet()
                     running[x][z].decrementAndGet()
-                }, null)
+                })
             }
-            scheduler.run(Stage.BLOCK_ENTITY)
+            scheduler.run(grid)
         }
         val expected = (0 until 40).sumOf { round -> (0 until size).sumOf { x -> (0 until size).sumOf { z -> tasksAt(x, z, round) } } }
         assertEquals(expected, executed.get())
@@ -80,14 +83,15 @@ class TickSchedulerTest {
     fun heavyRegionsSwitchToClaimingAndKeepIsolation() {
         val pool = WorkerPool(6)
         val scheduler = TickScheduler(pool, 1)
+        val grid = RegionGrid(Stage.BLOCK_ENTITY)
         val size = 6
         val running = Array(size) { Array(size) { AtomicInteger() } }
         val violations = AtomicInteger()
         val executed = AtomicInteger()
         repeat(6) {
-            scheduler.begin(Stage.BLOCK_ENTITY)
+            scheduler.begin(grid)
             for (x in 0 until size) for (z in 0 until size) {
-                scheduler.enqueue(Stage.BLOCK_ENTITY, x, z, {
+                grid.enqueue(x, z, {
                     running[x][z].incrementAndGet()
                     for (dx in -1..1) for (dz in -1..1) {
                         val nx = x + dx
@@ -101,9 +105,9 @@ class TickSchedulerTest {
                     while (System.nanoTime() < until) Thread.onSpinWait()
                     executed.incrementAndGet()
                     running[x][z].decrementAndGet()
-                }, null)
+                })
             }
-            scheduler.run(Stage.BLOCK_ENTITY)
+            scheduler.run(grid)
         }
         assertEquals(6 * size * size, executed.get())
         assertEquals(0, violations.get(), "chunks within isolation overlapped")
@@ -114,12 +118,13 @@ class TickSchedulerTest {
     fun wavesKeepEnqueueOrderWithinChunks() {
         val pool = WorkerPool(4)
         val scheduler = TickScheduler(pool, 2)
+        val grid = RegionGrid(Stage.CHUNK)
         val seen = List(9) { Collections.synchronizedList(ArrayList<Int>()) }
-        scheduler.begin(Stage.CHUNK)
+        scheduler.begin(grid)
         for (i in 0 until 50) for (c in 0 until 9) {
-            scheduler.enqueue(Stage.CHUNK, (c % 3) * 2, (c / 3) * 2, { seen[c].add(i) }, null)
+            grid.enqueue((c % 3) * 2, (c / 3) * 2, { seen[c].add(i) })
         }
-        scheduler.run(Stage.CHUNK)
+        scheduler.run(grid)
         for (values in seen) assertEquals((0 until 50).toList(), values)
         pool.close()
     }
@@ -164,17 +169,18 @@ class TickSchedulerTest {
         WorkerPool(4).use { pool ->
             // Involving a thread "costs" a second, so any measured wave runs inline; the first is unmeasured.
             val scheduler = TickScheduler(pool, 1, participantCostNanos = 1e9)
+            val grid = RegionGrid(Stage.BLOCK_ENTITY)
             fun regionWave(gate: CountDownLatch?): Set<Thread> {
                 val threads = ConcurrentHashMap.newKeySet<Thread>()
-                scheduler.begin(Stage.BLOCK_ENTITY)
-                for (i in 0 until 5) scheduler.enqueue(Stage.BLOCK_ENTITY, i * 4, 0, {
+                scheduler.begin(grid)
+                for (i in 0 until 5) grid.enqueue(i * 4, 0, {
                     threads.add(Thread.currentThread())
                     if (gate != null) {
                         gate.countDown()
                         check(gate.await(5, TimeUnit.SECONDS)) { "the unmeasured wave did not use every worker" }
                     }
-                }, null)
-                scheduler.run(Stage.BLOCK_ENTITY)
+                })
+                scheduler.run(grid)
                 return threads
             }
             assertEquals(5, regionWave(CountDownLatch(5)).size)
@@ -218,30 +224,31 @@ class TickSchedulerTest {
     fun expensiveMeasuredWavesKeepEveryWorker() {
         WorkerPool(3).use { pool ->
             val scheduler = TickScheduler(pool, 1, participantCostNanos = 1.0)
+            val grid = RegionGrid(Stage.BLOCK_ENTITY)
             repeat(3) {
                 val gate = CountDownLatch(4)
                 val threads = ConcurrentHashMap.newKeySet<Thread>()
-                scheduler.begin(Stage.BLOCK_ENTITY)
-                for (i in 0 until 4) scheduler.enqueue(Stage.BLOCK_ENTITY, i * 4, 0, {
+                scheduler.begin(grid)
+                for (i in 0 until 4) grid.enqueue(i * 4, 0, {
                     threads.add(Thread.currentThread())
                     gate.countDown()
                     check(gate.await(5, TimeUnit.SECONDS)) { "a measured wave dropped a worker" }
                     Thread.sleep(1)
-                }, null)
-                scheduler.run(Stage.BLOCK_ENTITY)
+                })
+                scheduler.run(grid)
                 assertEquals(4, threads.size)
             }
         }
     }
 
-    /** Runs [regions] separate tasks in [stage] and returns the threads they ran on and the most that overlapped. */
-    private fun regionWave(scheduler: TickScheduler, stage: Stage, regions: Int, gate: CountDownLatch?,
+    /** Runs [regions] separate tasks in [grid] and returns the threads they ran on and the most that overlapped. */
+    private fun regionWave(scheduler: TickScheduler, grid: RegionGrid, regions: Int, gate: CountDownLatch?,
                            nanos: Long = 0, inside: () -> Unit = {}): Pair<Set<Thread>, Int> {
         val threads = ConcurrentHashMap.newKeySet<Thread>()
         val running = AtomicInteger()
         val most = AtomicInteger()
-        scheduler.begin(stage)
-        for (i in 0 until regions) scheduler.enqueue(stage, i * 8, 0, {
+        scheduler.begin(grid)
+        for (i in 0 until regions) grid.enqueue(i * 8, 0, {
             most.accumulateAndGet(running.incrementAndGet(), ::maxOf)
             threads.add(Thread.currentThread())
             inside()
@@ -252,8 +259,8 @@ class TickSchedulerTest {
             val until = System.nanoTime() + nanos
             while (System.nanoTime() < until) Thread.onSpinWait()
             running.decrementAndGet()
-        }, null)
-        scheduler.run(stage)
+        })
+        scheduler.run(grid)
         return threads to most.get()
     }
 
@@ -263,13 +270,14 @@ class TickSchedulerTest {
             // A zero participant cost always estimates every worker, so only the ceiling can lower it.
             val scheduler = TickScheduler(pool, 1, participantCostNanos = 0.0, spawnParticipants = 2)
             // Cheap regions (dataflow), then heavy ones (claiming once measured): two overlap, never a third.
+            val spawning = RegionGrid(Stage.SPAWNING)
             repeat(3) {
-                val (threads, most) = regionWave(scheduler, Stage.SPAWNING, 8, CountDownLatch(2), nanos = 150_000)
+                val (threads, most) = regionWave(scheduler, spawning, 8, CountDownLatch(2), nanos = 150_000)
                 assertEquals(2, threads.size)
                 assertEquals(2, most)
             }
-            assertEquals(6, regionWave(scheduler, Stage.CHUNK, 6, CountDownLatch(6)).first.size)
-            assertEquals(6, regionWave(scheduler, Stage.BLOCK_ENTITY, 6, CountDownLatch(6)).first.size)
+            assertEquals(6, regionWave(scheduler, RegionGrid(Stage.CHUNK), 6, CountDownLatch(6)).first.size)
+            assertEquals(6, regionWave(scheduler, RegionGrid(Stage.BLOCK_ENTITY), 6, CountDownLatch(6)).first.size)
         }
     }
 
@@ -279,13 +287,13 @@ class TickSchedulerTest {
         WorkerPool(4).use { pool ->
             val scheduler = TickScheduler(pool, 1, participantCostNanos = 0.0, spawnParticipants = 1)
             val inParallelWave = AtomicInteger()
-            val (threads, most) = regionWave(scheduler, Stage.SPAWNING, 6, null) {
+            val (threads, most) = regionWave(scheduler, RegionGrid(Stage.SPAWNING), 6, null) {
                 if (WorkerPool.isParallelWaveCaller() || WorkerPool.isWorkerThread()) inParallelWave.incrementAndGet()
             }
             assertEquals(setOf(Thread.currentThread()), threads)
             assertEquals(1, most)
             assertEquals(0, inParallelWave.get(), "inline spawn tasks run as on the server thread: nothing defers")
-            assertEquals(5, regionWave(scheduler, Stage.CHUNK, 5, CountDownLatch(5)).first.size)
+            assertEquals(5, regionWave(scheduler, RegionGrid(Stage.CHUNK), 5, CountDownLatch(5)).first.size)
         }
     }
 
@@ -297,7 +305,7 @@ class TickSchedulerTest {
             assertEquals("auto", scheduler.spawnParticipantsLabel)
             assertEquals("2", TickScheduler(pool, 1, spawnParticipants = 2).spawnParticipantsLabel)
             assertFailsWith<IllegalArgumentException> { TickScheduler(pool, 1, spawnParticipants = 0) }
-            assertEquals(4, regionWave(TickScheduler(pool, 1, participantCostNanos = 0.0), Stage.SPAWNING, 4, CountDownLatch(4)).first.size)
+            assertEquals(4, regionWave(TickScheduler(pool, 1, participantCostNanos = 0.0), RegionGrid(Stage.SPAWNING), 4, CountDownLatch(4)).first.size)
         }
     }
 
@@ -305,24 +313,25 @@ class TickSchedulerTest {
     fun wavesFinishOtherRegionsAndPropagateFailure() {
         val pool = WorkerPool(4)
         val scheduler = TickScheduler(pool, 1)
+        val grid = RegionGrid(Stage.CHUNK)
         val completed = AtomicInteger()
         val boom = IllegalStateException("boom")
-        scheduler.begin(Stage.CHUNK)
+        scheduler.begin(grid)
         for (x in 0 until 6) for (z in 0 until 6) {
             val fail = x == 2 && z == 3
-            scheduler.enqueue(Stage.CHUNK, x, z, {
+            grid.enqueue(x, z, {
                 if (fail) throw boom
                 completed.incrementAndGet()
-            }, null)
+            })
         }
-        val thrown = assertFailsWith<RuntimeException> { scheduler.run(Stage.CHUNK) }
+        val thrown = assertFailsWith<RuntimeException> { scheduler.run(grid) }
         assertSame(boom, thrown.cause)
         assertEquals(35, completed.get())
         // The stage resets even after a failure.
         var runs = 0
-        scheduler.begin(Stage.CHUNK)
-        scheduler.enqueue(Stage.CHUNK, 0, 0, { runs++ }, null)
-        scheduler.run(Stage.CHUNK)
+        scheduler.begin(grid)
+        grid.enqueue(0, 0, { runs++ })
+        scheduler.run(grid)
         assertEquals(1, runs)
         pool.close()
     }
@@ -333,67 +342,59 @@ class TickSchedulerTest {
             val scheduler = TickScheduler(pool, 2, participantCostNanos = 0.0)
             // Single 3x3 cluster at isolation = 2: all regions conflict, so the wave stays on the caller thread.
             val singleThreads = ConcurrentHashMap.newKeySet<Thread>()
-            scheduler.begin(Stage.BLOCK_ENTITY)
+            val one = RegionGrid(Stage.BLOCK_ENTITY)
+            scheduler.begin(one)
             for (x in 0..2) for (z in 0..2) repeat(4) {
-                scheduler.enqueue(Stage.BLOCK_ENTITY, x, z, { singleThreads.add(Thread.currentThread()) }, null)
+                one.enqueue(x, z) { singleThreads.add(Thread.currentThread()) }
             }
-            scheduler.run(Stage.BLOCK_ENTITY)
+            scheduler.run(one)
             assertEquals(setOf(Thread.currentThread()), singleThreads, "single-clique wave should not wake workers")
 
             // Two isolated 3x3 clusters at isolation = 2: at most 2 participants can run concurrently.
             val twoThreads = ConcurrentHashMap.newKeySet<Thread>()
             val gate = CountDownLatch(2)
-            scheduler.begin(Stage.SCHEDULED_TICK)
+            val two = RegionGrid(Stage.SCHEDULED_TICK)
+            scheduler.begin(two)
             for (baseX in intArrayOf(0, 20)) for (dx in 0..2) for (dz in 0..2) repeat(4) {
-                scheduler.enqueue(Stage.SCHEDULED_TICK, baseX + dx, dz, {
+                two.enqueue(baseX + dx, dz) {
                     twoThreads.add(Thread.currentThread())
                     gate.countDown()
                     gate.await(5, TimeUnit.SECONDS)
-                }, null)
+                }
             }
-            scheduler.run(Stage.SCHEDULED_TICK)
+            scheduler.run(two)
             assertEquals(2, twoThreads.size, "two isolated cliques should involve only 2 threads, not all 8")
         }
     }
 
+    /** The same chunk of two levels runs at the same time, while neighbours within one level never do. */
     @Test
-    fun multiDimensionRegionWaveRunsDimensionsConcurrentlyWhileKeepingPerDimensionIsolation() {
+    fun levelsShareAWaveWithoutConflicting() {
         WorkerPool(4).use { pool ->
             val scheduler = TickScheduler(pool, 2, participantCostNanos = 0.0)
-            val dims = listOf("minecraft:overworld", "minecraft:the_nether")
-            val bothRunning = CyclicBarrier(2)
-            val activeInDim = Array(2) { AtomicInteger() }
-            val intraDimOverlap = AtomicInteger()
+            val grid = RegionGrid(Stage.BLOCK_ENTITY)
+            val both = CyclicBarrier(2)
+            val running = Array(2) { AtomicInteger() }
+            val overlaps = AtomicInteger()
             val executed = AtomicInteger()
-
-            // Identical chunk coordinates (0,0) in two different dimensions must run concurrently,
-            // while adjacent chunks (0,0) and (1,0) within the same dimension must never overlap.
-            for (d in dims.indices) {
-                scheduler.setActiveDimension(dims[d])
-                scheduler.begin(Stage.BLOCK_ENTITY)
-                scheduler.enqueue(Stage.BLOCK_ENTITY, 0, 0, {
-                    if (activeInDim[d].getAndIncrement() > 0) intraDimOverlap.incrementAndGet()
-                    try {
-                        bothRunning.await(5, TimeUnit.SECONDS)
-                        executed.incrementAndGet()
-                    } finally {
-                        activeInDim[d].decrementAndGet()
+            repeat(3) {
+                scheduler.begin(grid)
+                for (level in 0..1) {
+                    grid.world("level$level")
+                    for (chunkX in 0..1) grid.enqueue(chunkX, 0) {
+                        if (running[level].getAndIncrement() > 0) overlaps.incrementAndGet()
+                        try {
+                            if (chunkX == 0) both.await(5, TimeUnit.SECONDS)
+                            executed.incrementAndGet()
+                        } finally {
+                            running[level].decrementAndGet()
+                        }
                     }
-                }, null)
-                scheduler.enqueue(Stage.BLOCK_ENTITY, 1, 0, {
-                    if (activeInDim[d].getAndIncrement() > 0) intraDimOverlap.incrementAndGet()
-                    try {
-                        Thread.onSpinWait()
-                        executed.incrementAndGet()
-                    } finally {
-                        activeInDim[d].decrementAndGet()
-                    }
-                }, null)
+                }
+                scheduler.run(grid)
             }
-
-            scheduler.runMulti(Stage.BLOCK_ENTITY, dims)
-            assertEquals(4, executed.get(), "every task across both dimensions must run")
-            assertEquals(0, intraDimOverlap.get(), "conflicting chunks within one dimension overlapped")
+            assertEquals(12, executed.get())
+            assertEquals(0, overlaps.get(), "neighbouring chunks of one level overlapped")
         }
     }
 }

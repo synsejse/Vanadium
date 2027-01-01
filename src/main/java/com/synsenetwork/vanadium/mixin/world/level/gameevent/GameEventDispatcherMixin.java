@@ -9,15 +9,17 @@ import net.minecraft.world.level.gameevent.GameEventDispatcher;
 import org.spongepowered.asm.mixin.Mixin;
 
 /**
- * Vibration listeners (sculk sensors, shriekers, wardens) record what they hear in their own
- * state, and several entity ticks can reach one listener at once. Delivery runs after the listener registries
- * have been visited, outside their monitors, so it can take the shared lock; it only happens near such listeners.
+ * Sculk catalysts hear a death after the listener registries have been visited, outside their monitors, and several
+ * entity ticks can reach one catalyst at once. All other listeners hear inside the monitor of their registry. Catalysts
+ * ignore every other event. No scope is opened for those, since it would let others at the entity that causes the event: a
+ * burning item, which has just taken its last damage, could still be picked up.
  */
 @Mixin(GameEventDispatcher.class)
 public abstract class GameEventDispatcherMixin {
     @WrapMethod(method = "handleGameEventMessagesInQueue")
     private void vanadium$deliver(List<GameEvent.ListenerInfo> messages, Operation<Void> original) {
-        boolean scoped = Interactions.active && Interactions.enterShared(Interactions.Write.EVENT);
+        boolean scoped = Interactions.active && messages.getFirst().gameEvent().is(GameEvent.ENTITY_DIE.key())
+                && Interactions.enterShared(Interactions.Write.EVENT);
         try {
             original.call(messages);
         } finally {

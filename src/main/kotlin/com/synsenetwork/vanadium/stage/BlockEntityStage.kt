@@ -1,22 +1,33 @@
 package com.synsenetwork.vanadium.stage
 
 import com.synsenetwork.vanadium.Vanadium
-import com.synsenetwork.vanadium.navigation.NavigationAccess
-import com.synsenetwork.vanadium.tick.Stage
+import com.synsenetwork.vanadium.config.VanadiumConfig
+import com.synsenetwork.vanadium.diagnostics.WaveDiagnostics
+import com.synsenetwork.vanadium.tick.Attempt
 import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.function.Consumer
 import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.world.level.ChunkPos
+import net.minecraft.world.level.block.entity.BeaconBlockEntity
+import net.minecraft.world.level.block.entity.BlockEntity
+import net.minecraft.world.level.block.entity.ConduitBlockEntity
+import net.minecraft.world.level.block.entity.DaylightDetectorBlockEntity
+import net.minecraft.world.level.block.entity.PotentSulfurBlockEntity
 import net.minecraft.world.level.block.entity.TickingBlockEntity
+import net.minecraft.world.level.block.entity.TrialSpawnerBlockEntity
+import net.minecraft.world.level.block.entity.vault.VaultBlockEntity
+import net.minecraft.world.level.block.piston.PistonMovingBlockEntity
 import net.minecraft.world.level.chunk.LevelChunk
 
 /**
- * One server level's BLOCK_ENTITY stage: what `Level.tickBlockEntities` queues, created with the level.
- * [tickers] is the level's active ticker list, which only the server thread changes, at [begin].
+ * One server level's part of the BLOCK_ENTITY stage: what `Level.tickBlockEntities` queues for the wave of all levels
+ * ([Frame.blockEntities]), created with the level. [tickers] is the level's active ticker list, which only the server
+ * thread changes, at [begin].
  *
  * A ticker runs in the wave only when parallel block entities are on, it ticks a block entity directly (not a
- * removed or rebound wrapper), no serial type rule names it, and its chunk's neighbours are all FULL ([ready]).
- * Every other ticker ticks inline on the server thread, in list order, as in vanilla.
+ * removed or rebound wrapper), and no serial type rule names it. Every other ticker ticks inline on the server thread, in
+ * list order, as in vanilla. Neither ticks before the chunks around it are loaded ([ready]).
  */
 class BlockEntityStage(private val level: ServerLevel, private val tickers: MutableList<TickingBlockEntity>) {
     /** Registrations from any thread, also during a wave; they join [tickers] at the next [begin]. */
@@ -30,78 +41,79 @@ class BlockEntityStage(private val level: ServerLevel, private val tickers: Muta
         pending.add(ticker)
     }
 
-    /** `tickBlockEntities` HEAD: adds the pending tickers, as vanilla does with its own, and starts the stage. */
+    /** `tickBlockEntities` HEAD: adds the pending tickers, as vanilla does with its own. */
     fun begin() {
         while (true) {
             val ticker = pending.poll() ?: break
             tickers.add(ticker)
         }
-        // Mobs that moved during the ENTITY stage just dirtied the navigation index; refresh it before
-        // block entities (e.g. moving pistons) fire sendBlockUpdated when edits have already been active.
-        if (Vanadium.config.enabled && tickers.isNotEmpty()) {
-            (level as NavigationAccess).`vanadium$navigations`().refreshIfQueried()
-        }
         cached = false
-        Vanadium.scheduler.begin(Stage.BLOCK_ENTITY)
     }
 
     /** Replaces `tickBlockEntities`' `TickingBlockEntity.tick()`: queues [ticker] for the wave or ticks it here. */
     fun tick(ticker: TickingBlockEntity) {
         val config = Vanadium.config
-        if (!config.enabled || !config.parallelBlockEntities) {
+        if (!config.enabled) {
             ticker.tick()
             return
         }
-        if (ticker !is LevelChunk.RebindableTickingBlockEntityWrapper) {
-            ticker.tick()
+        val pos = ticker.pos
+        val chunkX = pos.x shr 4
+        val chunkZ = pos.z shr 4
+        if (!ready(ChunkPos.pack(chunkX, chunkZ))) return
+        val turns = Vanadium.frame.blockEntityTurns
+        if (!turns.next()) {
+            if (canWait(ticker)) return
+            turns.added()
+        }
+        val direct = (ticker as? LevelChunk.RebindableTickingBlockEntityWrapper)?.ticker
+        if (!config.parallelBlockEntities || direct !is LevelChunk.BoundTickingBlockEntity<*>) {
+            Attempt.tick(TICK, ticker)
             return
         }
-        val direct = ticker.ticker
-        if (direct !is LevelChunk.BoundTickingBlockEntity<*>) {
-            ticker.tick()
-            return
-        }
-        val blockEntity = direct.blockEntity
         val task = ticker as BlockEntityTaskAccess
-        if (config.hasSerialBlockEntityRules()) {
-            val rulesKey = config.serialBlockEntityRulesKey()
-            val serial = if (task.`vanadium$serialRulesKey`() === rulesKey) {
-                task.`vanadium$isSerial`()
-            } else {
-                // No rule can name an unregistered type.
-                val id = BuiltInRegistries.BLOCK_ENTITY_TYPE.getKey(blockEntity.type)
-                val matched = id != null && config.isSerialBlockEntity(id)
-                task.`vanadium$setSerial`(rulesKey, matched)
-                matched
-            }
-            if (serial) {
-                ticker.tick()
-                return
-            }
-        }
-        val chunkX = blockEntity.blockPos.x shr 4
-        val chunkZ = blockEntity.blockPos.z shr 4
-        if (!ready(ChunkPos.pack(chunkX, chunkZ))) {
-            // A neighbouring chunk is still loading: a read past this chunk's edge would load it on the server
-            // thread, so tick here, as vanilla does, rather than make a worker wait for it mid-wave.
-            ticker.tick()
+        if (config.hasSerialBlockEntityRules() && isSerial(config, task, direct.blockEntity)) {
+            Attempt.tick(TICK, ticker)
             return
         }
-        val scheduler = Vanadium.scheduler
-        val label = if (scheduler.detailedDiagnostics) BuiltInRegistries.BLOCK_ENTITY_TYPE.getKey(blockEntity.type).toString() else null
-        scheduler.enqueue(Stage.BLOCK_ENTITY, chunkX, chunkZ, task, label)
+        if (Vanadium.scheduler.detailedDiagnostics) {
+            val label = BuiltInRegistries.BLOCK_ENTITY_TYPE.getKey(direct.blockEntity.type).toString()
+            Vanadium.frame.blockEntities.enqueue(chunkX, chunkZ, WaveDiagnostics.NamedTask(label, task))
+        } else {
+            Vanadium.frame.blockEntities.enqueue(chunkX, chunkZ, task)
+        }
+    }
+
+    /** Whether a rule names the type of [blockEntity]; [task] keeps the answer until the rules change. */
+    private fun isSerial(config: VanadiumConfig, task: BlockEntityTaskAccess, blockEntity: BlockEntity): Boolean {
+        val rulesKey = config.serialBlockEntityRulesKey()
+        if (task.`vanadium$serialRulesKey`() === rulesKey) return task.`vanadium$isSerial`()
+        // No rule can name an unregistered type.
+        val id = BuiltInRegistries.BLOCK_ENTITY_TYPE.getKey(blockEntity.type)
+        val matched = id != null && config.isSerialBlockEntity(id)
+        task.`vanadium$setSerial`(rulesKey, matched)
+        return matched
     }
 
     /**
-     * Whether the block entities of packed chunk [chunkKey] may tick on a worker: only once the chunk's ticking
-     * future has completed, which vanilla completes only when every neighbouring chunk is FULL.
-     *
-     * Vanilla ticks block entities earlier, as soon as the chunk's ticket level allows block ticking, while its
-     * neighbours may still be loading. A tick that reads past the chunk's edge then loads the neighbour on the server
-     * thread: `BlockEntity.setChanged` alone (furnaces, hoppers, vaults, …) notifies comparators up to two blocks out,
-     * through a solid block, without checking that the chunk there is loaded. On a worker such a read waits for the
-     * server thread mid-wave. Until the neighbours are FULL the chunk's block entities therefore tick serially on the
-     * server thread, as in vanilla; afterwards every read within 16 blocks lands in a FULL chunk.
+     * Whether [ticker] may miss a tick. Not if it moves blocks, which the blocks around it react to at their own time. Nor if
+     * it acts only when the game time is a multiple of some number: those might be the very ticks it always misses.
+     */
+    private fun canWait(ticker: TickingBlockEntity): Boolean {
+        val direct = (ticker as? LevelChunk.RebindableTickingBlockEntityWrapper)?.ticker
+        if (direct !is LevelChunk.BoundTickingBlockEntity<*>) return true
+        return when (direct.blockEntity) {
+            is PistonMovingBlockEntity, is BeaconBlockEntity, is ConduitBlockEntity, is DaylightDetectorBlockEntity,
+            is TrialSpawnerBlockEntity, is VaultBlockEntity, is PotentSulfurBlockEntity,
+            -> false
+            else -> true
+        }
+    }
+
+    /**
+     * Whether the block entities of packed chunk [chunkKey] may tick: once all the chunks around it are FULL, like its scheduled
+     * ticks. Vanilla ticks them earlier, and one that reads past the chunk's edge waits for the neighbour:
+     * `BlockEntity.setChanged` alone (furnaces, hoppers, vaults, …) looks for comparators up to two blocks away.
      *
      * The answer for the last chunk asked about is kept until the next [begin]: tickers are registered chunk by
      * chunk, so consecutive block entities mostly share a chunk.
@@ -113,5 +125,11 @@ class BlockEntityStage(private val level: ServerLevel, private val tickers: Muta
         lastReady = ready
         cached = true
         return ready
+    }
+
+    companion object {
+        /** Kept as an object: a reference made per tick would allocate. */
+        @JvmField
+        val TICK: Consumer<TickingBlockEntity> = Consumer(TickingBlockEntity::tick)
     }
 }

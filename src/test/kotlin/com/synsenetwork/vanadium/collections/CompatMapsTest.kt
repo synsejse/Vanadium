@@ -1,115 +1,13 @@
 package com.synsenetwork.vanadium.collections
 
-import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap
-import java.util.Collections
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.Executors
-import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicBoolean
-import java.util.function.LongUnaryOperator
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/** Collections installed in place of other mods' concretely typed maps (see LithiumCompat). */
+/** Collections installed in place of other mods' concretely typed maps. */
 class CompatMapsTest {
-    /** What only the concrete subtype has; the Long2ObjectMap contract it shares is LongObjectMapContractTest's. */
-    @Test
-    fun openHashMapStandInNeverUsesSuperclassStorage() {
-        val map: Long2ObjectOpenHashMap<String> = ConcurrentLongObjectOpenHashMap()
-        map.put(-5L, "b")
-        assertEquals(1, map.long2ObjectEntrySet().size)
-        assertEquals(-5L, map.long2ObjectEntrySet().fastIterator().next().longKey)
-        val seen = ArrayList<Long>()
-        map.forEach { k, _ -> seen.add(k) }
-        assertEquals(listOf(-5L), seen)
-        val clone = map.clone()
-        assertTrue(clone is ConcurrentLongObjectOpenHashMap<*> && clone == map)
-        map.put(7L, "c")
-        assertEquals(1, clone.size, "clone is a copy, not a view")
-        assertTrue(map.trim() && map.size == 2)
-    }
-
-    @Test
-    fun openHashMapStandInKeepsConcurrentWrites() {
-        val map = ConcurrentLongObjectOpenHashMap<Int>()
-        val start = CountDownLatch(1)
-        val pool = Executors.newFixedThreadPool(4)
-        try {
-            val jobs = List(4) { t ->
-                pool.submit {
-                    check(start.await(5, TimeUnit.SECONDS))
-                    for (i in 0 until 2_000) map.put(t * 10_000L + i, i)
-                }
-            }
-            start.countDown()
-            jobs.forEach { it.get(10, TimeUnit.SECONDS) }
-        } finally {
-            pool.shutdownNow()
-        }
-        assertEquals(8_000, map.size)
-    }
-
-    @Test
-    fun listeningMapReportsLikeTheMapItReplaces() {
-        val events = ArrayList<String>()
-        val map = ListeningConcurrentLongObjectMap<String>({ k, v, added -> events.add("${if (added) "+" else "-"}$k=$v") },
-            LongUnaryOperator { it })
-        val a = "a"
-        map.put(1L, a)
-        map.put(1L, a) // Same instance: no change reported.
-        map.put(1L, "b") // Replacement reports a removal and an addition, both with the new value.
-        assertEquals("b", map.remove(1L))
-        assertNull(map.remove(1L))
-        assertEquals(listOf("+1=a", "-1=b", "+1=b", "-1=b"), events)
-        events.clear()
-        val source = Long2ObjectOpenHashMap<String>().apply { put(4L, "d") }
-        map.putAllSilently(source)
-        assertEquals("d", map.get(4L))
-        assertTrue(events.isEmpty(), "silent copy reported entries")
-        assertFailsWith<UnsupportedOperationException> { map.long2ObjectEntrySet().clear() }
-        map.clear()
-        assertEquals(listOf("-4=d"), events)
-    }
-
-    @Test
-    fun listeningMapSerializesCallbacksWithinAGroupOnly() {
-        val inCallback = CountDownLatch(1)
-        val release = CountDownLatch(1)
-        val overlapped = AtomicBoolean()
-        val active = Collections.synchronizedSet(HashSet<Long>())
-        // Keys group by key / 100: 1 and 2 share a group, 501 does not.
-        val map = ListeningConcurrentLongObjectMap<String>({ key, _, _ ->
-            val group = key / 100
-            if (!active.add(group)) overlapped.set(true)
-            if (key == 1L) {
-                inCallback.countDown()
-                check(release.await(5, TimeUnit.SECONDS))
-            }
-            active.remove(group)
-        }, LongUnaryOperator { it / 100 })
-        val pool = Executors.newFixedThreadPool(3)
-        try {
-            val first = pool.submit { map.put(1L, "x") }
-            assertTrue(inCallback.await(5, TimeUnit.SECONDS))
-            val sameGroup = pool.submit { map.put(2L, "y") }
-            // A different stripe is not blocked by the held group (the stripes for 0 and 5 differ).
-            pool.submit { map.put(501L, "z") }.get(5, TimeUnit.SECONDS)
-            assertFalse(sameGroup.isDone, "same-group write ran while the first callback was active")
-            release.countDown()
-            first.get(5, TimeUnit.SECONDS)
-            sameGroup.get(5, TimeUnit.SECONDS)
-        } finally {
-            release.countDown()
-            pool.shutdownNow()
-        }
-        assertFalse(overlapped.get(), "two callbacks for one group overlapped")
-        assertEquals(3, map.size)
-    }
-
     @Test
     fun synchronizedReferenceMapBasics() {
         val map = SynchronizedLongReferenceOpenHashMap<String>()

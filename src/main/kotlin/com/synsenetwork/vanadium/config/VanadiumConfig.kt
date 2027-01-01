@@ -61,33 +61,46 @@ class VanadiumConfig {
     @field:Comment("Prepare chunk section packet data in parallel between world ticks")
     @JvmField var parallelChunkPackets = true
 
-    @field:Comment("Batch each connection's packets into one flush per tick instead of one per packet")
-    @JvmField var consolidateFlushes = true
+    @field:Comment("Encode each player's packets in batches and write each batch at once, and encode a packet sent to "
+            + "several players only once. false sends packet by packet through Minecraft's network pipeline.")
+    @JvmField var batchPackets = true
+
+    @field:Comment("Tell clients about a mob's movement at its type's usual rate (most: every third tick) also while others "
+            + "push it, and leave out the speed of walking mobs, which clients do not use. Cuts what a crowd sends to "
+            + "less than half. false sends what Minecraft sends. Live next tick.")
+    @JvmField var leanEntityUpdates = true
+
+    @field:Comment("Handle what players send as soon as it arrives while the server waits for its next tick, and answer at "
+            + "once. false keeps it for the start of the next tick, as Minecraft does. Live next tick.")
+    @JvmField var inputOnArrival = true
 
     @field:Comment("Index crowded entity sections by cell so pushing and small box queries test only nearby entities")
     @JvmField var crowdedSectionIndex = true
 
-    @field:Comment("Use Vanadium's own versions of pathfinding, line-of-sight, suffocation and block-contact checks: the "
-            + "same results as vanilla's without their per-call allocations. false runs vanilla's code for them, "
-            + "including whatever other mods hook into it; try that first if a modded mob or block misbehaves. "
-            + "Live next tick.")
+    @field:Comment("Use Vanadium's own versions of pathfinding, line of sight, suffocation, block and fluid contact, the "
+            + "search for the nearest player and natural spawning: the same results as vanilla's without their per-call "
+            + "allocations, except that players are found where they were when the entities began to tick. false runs "
+            + "vanilla's code for them, including whatever other mods hook into it; try that first if a modded mob or "
+            + "block misbehaves. Live next tick.")
     @JvmField var fastPaths = true
 
     @field:Comment("Run structure, biome and POI searches asynchronously (/locate, explorer maps, Eyes of Ender, and "
             + "dolphin treasure searches) so chunk generation for locate does not stall server ticks. Live next call.")
     @JvmField var asyncLocate = true
 
-    @field:Comment("Run Nether portal destination searches and destination chunk preloading asynchronously while the "
-            + "entity stays in the portal; leaving the portal cancels the pending transition. Live next transition.")
+    @field:Comment("Whoever goes through a portal or respawns waits alone until the chunks there are loaded: they do not tick and "
+            + "cannot be hurt until they arrive. If false, the whole server waits, as in vanilla. Live next journey.")
     @JvmField var asyncPortals = true
 
     @field:Comment("Run player data, advancements and stats disk writes asynchronously (serialized per file and "
             + "drained on shutdown) and preload them off-thread during login configuration. Live next call.")
     @JvmField var asyncPlayerIo = true
 
-    @field:Comment("Tick active dimensions together in shared SCHEDULED_TICK, ENTITY and BLOCK_ENTITY waves on the "
-            + "worker pool instead of sequentially one dimension at a time. Live next tick.")
-    @JvmField var parallelDimensions = true
+    @field:Comment("When a tick runs out of time, leave what can wait for the next one: mobs, block entities, chunk ticks "
+            + "and spawning take turns, and scheduled block and fluid ticks stay queued, while players and projectiles "
+            + "always tick. Players then keep 20 TPS under a load that would slow down the whole server. false finishes "
+            + "everything in every tick, as Minecraft does. Live next tick.")
+    @JvmField var carryOver = true
 
     @field:Comment("What worker threads and the server thread do between ticks. lean (default): nothing spins, the "
             + "least CPU. balanced: workers park and the server thread spins until the next tick, about one core "

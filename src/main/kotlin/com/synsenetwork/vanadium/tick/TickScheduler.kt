@@ -6,15 +6,14 @@ import com.synsenetwork.vanadium.diagnostics.PreparationEvent
 import com.synsenetwork.vanadium.diagnostics.TickProfile
 import com.synsenetwork.vanadium.diagnostics.WaveDiagnostics
 import com.synsenetwork.vanadium.diagnostics.WaveEvent
-import java.util.EnumMap
 import java.util.function.LongConsumer
 import kotlin.math.ceil
 import kotlin.math.sqrt
 
 /**
- * Server-thread stage collection and dispatch. Worlds run sequentially, with a barrier per stage. Entities
- * run as one flat wave ([runFlat]). Every other stage's tasks are planned into regions that adapt to where
- * the work is ([RegionGrid]); regions within [isolation] chunks of each other never run at the same time.
+ * Runs a tick's stages, each as one wave of the worker pool that ends before the next begins. Tasks of a flat stage
+ * may all overlap ([runFlat]). Every other stage's tasks are planned into regions that adapt to where the work is
+ * ([RegionGrid]); regions within [isolation] chunks of each other never run at the same time. Server thread only.
  *
  * Each wave involves only as many threads as its estimated work pays for ([participants]); estimates come
  * from the grids for region stages and from measured busy time per task for flat and preparation waves. A flat
@@ -49,23 +48,9 @@ class TickScheduler internal constructor(
         }
     }
 
-    private val gridsByDimension = HashMap<String, EnumMap<Stage, RegionGrid>>()
-    private var activeGrids: EnumMap<Stage, RegionGrid> = gridsFor("unknown")
-    private val preparationStarts = EnumMap<Stage, Long>(Stage::class.java)
-    private val worldStarts = HashMap<String, Long>()
-
     /** Smoothed busy time per task of flat waves by stage, and per job of preparations by kind; 0 before any. */
     private val flatNanosPerTask = DoubleArray(Stage.entries.size)
     private val preparationNanosPerJob = DoubleArray(PreparationKind.entries.size)
-    private var dimension = "unknown"
-    private var multiDurations = LongArray(64)
-
-    private fun gridsFor(dimension: String): EnumMap<Stage, RegionGrid> =
-        gridsByDimension.computeIfAbsent(dimension) {
-            EnumMap<Stage, RegionGrid>(Stage::class.java).apply {
-                Stage.entries.forEach { if (it != Stage.ENTITY && it != Stage.TRACKING) put(it, RegionGrid()) }
-            }
-        }
 
     /** Chunks between work that may run at the same time, 1 to [RegionGrid.MAX_ISOLATION]. Applies from the next wave. */
     var isolation: Int = isolation.coerceIn(1, RegionGrid.MAX_ISOLATION)
@@ -74,22 +59,13 @@ class TickScheduler internal constructor(
         }
 
     var profile: TickProfile? = null
-        set(value) {
-            field = value
-            preparationStarts.clear()
-        }
-
     var diagnostics: WaveDiagnostics? = null
 
     val workerCount: Int get() = pool.workerCount
 
-    /** The world being ticked, or the last one started, for the watchdog crash report. */
-    internal val currentDimension: String get() = dimension
-
     /**
-     * The stage last begun in [currentDimension], or null before its first, for the watchdog crash report. One plain
-     * write per stage and world, which every stage's collection, preparations and wave follow: the watchdog thread
-     * may read a stale value, which costs nothing until it fires.
+     * The stage last begun, or null before the first, for the watchdog crash report. A plain write: the watchdog
+     * thread may read a stale value, which costs nothing until it fires.
      */
     internal var currentStage: Stage? = null
         private set
@@ -162,172 +138,58 @@ class TickScheduler internal constructor(
         estimates[slot] = if (previous == 0.0) sample else previous + (sample - previous) * COST_SMOOTHING
     }
 
-    fun setDimension(dimension: String) {
-        this.dimension = dimension
-        this.activeGrids = gridsFor(dimension)
-        currentStage = null
-        if (profile != null) worldStarts[dimension] = System.nanoTime()
+    /** Starts a region stage's tick: ages [grid]'s idle chunks and drops what a failed wave left in it. */
+    fun begin(grid: RegionGrid) {
+        currentStage = grid.stage
+        grid.beginTick()
     }
 
-    /** Switches the active dimension without resetting its world-total timer (for interleaved multi-dimension phases). */
-    fun setActiveDimension(dimension: String) {
-        this.dimension = dimension
-        this.activeGrids = gridsFor(dimension)
-    }
-
-    fun finishWorld(dimension: String = this.dimension) {
-        val started = worldStarts.remove(dimension)
-        if (started != null) profile?.recordPhase(dimension, "world total", System.nanoTime() - started)
-    }
-
-    /** Starts a stage's tick: for a region stage, ages idle chunks and clears leftover work. */
-    fun begin(stage: Stage) {
-        currentStage = stage
-        if (profile != null) preparationStarts[stage] = System.nanoTime()
-        activeGrids[stage]?.beginTick()
-    }
-
-    /** Starts a stage across multiple dimensions for [runMulti] / [runFlatMulti]. */
-    fun beginMulti(stage: Stage, dimensions: List<String>) {
-        currentStage = stage
-        dimension = dimensions.joinToString("+")
-        if (profile != null) preparationStarts[stage] = System.nanoTime()
-        if (stage != Stage.ENTITY && stage != Stage.TRACKING) {
-            for (dim in dimensions) gridsFor(dim)[stage]?.beginTick()
-        }
-    }
-
-    /** Queues a tick task at its chunk. Pass null for the label unless detailed diagnostics are enabled. */
-    fun enqueue(stage: Stage, chunkX: Int, chunkZ: Int, task: Runnable, label: String?) {
-        activeGrids.getValue(stage).enqueue(chunkX, chunkZ, if (label == null) task else WaveDiagnostics.NamedTask(label, task))
-    }
-
-    /** Runs the stage's queued work as one wave, then resets the stage. */
-    fun run(stage: Stage) {
-        val grid = activeGrids.getValue(stage)
+    /** Runs the work queued in [grid] as one wave, then clears it. */
+    fun run(grid: RegionGrid) {
         val recording = profile
         val start = if (recording != null) System.nanoTime() else 0
-        recordPreparation(stage, start, recording)
         try {
-            if (!grid.isEmpty) runWave(stage, grid, recording)
+            if (!grid.isEmpty) runWave(grid, recording)
         } finally {
-            if (recording != null) {
-                val end = System.nanoTime()
-                recording.recordStage(stage, end - start)
-                recording.recordPhase(dimension, "$stage execution", end - start)
-                preparationStarts[stage] = end
-            }
+            recording?.recordStage(grid.stage, System.nanoTime() - start)
             grid.endTick()
-        }
-    }
-
-    /**
-     * Runs [stage] across multiple dimensions in one combined wave on [pool]. Regions from different dimensions
-     * have disjoint conflict indices and execute concurrently, while each dimension keeps its own [RegionGrid],
-     * isolation guarantee, plan reuse, and per-chunk cost history.
-     */
-    fun runMulti(stage: Stage, dimensions: List<String>) {
-        val activeDims = ArrayList<String>(dimensions.size)
-        val gridList = ArrayList<RegionGrid>(dimensions.size)
-        for (i in 0 until dimensions.size) {
-            val dim = dimensions[i]
-            val grid = gridsFor(dim).getValue(stage)
-            if (!grid.isEmpty) {
-                activeDims.add(dim)
-                gridList.add(grid)
-            }
-        }
-        val recording = profile
-        if (gridList.isEmpty()) {
-            for (i in 0 until dimensions.size) gridsFor(dimensions[i]).getValue(stage).endTick()
-            return
-        }
-        val previousDim = dimension
-        val previousGrids = activeGrids
-        if (gridList.size == 1) {
-            try {
-                setActiveDimension(activeDims[0])
-                run(stage)
-            } finally {
-                for (i in 0 until dimensions.size) {
-                    val dim = dimensions[i]
-                    if (dim != activeDims[0]) gridsFor(dim).getValue(stage).endTick()
-                }
-                dimension = previousDim
-                activeGrids = previousGrids
-            }
-            return
-        }
-        val label = activeDims.joinToString("+")
-        dimension = label
-        currentStage = stage
-        val start = if (recording != null) System.nanoTime() else 0L
-        recordPreparation(stage, start, recording)
-        try {
-            runMultiWave(stage, gridList, recording)
-        } finally {
-            if (recording != null) {
-                val end = System.nanoTime()
-                recording.recordStage(stage, end - start)
-                recording.recordPhase(label, "$stage execution", end - start)
-                preparationStarts[stage] = end
-            }
-            for (i in 0 until dimensions.size) gridsFor(dimensions[i]).getValue(stage).endTick()
-            dimension = previousDim
-            activeGrids = previousGrids
-        }
-    }
-
-    /** Runs a combined flat wave across multiple dimensions on [pool], updating [dimension] for diagnostics/JFR. */
-    fun runFlatMulti(stage: Stage, dimensions: List<String>, tasks: List<Runnable>, units: Int, participants: Int) {
-        if (tasks.isEmpty()) return
-        val previousDim = dimension
-        val previousGrids = activeGrids
-        dimension = dimensions.joinToString("+")
-        currentStage = stage
-        try {
-            runFlat(stage, tasks, units, participants, null)
-        } finally {
-            dimension = previousDim
-            activeGrids = previousGrids
         }
     }
 
     /**
      * Runs [tasks] as one wave with no regions or isolation: every task may run beside any other, so each must
      * protect what it shares ([Interactions] for entities). [units] is the work items the tasks run between them
-     * (entities, when each task runs a group of them); costs are learned and reported per unit. Call after the
-     * stage's [begin]. [participants] defaults to what the estimates pay for; [flatParticipants] also bounds it by
-     * the wave's longest task. [homes], if given, says which participant runs which tasks ([WaveHomes]).
+     * (entities, when each task runs a group of them); costs are learned and reported per unit. [participants]
+     * defaults to what the estimates pay for; [flatParticipants] also bounds it by the wave's longest task. [homes],
+     * if given, says which participant runs which tasks ([WaveHomes]).
      */
     fun runFlat(stage: Stage, tasks: List<Runnable>, units: Int = tasks.size,
                 participants: Int = participants(tasks.size, flatNanosPerTask[stage.ordinal] * units), homes: WaveHomes? = null) {
         if (tasks.isEmpty()) return
+        currentStage = stage
         val recording = profile
         recording?.recordFlatWave(stage, units)
-        val start = System.nanoTime()
-        recordPreparation(stage, start, recording)
+        val start = if (recording != null) System.nanoTime() else 0
         try {
             var busy = 0L
             runMeasured(stage, tasks = units, regions = 0, participants = participants, isolation = 0, recording = recording) { watch, waitRecorder ->
                 val wave = if (watch == null) tasks else watch.wrap(tasks)
                 if (stage == Stage.ENTITY) {
-                    Interactions.runWave({ busy = pool.runWave(wave, waitRecorder, participants, homes) }, pool)
+                    // Singly: after the deadline exactly the last groups are left to wait (PersistentTickTasks).
+                    Interactions.runWave({ busy = pool.runWave(wave, waitRecorder, participants, homes, singly = true) }, pool)
                 } else {
                     busy = pool.runWave(wave, waitRecorder, participants, homes)
                 }
             }
             learn(flatNanosPerTask, stage.ordinal, busy, units)
+            recording?.recordBusy(stage, busy)
         } finally {
-            if (recording != null) {
-                val elapsed = System.nanoTime() - start
-                recording.recordStage(stage, elapsed)
-                recording.recordPhase(dimension, "$stage execution", elapsed)
-            }
+            recording?.recordStage(stage, System.nanoTime() - start)
         }
     }
 
-    private fun runWave(stage: Stage, grid: RegionGrid, recording: TickProfile?) {
+    private fun runWave(grid: RegionGrid, recording: TickProfile?) {
+        val stage = grid.stage
         val regions = grid.plan(pool.workerCount + 1, isolation)
         recording?.recordWave(stage, regions)
         var participants = participants(minOf(regions.size, maxOf(1, grid.maxConcurrency)), grid.estimatedNanos)
@@ -391,106 +253,6 @@ class TickScheduler internal constructor(
         }
     }
 
-    /** Concatenates per-dimension region plans into one disjoint conflict graph and runs one wave on [pool]. */
-    private fun runMultiWave(stage: Stage, grids: List<RegionGrid>, recording: TickProfile?) {
-        val dimCount = grids.size
-        val planned = arrayOfNulls<List<Region>>(dimCount)
-        val offsets = IntArray(dimCount)
-        val counts = IntArray(dimCount)
-        var totalRegions = 0
-        var totalTasks = 0
-        var totalMaxConcurrency = 0
-        var totalEstimated = 0.0
-        var maxNanosPerRegion = 0.0
-        var totalNeighborEntries = 0
-        for (g in 0 until dimCount) {
-            val grid = grids[g]
-            val regions = grid.plan(pool.workerCount + 1, isolation)
-            recording?.recordWave(stage, regions)
-            planned[g] = regions
-            offsets[g] = totalRegions
-            counts[g] = regions.size
-            totalRegions += regions.size
-            totalTasks += grid.taskCount
-            totalMaxConcurrency += maxOf(1, grid.maxConcurrency)
-            totalEstimated += grid.estimatedNanos
-            if (grid.nanosPerRegion > maxNanosPerRegion) maxNanosPerRegion = grid.nanosPerRegion
-            totalNeighborEntries += grid.neighborStart[regions.size]
-        }
-        val combinedRegions = ArrayList<Region>(totalRegions)
-        val combinedStart = IntArray(totalRegions + 1)
-        val combinedNeighbors = IntArray(totalNeighborEntries)
-        val combinedColours = IntArray(totalRegions)
-        var nCursor = 0
-        for (g in 0 until dimCount) {
-            val grid = grids[g]
-            val regions = planned[g]!!
-            val offset = offsets[g]
-            combinedRegions.addAll(regions)
-            for (i in 0 until regions.size) {
-                combinedColours[offset + i] = grid.colours[i]
-                combinedStart[offset + i] = nCursor
-                for (k in grid.neighborStart[i] until grid.neighborStart[i + 1]) {
-                    combinedNeighbors[nCursor++] = offset + grid.neighbors[k]
-                }
-            }
-        }
-        combinedStart[totalRegions] = nCursor
-        var participants = participants(minOf(totalRegions, maxOf(1, totalMaxConcurrency)), totalEstimated)
-        val limit = spawnParticipants
-        if (stage == Stage.SPAWNING && limit != null) participants = minOf(participants, limit)
-        if (multiDurations.size < totalRegions) multiDurations = LongArray(maxOf(totalRegions, multiDurations.size * 2))
-        val durations = multiDurations
-        runMeasured(stage, totalTasks, totalRegions, participants, isolation, recording) { watch, waitRecorder ->
-            val tasks: List<Runnable> = if (watch == null) combinedRegions else watch.wrap(combinedRegions)
-            try {
-                if (participants == 1) {
-                    var failure: Throwable? = null
-                    for (i in tasks.indices) {
-                        val regionStart = System.nanoTime()
-                        try {
-                            tasks[i].run()
-                        } catch (t: Throwable) {
-                            if (failure == null) failure = t
-                        } finally {
-                            durations[i] = System.nanoTime() - regionStart
-                        }
-                    }
-                    if (failure != null) throw RuntimeException("Vanadium worker task failed", failure)
-                    return
-                }
-                val wave = if (maxNanosPerRegion >= CLAIM_MIN_REGION_NANOS) {
-                    ClaimWave(tasks, combinedStart, combinedNeighbors, durations)
-                } else {
-                    DataflowWave(tasks, combinedStart, combinedNeighbors, combinedColours, durations)
-                }
-                pool.runWave(wave.participants(participants), waitRecorder)
-                val failure = wave.failure
-                if (failure != null) throw RuntimeException("Vanadium worker task failed", failure)
-            } finally {
-                for (g in 0 until dimCount) {
-                    val off = offsets[g]
-                    val len = counts[g]
-                    val dimBuf = grids[g].durationBuffer(len)
-                    var dimBusy = 0L
-                    for (i in 0 until len) {
-                        val d = durations[off + i]
-                        dimBuf[i] = d
-                        dimBusy += d
-                    }
-                    grids[g].recordWave(dimBusy, dimBuf)
-                }
-                if (recording != null) recording.recordRegions(stage, durations, totalRegions)
-            }
-        }
-    }
-
-    /** Records the time since [stage]'s [begin] or last wave as its preparation phase. */
-    private fun recordPreparation(stage: Stage, now: Long, recording: TickProfile?) {
-        val preparedAt = preparationStarts.remove(stage)
-        if (recording != null && preparedAt != null) recording.recordPhase(dimension, "$stage preparation", now - preparedAt)
-    }
-
     /**
      * The bookkeeping every stage wave shares around [body]: the watchdog's watch (null unless wave diagnostics
      * are on), the caller's tail wait for the profile, the wave's capacity and its JFR event. A flat wave has no
@@ -502,7 +264,7 @@ class TickScheduler internal constructor(
         val event = WaveEvent()
         event.begin()
         val start = System.nanoTime()
-        val watch = diagnostics?.watch(stage, dimension, isolation)
+        val watch = diagnostics?.watch(stage, isolation)
         try {
             body(watch, waitRecorder)
         } finally {
@@ -510,7 +272,6 @@ class TickScheduler internal constructor(
             recording?.recordWaveCapacity(stage, System.nanoTime() - start, participants)
             if (event.shouldCommit()) {
                 event.stage = stage.name
-                event.dimension = dimension
                 event.regions = regions
                 event.tasks = tasks
                 event.participants = participants
@@ -552,26 +313,27 @@ class TickScheduler internal constructor(
     }
 }
 
-/** The sequential parts of a world tick, in vanilla order. */
+/** A tick's waves, in order: those of a [RegionGrid] and the flat ones, whose tasks may all overlap. */
 enum class Stage {
     SCHEDULED_TICK,
     SPAWNING,
     CHUNK,
-    TRACKING,
+
+    /** Flat. */
     ENTITY,
     BLOCK_ENTITY,
+
+    /** Flat: what changed about every entity. */
+    TRACKING,
+
+    /** Flat: what each player gets to see of it. */
+    OUTPUT,
 }
 
 /** Independent jobs run through [TickScheduler.prepare], named for profiles and JFR events. */
 enum class PreparationKind {
     /** Natural spawn counts over entity slices. */
     SPAWN_COUNTS,
-
-    /** Tracker movement scans before the area map is updated. */
-    TRACKING_MOVES,
-
-    /** Per-player tracking visibility diffs. */
-    TRACKING_DIFFS,
 
     /** Chunk section serialization for a player's chunk batch. */
     CHUNK_PACKETS,

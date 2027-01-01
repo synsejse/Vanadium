@@ -1,13 +1,19 @@
 package com.synsenetwork.vanadium.stage
 
 import com.synsenetwork.vanadium.Vanadium
+import com.synsenetwork.vanadium.chunk.TravellerAccess
 import com.synsenetwork.vanadium.concurrent.Interactions
 import com.synsenetwork.vanadium.config.DeveloperProperties
+import com.synsenetwork.vanadium.navigation.BlockChangesAccess
+import com.synsenetwork.vanadium.tick.Attempt
 import com.synsenetwork.vanadium.tick.Stage
 import com.synsenetwork.vanadium.tick.TickScheduler
 import com.synsenetwork.vanadium.tick.WaveHomes
-import it.unimi.dsi.fastutil.ints.Int2ObjectMap
+import java.util.function.Consumer
 import net.minecraft.core.registries.BuiltInRegistries
+import net.minecraft.server.MinecraftServer
+import net.minecraft.server.level.ServerLevel
+import net.minecraft.server.level.ServerPlayer
 import net.minecraft.world.entity.AreaEffectCloud
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.entity.LightningBolt
@@ -27,65 +33,74 @@ import net.minecraft.world.entity.projectile.throwableitemprojectile.Snowball
 import net.minecraft.world.entity.projectile.throwableitemprojectile.ThrownEgg
 import net.minecraft.world.entity.projectile.throwableitemprojectile.ThrownExperienceBottle
 import net.minecraft.world.entity.vehicle.minecart.AbstractMinecartContainer
+import net.minecraft.world.entity.vehicle.minecart.MinecartCommandBlock
 import net.minecraft.world.entity.vehicle.minecart.MinecartTNT
-import net.minecraft.world.level.entity.EntityTickList
-import java.util.function.Consumer
 
 /**
- * Per-level ENTITY collection: vanilla's whole per-entity body runs as each entity's task, and the tasks form
- * one wave with no regions. Each task owns its entity ([Interactions]). Tasks persist across ticks
- * ([PersistentTickTasks]): the tick list reports adds and removes, and portal entry and mounting report
- * possible serial-rule changes, so an unchanged level dispatches without visiting its entities.
- * [active] is the tick list's map, which `EntityTickListMixin` installs once and never swaps.
+ * The ENTITY stage: every level's entities in one wave with no regions. Each task owns its entity ([Interactions]) and
+ * runs what vanilla's `ServerLevel.tick` does for it. Tasks persist across ticks ([PersistentTickTasks]): the levels'
+ * tick lists report adds and removes (`EntityTickListMixin`), and portal entry and mounting report possible serial-rule
+ * changes (`EntityTickRuleMixin`), so an unchanged server dispatches without visiting its entities.
  */
-class EntityStage(private val list: EntityTickList, private val active: Int2ObjectMap<Entity>) : PersistentTickTasks.TickList<Entity> {
+class EntityStage(private val server: MinecraftServer) : PersistentTickTasks.TickList<Entity> {
     val tasks = PersistentTickTasks(this)
 
+    /** Kept as objects: a reference made per entity would allocate. */
+    private val body = Consumer(::tick)
+    private val tickNonPassenger = Consumer<Entity> { entity -> (entity.level() as ServerLevel).tickNonPassenger(entity) }
+    private val attempt = Consumer<Entity> { entity -> Attempt.tick(tickNonPassenger, entity) }
+
     /**
-     * Runs this tick's entities: serial-rule entities inline with [body], in order, then the rest as one wave,
-     * entity types with the costliest ticks first ([PersistentTickTasks]), on as many threads as finish the rest
-     * while the longest tick runs ([TickScheduler.flatParticipants]). The wave has a home per possible participant
-     * ([WaveHomes]): each thread ticks the same entities from tick to tick, so their data stays in its core's caches.
+     * Runs this tick's entities: serial-rule entities inline, in order, then the rest as one wave, entity types with
+     * the costliest ticks first ([PersistentTickTasks]), on as many threads as finish the rest while the longest tick
+     * runs ([TickScheduler.flatParticipants]). The wave has a home per possible participant ([WaveHomes]): each thread
+     * ticks the same entities from tick to tick, so their data stays in its core's caches.
      *
-     * When the game does not [runsNormally] (`/tick freeze`, between `/tick step`s), vanilla's body skips every
-     * entity but players and vehicles carrying one (`TickRateManager.isEntityFrozen`), so a wave would wake workers
-     * only to check each entity. The tick list then runs [body] serially on this thread, exactly as vanilla does;
-     * tracking keeps collecting membership changes, and the next normal tick dispatches them.
+     * When the game does not [run] (`/tick freeze`, between `/tick step`s), only players and vehicles carrying one tick
+     * (`TickRateManager.isEntityFrozen`), so a wave would wake workers only to check each entity. The tick lists are
+     * then visited on this thread, as vanilla does; the tasks keep collecting membership changes, and the next normal
+     * tick dispatches them. With parallel entities off the tasks drop their state as well ([PersistentTickTasks.stop]).
      *
-     * With parallel entities off the tasks drop their state ([PersistentTickTasks.stop]) and [body] runs serially.
+     * After [nanos] ([Long.MAX_VALUE] for no limit) only what [canWait] says no to still ticks.
      */
-    fun dispatch(body: Consumer<Entity>, runsNormally: Boolean) {
+    fun run(runs: Boolean, nanos: Long) {
+        for (level in server.allLevels) (level as BlockChangesAccess).`vanadium$blockChanges`().publish()
         val config = Vanadium.config
-        if (!config.enabled || !config.parallelEntities) {
-            tasks.stop()
-            list.forEach(body)
-            return
-        }
-        if (!runsNormally) {
-            list.forEach(body)
+        if (!config.parallelEntities) tasks.stop()
+        if (!config.parallelEntities || !runs) {
+            for (level in server.allLevels) level.entityTickList.forEach(body)
             return
         }
         val scheduler = Vanadium.scheduler
         val homes = if (HOMES) scheduler.workerCount + 1 else 0
-        tasks.dispatch(config.serialEntityRulesKey(), scheduler.detailedDiagnostics, homes, body)
-        val profile = scheduler.profile
-        if (profile != null) tasks.recordLastWave(profile, Stage.ENTITY)
+        val deadline = if (nanos == Long.MAX_VALUE) PersistentTickTasks.NO_DEADLINE else System.nanoTime() + nanos
+        val waited = tasks.waited
+        tasks.dispatch(config.serialEntityRulesKey(), homes, body, deadline)
+        val profile = scheduler.profile ?: return
+        tasks.recordLastWave(profile, Stage.ENTITY)
+        profile.recordCarriedOver(Stage.ENTITY, tasks.waited - waited)
     }
 
-    /** Updates persistent entity tasks ahead of a shared multi-dimension wave; returns parallel entity count. */
-    fun prepareForMulti(): Int =
-        tasks.prepareForBatch(Vanadium.config.serialEntityRulesKey(), Vanadium.scheduler.detailedDiagnostics)
-
-    /** Runs this level's serial entities inline and appends its parallel groups to [out]. */
-    fun collectMulti(participants: Int, body: Consumer<Entity>, out: MutableList<Runnable>) {
-        tasks.collectBatch(participants, body, out)
-    }
-
-    /** Completes learning and profiling after a shared multi-dimension entity wave. */
-    fun finishMulti(completed: Boolean) {
-        tasks.finishBatch(completed)
-        val profile = Vanadium.scheduler.profile
-        if (completed && profile != null) tasks.recordLastWave(profile, Stage.ENTITY)
+    /** What vanilla's `ServerLevel.tick` does for each entity of its tick list. */
+    private fun tick(entity: Entity) {
+        val level = entity.level() as ServerLevel
+        if (entity.isRemoved || !Frame.ticksEntities(level) || level.tickRateManager().isEntityFrozen(entity)) return
+        val traveller = entity as TravellerAccess
+        if (traveller.`vanadium$isTravelling`()) return
+        entity.checkDespawn()
+        val distances = level.chunkSource.chunkMap.distanceManager
+        if (entity !is ServerPlayer && !distances.inEntityTickingRange(entity.chunkPosition().pack())) return
+        val vehicle = entity.vehicle
+        if (vehicle != null) {
+            if (!vehicle.isRemoved && vehicle.hasPassenger(entity)) return
+            entity.stopRiding()
+        }
+        try {
+            level.guardEntityTick(attempt, entity)
+        } catch (failure: Throwable) {
+            throw Frame.failed(level, failure)
+        }
+        if (traveller.`vanadium$isTravelling`()) traveller.`vanadium$waitHere`()
     }
 
     /**
@@ -120,35 +135,38 @@ class EntityStage(private val list: EntityTickList, private val active: Int2Obje
         else -> false
     }
 
-    /** Portal contact and serial passengers, which portal-entry and mount hooks report (`EntityTickRuleMixin`). */
-    override fun changingSerial(item: Entity): Boolean =
-        item.portalProcess?.isInsidePortalThisTick == true || item.passengers.any(::requiresSerial)
+    /** Serial passengers, which a hook on mounting reports (`EntityTickRuleMixin`). */
+    override fun changingSerial(item: Entity): Boolean = item.passengers.any(::requiresSerial)
 
     /**
      * Entities whose ticks mostly change other things: blocks and entities in bulk (explosives, bosses,
-     * lightning, effect clouds, fangs), containers (hopper and chest minecarts, copper golems) or listeners
-     * that other ticks write to (wardens). In the entity wave each of their writes would queue for a lock,
-     * so they run on the server thread before it, as projectiles do.
+     * lightning, effect clouds, fangs), containers (hopper and chest minecarts, copper golems), listeners
+     * that other ticks write to (wardens) or whatever a command names. In the entity wave each of their writes
+     * would queue for a lock, so they run on the server thread before it, as projectiles do.
      */
     private fun changesManyOthers(entity: Entity): Boolean =
-        entity is PrimedTnt || entity is MinecartTNT || entity is AbstractMinecartContainer || entity is EnderDragon ||
+        entity is PrimedTnt || entity is MinecartTNT || entity is AbstractMinecartContainer || entity is MinecartCommandBlock || entity is EnderDragon ||
                 entity is WitherBoss || entity is EndCrystal || entity is LightningBolt || entity is AreaEffectCloud ||
                 entity is EvokerFangs || entity is CopperGolem || entity is Warden
 
     override fun id(item: Entity): Int = item.id
 
-    /** By identity: a respawned player reuses the old player's id. [active] is never swapped (see the mixin). */
-    override fun isMember(item: Entity): Boolean = active.get(item.id) === item
+    /** By identity: a respawned player reuses the old player's id. The list's map is never swapped (see the mixin). */
+    override fun isMember(item: Entity): Boolean = (item.level() as ServerLevel).entityTickList.active.get(item.id) === item
 
     override fun owner(item: Entity): Entity? = item.vehicle
 
-    override fun label(item: Entity): String = BuiltInRegistries.ENTITY_TYPE.getKey(item.type).toString()
-
     override fun kind(item: Entity): Any = item.type
+
+    /** Players never miss a tick, nor does what carries them or flies: a pause in those is seen at once. */
+    override fun canWait(item: Entity): Boolean =
+        item !is ServerPlayer && item !is Projectile && item.passengers.all(::canWait)
 
     override fun tick(item: Entity, body: Consumer<Entity>) = Interactions.tick(item, body)
 
-    override fun forEachMember(action: Consumer<Entity>) = list.forEach(action)
+    override fun forEachMember(action: Consumer<Entity>) {
+        for (level in server.allLevels) level.entityTickList.forEach(action)
+    }
 
     override fun participants(members: Int, longestNanos: Double): Int =
         Vanadium.scheduler.flatParticipants(Stage.ENTITY, members, longestNanos)

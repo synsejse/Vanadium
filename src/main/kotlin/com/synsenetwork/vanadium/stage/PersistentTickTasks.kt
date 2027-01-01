@@ -1,7 +1,6 @@
 package com.synsenetwork.vanadium.stage
 
 import com.synsenetwork.vanadium.diagnostics.TickProfile
-import com.synsenetwork.vanadium.diagnostics.WaveDiagnostics
 import com.synsenetwork.vanadium.tick.Stage
 import com.synsenetwork.vanadium.tick.WaveHomes
 import com.synsenetwork.vanadium.tick.WorkerPool
@@ -10,7 +9,6 @@ import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.function.Consumer
 import java.util.function.LongSupplier
-import kotlin.math.ceil
 
 /**
  * One persistent task per member of a tick list, kept across ticks, so that dispatching an unchanged
@@ -37,6 +35,9 @@ import kotlin.math.ceil
  * learning ([learn]: kind costs and [longestNanos], from the groups' times). Profile-only accounting
  * ([recordLastWave]) reads the same times afterwards and feeds nothing back.
  *
+ * A dispatch may have a deadline. Members that [TickList.canWait] and whose turn comes after it do not tick; the next
+ * dispatch begins with them, so under a lasting overload all of them tick equally often.
+ *
  * Not thread-safe apart from [changed] and [reclassify]; [dispatch] and [stop] belong to the server thread.
  */
 class PersistentTickTasks<E : Any> internal constructor(private val list: TickList<E>, private val clock: LongSupplier) {
@@ -59,10 +60,11 @@ class PersistentTickTasks<E : Any> internal constructor(private val list: TickLi
         /** The member whose classification depends on this one's (a vehicle), or null. */
         fun owner(item: E): E?
 
-        fun label(item: E): String
-
         /** What predicts the member's tick cost (for entities, the type); compared with equals, fixed for the member's life. */
         fun kind(item: E): Any
+
+        /** Whether the item may miss a tick when a dispatch runs out of time. */
+        fun canWait(item: E): Boolean
 
         /** Runs one member's wave task with this tick's body. */
         fun tick(item: E, body: Consumer<E>)
@@ -87,19 +89,8 @@ class PersistentTickTasks<E : Any> internal constructor(private val list: TickLi
         internal var slot = -1
         internal var fixed = false
         internal var serial = false
-        private var named: Runnable? = null
 
         override fun run() = list.tick(item, checkNotNull(body) { "member task outside a dispatch" })
-
-        internal fun waveTask(labels: Boolean): Runnable {
-            if (!labels) return this
-            var task = named
-            if (task == null) {
-                task = WaveDiagnostics.NamedTask(list.label(item), this)
-                named = task
-            }
-            return task
-        }
     }
 
     /** Members sharing a [TickList.kind]: their place in [order] and their measured cost. Server thread only. */
@@ -125,8 +116,9 @@ class PersistentTickTasks<E : Any> internal constructor(private val list: TickLi
 
     /**
      * One claim of the wave: members [start] until [end] of [order], all of one kind. Runs every member even
-     * when one throws (as the pool does for separate tasks) and rethrows the first failure afterwards. Its
-     * time is the wave's only measurement ([timed]); the groups themselves are only read during a wave.
+     * when one throws (as the pool does for separate tasks) and rethrows the first failure afterwards. Begun after
+     * the deadline, it runs only the members that cannot wait. Its time is the wave's only measurement ([timed]); the
+     * groups themselves are only read during a wave.
      */
     internal inner class Group : Runnable {
         var index = 0
@@ -134,17 +126,23 @@ class PersistentTickTasks<E : Any> internal constructor(private val list: TickLi
         var end = 0
 
         override fun run() {
-            val members = order
             val began = clock.asLong
+            val late = began > deadline
+            var waiting = 0
             var failure: Throwable? = null
             for (i in start until end) {
+                val task = waveTask(i)
+                if (late && list.canWait(task.item)) {
+                    waiting++
+                    continue
+                }
                 try {
-                    members[i]!!.run()
+                    task.run()
                 } catch (t: Throwable) {
                     if (failure == null) failure = t
                 }
             }
-            timed(index, began, clock.asLong)
+            timed(index, began, clock.asLong, waiting)
             if (failure != null) throw failure
         }
     }
@@ -168,12 +166,15 @@ class PersistentTickTasks<E : Any> internal constructor(private val list: TickLi
 
     // Assembly ([plan]): the wave's order and its groups.
 
-    /** The wave's members (or their labelled wrappers), by kind; [waveSize] are used. */
-    private var order = arrayOfNulls<Runnable>(INITIAL_CAPACITY)
-    private var spare = arrayOfNulls<Runnable>(0)
+    /** The wave's members, by kind; [waveSize] are used. */
+    private var order = arrayOfNulls<Any>(INITIAL_CAPACITY)
+    private var spare = arrayOfNulls<Any>(0)
     private var waveSize = 0
     private val groupPool = ArrayList<Group>()
-    private val wave = ArrayList<Runnable>()
+    private val wave = ArrayList<Group>()
+
+    /** [wave] beginning with the groups that waited, while there are any. */
+    private val turn = ArrayList<Group>()
     private var sizes = IntArray(16)
 
     /** Each group's member count and kind (its rank in [ranked]), by group index. */
@@ -190,8 +191,12 @@ class PersistentTickTasks<E : Any> internal constructor(private val list: TickLi
     private var groupBegins = LongArray(INITIAL_GROUPS)
     private var groupEnds = LongArray(INITIAL_GROUPS)
 
+    /** How many members of each group did not tick; the times of a group with any say nothing about its kind. */
+    private var groupWaiting = IntArray(INITIAL_GROUPS)
+
     // Learning ([learn]): scratch per kind rank.
     private var kindNanos = LongArray(0)
+    private var kindTicked = IntArray(0)
     private var kindCostliest = DoubleArray(0)
 
     /**
@@ -223,8 +228,21 @@ class PersistentTickTasks<E : Any> internal constructor(private val list: TickLi
     private var callerDone = 0L
     private var rebuild = true
     private var rulesKey: Any? = UNSET
-    private var labels = false
     private var body: Consumer<E>? = null
+
+    /** The running dispatch's, in the clock's time. */
+    private var deadline = NO_DEADLINE
+
+    /**
+     * Where the next dispatch begins: the first member that waited, as its place in [order] and in [serialTasks], or -1.
+     * Members that came or went meanwhile shift the places, which costs a few members a turn or gives them one more.
+     */
+    private var waveResumes = -1
+    private var serialResumes = -1
+
+    /** Member ticks that did not happen for want of time, ever. */
+    var waited = 0L
+        private set
 
     /** Membership of [item] may have changed. Any thread. */
     fun changed(item: E) {
@@ -248,63 +266,81 @@ class PersistentTickTasks<E : Any> internal constructor(private val list: TickLi
      * With [homes] homes ([WaveHomes]; 0 or 1 for none) each participant runs the same slice of every kind from wave
      * to wave, with kinds still claimed costliest first. Only a wave that gets [homes] participants has homes. One
      * with fewer is bounded by its longest group; there homes measured 5% slower in a 600-mob fight and changed no
-     * cache traffic (PR #18, 2026-11-17), and slots would own a varying number of homes.
+     * cache traffic (PR #18, 2026-11-17), and slots would own a varying number of homes. Nor has a wave that begins
+     * with the members that waited.
+     *
+     * After [deadline], in the clock's time, only members that cannot wait tick. Serial ones that can get at most half of
+     * the time there is, and the wave gets the other half even if those that cannot wait took longer.
      */
-    fun dispatch(rulesKey: Any?, labels: Boolean, homes: Int, body: Consumer<E>) {
-        update(rulesKey, labels)
+    fun dispatch(rulesKey: Any?, homes: Int, body: Consumer<E>, deadline: Long = NO_DEADLINE) {
+        update(rulesKey)
         // Assembly: participants from the expected longest group, then order and groups from the learned costs.
         val threads = if (waveSize == 0) 1 else maxOf(1, list.participants(waveSize, longestNanos))
-        val homeCount = if (homes > 1 && threads >= homes) homes else 0
+        val homeCount = if (homes > 1 && threads >= homes && waveResumes < 0) homes else 0
         if (homeCount != this.homeCount) {
             this.homeCount = homeCount
             planned = false
         }
-        plan(threads)
+        val now = clock.asLong
+        plan(threads, if (deadline == NO_DEADLINE) Double.MAX_VALUE else maxOf(LEAST_NANOS, (deadline - now).toDouble()))
         this.body = body
+        this.deadline = deadline
         try {
-            for (i in serialTasks.indices) body.accept(serialTasks[i].item)
+            if (deadline == NO_DEADLINE) {
+                runSerial(body, NO_DEADLINE)
+            } else {
+                val half = (deadline - now) / 2
+                runSerial(body, now + half)
+                this.deadline = maxOf(deadline, clock.asLong + half)
+            }
+            val groups = inTurn()
             caller = Thread.currentThread()
             waveStarted = clock.asLong
             callerDone = waveStarted
-            list.runWave(wave, waveSize, threads, if (homeCount > 0 && wave.isNotEmpty()) this.homes else null)
+            list.runWave(groups, waveSize, threads, if (homeCount > 0 && wave.isNotEmpty()) this.homes else null)
             learn()
+            noteWaiting(groups)
         } finally {
             this.body = null
             caller = null
         }
     }
 
-    /** Updates membership and serial classification ahead of a shared multi-dimension wave; returns parallel member count. */
-    fun prepareForBatch(rulesKey: Any?, labels: Boolean): Int {
-        update(rulesKey, labels)
-        return waveSize
-    }
-
-    /**
-     * Plans groups for [participants], runs this list's serial members inline on the calling thread, and appends
-     * its parallel groups to [out]. Pair with [finishBatch] after the shared wave returns.
-     */
-    fun collectBatch(participants: Int, body: Consumer<E>, out: MutableList<Runnable>) {
-        if (this.homeCount != 0) {
-            this.homeCount = 0
-            planned = false
+    private fun runSerial(body: Consumer<E>, deadline: Long) {
+        val count = serialTasks.size
+        val first = if (serialResumes in 0 until count) serialResumes else 0
+        serialResumes = -1
+        for (n in 0 until count) {
+            val i = (first + n) % count
+            val item = serialTasks[i].item
+            if (deadline != NO_DEADLINE && clock.asLong > deadline && list.canWait(item)) {
+                if (serialResumes < 0) serialResumes = i
+                waited++
+            } else {
+                body.accept(item)
+            }
         }
-        plan(participants)
-        this.body = body
-        for (i in serialTasks.indices) body.accept(serialTasks[i].item)
-        caller = Thread.currentThread()
-        waveStarted = clock.asLong
-        callerDone = waveStarted
-        out.addAll(wave)
     }
 
-    /** Finishes learning and clears per-tick dispatch references after a shared multi-dimension wave. */
-    fun finishBatch(completed: Boolean) {
-        try {
-            if (completed) learn()
-        } finally {
-            this.body = null
-            caller = null
+    /** The wave's groups, beginning with the first that waited in the last one. */
+    private fun inTurn(): List<Group> {
+        if (waveResumes < 0) return wave
+        val first = wave.indexOfFirst { it.end > waveResumes }
+        if (first <= 0) return wave
+        turn.clear()
+        turn.addAll(wave.subList(first, wave.size))
+        turn.addAll(wave.subList(0, first))
+        return turn
+    }
+
+    /** Notes where the next wave begins: with the first of [groups], in the order they were claimed in, that waited. */
+    private fun noteWaiting(groups: List<Group>) {
+        waveResumes = -1
+        for (group in groups) {
+            val waiting = groupWaiting[group.index]
+            if (waiting == 0) continue
+            if (waveResumes < 0) waveResumes = group.start
+            waited += waiting
         }
     }
 
@@ -315,7 +351,7 @@ class PersistentTickTasks<E : Any> internal constructor(private val list: TickLi
         clear()
     }
 
-    private fun update(rulesKey: Any?, labels: Boolean) {
+    private fun update(rulesKey: Any?) {
         if (!tracking) {
             // Tracking first, so a change during the scan is queued and applied after it.
             clear()
@@ -343,10 +379,6 @@ class PersistentTickTasks<E : Any> internal constructor(private val list: TickLi
         for (i in serialTasks.indices) {
             val task = serialTasks[i]
             if (!task.fixed && task.slot >= 0) classify(task)
-        }
-        if (labels != this.labels) {
-            this.labels = labels
-            rebuild = true
         }
         if (rebuild) rebuildLists()
     }
@@ -433,7 +465,7 @@ class PersistentTickTasks<E : Any> internal constructor(private val list: TickLi
         val next = IntArray(ranked.size) { ranked[it].start }
         for (i in 0 until size) {
             val task = taskAt(i)!!
-            if (!task.serial) order[next[task.kind.rank]++] = task.waveTask(labels)
+            if (!task.serial) order[next[task.kind.rank]++] = task
         }
         rebuild = false
         planned = false
@@ -456,8 +488,11 @@ class PersistentTickTasks<E : Any> internal constructor(private val list: TickLi
      * about the wave's expected cost over [GROUPS_PER_PARTICIPANT] groups per participant. A kind keeps its
      * group size while that stays within [RESIZE_MARGIN] of the ideal, so a steady wave keeps its groups and the
      * server thread writes none of them.
+     *
+     * The wave has [available] nanoseconds. Work beyond that does not make the groups larger: a group runs to its end
+     * once it began, so the last ones overrun the deadline by up to their length.
      */
-    private fun plan(participants: Int) {
+    private fun plan(participants: Int, available: Double) {
         if (outOfOrder()) {
             val previous = IntArray(ranked.size) { ranked[it].start }
             val kindsBefore = ranked.toTypedArray()
@@ -480,22 +515,14 @@ class PersistentTickTasks<E : Any> internal constructor(private val list: TickLi
         val fallback = fallbackNanos()
         var expected = 0.0
         for (kind in ranked) expected += kind.estimate(fallback) * kind.count
-        val slots = maxOf(1, participants)
-        val target = expected / (slots * GROUPS_PER_PARTICIPANT)
+        val target = minOf(expected / maxOf(1, participants), available) / GROUPS_PER_PARTICIPANT
         if (sizes.size < ranked.size) sizes = IntArray(ranked.size * 2)
-        var groups = 0
         for ((r, kind) in ranked.withIndex()) {
             val ideal = target / kind.estimate(fallback)
             val current = kind.perGroup
             // Rounded down: a member that costs more than half a group's share runs alone.
             val keep = current in 1..kind.count && current >= ideal / RESIZE_MARGIN && current <= ideal * RESIZE_MARGIN
             sizes[r] = if (keep) current else ideal.toInt().coerceIn(1, kind.count)
-            groups += (kind.count + sizes[r] - 1) / sizes[r]
-        }
-        if (groups > slots * MAX_GROUPS_PER_PARTICIPANT) {
-            // Rounding down made too many: scale every kind's groups up so the pool still claims them singly.
-            val scale = groups.toDouble() / (slots * GROUPS_PER_PARTICIPANT)
-            for (r in ranked.indices) sizes[r] = ceil(sizes[r] * scale).toInt().coerceIn(1, ranked[r].count)
         }
         var same = planned && participants == plannedParticipants
         for ((r, kind) in ranked.withIndex()) {
@@ -551,6 +578,7 @@ class PersistentTickTasks<E : Any> internal constructor(private val list: TickLi
         groupNanos = LongArray(size)
         groupEnds = LongArray(size)
         groupBegins = LongArray(size)
+        groupWaiting = IntArray(size)
         groupMembers = groupMembers.copyOf(size)
         groupKinds = groupKinds.copyOf(size)
     }
@@ -577,21 +605,25 @@ class PersistentTickTasks<E : Any> internal constructor(private val list: TickLi
     }
 
     /**
-     * A group's measurement, on the thread that ran it: its time, and for the profile only, when it began and ended
-     * and, on the dispatching thread, how far that thread got. The wave's barrier publishes them to [learn].
+     * A group's measurement, on the thread that ran it: its time, how many members did not tick, and for the profile
+     * only, when it began and ended and, on the dispatching thread, how far that thread got. The wave's barrier
+     * publishes them to [learn].
      */
-    private fun timed(index: Int, began: Long, ended: Long) {
+    private fun timed(index: Int, began: Long, ended: Long, waiting: Int) {
         groupNanos[index] = ended - began
+        groupWaiting[index] = waiting
         groupBegins[index] = began
         groupEnds[index] = ended
         if (Thread.currentThread() === caller && ended > callerDone) callerDone = ended
     }
 
-    /** Learning, after a completed wave (every group ran): the kinds' costs, then the wave's expected longest group. */
+    /** Learning, after a completed wave: the kinds' costs, then the wave's expected longest group. */
     private fun learn() {
         if (wave.isEmpty()) return
         learnKinds()
-        val longest = groupNanos[longestGroup()].toDouble()
+        val group = longestGroup()
+        if (groupWaiting[group] > 0) return
+        val longest = groupNanos[group].toDouble()
         longestNanos = smooth(longestNanos, longest, if (longest > longestNanos) LONGEST_RISE else LONGEST_FALL)
     }
 
@@ -602,28 +634,36 @@ class PersistentTickTasks<E : Any> internal constructor(private val list: TickLi
     private fun learnKinds() {
         if (kindNanos.size < ranked.size) {
             kindNanos = LongArray(ranked.size)
+            kindTicked = IntArray(ranked.size)
             kindCostliest = DoubleArray(ranked.size)
         }
         kindNanos.fill(0L, 0, ranked.size)
+        kindTicked.fill(0, 0, ranked.size)
         kindCostliest.fill(0.0, 0, ranked.size)
         for (g in wave.indices) {
+            if (groupWaiting[g] > 0) continue
             val time = groupNanos[g]
             val r = groupKinds[g]
             kindNanos[r] += time
+            kindTicked[r] += groupMembers[g]
             val perMember = time.toDouble() / groupMembers[g]
             if (perMember > kindCostliest[r]) kindCostliest[r] = perMember
         }
         for ((r, kind) in ranked.withIndex()) {
-            val sample = kindNanos[r].toDouble() / kind.count
+            if (kindTicked[r] == 0) continue
+            val sample = kindNanos[r].toDouble() / kindTicked[r]
             kind.nanosPerTask = smooth(kind.nanosPerTask, sample, COST_SMOOTHING)
             kind.longestNanos = smooth(kind.longestNanos, kindCostliest[r], COST_SMOOTHING)
         }
     }
 
-    /** The index of the last wave's longest group, the first of equals; the wave must have groups. */
+    /** The index of the last wave's longest group whose members all ticked, the first of equals; the wave must have groups. */
     private fun longestGroup(): Int {
         var longest = 0
-        for (g in 1 until wave.size) if (groupNanos[g] > groupNanos[longest]) longest = g
+        for (g in 1 until wave.size) {
+            if (groupWaiting[g] > 0) continue
+            if (groupWaiting[longest] > 0 || groupNanos[g] > groupNanos[longest]) longest = g
+        }
         return longest
     }
 
@@ -646,6 +686,10 @@ class PersistentTickTasks<E : Any> internal constructor(private val list: TickLi
     @Suppress("UNCHECKED_CAST")
     private fun taskAt(i: Int): PersistentTickTasks<E>.Task? = all[i] as PersistentTickTasks<E>.Task?
 
+    /** The member at place [i] of the wave's [order]. */
+    @Suppress("UNCHECKED_CAST")
+    private fun waveTask(i: Int): PersistentTickTasks<E>.Task = order[i] as PersistentTickTasks<E>.Task
+
     private fun clear() {
         changes.clear()
         reclassifications.clear()
@@ -658,6 +702,8 @@ class PersistentTickTasks<E : Any> internal constructor(private val list: TickLi
         order.fill(null)
         waveSize = 0
         wave.clear()
+        waveResumes = -1
+        serialResumes = -1
         rebuild = true
         rulesKey = UNSET
     }
@@ -672,8 +718,8 @@ class PersistentTickTasks<E : Any> internal constructor(private val list: TickLi
         return task.serial
     }
 
-    /** The wave's current members (or labelled wrappers) in wave order, for checks. */
-    internal val waveTasks: List<Runnable> get() = List(waveSize) { order[it]!! }
+    /** The wave's current members in wave order, for checks. */
+    internal val waveTasks: List<Runnable> get() = List(waveSize) { waveTask(it) }
 
     /** The wave's current groups, for checks. */
     internal val waveGroups: List<Runnable> get() = wave
@@ -681,45 +727,45 @@ class PersistentTickTasks<E : Any> internal constructor(private val list: TickLi
     /** The learned costs of the members of kind [key], or null without members; for checks. */
     internal fun learnedKind(key: Any): Kind? = kinds[key]
 
-    private companion object {
-        val UNSET = Any()
-        const val INITIAL_CAPACITY = 256
-        const val INITIAL_GROUPS = 64
-        const val MAX_OWNER_DEPTH = 64
+    companion object {
+        /** A [dispatch] without a deadline: every member ticks. */
+        const val NO_DEADLINE = Long.MAX_VALUE
+
+        private val UNSET = Any()
+        private const val INITIAL_CAPACITY = 256
+        private const val INITIAL_GROUPS = 64
+        private const val MAX_OWNER_DEPTH = 64
+
+        /** The time [plan] cuts groups for at least, however late a dispatch begins. */
+        private const val LEAST_NANOS = 1_000_000.0
 
         /**
          * Expected-cost share of a group: the wave's expected cost over this many groups per participant. With sizes
          * rounded down, 10 balanced a replayed 600-mob fight as well as claiming every member alone, while a wave of
          * thousands of cheap members needs only about 10 claims per participant.
          */
-        const val GROUPS_PER_PARTICIPANT = 10
-
-        /**
-         * At most this many groups per participant: `WorkerPool` claims one task at a time only while a wave has
-         * fewer than 16 per participant; beyond that it would claim several groups at once.
-         */
-        const val MAX_GROUPS_PER_PARTICIPANT = 15
+        private const val GROUPS_PER_PARTICIPANT = 10
 
         /** How much costlier a kind must become than one ahead of it before members are reordered. */
-        const val REORDER_MARGIN = 1.25
+        private const val REORDER_MARGIN = 1.25
 
         /** How far a kind's group size may drift from the ideal before its groups are cut again. */
-        const val RESIZE_MARGIN = 1.25
+        private const val RESIZE_MARGIN = 1.25
 
-        const val COST_SMOOTHING = 0.1
+        private const val COST_SMOOTHING = 0.1
 
         /** Smoothing of [longestNanos]: slow up, fast down, so an overestimate (which costs threads) is brief. */
-        const val LONGEST_RISE = 0.1
-        const val LONGEST_FALL = 0.5
+        private const val LONGEST_RISE = 0.1
+        private const val LONGEST_FALL = 0.5
 
         /** Assumed cost per member before any kind was measured. */
-        const val DEFAULT_NANOS = 50_000.0
+        private const val DEFAULT_NANOS = 50_000.0
 
         /**
          * Unmeasured kinds first, then by costliest member, costliest first; ties keep their previous order (the
          * sort is stable).
          */
-        val BY_LONGEST = Comparator<Kind> { a, b ->
+        private val BY_LONGEST = Comparator<Kind> { a, b ->
             when {
                 a.longestNanos == 0.0 || b.longestNanos == 0.0 -> (a.longestNanos != 0.0).compareTo(b.longestNanos != 0.0)
                 else -> b.longestNanos.compareTo(a.longestNanos)
@@ -727,6 +773,6 @@ class PersistentTickTasks<E : Any> internal constructor(private val list: TickLi
         }
 
         /** Queued reports beyond which a full rescan is cheaper, and an idle list never grows without bound. */
-        const val MAX_PENDING = 1 shl 16
+        private const val MAX_PENDING = 1 shl 16
     }
 }

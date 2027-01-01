@@ -1,6 +1,9 @@
 package com.synsenetwork.vanadium.mixin.world.level.chunk;
 
+import com.synsenetwork.vanadium.stage.BlockEntityStage;
 import com.synsenetwork.vanadium.stage.BlockEntityTaskAccess;
+import com.synsenetwork.vanadium.stage.Frame;
+import com.synsenetwork.vanadium.tick.Attempt;
 import net.minecraft.world.level.block.entity.TickingBlockEntity;
 import net.minecraft.world.level.chunk.LevelChunk;
 import org.spongepowered.asm.mixin.Mixin;
@@ -18,7 +21,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(LevelChunk.RebindableTickingBlockEntityWrapper.class)
 public abstract class RebindableTickingBlockEntityWrapperMixin implements BlockEntityTaskAccess {
     @Shadow
-    public abstract void tick();
+    private TickingBlockEntity ticker;
 
     @Unique
     private Object vanadium$serialRulesKey;
@@ -28,7 +31,11 @@ public abstract class RebindableTickingBlockEntityWrapperMixin implements BlockE
 
     @Override
     public void run() {
-        this.tick();
+        try {
+            Attempt.tick(BlockEntityStage.TICK, this.ticker);
+        } catch (Throwable failure) {
+            throw Frame.failed(((LevelChunk.BoundTickingBlockEntity<?>) this.ticker).blockEntity.getLevel(), failure);
+        }
     }
 
     @Override

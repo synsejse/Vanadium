@@ -2,16 +2,13 @@ package com.synsenetwork.vanadium.integration
 
 import com.synsenetwork.vanadium.chunk.ParallelChunkCache
 import com.synsenetwork.vanadium.collections.ConcurrentIntObjectMap
-import com.synsenetwork.vanadium.collections.ConcurrentLongObjectMap
-import com.synsenetwork.vanadium.collections.ConcurrentLongObjectOpenHashMap
-import com.synsenetwork.vanadium.collections.ListeningConcurrentLongObjectMap
-import com.synsenetwork.vanadium.compat.LithiumCompat
+import com.synsenetwork.vanadium.collections.SectionColumns
 import com.synsenetwork.vanadium.concurrent.PerThreadRandValue
 import com.synsenetwork.vanadium.tick.WorkerPool
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap
-import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap
 import java.lang.reflect.Modifier
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.CyclicBarrier
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -19,27 +16,33 @@ import net.caffeinemc.mods.lithium.common.entity.movement.CollisionEntityClassGr
 import net.caffeinemc.mods.lithium.common.util.deduplication.LithiumInterner
 import net.caffeinemc.mods.lithium.common.world.LithiumData
 import net.caffeinemc.mods.lithium.common.world.WorldHelper
-import net.caffeinemc.mods.lithium.common.world.chunk.ChunkStatusTracker
 import net.caffeinemc.mods.lithium.common.world.chunk.ClassGroupFilterableList
 import net.caffeinemc.mods.lithium.common.world.listeners.WorldBorderPositionListenerMulti
 import net.minecraft.core.BlockPos
+import net.minecraft.core.Holder
+import net.minecraft.core.registries.Registries
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.util.ClassInstanceMultiMap
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.entity.EntitySpawnReason
 import net.minecraft.world.entity.EntityTypes
 import net.minecraft.world.entity.ai.village.poi.PoiManager
+import net.minecraft.world.entity.ai.village.poi.PoiTypes
 import net.minecraft.world.level.ChunkPos
 import net.minecraft.world.level.chunk.LevelChunk
 import net.minecraft.world.level.chunk.storage.SectionStorage
+import net.minecraft.world.level.gameevent.BlockPositionSource
+import net.minecraft.world.level.gameevent.GameEvent
+import net.minecraft.world.level.gameevent.GameEventListener
+import net.minecraft.world.phys.Vec3
 
 /** Lithium's optimizations stay enabled on state that Vanadium's parallel stages share. */
 internal object LithiumChecks {
     fun run(level: ServerLevel) {
         checkPoiStorage(level)
+        checkLoadedPoi(level)
         checkGameEventStorage(level)
         checkChunkTracking(level)
-        checkCallbacksWaitForWave(level)
         checkPerThreadRandValue(level)
         checkClassGroups(level)
         checkListenerSections(level)
@@ -49,17 +52,7 @@ internal object LithiumChecks {
 
     private fun checkPoiStorage(level: ServerLevel) {
         val storage = SectionStorage::class.java.getDeclaredField("storage").apply { isAccessible = true }.get(level.poiManager)
-        check(storage is ListeningConcurrentLongObjectMap<*>) { "Lithium POI storage was not made concurrent: ${storage.javaClass}" }
-        val columns = SectionStorage::class.java.getDeclaredField("columns").apply { isAccessible = true }.get(level.poiManager)
-        check(columns is ConcurrentLongObjectOpenHashMap<*>) { "Lithium POI column index was not made concurrent: ${columns.javaClass}" }
-        check(LithiumCompat.concurrentSectionStorage(level.poiManager, Long2ObjectOpenHashMap<Any>()) is ConcurrentLongObjectMap<*>)
-        val unsupported = object : Long2ObjectOpenHashMap<Any>() {}
-        try {
-            LithiumCompat.concurrentSectionStorage(level.poiManager, unsupported)
-            throw AssertionError("Unknown POI storage was accepted without thread-safety guarantees")
-        } catch (e: IllegalStateException) {
-            check(e.message?.startsWith("Unsupported POI section storage:") == true)
-        }
+        check(storage is SectionColumns<*>) { "POI storage was not made concurrent: ${storage.javaClass}" }
         // Vanilla also raced here: a second loader of a column could read it before its sections were stored.
         val threads = 8
         val start = CountDownLatch(1)
@@ -79,6 +72,37 @@ internal object LithiumChecks {
         } finally {
             pool.shutdownNow()
         }
+    }
+
+    /** Threads that ask for the same columns while they load find all that is in them, or wait. */
+    private fun checkLoadedPoi(level: ServerLevel) {
+        val poi = level.poiManager
+        val c2me = PoiEvictionChecks.C2meUnload.require(poi)
+        val librarian = level.registryAccess().lookupOrThrow(Registries.POINT_OF_INTEREST_TYPE).getOrThrow(PoiTypes.LIBRARIAN)
+        val centers = List(64) { BlockPos(80_008 + it % 8 * 16, 0, 80_008 + it / 8 * 16) }
+        val heights = listOf(level.minY, 0, level.maxY)
+        for (center in centers) for (y in heights) poi.add(center.atY(y), librarian)
+        val threads = 6
+        val pool = Executors.newFixedThreadPool(threads)
+        try {
+            repeat(20) { round ->
+                for (center in centers) c2me.unload(ChunkPos.containing(center))
+                val start = CyclicBarrier(threads)
+                val jobs = List(threads) {
+                    pool.submit {
+                        for (center in centers) {
+                            start.await(10, TimeUnit.SECONDS)
+                            val found = poi.getInSquare({ it.`is`(PoiTypes.LIBRARIAN) }, center, 7, PoiManager.Occupancy.ANY).count()
+                            check(found == heights.size.toLong()) { "round $round: only $found of ${heights.size} points of interest at $center" }
+                        }
+                    }
+                }
+                jobs.forEach { it.get(30, TimeUnit.SECONDS) }
+            }
+        } finally {
+            pool.shutdownNow()
+        }
+        for (center in centers) for (y in heights) poi.remove(center.atY(y))
     }
 
     /** The per-world dispatcher map stays consistent while threads add, read and remove chunks. */
@@ -114,40 +138,6 @@ internal object LithiumChecks {
         check(loaded.isNotEmpty()) { "no loaded chunks to compare" }
         val missing = loaded.filter { !tracked.contains(it) }
         check(missing.isEmpty()) { "Lithium never saw ${missing.size} of ${loaded.size} loaded chunks, e.g. ${ChunkPos.unpack(missing.first())}" }
-    }
-
-    /** Chunk status callbacks fired by the server thread mid-wave run once the workers are done, in order. */
-    private fun checkCallbacksWaitForWave(level: ServerLevel) {
-        val probe = ChunkPos(-90_000, 90_000)
-        val seen = ArrayList<String>()
-        val active = AtomicBoolean(true)
-        ChunkStatusTracker.registerUnloadCallback { callbackLevel, pos ->
-            if (active.get() && callbackLevel === level && pos == probe) {
-                seen.add("callback:${WorkerPool.isParallelWaveCaller()}")
-            }
-        }
-        val callerDone = CountDownLatch(1)
-        val workerDone = CountDownLatch(1)
-        try {
-            WorkerPool(1).use { pool ->
-                pool.runWave(List(2) {
-                    Runnable {
-                        if (WorkerPool.isWorkerThread()) {
-                            check(callerDone.await(10, TimeUnit.SECONDS)) { "callback gate timed out" }
-                            workerDone.countDown()
-                        } else {
-                            ChunkStatusTracker.onChunkInaccessible(level, probe)
-                            seen.add("wave")
-                            callerDone.countDown()
-                            check(workerDone.await(10, TimeUnit.SECONDS)) { "callback gate timed out" }
-                        }
-                    }
-                })
-            }
-        } finally {
-            active.set(false)
-        }
-        check(seen == listOf("wave", "callback:false")) { "chunk status callback ran during the wave: $seen" }
     }
 
     /** Random-tick positions draw from the calling thread's LCG, in vanilla and in Lithium's shortcut. */
@@ -216,6 +206,17 @@ internal object LithiumChecks {
         chunk.getListenerRegistry(chunk.minSectionY)
         val sections = LevelChunk::class.java.getDeclaredField("gameEventListenerRegistrySections").apply { isAccessible = true }.get(chunk)
         check(sections is ConcurrentIntObjectMap<*>) { "chunk listener sections are ${sections?.javaClass}" }
+
+        // An allay may just have got it from the chunk and register next.
+        val registry = chunk.getListenerRegistry(chunk.maxSectionY)
+        val listener = object : GameEventListener {
+            override fun getListenerSource() = BlockPositionSource(BlockPos.ZERO)
+            override fun getListenerRadius() = 1
+            override fun handleGameEvent(level: ServerLevel, event: Holder<GameEvent>, context: GameEvent.Context, position: Vec3) = false
+        }
+        registry.register(listener)
+        registry.unregister(listener)
+        check(chunk.getListenerRegistry(chunk.maxSectionY) === registry) { "a section gave up its registry with its last listener" }
     }
 
     private fun checkSynchronized() {

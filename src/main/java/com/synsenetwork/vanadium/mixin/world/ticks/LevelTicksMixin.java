@@ -1,5 +1,6 @@
 package com.synsenetwork.vanadium.mixin.world.ticks;
 
+import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.synsenetwork.vanadium.collections.ConcurrentLongLongMap;
@@ -9,11 +10,14 @@ import it.unimi.dsi.fastutil.longs.Long2LongMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
 import it.unimi.dsi.fastutil.objects.Object2IntOpenCustomHashMap;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
+import java.util.PriorityQueue;
 import java.util.Queue;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicIntegerArray;
 import java.util.function.BiConsumer;
+import java.util.function.LongPredicate;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Vec3i;
 import net.minecraft.util.profiling.Profiler;
@@ -49,6 +53,8 @@ public abstract class LevelTicksMixin<T> implements ScheduledTickAccess<T> {
 
     @Shadow @Final @Mutable private Long2ObjectMap<LevelChunkTicks<T>> allContainers;
     @Shadow @Final @Mutable private Long2LongMap nextTickForContainer;
+    @Shadow @Final @Mutable private Queue<LevelChunkTicks<T>> containersToTick;
+    @Shadow @Final private LongPredicate tickCheck;
     @Shadow @Final private Queue<ScheduledTick<T>> toRunThisTick;
     @Shadow @Final private List<ScheduledTick<T>> alreadyRunThisTick;
     @Shadow @Final private Set<ScheduledTick<?>> toRunThisTickSet;
@@ -69,6 +75,17 @@ public abstract class LevelTicksMixin<T> implements ScheduledTickAccess<T> {
         ConcurrentLongLongMap next = new ConcurrentLongLongMap();
         next.defaultReturnValue(nextTickForContainer.defaultReturnValue());
         nextTickForContainer = next;
+        containersToTick = new PriorityQueue<>((a, b) -> ScheduledTick.DRAIN_ORDER.compare(a.peek(), b.peek()));
+    }
+
+    /**
+     * What has been due for longest comes first, as within a chunk. Between chunks vanilla goes by priority alone: when
+     * more is due than the limit allows, a chunk with ordinary ticks waits as long as others have any with a higher one.
+     */
+    @ModifyExpressionValue(method = "drainFromCurrentContainer", at = @At(value = "FIELD",
+            target = "Lnet/minecraft/world/ticks/ScheduledTick;INTRA_TICK_DRAIN_ORDER:Ljava/util/Comparator;"))
+    private Comparator<ScheduledTick<?>> vanadium$drainOldestFirst(Comparator<ScheduledTick<?>> byPriority) {
+        return ScheduledTick.DRAIN_ORDER;
     }
 
     @WrapMethod(method = "addContainer")
@@ -108,6 +125,17 @@ public abstract class LevelTicksMixin<T> implements ScheduledTickAccess<T> {
     @Override
     public boolean vanadium$claim(int index) {
         return vanadium$waveStates.compareAndSet(index, STATE_PENDING, STATE_CLAIMED);
+    }
+
+    @Override
+    public synchronized long vanadium$countDue(long time) {
+        long due = 0;
+        for (Long2LongMap.Entry next : nextTickForContainer.long2LongEntrySet()) {
+            if (next.getLongValue() > time || !tickCheck.test(next.getLongKey())) continue;
+            LevelChunkTicks<T> container = allContainers.get(next.getLongKey());
+            if (container != null) due += container.getAll().filter(tick -> tick.triggerTick() <= time).count();
+        }
+        return due;
     }
 
     @WrapMethod(method = "willTickThisTick")

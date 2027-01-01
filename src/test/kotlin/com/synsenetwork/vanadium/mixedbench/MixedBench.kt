@@ -7,6 +7,8 @@ import com.synsenetwork.vanadium.diagnostics.PerformanceResults
 import com.synsenetwork.vanadium.live.LiveServer
 import com.synsenetwork.vanadium.live.TickLog
 import com.synsenetwork.vanadium.live.UptimeClock
+import com.synsenetwork.vanadium.live.WindowCounters
+import com.synsenetwork.vanadium.live.WindowTiming
 import com.synsenetwork.vanadium.live.formatValue
 import com.synsenetwork.vanadium.live.line
 import com.synsenetwork.vanadium.live.runCommand
@@ -52,6 +54,7 @@ import net.minecraft.world.level.gamerules.GameRules
  */
 class MixedBench : ModInitializer {
     override fun onInitialize() {
+        LiveServer.takeTurn()
         ServerLifecycleEvents.SERVER_STARTED.register { server ->
             try {
                 Run(server).start()

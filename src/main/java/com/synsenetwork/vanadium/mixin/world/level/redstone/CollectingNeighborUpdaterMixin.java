@@ -2,9 +2,16 @@ package com.synsenetwork.vanadium.mixin.world.level.redstone;
 
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import com.synsenetwork.vanadium.Vanadium;
+import com.synsenetwork.vanadium.chunk.Arrivals;
+import com.synsenetwork.vanadium.tick.Attempt;
+import com.synsenetwork.vanadium.tick.NotThere;
 import com.synsenetwork.vanadium.tick.TickThread;
+import com.synsenetwork.vanadium.tick.WorkerPool;
 import java.util.function.Consumer;
 import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.redstone.CollectingNeighborUpdater;
 import org.jspecify.annotations.Nullable;
@@ -21,6 +28,9 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  * monitor. Vanilla clears {@code stack}, {@code addedThisLayer}, and {@code count} in {@code finally} at the
  * end of {@code runUpdates()}, so no state carries across cascades; parallel region stages isolate block
  * mutations spatially, and flat-wave {@code setBlock} calls serialize through {@code Interactions}.
+ *
+ * <p>No update waits for a chunk: one that reaches over the edge of what is loaded happens once that chunk has come, while the
+ * rest of its cascade goes on.
  */
 @Mixin(CollectingNeighborUpdater.class)
 public abstract class CollectingNeighborUpdaterMixin {
@@ -45,9 +55,36 @@ public abstract class CollectingNeighborUpdaterMixin {
     @Unique
     private volatile @Nullable ThreadLocal<CollectingNeighborUpdater> vanadium$delegates;
 
+    /** Runs a step of an update and notes whether more follow; kept, as one made per update would allocate. */
+    @Unique
+    private Consumer<CollectingNeighborUpdater.NeighborUpdates> vanadium$runNext;
+
+    @Unique
+    private boolean vanadium$more;
+
     @Inject(method = "<init>", at = @At("RETURN"))
-    private void vanadium$initOwner(Level level, int maxChainedNeighborUpdates, CallbackInfo ci) {
+    private void vanadium$initialize(Level level, int maxChainedNeighborUpdates, CallbackInfo ci) {
         this.vanadium$ownerThread = Thread.currentThread();
+        this.vanadium$runNext = updates -> this.vanadium$more = updates.runNext(this.level);
+    }
+
+    @WrapOperation(method = "runUpdates", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/world/level/redstone/CollectingNeighborUpdater$NeighborUpdates;runNext(Lnet/minecraft/world/level/Level;)Z"))
+    private boolean vanadium$runNextUpdate(CollectingNeighborUpdater.NeighborUpdates updates, Level level, Operation<Boolean> original) {
+        if (!Vanadium.config.enabled || !(level instanceof ServerLevel server)) return original.call(updates, level);
+        NotThere missing = Attempt.run(this.vanadium$runNext, updates);
+        if (missing == null) return this.vanadium$more;
+        vanadium$postpone(server, updates, missing);
+        return false;
+    }
+
+    /** On the server thread, so through the level's own updater: this one may be a worker's. */
+    @Unique
+    private static void vanadium$postpone(ServerLevel level, CollectingNeighborUpdater.NeighborUpdates updates, NotThere missing) {
+        CollectingNeighborUpdaterMixin updater = (CollectingNeighborUpdaterMixin) (Object) level.neighborUpdater;
+        WorkerPool.runAfterParallelWave(() -> Arrivals.load(level.getServer(), missing, failure -> {
+            if (failure == null) updater.addAndRun(BlockPos.ZERO, updates);
+        }));
     }
 
     @WrapMethod(method = "setDebugListener")

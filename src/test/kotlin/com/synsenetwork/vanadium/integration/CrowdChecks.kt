@@ -20,9 +20,7 @@ import net.minecraft.world.entity.animal.Animal
 import net.minecraft.world.entity.animal.pig.Pig
 import net.minecraft.world.entity.animal.sheep.Sheep
 import net.minecraft.world.level.block.Blocks
-import net.minecraft.world.level.entity.EntitySectionStorage
 import net.minecraft.world.level.entity.EntityTypeTest
-import net.minecraft.world.level.entity.PersistentEntitySectionManager
 import net.minecraft.world.level.gamerules.GameRules
 import net.minecraft.world.phys.AABB
 
@@ -170,15 +168,8 @@ internal object CrowdChecks {
     }
 
     @Suppress("UNCHECKED_CAST")
-    private fun storage(level: ServerLevel): EntitySectionStorage<Entity> {
-        val manager = ServerLevel::class.java.getDeclaredField("entityManager").apply { isAccessible = true }.get(level)
-        return PersistentEntitySectionManager::class.java.getDeclaredField("sectionStorage").apply { isAccessible = true }
-            .get(manager) as EntitySectionStorage<Entity>
-    }
-
-    @Suppress("UNCHECKED_CAST")
     private fun grid(level: ServerLevel, entity: Entity): CrowdGrid<Entity>? {
-        val section = storage(level).getSection(SectionPos.asLong(entity.blockPosition())) ?: return null
+        val section = sectionStorage(level).getSection(SectionPos.asLong(entity.blockPosition())) ?: return null
         return (section as CrowdSlotAccess<Entity>).`vanadium$crowdSlot`()?.grid
     }
 

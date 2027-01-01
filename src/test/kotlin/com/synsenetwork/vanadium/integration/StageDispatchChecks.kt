@@ -2,7 +2,9 @@ package com.synsenetwork.vanadium.integration
 
 import com.synsenetwork.vanadium.Vanadium
 import com.synsenetwork.vanadium.stage.BlockEntityStage
-import com.synsenetwork.vanadium.tick.Stage
+import com.synsenetwork.vanadium.stage.ChunkStage
+import com.synsenetwork.vanadium.stage.ChunkTickAccess
+import com.synsenetwork.vanadium.tick.RegionGrid
 import java.util.function.Supplier
 import net.minecraft.core.BlockPos
 import net.minecraft.server.level.ServerChunkCache
@@ -61,8 +63,9 @@ internal object StageDispatchChecks {
                 config.enabled = options.first
                 config.parallelSpawning = options.second
                 config.parallelChunkTicks = options.third
-                Vanadium.scheduler.begin(Stage.SPAWNING)
-                val ran = record(Stage.SPAWNING) { TICK_SPAWNING_CHUNK.invoke(source, chunk, categories, state) }
+                val grid = SPAWNING.get((source as ChunkTickAccess).`vanadium$chunkStage`()) as RegionGrid
+                Vanadium.scheduler.begin(grid)
+                val ran = record(grid) { TICK_SPAWNING_CHUNK.invoke(source, chunk, categories, state) }
                 check(ran == expected) {
                     "enabled=${options.first} parallelSpawning=${options.second} parallelChunkTicks=${options.third} " +
                         "ran ${ran.inline} inline and ${ran.wave} in the wave, not ${expected.inline} and ${expected.wave}"
@@ -105,7 +108,9 @@ internal object StageDispatchChecks {
                 config.serialBlockEntityTypes = options.third.toMutableList()
                 config.refreshSerialRules()
                 stage.begin()
-                val ran = record(Stage.BLOCK_ENTITY) { stage.tick(ticker) }
+                val grid = Vanadium.frame.blockEntities
+                Vanadium.scheduler.begin(grid)
+                val ran = record(grid) { stage.tick(ticker) }
                 check(ran == expected) {
                     "enabled=${options.first} parallelBlockEntities=${options.second} serial=${options.third} " +
                         "ran ${ran.inline} inline and ${ran.wave} in the wave, not ${expected.inline} and ${expected.wave}"
@@ -123,15 +128,15 @@ internal object StageDispatchChecks {
 
     private data class Dispatch(val inline: List<String>, val wave: List<String>)
 
-    /** Runs [dispatch], then [stage]'s wave, which the caller began, recording the zones of each. */
-    private inline fun record(stage: Stage, dispatch: () -> Unit): Dispatch {
+    /** Runs [dispatch], then [grid]'s wave, which the caller began, recording the zones of each. */
+    private inline fun record(grid: RegionGrid, dispatch: () -> Unit): Dispatch {
         val scheduler = Vanadium.scheduler
         val zones = ZoneRecorder()
         // Throws if another profiler is active on the server thread (metrics recording, tick profiling).
         Profiler.use(zones).use {
             dispatch()
             val inline = zones.take()
-            scheduler.run(stage)
+            scheduler.run(grid)
             return Dispatch(inline, zones.take())
         }
     }
@@ -160,6 +165,8 @@ internal object StageDispatchChecks {
 
     private val TICK_SPAWNING_CHUNK = ServerChunkCache::class.java.getDeclaredMethod("tickSpawningChunk",
         LevelChunk::class.java, List::class.java, NaturalSpawner.SpawnState::class.java).apply { isAccessible = true }
+
+    private val SPAWNING = ChunkStage::class.java.getDeclaredField("spawning").apply { isAccessible = true }
 
     private val TICKERS_IN_LEVEL = LevelChunk::class.java.getDeclaredField("tickersInLevel").apply { isAccessible = true }
 }

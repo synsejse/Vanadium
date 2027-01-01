@@ -43,7 +43,7 @@ class WaveDiagnostics internal constructor(
 
     val detailed: Boolean get() = enabled && detailedLabels
 
-    fun watch(stage: Stage, dimension: String, isolation: Int): Watch? {
+    fun watch(stage: Stage, isolation: Int): Watch? {
         if (!enabled) return null
         if (automatic && polling == null) {
             var scheduler = executor
@@ -57,7 +57,7 @@ class WaveDiagnostics internal constructor(
             }
             polling = scheduler.scheduleWithFixedDelay(::poll, 100, 100, TimeUnit.MILLISECONDS)
         }
-        val watch = Watch(stage, dimension, isolation, thresholdNanos, detailedLabels, clock.asLong)
+        val watch = Watch(stage, isolation, thresholdNanos, detailedLabels, clock.asLong)
         current = watch
         return watch
     }
@@ -94,7 +94,6 @@ class WaveDiagnostics internal constructor(
 
     inner class Watch internal constructor(
         private val stage: Stage,
-        private val dimension: String,
         private val isolation: Int,
         internal val thresholdNanos: Long,
         private val detailed: Boolean,
@@ -136,10 +135,10 @@ class WaveDiagnostics internal constructor(
             }
         }
 
-        /** Stage, dimension, isolation, time since the wave started and participants running its tasks. */
+        /** Stage, isolation, time since the wave started and participants running its tasks. */
         internal fun summary(now: Long = clock.asLong): String = String.format(Locale.ROOT,
-            "stage=%s dimension=%s isolation=%d chunks elapsed=%.0fms; active participants=%d",
-            stage, dimension, isolation, (now - started) / 1e6, running.size)
+            "stage=%s isolation=%d chunks elapsed=%.0fms; active participants=%d",
+            stage, isolation, (now - started) / 1e6, running.size)
 
         /** What [thread] runs of this wave: its region and, with detailed labels, its task; empty if it runs none. */
         internal fun activity(thread: Thread): String {

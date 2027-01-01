@@ -2,10 +2,68 @@
 title: 'Vanadium under the hood'
 nav: 'Overview'
 order: 0
-summary: 'Vanilla Minecraft executes every tick stage on one CPU core, leaving the rest of the server idle whenever ticks pass the 50 ms budget. Vanadium splits each stage into parallel waves, removes shared tick-path locks, and eliminates hot allocations while keeping vanilla semantics intact.'
+summary: 'Vanilla Minecraft executes every tick stage on one CPU core and stops for whatever one player needs: a chunk, a save, a portal. Vanadium replaces the tick loop with one frame of parallel waves that has a time budget, loads and saves between ticks, removes shared tick-path locks, and eliminates hot allocations.'
 meta: ['Minecraft 26.3 / Java 25', 'Requires C2ME and Lithium']
 tocHeading: 'Subsystems'
 ---
+
+<span id="frame"></span>
+
+## One frame with a time budget, and nobody waits for somebody else's chunk
+
+<Lead>
+  A server lags when everybody waits for what one of them needs: the chunks behind a portal, an autosave, the four
+  thousandth zombie. Vanadium replaces vanilla's tick loop with one frame that all dimensions share, gives it a time
+  budget, and moves what can take long out of it ([Architecture](architecture#the-frame)).
+</Lead>
+
+<Compare>
+
+<Side tone="vanilla" label="Vanilla">
+<Term>All of it in the tick, however long it takes</Term>
+
+- Dimensions tick one after the other, and a tick ends when everything has ticked.
+- What players do waits for the next tick: up to 50 ms, longer when ticks are late.
+- A portal, a respawn or a fast flight stops the server until the chunks are there, and an autosave writes everything at once.
+
+</Side>
+
+<Side tone="vanadium" label="Vanadium">
+<Term>A frame that ends on time, and queues for the rest</Term>
+
+- **One frame (`Frame`):** each stage runs once, for all dimensions together.
+- **Time budget (`Pace`, `Turns`):** mobs, block entities, chunk ticks and spawning that do not fit take turns over the next ticks. Players and projectiles always tick.
+- **Input on arrival (`PlayerInput`):** answered between ticks, as soon as it comes.
+- **Between ticks (`SpareTime`):** chunk loading, joins and travel share the time, and an autosave fills the gaps in half-millisecond slices.
+- **Arrivals (`Arrivals`):** only the traveller waits for the chunks at the other end.
+- **Missing chunks (`Attempt`):** a tick that reads a block that is not loaded ends there, and starts over once the chunk has come.
+
+</Side>
+
+</Compare>
+
+<CodeCompare title="The tick loop" files={[{"name": "Frame.kt", "href": "https://github.com/synsejse/Vanadium/blob/dev/src/main/kotlin/com/synsenetwork/vanadium/stage/Frame.kt"}, {"name": "Arrivals.kt", "href": "https://github.com/synsejse/Vanadium/blob/dev/src/main/kotlin/com/synsenetwork/vanadium/chunk/Arrivals.kt"}]}>
+
+```java title="Vanilla"
+// Each level to its end, then the next one
+for (ServerLevel level : getAllLevels()) {
+    level.tick(haveTime);
+}
+// Between ticks: chunk tasks. Input waits for the tick.
+waitUntilNextTick();
+```
+
+```kotlin title="Vanadium"
+// Each step for all levels; what does not fit is carried over
+scheduledTicks.run(levels, timeFor(SCHEDULED))
+for (level in levels) tickChunks(level)
+entities.run(timeFor(ENTITIES))
+blockEntities.run(timeFor(BLOCK_ENTITIES))
+// Between ticks: input first, then what had less time so far
+while (!nextTickIsDue()) input.handle() || share(chunks, arrivals) || saveOne()
+```
+
+</CodeCompare>
 
 <span id="waves"></span>
 
@@ -144,7 +202,7 @@ Every hopper, piston, crop tick, and spawn attempt executes sequentially, even w
 
 - **Plan reuse (`RegionGrid`):** Splits dense areas toward ~25 µs per region, merges quiet tiles, and reuses stable plans for up to 20 waves.
 - **Heavy work (`ClaimWave`, ≥100 µs avg):** Dynamic claiming with immediate `NO_PENDING` exit, 30 µs spin before parking, and selective unparking of only the freed neighbor count (**−94.2%** spin samples).
-- **Cheap work (`DataflowWave`):** Graph-colored atomic dependency counters unlock regions as lower-colored conflicts finish with no global color barrier; kept pure-spin to avoid futex wake latency on 20–50 µs regions.
+- **Cheap work (`DataflowWave`):** Graph-colored atomic dependency counters unlock regions as lower-colored conflicts finish with no global color barrier; waiters spin, which spares futex wake latency on 20–50 µs regions, and park only after 200 µs.
 
 </Side>
 
@@ -170,7 +228,7 @@ while (true) {
         val freed = finishAndCountFreedNeighbors(r)
         unparkWaiters(freed)
     } else {
-        spin30MicrosThenPark() // caller serves chunk loads too
+        spin30MicrosThenPark()
     }
 }
 ```
@@ -317,7 +375,8 @@ return true
 
 - **`TickThread.walkScratch`:** Cache-line-padded scratch workspace holding generation-stamped spatial caches, a lazy malus table, and an open-addressed primitive `Node` table (initial 2,048 slots) backed by a reusable pool (capped at 4,096).
 - **Zero escaping pooled nodes:** Active only during `PathFinder.findPath` (vanilla's own search runs with debug capture or [`fastPaths`](configuration#fast-paths) off); clones only the ~5–25 winning path nodes before `done()` releases the pool.
-- **Fast block classification:** Reads Lithium section block flags directly from `PathNavigationRegion`, keeps global path-type slots in lock-free atomic longs (`PathTypeSlots`), and filters invalidations via `NavigationIndex`.
+- **Fast block classification:** Reads Lithium section block flags directly from `PathNavigationRegion`, and keeps global path-type slots in lock-free atomic longs (`PathTypeSlots`).
+- **Block changes (`BlockChanges`):** a changed block is one write per section instead of a question to every walking mob; each mob looks in its own tick whether its path is affected.
 
 </Side>
 
@@ -367,8 +426,8 @@ return reconstructClonedPath(bestTarget)
 <Term>Wait-free status reads and TickThread-owned state</Term>
 
 - **`ParallelChunkCache`:** Published full chunks in `NonBlockingHashMapLong` satisfy every `ChunkStatus` lock-free; border proto-chunks outside loaded chunks cache per spawning wave (`beginStructureWave` / `endStructureWave`).
-- **Safe server-thread handoff:** Unloaded chunk misses never block workers waiting on the server thread: deferrable tasks unwind via `runDeferrable` and non-deferrable lookups use `callOnWaveCaller`.
-- **Lock-free spawning &amp; world state:** `ConcurrentMobCategoryCounts`, lazy mob counting when `spawn_mobs` is false, per-thread `PerThreadRandom` / `randValue` / `CollectingNeighborUpdater`, scratch-sorted `StableDistance` sensors, and `AreaMap` symmetric-difference tracking.
+- **No waiting for a chunk:** A task that needs one that is not loaded ends (`Attempt`); the chunk loads in the background, and the task starts over once it is there. No chunk work runs during a wave, so no worker waits for the server thread.
+- **Lock-free spawning &amp; world state:** `ConcurrentMobCategoryCounts`, lazy mob counting when `spawn_mobs` is false, per-thread `PerThreadRandom` / `randValue` / `CollectingNeighborUpdater`, scratch-sorted `StableDistance` sensors, and players' positions noted once per frame for every mob that asks who is nearest (`PlayerPositions`).
 
 </Side>
 
@@ -396,6 +455,39 @@ return lookupAndCacheBorderChunk(x, z, status)
 ```
 
 </CodeCompare>
+
+<span id="crowds"></span>
+
+## Telling a crowd about itself
+
+<Lead>
+  When a hundred players stand together, most of vanilla's tick goes into telling each of them about every mob and every
+  other player: more than two thousand packets per player and tick. Vanadium asks each entity once what changed, encodes
+  it once, and hands every connection one batch ([Architecture](architecture#tracking)).
+</Lead>
+
+<Compare>
+
+<Side tone="vanilla" label="Vanilla">
+<Term>Entity × player × packet</Term>
+
+- Whoever moves is checked against everyone else for who sees whom, one pair at a time.
+- Every packet is encoded again for each player who gets it, and wakes that player's network thread.
+- A pushed mob sends its position and speed every tick, whatever its type's usual rate.
+
+</Side>
+
+<Side tone="vanadium" label="Vanadium">
+<Term>Once per entity, once per connection</Term>
+
+- **Tracker (`EntityTracker`):** one parallel pass encodes each entity's changes, a second one per player tests who is in view and copies what concerns that player.
+- **Outbox (`Outbox`, `FrameEncoder`):** a packet for many players is encoded once, and each connection gets all of a tick's packets in one write, in order.
+- **Lean updates (`leanEntityUpdates`):** mobs move on clients at their type's rate, also in a crowd, without the speed clients ignore.
+- **Locator bar (`LocatorBar`):** each player's position is encoded once, instead of once for every pair of players.
+
+</Side>
+
+</Compare>
 
 <span id="benchmarks"></span>
 

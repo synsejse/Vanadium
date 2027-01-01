@@ -7,6 +7,7 @@ import org.objectweb.asm.ClassReader
 import org.objectweb.asm.Type
 import org.objectweb.asm.tree.AnnotationNode
 import org.objectweb.asm.tree.ClassNode
+import org.objectweb.asm.tree.MethodNode
 import java.io.IOException
 import kotlin.test.assertTrue
 
@@ -64,13 +65,21 @@ class MixinTargetsTest {
                     val name = selector.substringBefore('(')
                     val desc = if ('(' in selector) "(" + selector.substringAfter('(') else null
                     val merged = lithiumMerged[target.name].orEmpty() + c2meMerged[target.name].orEmpty()
-                    if (target.methods.none { it.name == name && (desc == null || it.desc == desc) } &&
-                            merged.none { it.first == name && (desc == null || it.second == desc) }) missing.add("injection $selector")
+                    val injected = target.methods.firstOrNull { it.name == name && (desc == null || it.desc == desc) }
+                    if (injected == null) {
+                        if (merged.none { it.first == name && (desc == null || it.second == desc) }) missing.add("injection $selector")
+                    } else if (kind == "WrapMethod" && wrappedDescriptor(method) != injected.desc) {
+                        missing.add("${method.name} wraps ${wrappedDescriptor(method)}, but $selector is ${injected.desc}")
+                    }
                 }
             }
         }
         assertTrue(missing.isEmpty(), missing.joinToString("\n"))
     }
+
+    /** What the `@WrapMethod` handler [method] takes the place of: its last parameter is the `Operation`. */
+    private fun wrappedDescriptor(method: MethodNode): String =
+        Type.getMethodDescriptor(Type.getReturnType(method.desc), *Type.getArgumentTypes(method.desc).dropLast(1).toTypedArray())
 
     /**
      * Methods the pinned C2ME release merges, by target internal name, as read from its nested

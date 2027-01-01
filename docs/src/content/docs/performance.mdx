@@ -2,8 +2,8 @@
 title: 'Performance'
 nav: 'Performance'
 order: 4
-summary: 'How much faster Vanadium runs a busy server, how to choose the worker count, idle mode and JVM flags, and how the numbers were measured.'
-meta: ['Dual Xeon E5-2699 v3 (36c / 72t)', 'Minecraft 26.3 with Lithium']
+summary: 'How much faster Vanadium runs a busy server, what players in a crowd feel, how to choose the worker count, idle mode and JVM flags, and how the numbers were measured.'
+meta: ['Dual Xeon E5-2699 v3 (36c / 72t)', 'Ryzen 5 9600X (6c / 12t)', 'Minecraft 26.3 with Lithium']
 tocHeading: 'Sections'
 ---
 
@@ -50,6 +50,59 @@ The best count depends on the machine and the world: start from the default and 
 
 Without SMT, one worker per core plus the server thread oversubscribes the cores: 3 workers beat 4 by 8% and 16%. With SMT the server thread fits on a sibling. Measured 2026-11-14 at `a74931b`, four rounds with the order of the counts rotated each round.
 
+## Players in a crowd
+
+What 100 players feel who share 64×64 blocks with 1,000 mobs, on a six-core desktop processor. The [crowd benchmark](profiling#crowd-benchmark) connects them to a server at 20 TPS over real connections. `a413ce0` is the last commit whose ticks wait for chunks, joins and saves, and which encodes every packet anew for each player.
+
+|                                           |    `a413ce0` |   Vanadium |
+| ----------------------------------------- | -----------: | ---------: |
+| Average tick                              | 13.4–14.4 ms | 3.1–3.6 ms |
+| Longest tick of 300                       |     36–56 ms |    5–15 ms |
+| CPU time per tick, clients excluded       |   239–273 ms |   30–40 ms |
+| Packets per player and tick               |  1,735–1,769 |    718–722 |
+| Longest standstill                        |     82–98 ms |   52–61 ms |
+| Answer to a block action, median          |     46–48 ms |       0 ms |
+| Answer to a block action, 99th percentile |     81–86 ms |     3–6 ms |
+
+A standstill lasts from the end of one tick to the end of the next or as long as a client receives nothing, whichever is longer. At 20 TPS the longest one cannot be under 50 ms.
+
+With 250 players and 2,000 mobs in the same place (two servers), ticks take 7.0–7.2 ms on average, and the longest standstill is 54–55 ms.
+
+### Stutters
+
+The longest standstill for the crowd while something happens in its middle ([what exactly](profiling#stutters)). Those whom it happens to are not counted.
+
+<DumbbellChart data="stutters" title="Longest standstill" before="a413ce0" after="Vanadium" unit="ms" log />
+
+| What happens                                 |      `a413ce0` |   Vanadium |
+| -------------------------------------------- | -------------: | ---------: |
+| Nothing                                      |      61–104 ms |   52–55 ms |
+| The world is saved                           |     115–120 ms |   52–53 ms |
+| 20 players join                              |     161–241 ms |   60–61 ms |
+| 500 zombies appear                           |     322–347 ms |      55 ms |
+| They die                                     |     310–330 ms | 102–114 ms |
+| 40 blocks of TNT explode                     |     355–363 ms |   69–71 ms |
+| 64,000 blocks change to stone                | 1,438–1,530 ms |     122 ms |
+| Back to air                                  | 1,485–1,527 ms |   60–71 ms |
+| 4,000 zombies join the crowd and stay        |   984–1,187 ms |   84–91 ms |
+| 20 players leave for terrain nobody has seen |     497–554 ms | 160–177 ms |
+| 20 players die and respawn in such terrain   | 2,160–2,213 ms |   83–91 ms |
+| 20 players enter Nether portals              |     216–247 ms |  88–142 ms |
+| 20 players enter End portals                 |     189–231 ms |   59–67 ms |
+
+A command that changes 64,000 blocks or kills 500 zombies still does so in one go on the server thread, which takes most of the time shown for it. Who travels or respawns waits alone until the place is loaded:
+
+| Until the last of 20 has arrived |      `a413ce0` |   Vanadium |
+| -------------------------------- | -------------: | ---------: |
+| Terrain nobody has seen          |     496–553 ms | 562–568 ms |
+| Respawn in such terrain          | 2,819–2,971 ms | 952–999 ms |
+| Nether portals                   | 1,222–1,384 ms | 676–718 ms |
+| End portals                      |     156–171 ms | 257–262 ms |
+
+Travellers to the End and to new terrain wait a little longer than at `a413ce0`, where the whole server stops for them. What the crowd still notices of travellers comes from the terrain generator: it keeps every core busy, and it can fill the heap faster than the collector empties it ([JVM flags](#jvm-flags)).
+
+**Method.** Measured 2026-12-31, two runs per commit in the order A B B A: AMD Ryzen 5 9600X (6 cores, 12 threads), 30 GiB of memory, OpenJDK 25.0.4.1 with ZGC and a 6 GiB heap, the mod versions that the build pins, and nothing else running but desktop programs. The first table holds two windows of 300 ticks per run (`-Pcrowd.players=100 -Pcrowd.mobs=1000 -Pcrowd.radius=32 -Pcrowd.heap=6g`), the second every stutter once per run, spread over three servers because travellers leave the crowd. The clients share the machine and the JVM.
+
 ## JVM flags
 
 **Run Generational ZGC (`-XX:+UseZGC`) on every machine.** It is the only collector Vanadium supports: its parallel workers allocate heavily across cores, and a stop-the-world collector pauses every one of them at once. Vanadium prints a prominent startup warning when ZGC is not active.
@@ -62,6 +115,8 @@ java -Xms4G -Xmx4G -XX:+UseZGC -XX:+UseNUMA -XX:+UseTransparentHugePages -XX:+Al
 ```
 
 Use the same value for `-Xms` and `-Xmx`, sized to what the machine can give the server, and leave room outside the heap for the JVM, mods and operating system. These measurements used 4 GiB; that is the benchmark heap, not a sizing recommendation for every modpack.
+
+**Give ZGC room to spare.** It collects while the server runs. If the heap is full before it is done, every thread that allocates waits, the server thread included; `-Xlog:gc` calls that an `Allocation Stall`. Generating terrain for players who are each alone fills a heap quickly: 20 of them can fill 6 GiB within a second. Besides a larger heap, a soft limit helps, for instance `-XX:SoftMaxHeapSize=3G` with `-Xmx6G`: ZGC then starts earlier and keeps the rest for such moments. When 20 of [100 players](#players-in-a-crowd) left for new terrain, the longest standstill for the others was 71–82 ms on four servers with that limit and 73–177 ms on six without it. While nothing special happened, neither tick time nor CPU time differed. Measured 2026-12-31 on the machine used there.
 
 <DumbbellChart
   data="jvmFlags"
@@ -101,7 +156,7 @@ On this host the difference depended on its power state: in a slower state the s
 
 ## Environment and limits
 
-Dual Xeon E5-2699 v3 (2.3 GHz; about 3.3 GHz with one busy core, 2.7 GHz with all busy) running Proxmox. The benchmarks run in a KVM guest with 72 vCPUs (two sockets × 18 cores × two threads), each pinned 1:1 to a host CPU, two NUMA nodes bound to the host's, 15 GiB of memory, NixOS, transparent huge pages `madvise`. Other VMs share the host; guest steal time stays below 1%. OpenJDK 25.0.4.1, fixed 4 GiB heap and no other JVM flags unless a section says so. These sweeps predate ZGC as the only supported collector and ran on G1; they are to be repeated on ZGC. Minecraft 26.3, Fabric Loader 0.20.1, Fabric API 0.165.2+26.3, Fabric Language Kotlin 1.14.2, Cloth Config 26.3.159, Lithium 0.26.3, C2ME 0.4.2-alpha.0.116 with global parallelism four.
+What was measured on 2026-12-31 comes from the machine named under [Players in a crowd](#players-in-a-crowd), everything else from this one: dual Xeon E5-2699 v3 (2.3 GHz; about 3.3 GHz with one busy core, 2.7 GHz with all busy) running Proxmox. The benchmarks run in a KVM guest with 72 vCPUs (two sockets × 18 cores × two threads), each pinned 1:1 to a host CPU, two NUMA nodes bound to the host's, 15 GiB of memory, NixOS, transparent huge pages `madvise`. Other VMs share the host; guest steal time stays below 1%. OpenJDK 25.0.4.1, fixed 4 GiB heap and no other JVM flags unless a section says so. These sweeps predate ZGC as the only supported collector (they ran on G1) and the [frame](architecture#the-frame) that ticks all levels together; they are to be repeated. Minecraft 26.3, Fabric Loader 0.20.1, Fabric API 0.165.2+26.3, Fabric Language Kotlin 1.14.2, Cloth Config 26.3.159, Lithium 0.26.3, C2ME 0.4.2-alpha.0.116 with global parallelism four.
 
 Sprint worlds are fresh seed-12345 flat worlds with the mob area force-loaded, view and simulation distance four, no players, and spawning, time and weather cycles and mob griefing off. Mobs are summoned persistent and invulnerable (in the combat arena they get Resistance instead, so they fight), settle for 30 seconds, then two `/tick sprint` windows run back to back in one JVM.
 

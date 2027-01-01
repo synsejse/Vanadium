@@ -1,8 +1,7 @@
 package com.synsenetwork.vanadium.tick
 
-import com.synsenetwork.vanadium.config.DeveloperProperties
+import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.RejectedExecutionException
-import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicIntegerArray
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicLongArray
@@ -10,7 +9,6 @@ import java.util.concurrent.atomic.AtomicReference
 import java.util.concurrent.locks.LockSupport
 import java.util.function.LongBinaryOperator
 import java.util.function.LongConsumer
-import java.util.function.Supplier
 
 /**
  * Persistent workers with caller participation and a full barrier per wave. Dispatch uses a volatile
@@ -86,10 +84,12 @@ class WorkerPool internal constructor(
      * @param maxParticipants threads that may run tasks, the caller included; 1 runs the wave inline
      * @param homes where each task belongs ([WaveHomes]), or null to claim tasks in list order; read before
      *   this returns only, so the caller may reuse it afterwards
+     * @param singly whether a claim always takes one task, so that tasks begin in list order. Otherwise it takes several
+     *   when they greatly outnumber the participants, which makes many cheap tasks cheaper
      * @return time participants spent claiming and running tasks, summed over participants
      */
     fun runWave(tasks: Collection<Runnable>, callerWait: LongConsumer? = null, maxParticipants: Int = Int.MAX_VALUE,
-                homes: WaveHomes? = null): Long {
+                homes: WaveHomes? = null, singly: Boolean = false): Long {
         val n = tasks.size
         if (n == 0) return 0
         if (n == 1) {
@@ -103,7 +103,7 @@ class WorkerPool internal constructor(
         // At most n participants with the caller, and no more than asked for.
         val helpers = if (rejected) 0 else minOf(workers.size, n - 1, maxOf(0, maxParticipants - 1))
         val caller = if (helpers > 0) CALLER.get() else null
-        val batch = WorkBatch(indexed, helpers + 1, Thread.currentThread(), caller, homes)
+        val batch = WorkBatch(indexed, helpers + 1, Thread.currentThread(), caller, homes, singly)
         if (caller != null) {
             caller.parallelWaves++
             if (helpers > tickPeakHelpers) tickPeakHelpers = helpers
@@ -111,10 +111,10 @@ class WorkerPool internal constructor(
         }
         var failure: Throwable? = null
         try {
-            batch.participate(caller, CALLER_SLOT)
+            batch.participate(CALLER_SLOT)
             val waitStart = if (callerWait != null) System.nanoTime() else 0
             try {
-                batch.awaitCompletion(caller, maxOf(CALLER_SPIN_FLOOR_NANOS, spin.callerSpinNanos))
+                batch.awaitCompletion(maxOf(CALLER_SPIN_FLOOR_NANOS, spin.callerSpinNanos))
             } finally {
                 callerWait?.accept(System.nanoTime() - waitStart)
             }
@@ -196,8 +196,8 @@ class WorkerPool internal constructor(
     /** After [tickEnded]: how long before the next tick the server thread should spin ([ServerSpin.arm]). */
     val serverSpinNanos: Long get() = spin.serverWindowNanos
 
-    /** For tests: whether [worker] has announced a park and not yet left it. */
-    internal fun isParked(worker: Int): Boolean = workers[worker].parked
+    /** For tests: whether [worker] is parked. One that has only announced its park may still see a new batch and stay awake. */
+    internal fun isParked(worker: Int): Boolean = workers[worker].parked && workers[worker].state == Thread.State.WAITING
 
     /** Called after the last wave; finishes late helpers and releases the pool's threads. */
     override fun close() {
@@ -219,14 +219,15 @@ class WorkerPool internal constructor(
 
     /**
      * A wave's tasks, or with no tasks a wake-up only ([tickStarted]); [waiter] is null for the latter. [caller] is
-     * the waiter's state when the wave has helpers: it serves their [callOnWaveCaller] requests.
+     * the waiter's state when the wave has helpers, for [runAfterParallelWave].
      */
     private class WorkBatch(
         private val tasks: List<Runnable>,
         participants: Int,
         private val waiter: Thread?,
-        private val caller: CallerState? = null,
+        val caller: CallerState? = null,
         homes: WaveHomes? = null,
+        singly: Boolean = false,
     ) {
         private val taskCount = tasks.size
         val helpers = participants - 1
@@ -260,8 +261,8 @@ class WorkerPool internal constructor(
             return cells
         }
 
-        /** Chunks only when tasks greatly outnumber participants; cells stay individually balanced. */
-        private val chunk = maxOf(1, taskCount / (participants * 8))
+        /** Tasks per claim: several only when they greatly outnumber participants. Cells are always claimed singly. */
+        private val chunk = if (singly) 1 else maxOf(1, taskCount / (participants * 8))
 
         /**
          * Claim cursor, completion counter, wake cursor and, for a homed wave, its leading phases some participant
@@ -323,21 +324,17 @@ class WorkerPool internal constructor(
             return unparked
         }
 
-        /**
-         * Claims and runs tasks as participant [slot] (the caller is [CALLER_SLOT], worker i is i + 1); the caller
-         * passes its [serving] state and serves helpers' requests between claims.
-         */
-        fun participate(serving: CallerState?, slot: Int) {
+        /** Claims and runs tasks as participant [slot] (the caller is [CALLER_SLOT], worker i is i + 1). */
+        fun participate(slot: Int) {
             if (taskCount == 0) return
             if (cells != null) {
-                participateHomed(serving, slot, cells)
+                participateHomed(slot, cells)
                 return
             }
             var done = 0
             var begin = 0L
             // A late helper uses the saved count and never reads a list already reused by the caller.
             while (true) {
-                if (serving != null && serving.hasRequests) serving.serveRequests()
                 val start = counters.getAndAdd(NEXT, chunk)
                 if (start >= taskCount) break
                 if (done == 0) begin = System.nanoTime()
@@ -360,40 +357,39 @@ class WorkerPool internal constructor(
          * The loops are split into small methods ([phase], [drain]) so that each is compiled on its own and every
          * activation is short: a long-running activation stays interpreted after a deoptimization until it returns.
          */
-        private fun participateHomed(serving: CallerState?, slot: Int, cells: AtomicLongArray) {
+        private fun participateHomed(slot: Int, cells: AtomicLongArray) {
             val begin = System.nanoTime()
             var done = 0
-            for (phase in 0 until phases) done += phase(serving, slot, cells, phase)
+            for (phase in 0 until phases) done += phase(slot, cells, phase)
             if (done == 0) return
             busy.addAndGet(System.nanoTime() - begin)
             if (counters.addAndGet(REMAINING, -done) == 0 && waiterParked) LockSupport.unpark(waiter)
         }
 
         /** One phase of [participateHomed]; returns the tasks this participant ran. */
-        private fun phase(serving: CallerState?, slot: Int, cells: AtomicLongArray, phase: Int): Int {
+        private fun phase(slot: Int, cells: AtomicLongArray, phase: Int): Int {
             if (counters.get(EMPTY_PHASES) > phase) return 0
             val homes = homeCount
             val participants = helpers + 1
             var done = 0
             var home = slot
             while (home < homes) {
-                done += drain(serving, cells, (home + 1) * stride + phase, true)
+                done += drain(cells, (home + 1) * stride + phase, true)
                 home += participants
             }
             for (step in 1 until homes) {
                 // +1, -1, +2, -2, …: every other home once.
                 val offset = if (step and 1 == 1) (step + 1) / 2 else -(step / 2)
-                done += drain(serving, cells, ((slot + offset).mod(homes) + 1) * stride + phase, false)
+                done += drain(cells, ((slot + offset).mod(homes) + 1) * stride + phase, false)
             }
             if (counters.get(EMPTY_PHASES) <= phase) counters.accumulateAndGet(EMPTY_PHASES, phase + 1, MAX)
             return done
         }
 
         /** Claims and runs [cell]'s tasks, from the front for its owner, until none is left; returns how many ran. */
-        private fun drain(serving: CallerState?, cells: AtomicLongArray, cell: Int, front: Boolean): Int {
+        private fun drain(cells: AtomicLongArray, cell: Int, front: Boolean): Int {
             var done = 0
             while (true) {
-                if (serving != null && serving.hasRequests) serving.serveRequests()
                 val task = claim(cells, cell, front)
                 if (task < 0) return done
                 runTask(task)
@@ -429,53 +425,23 @@ class WorkerPool internal constructor(
             }
         }
 
-        /**
-         * The caller's wait for the tail: it spins up to [spinNanos], then parks until the last task finishes. It
-         * serves helpers' requests as they arrive: a helper waiting for one keeps its task, and so this wait, from
-         * finishing. A requester unparks the caller after queueing, so a request queued after the check below leaves
-         * a permit and the park returns at once.
-         */
-        fun awaitCompletion(serving: CallerState?, spinNanos: Long) {
+        /** The caller's wait for the tail: it spins up to [spinNanos], then parks until the last task finishes. */
+        fun awaitCompletion(spinNanos: Long) {
             var interrupted = false
             val deadline = System.nanoTime() + spinNanos
             while (counters.get(REMAINING) != 0) {
-                if (serving != null && serving.hasRequests) {
-                    serving.serveRequests()
-                    continue
-                }
                 if (System.nanoTime() < deadline) {
                     Thread.onSpinWait()
                     continue
                 }
                 waiterParked = true
-                if (counters.get(REMAINING) != 0 && (serving == null || !serving.hasRequests)) LockSupport.park(this)
+                if (counters.get(REMAINING) != 0) LockSupport.park(this)
                 waiterParked = false
                 if (Thread.interrupted()) interrupted = true
             }
             if (interrupted) Thread.currentThread().interrupt()
             val failure = error.get()
             if (failure != null) throw RuntimeException("Vanadium worker task failed", failure)
-        }
-
-        /** A helper's task: queues [work] for the caller and waits for it; see [WorkerPool.callOnWaveCaller]. */
-        fun <T> callOnCaller(work: Supplier<T>, stalled: Runnable?): T {
-            val state = caller ?: return work.get()
-            val request = CallerRequest(work, Thread.currentThread())
-            state.enqueueRequest(request)
-            LockSupport.unpark(waiter)
-            val since = System.nanoTime()
-            var reported = stalled == null
-            while (!request.done) {
-                LockSupport.parkNanos(request, REQUEST_CHECK_NANOS)
-                if (!reported && System.nanoTime() - since > REQUEST_STALL_NANOS) {
-                    reported = true
-                    stalled?.run()
-                }
-            }
-            val failure = request.failure
-            if (failure != null) throw failure
-            @Suppress("UNCHECKED_CAST")
-            return request.result as T
         }
 
         private companion object {
@@ -495,10 +461,7 @@ class WorkerPool internal constructor(
         var parked = false
             private set
 
-        /** The deferral state of the task running on this thread; touched only by this thread. */
-        val deferral = Deferral()
-
-        /** The batch whose tasks this thread is running, for [callOnWaveCaller]; touched only by this thread. */
+        /** The batch whose tasks this thread is running, for [runAfterParallelWave]; touched only by this thread. */
         var running: WorkBatch? = null
 
         init {
@@ -530,7 +493,7 @@ class WorkerPool internal constructor(
                         // Waking first: workers woken now start while this one claims.
                         if (batch.waking) batch.wake(pool.workers, Int.MAX_VALUE)
                         running = batch
-                        batch.participate(null, index + 1)
+                        batch.participate(index + 1)
                         running = null
                         idleSince = System.nanoTime()
                         rested = false
@@ -587,18 +550,12 @@ class WorkerPool internal constructor(
 
         /**
          * How long past the due time [IdleWorkers.HOT] workers keep spinning for a tick that has not started: the
-         * server thread's own wake-up and packet handling come first. A later tick start wakes them as before.
+         * server thread's own wake-up and packet handling come first. A tick that starts later wakes them.
          */
         private const val HOT_GRACE_NANOS = 1_000_000L
 
         private val SET_BIT = LongBinaryOperator { word, bit -> word or bit }
         private val CLEAR_BIT = LongBinaryOperator { word, bit -> word and bit.inv() }
-
-        /** How often a helper waiting for its [callOnWaveCaller] request checks whether it has stalled. */
-        private const val REQUEST_CHECK_NANOS = 1_000_000_000L
-
-        /** How long a [callOnWaveCaller] request may wait before its `stalled` callback runs. */
-        private val REQUEST_STALL_NANOS = DeveloperProperties.long("vanadium.callerRequestStallSeconds", 10, 1L..3_600L) * 1_000_000_000L
 
         /** Wave callers' state; read only on the calling thread, outside per-task hot paths. */
         private val CALLER = ThreadLocal.withInitial(::CallerState)
@@ -614,178 +571,28 @@ class WorkerPool internal constructor(
         @JvmStatic
         fun isParallelWaveCaller(): Boolean = Thread.currentThread() !is WorkerThread && CALLER.get().parallelWaves > 0
 
+        /** True in a task of a parallel wave, on a worker or on the thread that runs the wave. */
+        @JvmStatic
+        fun isInWave(): Boolean = isWorkerThread() || isParallelWaveCaller()
+
         /**
-         * Runs [task] once the current parallel wave has finished, on the thread that ran it, when called by that
-         * wave's caller; otherwise runs it now. Queued tasks run in order, before [runWave] returns.
+         * From any thread of a parallel wave: runs [task] once the wave has finished, on the thread that ran it (the server
+         * thread), before [runWave] returns. For what is not a wave task's own to do, and rare. Tasks queued by one thread
+         * run in order. Outside a parallel wave [task] runs now. It is no part of an [Attempt] that leads to it.
          */
         @JvmStatic
         fun runAfterParallelWave(task: Runnable) {
-            if (Thread.currentThread() !is WorkerThread) {
-                val caller = CALLER.get()
-                if (caller.parallelWaves > 0) {
-                    caller.afterWave.add(task)
-                    return
-                }
-            }
-            task.run()
-        }
-
-        /** The deferral state for the current thread, or null where work may simply block. */
-        private fun currentDeferral(): Deferral? {
             val thread = Thread.currentThread()
-            if (thread is WorkerThread) return thread.deferral
-            val caller = CALLER.get()
-            return if (caller.parallelWaves > 0) caller else null
-        }
-
-        /**
-         * Runs [task], letting work that needs the server thread to itself unwind it with [ServerThreadRequired].
-         * A worker waiting for the server thread would never be released (it participates in the same wave), and
-         * chunk-system work the server thread did mid-wave would overlap the workers. Returns false when the task
-         * was abandoned and must be rerun on the server thread after the wave; anything it did before that point
-         * stays done. Outside parallel waves the task just runs: the server thread may block.
-         */
-        @JvmStatic
-        fun runDeferrable(task: Runnable): Boolean {
-            val state = currentDeferral()
-            if (state == null) {
-                task.run()
-                return true
-            }
-            val outerDeferrable = state.deferrable
-            val outerDeferred = state.deferred
-            state.deferrable = true
-            state.deferred = false
-            try {
-                task.run()
-                return !state.deferred
-            } catch (t: Throwable) {
-                // A failure after a swallowed signal is a consequence of it; the server-thread rerun shows real bugs.
-                if (t !is ServerThreadRequired && !state.deferred) throw t
-                return false
-            } finally {
-                // The rerun belongs to this task's caller; an enclosing deferrable task keeps only its own state.
-                state.deferrable = outerDeferrable
-                state.deferred = outerDeferred
-            }
-        }
-
-        /**
-         * From a wave task on a helper: runs [work] on the thread that runs the wave (the server thread) and returns
-         * its result, or rethrows its failure here. For work only that thread can do, when the task cannot be
-         * deferred: the caller runs it between its own tasks and while it waits for the wave's tail, so the wait ends
-         * once the caller's current task does. Hold no lock that the caller's tasks or [work] may wait for. [stalled]
-         * runs once on this thread if the wait exceeds `vanadium.callerRequestStallSeconds` (10 s). Anywhere else,
-         * including on the caller, runs [work] here.
-         */
-        @JvmStatic
-        fun <T> callOnWaveCaller(work: Supplier<T>, stalled: Runnable? = null): T {
-            val thread = Thread.currentThread()
-            val batch = if (thread is WorkerThread) thread.running else null
-            if (batch == null) return work.get()
-            return batch.callOnCaller(work, stalled)
-        }
-
-        /** For tests, on a wave's caller: whether a helper's [callOnWaveCaller] request is waiting to be served. */
-        internal fun callerHasRequests(): Boolean = CALLER.get().hasRequests
-
-        /**
-         * For schedulers that run a claim loop inside one pool task: the state of the wave's caller when called on
-         * it, null on a helper or outside a parallel wave. The caller must also serve requests
-         * ([CallerState.serveRequests]) between regions and while waiting for dependencies; otherwise a region can
-         * wait for the caller while the caller waits for that region. Look it up once per participant; serve only
-         * outside a region, with no claim or task lock held.
-         */
-        internal fun waveCaller(): CallerState? {
-            if (Thread.currentThread() is WorkerThread) return null
-            val caller = CALLER.get()
-            return if (caller.parallelWaves > 0) caller else null
-        }
-
-        /**
-         * Inside [runDeferrable] during a parallel wave, marks the task for the server thread and returns the signal
-         * to throw; otherwise null, and the caller must handle [what] itself. Marking survives a caller swallowing
-         * the signal.
-         */
-        @JvmStatic
-        fun deferToServerThread(what: String): ServerThreadRequired? {
-            val state = currentDeferral() ?: return null
-            if (!state.deferrable) return null
-            state.deferred = true
-            return ServerThreadRequired(what)
+            val caller = if (thread is WorkerThread) thread.running?.caller else CALLER.get()
+            if (caller == null || caller.parallelWaves == 0) Attempt.waiting(task) else caller.afterWave.add(task)
         }
     }
 
-    /** Whether the running task may be deferred, and whether it asked to be. */
-    internal open class Deferral {
-        var deferrable = false
-        var deferred = false
-    }
-
-    /** A helper's [callOnWaveCaller] work; [result] and [failure] are published by [done]. */
-    internal class CallerRequest(val work: Supplier<*>, val requester: Thread) {
-        var next: CallerRequest? = null
-        var result: Any? = null
-        var failure: Throwable? = null
-
-        @Volatile
-        var done = false
-    }
-
-    /** A thread's state as a wave caller; see [waveCaller]. */
-    internal class CallerState : Deferral() {
-        /** Nesting depth of waves with helpers that this thread is running. */
+    /** A thread's state as a wave's caller. */
+    private class CallerState {
+        /** Nesting depth of waves with helpers that this thread is running. Helpers see it above 0 while they run a task. */
         var parallelWaves = 0
-        val afterWave = ArrayList<Runnable>()
-
-        /** Helpers' [callOnWaveCaller] work as a lock-free intrusive stack; single atomic check on wave loops. */
-        private val requests = AtomicReference<CallerRequest?>()
-
-        /** Single volatile read on wave spin loops: true iff at least one request is already linked and ready to serve. */
-        val hasRequests: Boolean get() = requests.get() != null
-
-        fun enqueueRequest(request: CallerRequest) {
-            while (true) {
-                val head = requests.get()
-                request.next = head
-                if (requests.compareAndSet(head, request)) return
-            }
-        }
-
-        /**
-         * Runs every queued request on this thread in arrival order, outside any task of its own, and releases its
-         * requester. The work is never deferrable: it is the rerun the requester could not do itself.
-         */
-        fun serveRequests() {
-            while (true) {
-                var stack: CallerRequest? = requests.getAndSet(null) ?: return
-                var fifo: CallerRequest? = null
-                while (stack != null) {
-                    val next = stack.next
-                    stack.next = fifo
-                    fifo = stack
-                    stack = next
-                }
-                while (fifo != null) {
-                    val request = fifo
-                    fifo = request.next
-                    request.next = null
-                    val outerDeferrable = deferrable
-                    val outerDeferred = deferred
-                    deferrable = false
-                    try {
-                        request.result = request.work.get()
-                    } catch (t: Throwable) {
-                        request.failure = t
-                    } finally {
-                        deferrable = outerDeferrable
-                        deferred = outerDeferred
-                    }
-                    request.done = true
-                    LockSupport.unpark(request.requester)
-                }
-            }
-        }
+        val afterWave = ConcurrentLinkedQueue<Runnable>()
 
         /**
          * Runs every queued task, including ones queued by them, and returns [waveFailure], or else the first
@@ -793,20 +600,14 @@ class WorkerPool internal constructor(
          */
         fun runAfterWave(waveFailure: Throwable?): Throwable? {
             var failure = waveFailure
-            var i = 0
-            while (i < afterWave.size) {
+            while (true) {
+                val task = afterWave.poll() ?: return failure
                 try {
-                    afterWave[i].run()
+                    task.run()
                 } catch (t: Throwable) {
                     if (failure == null) failure = t else failure.addSuppressed(t)
                 }
-                i++
             }
-            afterWave.clear()
-            return failure
         }
     }
 }
-
-/** Unwinds a worker task that needs the server thread; see [WorkerPool.runDeferrable]. No stack trace is captured. */
-class ServerThreadRequired(what: String) : RuntimeException("$what requires the server thread", null, false, false)

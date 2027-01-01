@@ -236,6 +236,17 @@ class WorkerPoolTest {
         pool.close()
     }
 
+    /** The first task ends only when all others have: with several per claim some of them would be queued up behind it. */
+    @Test
+    fun singlyClaimedTasksNeverWaitBehindAnother() {
+        val others = CountDownLatch(199)
+        WorkerPool(1).use { pool ->
+            pool.runWave(List(200) { i ->
+                Runnable { if (i == 0) check(others.await(10, TimeUnit.SECONDS)) { "${others.count} tasks waited" } else others.countDown() }
+            }, singly = true)
+        }
+    }
+
     @Test
     fun singleTaskRunsOnCaller() {
         val pool = WorkerPool(4)
@@ -290,80 +301,17 @@ class WorkerPoolTest {
         pool.close()
     }
 
+    /** It runs inline with no helpers: nothing overlaps it. */
     @Test
-    fun workersDeferTasksThatNeedTheServerThread() {
-        val outcomes = ConcurrentHashMap<String, Any>()
-        val workerDone = CountDownLatch(1)
-        // The caller takes one task and waits; the helper runs the other, so every check runs on a worker.
-        val task = Runnable {
-            if (!WorkerPool.isWorkerThread()) {
-                await(workerDone)
-                return@Runnable
-            }
-            try {
-                outcomes["outside"] = WorkerPool.deferToServerThread("outside") == null
-                outcomes["thrown"] = WorkerPool.runDeferrable {
-                    WorkerPool.deferToServerThread("chunk")?.let { throw it }
-                    outcomes["continued"] = true
-                }
-                outcomes["swallowed"] = WorkerPool.runDeferrable {
-                    try {
-                        WorkerPool.deferToServerThread("chunk")?.let { throw it }
-                    } catch (_: RuntimeException) {
-                        // A mod that catches broadly must not hide the deferral.
-                    }
-                }
-                outcomes["consequence"] = WorkerPool.runDeferrable {
-                    WorkerPool.deferToServerThread("chunk")
-                    error("null chunk after a swallowed signal")
-                }
-                outcomes["nested"] = WorkerPool.runDeferrable {
-                    outcomes["inner"] = WorkerPool.runDeferrable { WorkerPool.deferToServerThread("inner")?.let { throw it } }
-                }
-                outcomes["completed"] = WorkerPool.runDeferrable {}
-                outcomes["failure"] = assertFailsWith<IllegalStateException> {
-                    WorkerPool.runDeferrable { error("real failure") }
-                }.message!!
-                outcomes["after"] = WorkerPool.deferToServerThread("after") == null
-            } finally {
-                workerDone.countDown()
-            }
-        }
-        WorkerPool(1).use { pool ->
-            assertTimeoutPreemptively(Duration.ofSeconds(10)) { pool.runWave(listOf(task, task)) }
-        }
-        assertEquals(true, outcomes["outside"], "a plain worker task was offered deferral")
-        assertEquals(false, outcomes["thrown"])
-        assertNull(outcomes["continued"], "the task continued past the signal")
-        assertEquals(false, outcomes["swallowed"], "a swallowed signal lost the deferral")
-        assertEquals(false, outcomes["consequence"], "a failure caused by the deferral was not deferred")
-        assertEquals(false, outcomes["inner"])
-        assertEquals(true, outcomes["nested"], "an inner deferral leaked into its enclosing task")
-        assertEquals(true, outcomes["completed"])
-        assertEquals("real failure", outcomes["failure"])
-        assertEquals(true, outcomes["after"], "deferral stayed enabled after the task")
+    fun aWaveOfOneTaskIsNotParallel() {
+        assertFalse(WorkerPool.isInWave())
+        val inWave = AtomicBoolean(true)
+        WorkerPool(2).use { pool -> pool.runWave(listOf(Runnable { inWave.set(WorkerPool.isInWave()) })) }
+        assertFalse(inWave.get())
     }
 
     @Test
-    fun deferrableTasksRunDirectlyOutsideParallelWaves() {
-        var ran = false
-        assertFalse(WorkerPool.isParallelWaveCaller())
-        assertTrue(WorkerPool.runDeferrable {
-            assertNull(WorkerPool.deferToServerThread("chunk"), "the server thread was offered deferral outside a wave")
-            ran = true
-        })
-        assertTrue(ran)
-        // A one-task wave runs inline with no helpers: nothing overlaps it.
-        WorkerPool(2).use { pool ->
-            pool.runWave(listOf(Runnable {
-                assertFalse(WorkerPool.isParallelWaveCaller(), "an inline wave counted as parallel")
-                assertTrue(WorkerPool.runDeferrable { WorkerPool.deferToServerThread("chunk")?.let { throw it } })
-            }))
-        }
-    }
-
-    @Test
-    fun callerDefersAndQueuesWorkWhileHelpersRun() {
+    fun callerAndHelpersQueueWorkForAfterTheWave() {
         val outcomes = ConcurrentHashMap<String, Any>()
         val order = java.util.Collections.synchronizedList(ArrayList<String>())
         val callerDone = CountDownLatch(1)
@@ -373,13 +321,12 @@ class WorkerPoolTest {
             if (WorkerPool.isWorkerThread()) {
                 await(callerDone)
                 outcomes["workerQueued"] = true
-                WorkerPool.runAfterParallelWave { order.add("worker") } // Not the caller: runs now.
+                WorkerPool.runAfterParallelWave { order.add("worker on " + if (WorkerPool.isWorkerThread()) "a worker" else "the caller") }
                 workerDone.countDown()
                 return@Runnable
             }
             try {
                 outcomes["caller"] = WorkerPool.isParallelWaveCaller()
-                outcomes["deferred"] = WorkerPool.runDeferrable { WorkerPool.deferToServerThread("chunk")?.let { throw it } }
                 WorkerPool.runAfterParallelWave {
                     order.add("first")
                     outcomes["afterIsCaller"] = WorkerPool.isParallelWaveCaller()
@@ -396,10 +343,9 @@ class WorkerPoolTest {
             assertTimeoutPreemptively(Duration.ofSeconds(10)) { pool.runWave(listOf(task, task)) }
         }
         assertEquals(true, outcomes["caller"], "the wave caller was not marked during a parallel wave")
-        assertEquals(false, outcomes["deferred"], "the caller ran chunk work alongside helpers")
         assertEquals(true, outcomes["workerQueued"])
         assertEquals(false, outcomes["afterIsCaller"], "queued work ran before the wave finished")
-        assertEquals(listOf("wave", "worker", "first", "nested", "second"), order)
+        assertEquals(listOf("wave", "first", "nested", "second", "worker on the caller"), order)
         assertFalse(WorkerPool.isParallelWaveCaller())
     }
 
@@ -842,45 +788,6 @@ class WorkerPoolTest {
             val failure = assertFailsWith<RuntimeException> { pool.runWave(tasks, null, 4, homes) }
             assertIs<IllegalStateException>(failure.cause)
             for (i in 0 until 40) assertEquals(1, visits.get(i), "task $i")
-        }
-    }
-
-    /**
-     * The caller serves a helper's [WorkerPool.callOnWaveCaller] request between the claims of its own home: its first
-     * task returns once the request is queued, and its second finds it served already.
-     */
-    @Test
-    fun theCallerServesRequestsBetweenClaimsInAHomedWave() {
-        WorkerPool(1).use { pool ->
-            val caller = AtomicReference<Thread?>()
-            val ranOn = AtomicReference<Thread?>()
-            val servedBeforeSecond = AtomicBoolean(false)
-            val served = AtomicBoolean(false)
-            val tasks = listOf(
-                Runnable {
-                    val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
-                    while (!WorkerPool.callerHasRequests() && System.nanoTime() < deadline) Thread.onSpinWait()
-                },
-                Runnable { servedBeforeSecond.set(served.get()) },
-                Runnable {
-                    ranOn.set(WorkerPool.callOnWaveCaller(java.util.function.Supplier {
-                        served.set(true)
-                        Thread.currentThread()
-                    }))
-                },
-            )
-            // The caller (slot 0) owns home 0, tasks 0 and 1; the worker (slot 1) owns home 1, task 2. The caller is
-            // inside task 0 until the worker has claimed task 2 and queued its request.
-            val homes = WaveHomes(2).apply {
-                reset(1)
-                set(0, 0, 0); set(0, 1, 2); set(1, 0, 3)
-            }
-            assertTimeoutPreemptively(Duration.ofSeconds(20)) {
-                caller.set(Thread.currentThread())
-                pool.runWave(tasks, null, 2, homes)
-            }
-            assertSame(caller.get(), ranOn.get())
-            assertTrue(servedBeforeSecond.get(), "the request was not served between the caller's claims")
         }
     }
 }

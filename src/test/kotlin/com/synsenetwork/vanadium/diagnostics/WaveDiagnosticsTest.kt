@@ -1,6 +1,7 @@
 package com.synsenetwork.vanadium.diagnostics
 
 import com.synsenetwork.vanadium.tick.Region
+import com.synsenetwork.vanadium.tick.RegionGrid
 import com.synsenetwork.vanadium.tick.Stage
 import com.synsenetwork.vanadium.tick.TickScheduler
 import com.synsenetwork.vanadium.tick.WorkerPool
@@ -24,7 +25,7 @@ class WaveDiagnosticsTest {
         WaveDiagnostics(reports::add, { 0 }, false).use { diagnostics ->
             diagnostics.configure(0, true)
             assertFalse(diagnostics.detailed)
-            assertNull(diagnostics.watch(Stage.BLOCK_ENTITY, "test:world", 3))
+            assertNull(diagnostics.watch(Stage.BLOCK_ENTITY, 3))
             diagnostics.poll()
             assertTrue(reports.isEmpty())
         }
@@ -49,7 +50,7 @@ class WaveDiagnosticsTest {
                 }
                 val left = region(-2, 0, WaveDiagnostics.NamedTask("example:machine", blocked))
                 val right = region(0, 0, WaveDiagnostics.NamedTask("minecraft:pig", blocked))
-                val watch = diagnostics.watch(Stage.BLOCK_ENTITY, "test:dimension", 3)!!
+                val watch = diagnostics.watch(Stage.BLOCK_ENTITY, 3)!!
                 val wave = caller.submit { watch.use { pool.runWave(watch.wrap(listOf(left, right))) } }
                 assertTrue(entered.await(5, TimeUnit.SECONDS))
                 clock.set(TimeUnit.MILLISECONDS.toNanos(99))
@@ -59,7 +60,7 @@ class WaveDiagnosticsTest {
                 diagnostics.poll()
                 assertEquals(1, reports.size)
                 val report = reports.first()
-                for (expected in listOf("BLOCK_ENTITY", "test:dimension", "region=chunks (-2,0)..(-2,0)", "region=chunks (0,0)..(0,0)", "example:machine",
+                for (expected in listOf("BLOCK_ENTITY", "region=chunks (-2,0)..(-2,0)", "region=chunks (0,0)..(0,0)", "example:machine",
                         "minecraft:pig", "diagnostic-caller", "Vanadium-Worker-", "\n  at ")) {
                     assertTrue(expected in report, report)
                 }
@@ -95,16 +96,16 @@ class WaveDiagnosticsTest {
                 diagnostics.configure(1, false)
                 val scheduler = TickScheduler(pool, 2)
                 scheduler.diagnostics = diagnostics
-                scheduler.setDimension("test:inline")
-                scheduler.begin(Stage.BLOCK_ENTITY)
+                val grid = RegionGrid(Stage.BLOCK_ENTITY)
+                scheduler.begin(grid)
                 val caller = Thread.currentThread()
-                scheduler.enqueue(Stage.BLOCK_ENTITY, -1, -1, {
+                grid.enqueue(-1, -1) {
                     assertSame(caller, Thread.currentThread())
                     clock.set(TimeUnit.MILLISECONDS.toNanos(2))
                     diagnostics.poll()
                     throw IllegalStateException("fixture")
-                }, null)
-                assertFailsWith<IllegalStateException> { scheduler.run(Stage.BLOCK_ENTITY) }
+                }
+                assertFailsWith<IllegalStateException> { scheduler.run(grid) }
                 assertEquals(1, reports.size)
                 assertTrue("region=chunks (-1,-1)..(-1,-1)" in reports.first())
                 clock.addAndGet(TimeUnit.SECONDS.toNanos(31))

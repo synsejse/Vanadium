@@ -1,6 +1,7 @@
 package com.synsenetwork.vanadium.bench
 
 import com.sun.management.ThreadMXBean
+import com.synsenetwork.vanadium.tick.RegionGrid
 import com.synsenetwork.vanadium.tick.Stage
 import com.synsenetwork.vanadium.tick.TickScheduler
 import com.synsenetwork.vanadium.tick.WorkerPool
@@ -57,10 +58,12 @@ object SchedulerBench {
         SINK.add(acc)
     }
 
+    private val grid = RegionGrid(Stage.CHUNK)
+
     private fun tick(scheduler: TickScheduler, task: Runnable) {
-        scheduler.begin(Stage.CHUNK)
-        for (x in -RADIUS until RADIUS) for (z in -RADIUS until RADIUS) scheduler.enqueue(Stage.CHUNK, x, z, task, null)
-        scheduler.run(Stage.CHUNK)
+        scheduler.begin(grid)
+        for (x in -RADIUS until RADIUS) for (z in -RADIUS until RADIUS) grid.enqueue(x, z, task)
+        scheduler.run(grid)
     }
 
     private fun allocated(bean: ThreadMXBean, ids: LongArray): Long = bean.getThreadAllocatedBytes(ids).filter { it > 0 }.sum()

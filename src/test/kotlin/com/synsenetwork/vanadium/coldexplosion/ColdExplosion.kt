@@ -57,6 +57,7 @@ import net.minecraft.world.phys.Vec3
  */
 class ColdExplosion : ModInitializer {
     override fun onInitialize() {
+        LiveServer.takeTurn()
         ServerLifecycleEvents.SERVER_STARTED.register { server ->
             try {
                 Run(server).start()
@@ -159,7 +160,7 @@ class ColdExplosion : ModInitializer {
                 placed++
             }
             check(placed == filler) { "the pen holds at most $placed cows, not $filler" }
-            observer = TestPlayer(level, "ColdObserver", Vec3(centre.x + 0.5, centre.y + 3.0, centre.z + 0.5))
+            observer = TestPlayer(level, "ColdObserver", Vec3(centre.x + 0.5, centre.y + 3.0, centre.z + 0.5), recording = false)
             observer.player.setGameMode(GameType.CREATIVE)
         }
 

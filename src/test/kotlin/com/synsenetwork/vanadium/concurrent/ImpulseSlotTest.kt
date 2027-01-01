@@ -14,20 +14,21 @@ class ImpulseSlotTest {
     fun tracksEmptyTransitionsAndClearsOnDrain() {
         val slot = ImpulseSlot()
         assertTrue(slot.isEmpty())
-        assertFalse(slot.drain { _, _, _ -> error("empty slot drained") })
+        assertFalse(slot.drain { _, _, _, _ -> error("empty slot drained") })
 
-        assertTrue(slot.add(1.5, -2.0, 0.25))
+        assertTrue(slot.add(1.5, -2.0, 0.25, true))
         assertFalse(slot.isEmpty())
-        assertFalse(slot.add(0.5, 3.0, -0.25))
+        assertFalse(slot.add(0.5, 3.0, -0.25, false))
         assertFalse(slot.isEmpty())
 
         var rx = 0.0
         var ry = 0.0
         var rz = 0.0
-        assertTrue(slot.drain { dx, dy, dz ->
+        assertTrue(slot.drain { dx, dy, dz, sync ->
+            assertTrue(sync, "one of the two pushes has to be seen at once")
             // Reentrant add during callback must see an empty slot and return true.
             assertTrue(slot.isEmpty())
-            assertTrue(slot.add(4.0, 5.0, 6.0))
+            assertTrue(slot.add(4.0, 5.0, 6.0, false))
             rx = dx; ry = dy; rz = dz
         })
         assertEquals(2.0, rx)
@@ -35,7 +36,10 @@ class ImpulseSlotTest {
         assertEquals(0.0, rz)
 
         assertFalse(slot.isEmpty())
-        assertTrue(slot.drain { dx, dy, dz -> rx = dx; ry = dy; rz = dz })
+        assertTrue(slot.drain { dx, dy, dz, sync ->
+            assertFalse(sync)
+            rx = dx; ry = dy; rz = dz
+        })
         assertEquals(4.0, rx)
         assertEquals(5.0, ry)
         assertEquals(6.0, rz)
@@ -60,7 +64,7 @@ class ImpulseSlotTest {
                     barrier.await(10, TimeUnit.SECONDS)
                     val dx = (id + 1).toDouble()
                     repeat(pushesPerWriter) {
-                        if (slot.add(dx, 1.0, -0.5)) firstFillers.incrementAndGet()
+                        if (slot.add(dx, 1.0, -0.5, false)) firstFillers.incrementAndGet()
                     }
                 }
             }
@@ -68,7 +72,7 @@ class ImpulseSlotTest {
                 barrier.await(10, TimeUnit.SECONDS)
                 var spins = 0
                 while (writerFutures.any { !it.isDone } || !slot.isEmpty()) {
-                    if (slot.drain { dx, dy, dz ->
+                    if (slot.drain { dx, dy, dz, _ ->
                             totalX += dx
                             totalY += dy
                             totalZ += dz

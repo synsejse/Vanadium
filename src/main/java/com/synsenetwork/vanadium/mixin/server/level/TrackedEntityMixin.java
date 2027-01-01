@@ -1,41 +1,41 @@
 package com.synsenetwork.vanadium.mixin.server.level;
 
-import com.synsenetwork.vanadium.Vanadium;
-import com.synsenetwork.vanadium.tracking.NearbyTrackers;
-import java.util.Set;
+import com.synsenetwork.vanadium.tracking.Tracked;
+import com.synsenetwork.vanadium.tracking.TrackedAccess;
+import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.game.ClientGamePacketListener;
 import net.minecraft.server.level.ChunkMap;
-import net.minecraft.server.level.ServerEntity;
-import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.server.network.ServerPlayerConnection;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.Entity;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(ChunkMap.TrackedEntity.class)
-public abstract class TrackedEntityMixin {
-
+public abstract class TrackedEntityMixin implements TrackedAccess {
     @Shadow
     @Final
-    private Set<ServerPlayerConnection> seenBy;
+    Entity entity;
 
-    @Shadow
-    @Final
-    ServerEntity serverEntity;
+    @Unique
+    private Tracked vanadium$tracked;
 
-    /**
-     * Under the area-map index, trackers with no watchers are not ticked, so their entry's
-     * position/velocity/data baseline goes stale. Fires just before the first listener is
-     * added — while the listener set is still empty, so the forced tick sends nothing — to
-     * re-baseline the entry for the new watcher's spawn packet and subsequent deltas.
-     */
-    @Inject(method = "updatePlayer(Lnet/minecraft/server/level/ServerPlayer;)V",
-            at = @At(value = "INVOKE", target = "Ljava/util/Set;add(Ljava/lang/Object;)Z"))
-    private void vanadium$resyncDormantEntry(ServerPlayer player, CallbackInfo ci) {
-        if (Vanadium.config.enabled && Vanadium.config.parallelTracking && this.seenBy.isEmpty()) {
-            NearbyTrackers.forceResync(this.serverEntity);
-        }
+    @Override
+    public Tracked vanadium$tracked() {
+        return this.vanadium$tracked;
+    }
+
+    @Inject(method = "<init>", at = @At("RETURN"))
+    private void vanadium$init(CallbackInfo ci) {
+        this.vanadium$tracked = new Tracked((ChunkMap.TrackedEntity) (Object) this, (ServerLevel) this.entity.level());
+    }
+
+    @Inject(method = "sendToTrackingPlayers", at = @At("HEAD"), cancellable = true)
+    private void vanadium$capture(Packet<? super ClientGamePacketListener> packet, CallbackInfo ci) {
+        if (this.vanadium$tracked.capture(packet)) ci.cancel();
     }
 }

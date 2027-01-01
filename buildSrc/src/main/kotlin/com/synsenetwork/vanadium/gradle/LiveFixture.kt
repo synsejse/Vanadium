@@ -15,11 +15,15 @@ enum class LiveFixture(
     val description: String? = null,
 ) {
     INTEGRATION("integration", "integration", "integration-checks", "integrationChecksJar", 5),
-    FEATURE_BENCH("featureBench", "featurebench", "feature-bench", "featureBenchJar", 20, listOf("feature-bench.mixins.json")),
+    FEATURE_BENCH("featureBench", "featurebench", "feature-bench", "featureBenchJar", 20),
 
     /** Manual whole-server benchmark; its timeout grows with the requested ticks (see MixedBenchSettings). */
     MIXED_BENCH("mixedBench", "mixedbench", "mixed-bench", "mixedBenchJar", 10,
         description = "Manual realistic whole-server benchmark (one mode per run; see docs/src/content/docs/profiling.mdx)"),
+
+    /** Manual crowd benchmark; its timeout grows with the requested ticks (see CrowdBenchSettings). */
+    CROWD_BENCH("crowdBench", "crowdbench", "crowd-bench", "crowdBenchJar", 8,
+        description = "Manual benchmark of many connected players and mobs in one small area (see docs/src/content/docs/profiling.mdx)"),
 
     /** Manual cold-first-use explosion benchmark (one arm per run; see ColdExplosionSettings). */
     COLD_EXPLOSION("coldExplosion", "coldexplosion", "cold-explosion", "coldExplosionJar", 10, listOf("cold-explosion.mixins.json"),

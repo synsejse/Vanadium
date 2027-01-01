@@ -15,9 +15,9 @@ import org.apache.logging.log4j.LogManager
 
 /**
  * `config/vanadium.toml`: every public field of [VanadiumConfig] is one top-level key, written with its [Comment].
- * Keys the config no longer has are ignored, so an old file still loads; each load (startup, `/vanadium reload`)
- * warns once for every [RETIRED] key the file still sets. A successful startup load rewrites the file, which adds
- * new options with their defaults and drops retired keys.
+ * Other keys are ignored, so an old file still loads; each load (startup, `/vanadium reload`) warns once for every
+ * such key, and for a [RETIRED] one says what happens instead. A successful startup load rewrites the file, which adds
+ * new options with their defaults and drops the other keys.
  */
 object ConfigFile {
     private val LOGGER = LogManager.getLogger("Vanadium")
@@ -27,9 +27,11 @@ object ConfigFile {
 
     val path: Path get() = FabricLoader.getInstance().configDir.resolve("vanadium.toml")
 
-    /** Removed options, with why nothing replaces them. */
+    /** Removed options, with what happens instead. */
     val RETIRED: Map<String, String> = linkedMapOf(
-        "parallelChunkLoads" to "chunk loads always run under per-chunk locks on the server thread",
+        "parallelChunkLoads" to "chunks always load on the server thread",
+        "consolidateFlushes" to "batchPackets batches whole packets, not only their flushes",
+        "parallelDimensions" to "the dimensions always tick together",
     )
 
     /** The options, in declaration order: public instance fields that are not transient. */
@@ -79,8 +81,13 @@ object ConfigFile {
      * the wrong type or fails [VanadiumConfig.validate]. A seam for testing the file format without Fabric.
      */
     internal fun read(toml: UnmodifiableConfig, file: String, warn: (String) -> Unit = LOGGER::warn): VanadiumConfig {
-        for ((key, reason) in RETIRED) {
-            if (toml.contains(key)) warn("Config option '$key' in $file was removed and is ignored: $reason")
+        for (entry in toml.entrySet()) {
+            val key = entry.key
+            val reason = RETIRED[key]
+            when {
+                reason != null -> warn("Config option '$key' in $file was removed and is ignored: $reason")
+                fields.none { it.name == key } -> warn("Config option '$key' in $file is unknown and is ignored")
+            }
         }
         val config = VanadiumConfig()
         for (field in fields) {

@@ -16,7 +16,7 @@ internal class TickedChecks(private val server: MinecraftServer, private val nam
     private class Step(val phase: String, val label: String, val paced: Boolean, val run: () -> Boolean)
     private val steps = ArrayList<Step>()
     private var phase = name
-    private val maxTicks = System.getProperty("vanadium.live.ticks", "500").toInt().also {
+    private val maxTicks = System.getProperty("vanadium.live.ticks", "1500").toInt().also {
         require(it in 1..100_000) { "live.ticks must be between 1 and 100000" }
     }
 

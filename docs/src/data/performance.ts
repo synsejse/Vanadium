@@ -1,6 +1,7 @@
 /**
- * Benchmark data behind the performance page's charts. Same numbers as the tables on that page and the CSV in
- * docs/benchmarks/ (dual Xeon E5-2699 v3 VM, Minecraft 26.3 with Lithium, uncapped TPS: mean, min, max).
+ * Benchmark data behind the performance page's charts. Same numbers as the tables on that page and, for the worker
+ * counts, the CSV in docs/benchmarks/. In TPS (uncapped: mean, min, max) on a dual Xeon E5-2699 v3 VM, unless a
+ * constant says otherwise.
  */
 export type Sample = { mean: number; min: number; max: number };
 export type Workload = { key: string; name: string; detail: string; lithium: Sample; byWorkers: [number, Sample][] };
@@ -75,4 +76,23 @@ export const jvmFlags: Pair[] = [
   { label: 'Combat', before: 295, after: 329, change: '+12%' },
 ];
 
-export const datasets = { jvmFlags };
+/**
+ * The longest standstill for a crowd in ms, at `a413ce0` and with this version: means of two runs on a Ryzen 5 9600X.
+ */
+export const stutters: Pair[] = [
+  { label: 'Nothing', before: 82, after: 53, change: '−36%' },
+  { label: 'World saved', before: 118, after: 53, change: '−55%' },
+  { label: '20 players join', before: 201, after: 61, change: '−70%' },
+  { label: '500 zombies appear', before: 334, after: 55, change: '−84%' },
+  { label: '500 zombies die', before: 320, after: 108, change: '−66%' },
+  { label: '40 TNT explode', before: 359, after: 70, change: '−80%' },
+  { label: '64,000 blocks to stone', before: 1484, after: 122, change: '−92%' },
+  { label: '64,000 blocks to air', before: 1506, after: 65, change: '−96%' },
+  { label: '4,000 zombies more', before: 1086, after: 88, change: '−92%' },
+  { label: '20 to new terrain', before: 525, after: 168, change: '−68%' },
+  { label: '20 respawn far away', before: 2187, after: 87, change: '−96%' },
+  { label: '20 to the Nether', before: 231, after: 115, change: '−50%' },
+  { label: '20 to the End', before: 210, after: 63, change: '−70%' },
+];
+
+export const datasets = { jvmFlags, stutters };

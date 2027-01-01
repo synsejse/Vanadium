@@ -196,6 +196,13 @@ class OwnerLocks(private val timeoutNanos: Long) {
         context.ownLock = null
     }
 
+    /** The running task's object has another owner's lock from now on: the task holds [lock] instead of the one it had. */
+    fun changeOwn(context: Context, lock: Lock) {
+        releaseOwn(context)
+        context.ownLock = lock
+        if (context.depth == 0) context.ownHeld = acquire(context, lock)
+    }
+
     /**
      * Opens a scope for writing to the object guarded by [target], or to shared state with no single owner
      * when [target] is null. Scopes nest; each needs one [exitForeign].

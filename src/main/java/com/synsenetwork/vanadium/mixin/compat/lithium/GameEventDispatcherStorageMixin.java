@@ -12,7 +12,7 @@ import org.spongepowered.asm.mixin.Unique;
  * Lithium keeps one map of chunk game-event dispatchers per world. Entities with moving vibration listeners
  * update it on workers while every game event reads it. Writes take a shared write lock; reads are
  * optimistic and retry under a read lock if a write overlapped them (a torn read may throw or miss).
- * Chunk load and unload callbacks also write it; see {@code ChunkStatusTrackerMixin}.
+ * Chunk load and unload callbacks write it between waves.
  */
 @Mixin(GameEventDispatcherStorage.class)
 public abstract class GameEventDispatcherStorageMixin {

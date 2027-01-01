@@ -20,7 +20,7 @@ class LiveLaunchTest {
         assertEquals(mapOf("vanadium.live.mode" to "integration", "vanadium.live.jfr" to "false", "vanadium.live.ticks" to "800",
             "vanadium.live.sprint" to "true"), launch.systemProperties)
         assertEquals(listOf("-Xms2g", "-Xmx2g", "-XX:+UseZGC"), launch.jvmArgs)
-        assertEquals(LiveSettings(), launch.settings)
+        assertEquals(LiveSettings(serverProperties = LiveLaunch.INTEGRATION_PROPERTIES), launch.settings)
         assertEquals(5L, launch.timeoutMinutes)
         assertTrue(launch.outputs.isEmpty())
         assertFalse(launch.jfr)
@@ -98,6 +98,23 @@ class LiveLaunchTest {
         assertFailsWith<IllegalStateException> { launch.copy(jfr = true).verify(run) }
         // A pass marker from another fixture does not count.
         assertFailsWith<IllegalStateException> { launch.copy(mode = "integration").verify(run) }
+        // Nor does a run with the default of an option that was mistyped.
+        run.resolve("logs/latest.log").appendText("[main/WARN]: Config option 'isolaton' in vanadium.toml is unknown and is ignored\n")
+        assertFailsWith<IllegalStateException> { launch.verify(run) }
+    }
+
+    @Test
+    fun verifierWantsTheProvokedErrorsAndNoOthers() {
+        val run = directory.resolve("run").toFile().apply { resolve("logs").mkdirs() }
+        run.resolve("vanadium-live-passed.txt").writeText("integration")
+        val log = run.resolve("logs/latest.log")
+        val launch = LiveLaunch("integration", 5, jfr = false, expectedErrors = listOf("leads nowhere", "no place to respawn"))
+        log.writeText("[Server thread/ERROR]: A portal leads nowhere\n[Server thread/ERROR]: There is no place to respawn\n")
+        launch.verify(run)
+        val failure = assertFailsWith<IllegalStateException> { launch.copy(expectedErrors = listOf("leads nowhere")).verify(run) }
+        assertTrue("There is no place to respawn" in failure.message.orEmpty())
+        log.writeText("[Server thread/ERROR]: A portal leads nowhere\n")
+        assertFailsWith<IllegalStateException> { launch.verify(run) }
     }
 
     @Test

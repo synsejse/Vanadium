@@ -1,42 +1,34 @@
 package com.synsenetwork.vanadium.mixin.network;
 
-import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
-import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
-import com.synsenetwork.vanadium.Vanadium;
+import com.synsenetwork.vanadium.network.ConnectionAccess;
+import com.synsenetwork.vanadium.network.Outbox;
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelFuture;
 import io.netty.channel.ChannelFutureListener;
-import io.netty.channel.EventLoop;
-import io.netty.util.concurrent.AbstractEventExecutor;
 import net.minecraft.network.Connection;
+import net.minecraft.network.ConnectionProtocol;
+import net.minecraft.network.ProtocolInfo;
 import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.PacketFlow;
 import org.jetbrains.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.Redirect;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
- * Two VMP-derived (MIT, Copyright (c) ishland) networking patches:
+ * <b>Outbox</b>: what a connection sends in the play protocol goes through its {@link Outbox}. Other protocols keep
+ * vanilla's path; both protocol switches wait for the pipeline, so nothing of one protocol overtakes the other.
  *
- * <p><b>Flush consolidation</b> — vanilla already marks play-phase sends made on the server
- * thread during the tick as no-flush and flushes each connection once per tick (the
- * suspendFlushing/resumeFlushing cycle around MinecraftServer.tickChildren), but it still wakes
- * the Netty event loop once per packet and runs a redundant mid-tick flush per connection from
- * Connection.tick(), which tickChildren reaches through tickConnection. No-flush sends are
- * enqueued with lazyExecute (no selector wakeup) and the tick() flush is dropped; the
- * end-of-tick resumeFlushing (Connection.flushChannel) wakes the loop once, after all of the
- * tick's write tasks, so the whole tick's packets go out in one flush.
- *
- * <p><b>Non-blocking disconnect</b> — vanilla's disconnect blocks the calling thread on
- * channel-close (awaitUninterruptibly) purely so isOpen() reads false afterwards. Under
- * Vanadium a disconnect can fire from a worker mid-wave, where any blocking wait stalls the
- * whole wave. The wait is dropped and the post-condition recreated with a volatile flag
- * folded into every internal isOpen() check.
+ * <p><b>Non-blocking disconnect</b> (from VMP, MIT, Copyright (c) ishland): vanilla waits for the channel to close only
+ * so that isOpen() reads false afterwards. A disconnect can come from a worker in a wave, where a wait stalls the
+ * whole wave, so a flag folded into every isOpen() check of this class stands in for it.
  */
 @Mixin(Connection.class)
-public abstract class ConnectionMixin {
+public abstract class ConnectionMixin implements ConnectionAccess {
 
     @Shadow
     private Channel channel;
@@ -44,26 +36,55 @@ public abstract class ConnectionMixin {
     @Unique
     private volatile boolean vanadium$closing = false;
 
-    /** A redirect allocates nothing; a WrapOperation here would build a varargs array per call when not consolidating. */
+    @Unique
+    @Nullable
+    private volatile Outbox vanadium$outbox;
+
+    @Override
+    @Nullable
+    public Outbox vanadium$outbox() {
+        return this.vanadium$outbox;
+    }
+
+    @Inject(method = "setupOutboundProtocol", at = @At("HEAD"))
+    private void vanadium$finishOutbox(ProtocolInfo<?> protocol, CallbackInfo ci) {
+        Outbox outbox = this.vanadium$outbox;
+        if (outbox == null) return;
+        this.vanadium$outbox = null;
+        outbox.flush();
+    }
+
+    @Inject(method = "setupOutboundProtocol", at = @At("TAIL"))
+    private void vanadium$startOutbox(ProtocolInfo<?> protocol, CallbackInfo ci) {
+        if (protocol.id() == ConnectionProtocol.PLAY && protocol.flow() == PacketFlow.CLIENTBOUND) {
+            this.vanadium$outbox = new Outbox((Connection) (Object) this, this.channel, protocol);
+        }
+    }
+
+    /** After the packet count and Fabric's callback, in place of the packet's own event-loop task. */
+    @Inject(method = "sendPacket", at = @At(value = "INVOKE", ordinal = 0,
+            target = "Lio/netty/channel/Channel;eventLoop()Lio/netty/channel/EventLoop;", remap = false), cancellable = true)
+    private void vanadium$sendThroughOutbox(Packet<?> packet, @Nullable ChannelFutureListener listener, boolean flush, CallbackInfo ci) {
+        Outbox outbox = this.vanadium$outbox;
+        if (outbox == null) return;
+        outbox.send(packet, listener);
+        if (flush) outbox.flushSoon();
+        ci.cancel();
+    }
+
+    @Inject(method = "flush", at = @At("HEAD"), cancellable = true)
+    private void vanadium$flushOutbox(CallbackInfo ci) {
+        Outbox outbox = this.vanadium$outbox;
+        if (outbox == null) return;
+        outbox.flushSoon();
+        ci.cancel();
+    }
+
+    /** An outbox flushes everything it writes, so vanilla's extra flush in the middle of the tick has nothing to do. */
     @Redirect(method = "tick", at = @At(value = "INVOKE",
             target = "Lio/netty/channel/Channel;flush()Lio/netty/channel/Channel;", remap = false))
     private Channel vanadium$skipMidTickFlush(Channel instance) {
-        if (!Vanadium.config.enabled || !Vanadium.config.consolidateFlushes) {
-            return instance.flush();
-        }
-        return instance;
-    }
-
-    @WrapOperation(method = "sendPacket", at = @At(value = "INVOKE",
-            target = "Lio/netty/channel/EventLoop;execute(Ljava/lang/Runnable;)V", remap = false))
-    private void vanadium$lazyExecuteNoFlushSends(EventLoop instance, Runnable runnable, Operation<Void> original,
-                                                  Packet<?> packet, @Nullable ChannelFutureListener callbacks, boolean flush) {
-        if (!flush && Vanadium.config.enabled && Vanadium.config.consolidateFlushes
-                && instance instanceof AbstractEventExecutor executor) {
-            executor.lazyExecute(runnable);
-        } else {
-            original.call(instance, runnable);
-        }
+        return this.vanadium$outbox == null ? instance.flush() : instance;
     }
 
     @Redirect(method = "disconnect(Lnet/minecraft/network/DisconnectionDetails;)V", at = @At(value = "INVOKE",

@@ -5,6 +5,8 @@ import com.synsenetwork.vanadium.tick.WorkerPool
 import net.caffeinemc.mods.lithium.common.tracking.entity.SectionedEntityMovementListener
 import net.caffeinemc.mods.lithium.common.tracking.entity.SectionedEntityMovementTracker
 import net.caffeinemc.mods.lithium.common.tracking.entity.SectionedItemEntityMovementTracker
+import net.minecraft.core.BlockPos
+import net.minecraft.core.SectionPos
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.entity.EntitySpawnReason
@@ -32,9 +34,12 @@ internal object SectionMoveChecks {
 
     fun run(level: ServerLevel) {
         val unprotected = Interactions.timeouts + Interactions.cycles
-        WorkerPool(3).use { pool ->
-            repeat(4) { checkCrossingsDuringAWave(level, pool) }
-            checkMovementTrackersHearConcurrentMoves(level, pool)
+        withTickingChunk(level, BlockPos.ZERO) {
+            WorkerPool(3).use { pool ->
+                repeat(4) { checkCrossingsDuringAWave(level, pool) }
+                checkMovementTrackersHearConcurrentMoves(level, pool)
+                checkAWatchedSectionStaysDuringTheWave(level, pool)
+            }
         }
         check(Interactions.timeouts + Interactions.cycles == unprotected) { "a section move ran unprotected" }
         println("SECTION_MOVE_CHECKS_PASSED")
@@ -126,5 +131,22 @@ internal object SectionMoveChecks {
             items.forEach(Entity::discard)
             tracker.unRegister(level)
         }
+    }
+
+    /** A hopper is destroyed in the wave. The section it watched is empty, but somebody may just be moving into it. */
+    private fun checkAWatchedSectionStaysDuringTheWave(level: ServerLevel, pool: WorkerPool) {
+        val tracker = SectionedItemEntityMovementTracker.registerAt(level, AABB(4.0, 120.0, 4.0, 12.0, 124.0, 12.0), ItemEntity::class.java)
+        val storage = sectionStorage(level)
+        val watched = SectionPos.asLong(0, 7, 0)
+        val zombies = List(2) { checkNotNull(EntityTypes.ZOMBIE.create(level, EntitySpawnReason.COMMAND)) }
+        var duringWave: EntitySection<Entity>? = null
+        wave(pool, listOf(
+            zombies[0] to { _: Entity ->
+                tracker.unRegister(level)
+                duringWave = storage.getSection(watched)
+            },
+            zombies[1] to { _: Entity -> },
+        ))
+        check(duringWave != null && storage.getSection(watched) == null) { "the watched section was $duringWave in the wave" }
     }
 }

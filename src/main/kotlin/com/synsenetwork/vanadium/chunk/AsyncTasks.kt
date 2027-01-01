@@ -1,6 +1,7 @@
 package com.synsenetwork.vanadium.chunk
 
 import com.synsenetwork.vanadium.Vanadium
+import com.synsenetwork.vanadium.tick.Attempt
 import java.util.Locale
 import java.util.concurrent.CancellationException
 import java.util.concurrent.ExecutorService
@@ -36,7 +37,7 @@ import net.minecraft.world.phys.Vec3
 
 /**
  * Bounded pool of daemon [AsyncTaskThread]s for off-thread world searches (structures, biomes, POIs,
- * explorer maps, Eyes of Ender, dolphin treasure, and Nether portals). Chunk-status requests from an
+ * explorer maps, Eyes of Ender, dolphin treasure). Chunk-status requests from an
  * [AsyncTaskThread] are handled non-blockingly by [ParallelChunkCache.getChunk] so the server thread
  * never enters `managedBlock`.
  */
@@ -67,32 +68,10 @@ object AsyncTasks {
     @JvmStatic
     fun isShuttingDown(): Boolean = shuttingDown
 
+    /** What an [Attempt] searches for is always searched here: it would start over at every chunk it lacks. */
     @JvmStatic
-    fun isLocateEnabled(): Boolean = Vanadium.config.enabled && Vanadium.config.asyncLocate && executor != null && !shuttingDown
-
-    /** Whether the shared async task pool is running (used by [AsyncPortal] and locate callers). */
-    internal fun isPoolRunning(): Boolean = executor != null && !shuttingDown
-
-    /** Runs background work on the shared [AsyncTaskThread] pool so chunk lookups stay non-blocking. */
-    internal fun submitTask(
-        server: MinecraftServer,
-        isCancelled: () -> Boolean,
-        work: () -> Unit,
-        onError: (Throwable) -> Unit,
-    ): Boolean {
-        val pool = executor ?: return false
-        inFlight.incrementAndGet()
-        val submitted = submit(
-            pool,
-            isCancelled = { shuttingDown || server.isStopped || isCancelled() },
-            work = work,
-            onResult = {},
-            onError = onError,
-            onFinally = { inFlight.decrementAndGet() },
-        )
-        if (!submitted) inFlight.decrementAndGet()
-        return submitted
-    }
+    fun isLocateEnabled(): Boolean =
+        Vanadium.config.enabled && (Vanadium.config.asyncLocate || Attempt.isRunning()) && executor != null && !shuttingDown
 
     /** Number of async tasks currently queued or executing (diagnostics and live tests). */
     @JvmStatic

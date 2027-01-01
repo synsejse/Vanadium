@@ -2,6 +2,7 @@ package com.synsenetwork.vanadium.mixin.world.level.chunk;
 
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.synsenetwork.vanadium.Vanadium;
 import com.synsenetwork.vanadium.chunk.ParallelChunkCache;
 import com.synsenetwork.vanadium.collections.ConcurrentIntObjectMap;
 import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
@@ -39,10 +40,13 @@ public abstract class LevelChunkMixin {
         return dispatcher;
     }
 
-    /** Removal pairs with {@link #getGameEventDispatcher}'s creation under the chunk's monitor. */
+    /**
+     * A section keeps its registry when the last listener leaves. Another allay may have got it by then, to register there, and
+     * would hear nothing any more.
+     */
     @WrapMethod(method = "removeGameEventListenerRegistry")
-    private synchronized void removeGameEventDispatcher(int ySectionCoord, Operation<Void> original) {
-        original.call(ySectionCoord);
+    private void vanadium$keepListenerRegistry(int ySectionCoord, Operation<Void> original) {
+        if (!Vanadium.config.enabled) original.call(ySectionCoord);
     }
 
     /**

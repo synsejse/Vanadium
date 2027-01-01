@@ -1,5 +1,6 @@
 package com.synsenetwork.vanadium.entity
 
+import com.synsenetwork.vanadium.concurrent.StripedLocks
 import org.jctools.maps.NonBlockingHashMapLong
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet
 import it.unimi.dsi.fastutil.longs.LongSet
@@ -260,21 +261,30 @@ class EntitySectionIndex<T : EntityAccess> {
     @Suppress("UNCHECKED_CAST")
     private fun emptySections(): Array<EntitySection<T>> = NO_SECTIONS as Array<EntitySection<T>>
 
-    private companion object {
-        val EMPTY = LongArray(0)
-        val NO_SECTIONS = arrayOfNulls<EntitySection<*>>(0)
+    companion object {
+        /**
+         * By section key, held for as long as it takes to add an entity, to move it to another section or to remove it. Each
+         * of these is several steps: the section may be created, and is removed when its last entity leaves, so that another
+         * entity could end up in one that nobody finds any more. And who finds an entity that is still being added waits here
+         * before removing it. Unrelated sections do not wait for each other.
+         */
+        @JvmField
+        val LOCKS = StripedLocks(1024)
 
-        fun chunkKey(sectionKey: Long): Long = ChunkPos.pack(SectionPos.x(sectionKey), SectionPos.z(sectionKey))
+        private val EMPTY = LongArray(0)
+        private val NO_SECTIONS = arrayOfNulls<EntitySection<*>>(0)
+
+        private fun chunkKey(sectionKey: Long): Long = ChunkPos.pack(SectionPos.x(sectionKey), SectionPos.z(sectionKey))
 
         /** Y's position in vanilla's packed section key order. */
-        fun unsigned(y: Int): Int = y and 0xFFFFF
+        private fun unsigned(y: Int): Int = y and 0xFFFFF
 
         // Vanilla's section box around a query box: two blocks wider, four blocks lower.
-        fun minX(bb: AABB): Int = SectionPos.posToSectionCoord(bb.minX - 2.0)
-        fun minY(bb: AABB): Int = SectionPos.posToSectionCoord(bb.minY - 4.0)
-        fun minZ(bb: AABB): Int = SectionPos.posToSectionCoord(bb.minZ - 2.0)
-        fun maxX(bb: AABB): Int = SectionPos.posToSectionCoord(bb.maxX + 2.0)
-        fun maxY(bb: AABB): Int = SectionPos.posToSectionCoord(bb.maxY + 0.0)
-        fun maxZ(bb: AABB): Int = SectionPos.posToSectionCoord(bb.maxZ + 2.0)
+        private fun minX(bb: AABB): Int = SectionPos.posToSectionCoord(bb.minX - 2.0)
+        private fun minY(bb: AABB): Int = SectionPos.posToSectionCoord(bb.minY - 4.0)
+        private fun minZ(bb: AABB): Int = SectionPos.posToSectionCoord(bb.minZ - 2.0)
+        private fun maxX(bb: AABB): Int = SectionPos.posToSectionCoord(bb.maxX + 2.0)
+        private fun maxY(bb: AABB): Int = SectionPos.posToSectionCoord(bb.maxY + 0.0)
+        private fun maxZ(bb: AABB): Int = SectionPos.posToSectionCoord(bb.maxZ + 2.0)
     }
 }

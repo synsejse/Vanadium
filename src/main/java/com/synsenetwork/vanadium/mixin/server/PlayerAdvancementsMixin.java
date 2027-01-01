@@ -8,13 +8,16 @@ import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.JsonOps;
 import com.synsenetwork.vanadium.io.AsyncPlayerIo;
+import com.synsenetwork.vanadium.tick.WorkerPool;
 import java.io.BufferedReader;
 import java.io.StringReader;
 import java.nio.charset.Charset;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.Optional;
+import net.minecraft.advancements.AdvancementRewards;
 import net.minecraft.server.PlayerAdvancements;
+import net.minecraft.server.level.ServerPlayer;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -39,10 +42,17 @@ public abstract class PlayerAdvancementsMixin {
         throw new AssertionError();
     }
 
+    /** Experience and items change the player, whom another tick may own: their arrow has just killed something. */
+    @WrapOperation(method = "award", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/advancements/AdvancementRewards;grant(Lnet/minecraft/server/level/ServerPlayer;)V"))
+    private void vanadium$rewardAfterWave(AdvancementRewards rewards, ServerPlayer player, Operation<Void> original) {
+        WorkerPool.runAfterParallelWave(() -> original.call(rewards, player));
+    }
+
     @WrapMethod(method = "save")
     private void vanadium$saveAsync(Operation<Void> original) {
         if (!AsyncPlayerIo.isEnabled()) {
-            original.call();
+            AsyncPlayerIo.saveNow(this.playerSavePath, original::call);
             return;
         }
         JsonElement json = this.codec.encodeStart(JsonOps.INSTANCE, this.asData()).getOrThrow();

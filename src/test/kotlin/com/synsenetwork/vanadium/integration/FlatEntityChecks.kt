@@ -5,8 +5,13 @@ import com.synsenetwork.vanadium.Vanadium
 import com.synsenetwork.vanadium.concurrent.InteractionAccess
 import com.synsenetwork.vanadium.concurrent.Interactions
 import com.synsenetwork.vanadium.concurrent.Interactions.Write
-import com.synsenetwork.vanadium.stage.EntityTickAccess
+import com.synsenetwork.vanadium.stage.EntityStage
 import com.synsenetwork.vanadium.tick.WorkerPool
+import java.util.UUID
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.CyclicBarrier
+import java.util.concurrent.TimeUnit
+import java.util.function.Consumer
 import net.minecraft.core.BlockPos
 import net.minecraft.server.level.ClientInformation
 import net.minecraft.server.level.ServerLevel
@@ -22,11 +27,7 @@ import net.minecraft.world.item.Items
 import net.minecraft.world.level.block.Blocks
 import net.minecraft.world.phys.EntityHitResult
 import net.minecraft.world.phys.Vec3
-import java.util.UUID
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.CyclicBarrier
-import java.util.concurrent.TimeUnit
-import java.util.function.Consumer
+import kotlin.math.abs
 
 /** Entities ticking in one wave with no isolation: what they do to each other stays whole and never deadlocks. */
 internal object FlatEntityChecks {
@@ -47,14 +48,14 @@ internal object FlatEntityChecks {
         check(Interactions.skipped == skipped + 3) { "failed ticks were not counted: ${Interactions.skipped - skipped}" }
         check(!Interactions.active) { "interaction hooks stayed active after the waves" }
         val tnt = EntityTypes.TNT.create(level, EntitySpawnReason.COMMAND)!!
-        val ticks = (level as EntityTickAccess).`vanadium$entityStage`()
+        val ticks = Vanadium.frame.entities
         check(ticks.requiresSerial(tnt) && !ticks.requiresSerial(zombie(level))) { "serial rules for flat ticking are wrong" }
         checkProjectileSerialRules(level, ticks)
         println("FLAT_ENTITY_CHECKS_PASSED")
     }
 
     /** Exact audited vanilla projectiles tick in the flat wave; unsafe/modded subclasses stay serial. */
-    private fun checkProjectileSerialRules(level: ServerLevel, ticks: com.synsenetwork.vanadium.stage.EntityStage) {
+    private fun checkProjectileSerialRules(level: ServerLevel, ticks: EntityStage) {
         val parallelTypes = listOf(
             EntityTypes.ARROW, EntityTypes.SPECTRAL_ARROW, EntityTypes.SNOWBALL, EntityTypes.EGG,
             EntityTypes.EXPERIENCE_BOTTLE, EntityTypes.LLAMA_SPIT, EntityTypes.SMALL_FIREBALL,
@@ -83,7 +84,7 @@ internal object FlatEntityChecks {
      */
     private fun checkParallelProjectileInteractions(level: ServerLevel, pool: WorkerPool) {
         val shooter = zombie(level)
-        val targets = List(4) { zombie(level).apply { invulnerableTime = 0 } }
+        val targets = List(4) { zombie(level) }
         val arrows = List(8) { i ->
             Arrow(level, shooter, ItemStack(Items.ARROW), null).apply {
                 setDeltaMovement(2.0, 0.0, 0.0)
@@ -98,7 +99,7 @@ internal object FlatEntityChecks {
             arrow to { _: Entity ->
                 if (i < 4) gate.await(10, TimeUnit.SECONDS)
                 val target = targets[i % targets.size]
-                target.invulnerableTime = 0
+                target.damageCooldownTime = 0
                 hitMethod.invoke(arrow, EntityHitResult(target))
                 Unit
             }
@@ -141,7 +142,7 @@ internal object FlatEntityChecks {
         Interactions.runWave({ pool.runWave(tasks) }, pool)
     }
 
-    /** Eight ticks push one bystander and each other at once: every impulse arrives exactly once. */
+    /** Eight ticks push one bystander, in both ways vanilla has, and each other at once: every impulse arrives exactly once. */
     private fun checkPushesAreNeverLost(level: ServerLevel, pool: WorkerPool) {
         val bystander = zombie(level)
         val pushers = List(8) { zombie(level) }
@@ -151,25 +152,26 @@ internal object FlatEntityChecks {
                 if (i < 4) start.await(10, TimeUnit.SECONDS)
                 repeat(100) {
                     bystander.push(1.0, 0.0, 0.0)
+                    bystander.addDeltaMovement(Vec3(0.0, 1.0, 0.0))
                     pushers[(i + 1) % pushers.size].push(0.0, 0.0, 1.0)
                 }
                 pusher.push(0.0, 2.0, 0.0) // Own push: applied immediately.
                 check(pusher.deltaMovement.y == 2.0) { "own push was deferred" }
             }
         }.toTypedArray())
-        check(bystander.deltaMovement == Vec3(800.0, 0.0, 0.0)) { "bystander got ${bystander.deltaMovement}" }
+        check(bystander.deltaMovement == Vec3(800.0, 800.0, 0.0)) { "bystander got ${bystander.deltaMovement}" }
         for (pusher in pushers) {
             check(pusher.deltaMovement == Vec3(0.0, 2.0, 100.0)) { "pusher got ${pusher.deltaMovement}" }
             check((pusher as InteractionAccess).`vanadium$impulse`().isEmpty()) { "an inbox was left full" }
         }
         val counts = Interactions.takeCounts()
-        check(counts[Write.PUSH] == 1600L && counts[Write.VELOCITY] == 0L) { "push counts: $counts" }
+        check(counts[Write.PUSH] == 2400L && counts[Write.VELOCITY] == 0L) { "push counts: $counts" }
     }
 
     /**
      * Pushes on entities that do not tick in the wave (or ticked before them) are left in their inboxes. Many of
      * them apply as a parallel wave, each target owned as in its tick; either way, before the wave returns, and
-     * a removed entity's push is dropped as before.
+     * a removed entity's push is dropped.
      */
     private fun checkLeftoverPushesApplyBeforeTheWaveReturns(level: ServerLevel, pool: WorkerPool) {
         for (bystanders in listOf(8, 400)) {
@@ -210,13 +212,7 @@ internal object FlatEntityChecks {
         wave(pool,
             victim to { _: Entity ->
                 victimTicking.countDown()
-                // The attacker can only be queued on this entity's lock; then finish with it still waiting.
-                val lock = (victim as InteractionAccess).`vanadium$tickLock`()
-                val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
-                while (!lock.hasQueuedThreads()) {
-                    check(System.nanoTime() < deadline) { "the attacker never waited for the victim's tick" }
-                    Thread.onSpinWait()
-                }
+                Races.awaitWriter(victim)
                 healthAtEndOfOwnTick = victim.health
             },
             attacker to { _: Entity ->
@@ -238,13 +234,13 @@ internal object FlatEntityChecks {
             { _: Entity ->
                 both.await(10, TimeUnit.SECONDS)
                 repeat(50) {
-                    victim.invulnerableTime = 0
+                    victim.damageCooldownTime = 0
                     victim.hurtServer(level, level.damageSources().generic(), 0.1f)
                 }
             }
         }
         wave(pool, a to fight(b), b to fight(a))
-        check(a.health < full && b.health < full) { "mutual damage was lost: ${a.health}, ${b.health}" }
+        check(abs(full - 5f - a.health) < 0.01f && abs(full - 5f - b.health) < 0.01f) { "mutual damage was lost: ${a.health}, ${b.health}" }
         Interactions.takeCounts()
     }
 

@@ -3,17 +3,22 @@ package com.synsenetwork.vanadium.mixin.world.level;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.synsenetwork.vanadium.concurrent.Interactions;
+import java.util.List;
+import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.ServerExplosion;
 import org.spongepowered.asm.mixin.Mixin;
 
-/** An explosion set off by an entity tick changes blocks and many entities as one shared write. */
 @Mixin(ServerExplosion.class)
 public abstract class ServerExplosionMixin {
-    @WrapMethod(method = "explode")
-    private int vanadium$explode(Operation<Integer> original) {
+    /**
+     * Only the changes to blocks are one shared write. What an explosion hurts and pushes has scopes of its own, and waiting
+     * for them in here would wait for those who want to change a block next.
+     */
+    @WrapMethod(method = {"interactWithBlocks", "createFire"})
+    private void vanadium$changeBlocks(List<BlockPos> blocks, Operation<Void> original) {
         boolean scoped = Interactions.active && Interactions.enterShared(Interactions.Write.EXPLOSION);
         try {
-            return original.call();
+            original.call(blocks);
         } finally {
             if (scoped) Interactions.exit();
         }

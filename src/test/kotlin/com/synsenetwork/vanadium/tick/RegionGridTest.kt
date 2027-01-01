@@ -26,7 +26,7 @@ class RegionGridTest {
 
     @Test
     fun heavyWorkSplitsToSingleChunksAndLightWorkStaysMerged() {
-        val grid = RegionGrid()
+        val grid = RegionGrid(Stage.CHUNK)
         fill(grid, square(0, 32)) { _, _ -> 1 }
         assertEquals(1024, grid.plan(300, 2).size, "1024 tasks over 300 participants split to single chunks")
         grid.endTick()
@@ -39,7 +39,7 @@ class RegionGridTest {
 
     @Test
     fun everyTaskRunsOnceInEnqueueOrderAndBoxesAreDisjoint() {
-        val grid = RegionGrid()
+        val grid = RegionGrid(Stage.CHUNK)
         val random = Random(3)
         val chunks = (0 until 300).map { random.nextInt(-40, 40) to random.nextInt(-40, 40) }.distinct()
         val tasks = fill(grid, chunks) { x, z -> 1 + ((x * 31 + z * 17) and 7) }
@@ -68,7 +68,7 @@ class RegionGridTest {
     fun regionsThatMayRunTogetherKeepEveryChunkBeyondIsolation() {
         val random = Random(11)
         repeat(40) { round ->
-            val grid = RegionGrid()
+            val grid = RegionGrid(Stage.CHUNK)
             val isolation = intArrayOf(1, 2, 4, 8, RegionGrid.MAX_ISOLATION)[round % 5]
             val spread = if (round % 2 == 0) 12 else 60 // dense and sparse layouts
             val chunks = (0 until 200).map { random.nextInt(-spread, spread) to random.nextInt(-spread, spread) }.distinct()
@@ -98,7 +98,7 @@ class RegionGridTest {
 
     @Test
     fun cheapWorkMergesOnceCostIsKnown() {
-        val grid = RegionGrid()
+        val grid = RegionGrid(Stage.CHUNK)
         fill(grid, square(0, 16)) { _, _ -> 1 }
         assertEquals(256, grid.plan(100, 2).size)
         grid.recordWave(256L) // About a nanosecond per task: far below the smallest worthwhile region.
@@ -110,7 +110,7 @@ class RegionGridTest {
 
     @Test
     fun idleChunksAreEvicted() {
-        val grid = RegionGrid()
+        val grid = RegionGrid(Stage.CHUNK)
         grid.beginTick()
         grid.enqueue(0, 0) {}
         grid.enqueue(-1, -1) {}
@@ -127,7 +127,7 @@ class RegionGridTest {
 
     @Test
     fun stablePlansAreReusedUntilTheWorkMoves() {
-        val grid = RegionGrid()
+        val grid = RegionGrid(Stage.CHUNK)
         fill(grid, square(0, 8)) { _, _ -> 2 }
         val first = grid.plan(5, 2).toList()
         grid.endTick()
@@ -153,7 +153,7 @@ class RegionGridTest {
 
     @Test
     fun cliqueCoverBoundsConcurrencyAcrossClusters() {
-        val grid = RegionGrid()
+        val grid = RegionGrid(Stage.CHUNK)
         // Four well-separated 3x3 clusters with isolation = 2: each cluster is one clique (max 1 running at once).
         val bases = listOf(0 to 0, 20 to 0, 0 to 20, 20 to 20)
         val chunks = bases.flatMap { (bx, bz) -> (0..2).flatMap { dx -> (0..2).map { dz -> (bx + dx) to (bz + dz) } } }
@@ -164,7 +164,7 @@ class RegionGridTest {
         grid.endTick()
 
         // A single 3x3 cluster at isolation = 2 has concurrency 1.
-        val single = RegionGrid()
+        val single = RegionGrid(Stage.CHUNK)
         fill(single, square(0, 3)) { _, _ -> 4 }
         val singleRegions = single.plan(24, 2)
         assertTrue(singleRegions.size > 1)
@@ -172,7 +172,7 @@ class RegionGridTest {
         single.endTick()
 
         // Independent chunks far apart retain full concurrency.
-        val independent = RegionGrid()
+        val independent = RegionGrid(Stage.CHUNK)
         fill(independent, (0 until 12).map { it * 6 to 0 }) { _, _ -> 4 }
         assertEquals(12, independent.plan(24, 2).size)
         assertEquals(12, independent.maxConcurrency)
@@ -181,7 +181,7 @@ class RegionGridTest {
 
     @Test
     fun measuredRegionCostsOrderCostliestChunksFirst() {
-        val grid = RegionGrid()
+        val grid = RegionGrid(Stage.CHUNK)
         val chunks = listOf(0 to 0, 20 to 0, 40 to 0)
         fun perChunk(x: Int, z: Int) = when (x) {
             0 -> 1     // 1 slow task

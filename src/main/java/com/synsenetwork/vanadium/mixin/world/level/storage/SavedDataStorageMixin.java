@@ -3,10 +3,13 @@ package com.synsenetwork.vanadium.mixin.world.level.storage;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.synsenetwork.vanadium.chunk.WorldBorderCacheAccess;
+import com.synsenetwork.vanadium.io.SavedDataAccess;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import net.minecraft.util.Util;
 import net.minecraft.world.level.border.WorldBorder;
 import net.minecraft.world.level.saveddata.SavedData;
 import net.minecraft.world.level.saveddata.SavedDataType;
@@ -27,7 +30,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  * hits in {@code computeIfAbsent} and {@code get} without allocating MixinExtras' {@code Operation}.
  */
 @Mixin(SavedDataStorage.class)
-public abstract class SavedDataStorageMixin implements WorldBorderCacheAccess {
+public abstract class SavedDataStorageMixin implements WorldBorderCacheAccess, SavedDataAccess {
     @Shadow
     @Final
     @Mutable
@@ -35,6 +38,15 @@ public abstract class SavedDataStorageMixin implements WorldBorderCacheAccess {
 
     @Unique
     private volatile @Nullable Runnable vanadium$worldBorderInvalidator;
+
+    /** What the {@code io} pool is reading. */
+    @Unique
+    private final Set<SavedDataType<?>> vanadium$reading = ConcurrentHashMap.newKeySet();
+
+    @Shadow
+    private <T extends SavedData> @Nullable T readSavedData(SavedDataType<T> type) {
+        throw new AssertionError();
+    }
 
     /** Installed explicitly: Mixin may drop shadow-field initializers once the class adds fields of its own. */
     @Inject(method = "<init>", at = @At("RETURN"))
@@ -65,6 +77,26 @@ public abstract class SavedDataStorageMixin implements WorldBorderCacheAccess {
             return (T) cached.get();
         }
         return this.vanadium$readLocked(type, original);
+    }
+
+    /** Reads without the monitor. Whoever needs the data at once meanwhile reads it as well, and what is cached first counts. */
+    @Override
+    @SuppressWarnings("unchecked")
+    public <T extends SavedData> @Nullable T vanadium$getOrRead(SavedDataType<T> type) {
+        Optional<SavedData> cached = this.cache.get(type);
+        if (cached != null) return (T) cached.orElse(null);
+        if (!this.vanadium$reading.add(type)) return null;
+        Util.ioPool().execute(() -> {
+            try {
+                Optional<SavedData> read = Optional.ofNullable(this.readSavedData(type));
+                synchronized (this) {
+                    this.cache.putIfAbsent(type, read);
+                }
+            } finally {
+                this.vanadium$reading.remove(type);
+            }
+        });
+        return null;
     }
 
     @Unique

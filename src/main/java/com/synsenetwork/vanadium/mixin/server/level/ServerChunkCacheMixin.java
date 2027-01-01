@@ -71,7 +71,7 @@ public abstract class ServerChunkCacheMixin implements ChunkTickAccess {
             target = "Lnet/minecraft/world/level/NaturalSpawner;createState(ILnet/minecraft/server/level/ServerLevel;Lnet/minecraft/world/level/NaturalSpawner$ChunkGetter;Lnet/minecraft/world/level/LocalMobCapCalculator;)Lnet/minecraft/world/level/NaturalSpawner$SpawnState;"))
     private NaturalSpawner.SpawnState prepareSpawning(int count, ServerLevel level,
             NaturalSpawner.ChunkGetter chunks, LocalMobCapCalculator caps) {
-        return vanadium$chunkStage.getSpawnCounts().prepare(count, chunks, caps);
+        return vanadium$chunkStage.countMobs(count, chunks, caps);
     }
 
     /** A count skipped while nothing used it is made when first read; see {@link SpawnCounts}. */

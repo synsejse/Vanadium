@@ -20,7 +20,7 @@ class ConfigFileTest {
         enabled = true
         parallelChunkLoads = false
         isolation = 3
-        consolidateFlushes = false
+        batchPackets = false
     """.trimIndent()
 
     private fun read(text: String, warn: (String) -> Unit = {}) = ConfigFile.read(TomlParser().parse(text), "vanadium.toml", warn)
@@ -29,7 +29,7 @@ class ConfigFileTest {
     fun anOldFileWithARemovedOptionStillLoadsEverythingElse() {
         val config = read(oldFile)
         assertEquals(3, config.isolation)
-        assertFalse(config.consolidateFlushes)
+        assertFalse(config.batchPackets)
         assertTrue(config.enabled)
         assertEquals(VanadiumConfig().slowWaveMillis, config.slowWaveMillis, "unset options keep their defaults")
         assertFalse(VanadiumConfig::class.java.declaredFields.any { it.name == "parallelChunkLoads" })
@@ -48,6 +48,15 @@ class ConfigFileTest {
     }
 
     @Test
+    fun aMistypedOptionWarnsByName() {
+        val warnings = ArrayList<String>()
+        val config = read("isolaton = 7\nisolation = 3", warnings::add)
+        assertEquals(3, config.isolation)
+        assertEquals(1, warnings.size, warnings.toString())
+        assertTrue("'isolaton'" in warnings[0] && "unknown" in warnings[0], warnings[0])
+    }
+
+    @Test
     fun retiredOptionsAreNotConfigFields() {
         val fields = VanadiumConfig::class.java.declaredFields.map { it.name }.toSet()
         for (key in ConfigFile.RETIRED.keys) assertFalse(key in fields, key)
@@ -57,7 +66,7 @@ class ConfigFileTest {
     fun aWrittenFileReadsBackEveryOptionWithItsComment() {
         val config = VanadiumConfig()
         config.isolation = 5
-        config.parallelDimensions = false
+        config.asyncPlayerIo = false
         config.idleWorkers = "hot"
         config.serialEntityTypes.addAll(listOf("minecraft:villager", "example:machine"))
         val file = directory.resolve("config/vanadium.toml")
@@ -77,7 +86,7 @@ class ConfigFileTest {
     fun aMissingFileGivesTheDefaults() {
         val loaded = ConfigFile.load(directory.resolve("absent.toml"))
         assertEquals(2, loaded.isolation)
-        assertTrue(loaded.asyncPlayerIo && loaded.parallelDimensions)
+        assertTrue(loaded.asyncPlayerIo)
         assertFalse(Files.exists(directory.resolve("absent.toml")), "load never writes")
     }
 

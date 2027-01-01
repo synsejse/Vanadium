@@ -3,6 +3,7 @@ package com.synsenetwork.vanadium.mixin.compat.lithium;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.synsenetwork.vanadium.compat.LithiumCompat;
+import com.synsenetwork.vanadium.tick.WorkerPool;
 import net.caffeinemc.mods.lithium.common.tracking.entity.SectionedEntityMovementTracker;
 import net.minecraft.server.level.ServerLevel;
 import org.spongepowered.asm.mixin.Mixin;
@@ -22,10 +23,13 @@ public abstract class SectionedEntityMovementTrackerMixin {
         }
     }
 
+    /** Takes sections that are empty now out of the level: not while entities move into them, for whoever does would be lost. */
     @WrapMethod(method = "unRegister")
-    private void vanadium$unRegister(ServerLevel level, Operation<Void> original) {
-        synchronized (LithiumCompat.MOVEMENT_TRACKING) {
-            original.call(level);
-        }
+    private void vanadium$unRegisterAfterWave(ServerLevel level, Operation<Void> original) {
+        WorkerPool.runAfterParallelWave(() -> {
+            synchronized (LithiumCompat.MOVEMENT_TRACKING) {
+                original.call(level);
+            }
+        });
     }
 }

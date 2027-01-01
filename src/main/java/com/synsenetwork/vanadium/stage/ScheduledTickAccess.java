@@ -11,6 +11,9 @@ import net.minecraft.world.ticks.ScheduledTick;
 public interface ScheduledTickAccess<T> {
     List<ScheduledTick<T>> vanadium$collect(long time, int limit);
     boolean vanadium$claim(int index);
+
+    /** How many ticks due at {@code time} the limit of the last collection left for later. */
+    long vanadium$countDue(long time);
     void vanadium$syncWaveLists();
     void vanadium$finish();
 }

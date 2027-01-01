@@ -1,176 +1,130 @@
 package com.synsenetwork.vanadium.integration
 
+import com.synsenetwork.vanadium.navigation.BlockChangesAccess
 import com.synsenetwork.vanadium.navigation.NavigationAccess
-import com.synsenetwork.vanadium.navigation.NavigationIndex
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicReference
 import net.minecraft.core.BlockPos
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.world.entity.EntityTypes
 import net.minecraft.world.entity.Mob
 import net.minecraft.world.entity.ai.navigation.PathNavigation
 import net.minecraft.world.entity.animal.pig.Pig
-import net.minecraft.world.level.pathfinder.Node
+import net.minecraft.world.level.block.Block
+import net.minecraft.world.level.block.Blocks
+import net.minecraft.world.level.block.state.BlockState
+import net.minecraft.world.level.levelgen.Heightmap
 import net.minecraft.world.level.pathfinder.Path
 
+/** A mob on its way finds a new path when a block changes near the old one, looking for changes in its own tick. */
 internal object NavigationChecks {
+    private const val LENGTH = 10
+
+    /** The chunk in x and z for the pig that ticks. */
+    private const val CHUNK = 210
+    private const val FLOOR = 80
+    private val lastRecompute = PathNavigation::class.java.getDeclaredField("timeLastRecompute").apply { isAccessible = true }
+
     fun run(level: ServerLevel) {
-        val index = (level as NavigationAccess).`vanadium$navigations`()
-        val pathField = PathNavigation::class.java.getDeclaredField("path").apply { isAccessible = true }
-        val mobs = ArrayList<Mob>()
+        val changes = (level as BlockChangesAccess).`vanadium$blockChanges`()
+        val ground = level.getHeight(Heightmap.Types.MOTION_BLOCKING, 8, 8)
+        val start = BlockPos(3, ground, 8)
+        val onPath = start.east(LENGTH / 2)
+
+        /**
+         * Whether a pig that walks from [start] when [change] happens finds a new path at its next look, for which it is late by
+         * [missed] publications: changes far away.
+         */
+        fun recomputes(missed: Int = 0, change: () -> Unit): Boolean {
+            val pig = walkingPig(level, start)
+            changes.publish()
+            pig.look()
+            val path = checkNotNull(pig.navigation.path) { "the pig lost its path before anything changed" }
+            change()
+            pig.look()
+            check(pig.navigation.path === path, "a change was seen before it was published")
+            changes.publish()
+            repeat(missed) {
+                changes.note(start.offset(0, 0, 200))
+                changes.publish()
+            }
+            pig.look()
+            val again = pig.navigation.path
+            if (again != null && again !== path) {
+                val passed = (0 until again.nodeCount).map(again::getNodePos)
+                check(level.getBlockState(onPath).isAir || onPath !in passed, "the new path leads through the new block")
+            }
+            return again !== path
+        }
+
+        val before = level.getBlockState(onPath)
+        fun place(state: BlockState) {
+            val old = level.getBlockState(onPath)
+            level.setBlock(onPath, state, Block.UPDATE_ALL)
+            // This chunk does not tick yet, so setBlock left this out.
+            level.sendBlockUpdated(onPath, old, state, Block.UPDATE_ALL)
+        }
         try {
-            for (i in 0 until 128) {
-                val mob = Pig(EntityTypes.PIG, level)
-                val x = (i - 64) * 256
-                mob.setPos(x.toDouble(), 100.0, -32.0)
-                val nodes = List(64) { j -> Node(x + j, 100, -32) }
-                pathField.set(mob.navigation, Path(nodes, BlockPos(x + 63, 100, -32), true))
-                mobs.add(mob)
-                index.add(mob)
-            }
-            index.refresh()
-            for (mob in mobs) {
-                for (offset in intArrayOf(-80, -64, -32, -1, 0, 15, 31, 63, 80, 96)) {
-                    val pos = mob.blockPosition().offset(offset, 0, 0)
-                    val candidates = index.candidates(pos)
-                    for (reference in mobs) {
-                        check(!reference.navigation.shouldRecomputePath(pos) || reference in candidates, "index missed vanilla navigation")
-                    }
-                }
-            }
-            checkRefreshInvalidation(index, mobs)
-            val moved = mobs.first()
-            moved.setPos(100000.0, 100.0, 0.0)
-            check(moved in index.candidates(BlockPos(100000, 100, 0)), "moving mob missed dirty fallback")
-            index.refresh()
-            moved.navigation.moveTo(null as Path?, 1.0)
-            check(moved in index.candidates(BlockPos(100000, 100, 0)), "path replacement missed dirty fallback")
-            index.refresh()
-            check(moved !in index.candidates(BlockPos(100000, 100, 0)), "finished path stayed indexed")
-            checkPathlessMob(index, moved, pathField)
-
-            val edit = mobs[64].blockPosition()
-            val candidates = index.candidates(edit).size
-            check(candidates < mobs.size, "dispersed navigation query did not reduce candidates")
-            val expected = mobs.filter { it.navigation.shouldRecomputePath(edit) }.toSet()
-            val actual = index.candidates(edit).filter { it.navigation.shouldRecomputePath(edit) }.toSet()
-            check(actual == expected, "indexed scan changed matches")
-            checkConcurrentCandidates(index, mobs, edit, expected)
-            println("NAVIGATION_CHECKS_PASSED mobs=128 candidates=$candidates")
+            check(!recomputes {}, "a path was recomputed without a change")
+            check(recomputes { place(Blocks.STONE.defaultBlockState()) }, "a new block on the path went unnoticed")
+            check(recomputes { place(before) }, "a removed block went unnoticed")
+            check(!recomputes { place(Blocks.TORCH.defaultBlockState()) }, "a block without collision made a mob recompute")
+            level.setBlock(onPath, before, Block.UPDATE_ALL)
+            check(!recomputes { changes.note(start.offset(0, 0, 200)) }, "a far change made a mob recompute")
+            check(!recomputes(missed = 30) {}, "a mob that had to wait looked for a new path without a reason")
+            check(recomputes(missed = 30) { place(Blocks.STONE.defaultBlockState()) }, "a mob that had to wait missed a change")
+            level.setBlock(onPath, before, Block.UPDATE_ALL)
+            check(recomputes(missed = 100) {}, "a mob that missed more than is known kept its path")
         } finally {
-            mobs.forEach(index::remove)
+            level.setBlock(onPath, before, Block.UPDATE_ALL)
+        }
+        println("NAVIGATION_CHECKS_PASSED")
+    }
+
+    /** The same in real ticks, which publish the changes and have each mob look. */
+    fun schedule(level: ServerLevel, checks: TickedChecks) {
+        val start = BlockPos((CHUNK shl 4) + 2, FLOOR, (CHUNK shl 4) + 8)
+        val block = start.east(LENGTH - 2)
+        lateinit var pig: Mob
+        lateinit var path: Path
+        checks.then("force a chunk for a walking pig") { level.setChunkForced(CHUNK, CHUNK, true) }
+        checks.awaitAsync("the pig's chunk to tick entities", 100) { level.isPositionEntityTicking(start) }
+        checks.then("a pig sets out") {
+            for (x in 0..15) for (z in 0..15) {
+                val column = BlockPos((CHUNK shl 4) + x, FLOOR, (CHUNK shl 4) + z)
+                level.setBlock(column.below(), Blocks.STONE.defaultBlockState(), Block.UPDATE_CLIENTS)
+                for (y in 0..3) level.setBlock(column.above(y), Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS)
+            }
+            pig = walkingPig(level, start)
+            // It does nothing but walk.
+            pig.removeAllGoals { true }
+            check(level.addFreshEntity(pig)) { "the pig was not added" }
+        }
+        checks.then("a block falls on its way") {
+            path = checkNotNull(pig.navigation.path) { "the pig stopped at ${pig.position()}" }
+            level.setBlockAndUpdate(block, Blocks.STONE.defaultBlockState())
+        }
+        checks.await("the pig to find a way around it", 5) { pig.navigation.path !== path }
+        checks.then("the way around") {
+            val way = checkNotNull(pig.navigation.path) { "the pig gave up" }
+            check((0 until way.nodeCount).none { way.getNodePos(it) == block }) { "the new way leads through the block" }
+            pig.discard()
+            level.setBlockAndUpdate(block, Blocks.AIR.defaultBlockState())
+            level.setChunkForced(CHUNK, CHUNK, false)
+            println("NAVIGATION_TICK_CHECKS_PASSED")
         }
     }
 
-    /**
-     * A mob without a path is skipped by the moves and navigation ticks that invalidate other mobs. It must come back
-     * when `moveTo` gives it a path, and a path written straight to the field (as a mod might) at its next move.
-     */
-    private fun checkPathlessMob(index: NavigationIndex, mob: Mob, pathField: java.lang.reflect.Field) {
-        val near = BlockPos(100002, 100, 0)
-        fun path() = Path(List(8) { j -> Node(100000 + j, 100, 0) }, BlockPos(100007, 100, 0), true)
-        check(mob.navigation.moveTo(path(), 1.0), "fixture path was not accepted")
-        check(mob.navigation.shouldRecomputePath(near), "fixture path does not cover its block")
-        check(mob in index.candidates(near), "a path given to a pathless mob missed the index")
-        index.refresh()
-        check(mob in index.candidates(near), "a path given to a pathless mob was not indexed")
-        mob.navigation.stop()
-        index.refresh()
-        pathField.set(mob.navigation, path())
-        mob.setPos(100001.0, 100.0, 0.0)
-        check(mob.navigation.shouldRecomputePath(near), "fixture path written to the field does not cover its block")
-        check(mob in index.candidates(near), "a path written to a pathless mob's field missed the index after a move")
-        mob.navigation.stop()
-        index.refresh()
+    private fun Mob.look() {
+        // Vanilla puts off a recomputation within 20 ticks of the last one, and this world is younger than that.
+        lastRecompute.setLong(navigation, level().gameTime - 21)
+        (navigation as NavigationAccess).`vanadium$lookForBlockChanges`()
     }
 
-    private fun checkConcurrentCandidates(index: NavigationIndex, mobs: List<Mob>, edit: BlockPos, expected: Set<Mob>) {
-        // Empty distant query returns an empty list with no dirty stripes set.
-        val distant = BlockPos(2_000_000, 100, 2_000_000)
-        check(index.candidates(distant).isEmpty(), "distant query returned unexpected candidates")
-        check(!index.candidateIterator(distant).hasNext(), "distant candidateIterator was not empty")
-        // Nested candidateIterator on the same thread must fall back cleanly without clobbering the outer iterator.
-        val outer = index.candidateIterator(edit)
-        val outerCollected = ArrayList<Mob>()
-        var nestedChecked = false
-        while (outer.hasNext()) {
-            outerCollected.add(outer.next())
-            if (!nestedChecked) {
-                nestedChecked = true
-                val inner = ArrayList<Mob>()
-                index.candidateIterator(edit).forEachRemaining(inner::add)
-                check(inner.containsAll(expected), "nested candidateIterator missed indexed mobs")
-            }
-        }
-        check(outerCollected.containsAll(expected), "outer candidateIterator missed indexed mobs")
-
-        // Parallel readers with concurrent invalidations across different worker threads must never miss
-        // expected indexed matches or newly invalidated mobs.
-        val readers = 4
-        val start = CountDownLatch(1)
-        val failure = AtomicReference<Throwable?>()
-        val threads = List(readers) { id ->
-            Thread.ofPlatform().daemon().start {
-                try {
-                    check(start.await(5, TimeUnit.SECONDS), "concurrent candidate reader timed out")
-                    repeat(200) { iter ->
-                        if (iter % 20 == 0) NavigationIndex.invalidate(mobs[(id * 17 + iter) % mobs.size])
-                        val found = index.candidates(edit)
-                        if (!found.containsAll(expected)) {
-                            error("concurrent candidate read missed indexed mob on reader $id iter $iter")
-                        }
-                    }
-                } catch (t: Throwable) {
-                    failure.compareAndSet(null, t)
-                }
-            }
-        }
-        start.countDown()
-        threads.forEach { it.join(10_000) }
-        check(threads.none { it.isAlive } && failure.get() == null) { "concurrent candidate read failed: ${failure.get()}" }
-        index.refresh()
-        check(index.candidates(distant).isEmpty(), "refresh after concurrent invalidations did not clear dirty stripes")
-    }
-
-    private fun checkRefreshInvalidation(index: NavigationIndex, mobs: List<Mob>) {
-        val blocked = mobs.first()
-        val changed = mobs.last()
-        NavigationIndex.invalidate(blocked)
-        val started = CountDownLatch(1)
-        val failure = AtomicReference<Throwable?>()
-        val refresh: Thread
-        synchronized(blocked.navigation) {
-            refresh = Thread.ofPlatform().daemon().start {
-                started.countDown()
-                try {
-                    index.refresh()
-                } catch (e: Throwable) {
-                    failure.set(e)
-                }
-            }
-            check(started.await(5, TimeUnit.SECONDS), "refresh thread did not start")
-            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
-            while (refresh.state != Thread.State.BLOCKED && System.nanoTime() < deadline) Thread.onSpinWait()
-            check(refresh.state == Thread.State.BLOCKED, "refresh did not reach navigation snapshot")
-            NavigationIndex.invalidate(changed)
-        }
-        refresh.join(5000)
-        check(!refresh.isAlive && failure.get() == null) { "concurrent refresh failed: ${failure.get()}" }
-        val distant = BlockPos(1000000, 100, 1000000)
-        check(changed in index.candidates(distant), "refresh cleared a concurrent invalidation")
-        index.refresh()
-        check(index.candidates(distant).isEmpty(), "unchanged refresh did not clear dirty entries")
-
-        index.refresh() // Begin a quiet interval before invalidating the whole population.
-        mobs.forEach(NavigationIndex::invalidate)
-        val snapshot = index.candidates(distant).toMutableList()
-        check(snapshot.size == mobs.size && snapshot.containsAll(mobs), "full fallback lost or duplicated mobs")
-        snapshot.clear()
-        check(index.size == mobs.size, "candidate snapshot mutated membership")
-        index.refresh()
-        check(index.candidates(distant).containsAll(mobs), "deferred refresh lost dirty fallback")
-        index.refresh()
-        check(index.candidates(distant).isEmpty(), "stable pending entries were not refreshed")
+    /** Not in the level, so nothing but this check ticks it. */
+    private fun walkingPig(level: ServerLevel, start: BlockPos): Mob {
+        val pig = Pig(EntityTypes.PIG, level)
+        pig.setPos(start.x + 0.5, start.y.toDouble(), start.z + 0.5)
+        pig.setOnGround(true)
+        check(pig.navigation.moveTo(start.x + LENGTH + 0.5, start.y.toDouble(), start.z + 0.5, 1.0), "the pig found no path")
+        return pig
     }
 }

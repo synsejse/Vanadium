@@ -2,7 +2,6 @@ package com.synsenetwork.vanadium.mixedbench
 
 import com.synsenetwork.vanadium.live.TestPlayer
 import net.minecraft.core.BlockPos
-import net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket
 import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.world.level.ChunkPos
@@ -36,9 +35,8 @@ internal class Walker(private val level: ServerLevel, val base: MixedBase, val e
     var stalls = 0L
         private set
 
-    /** Server position corrections (teleports) the client acknowledged, e.g. after a rejected move. */
-    var corrections = 0L
-        private set
+    /** Times the server placed the client: when it joined, then e.g. after a rejected move. */
+    val corrections: Long get() = client.placed
 
     private fun position(distance: Double): Pair<Double, Double> {
         val x = base.centre.x + 0.5
@@ -84,13 +82,11 @@ internal class Walker(private val level: ServerLevel, val base: MixedBase, val e
 
     fun join(name: String) {
         val (x, z) = position(0.0)
-        client = TestPlayer(level, name, Vec3(x, y, z))
+        client = TestPlayer(level, name, Vec3(x, y, z), recording = false)
     }
 
-    /** One client tick: count corrections from the last tick's packets, drop them, and send the next step. */
+    /** One client tick: sends the next step. */
     fun step(moving: Boolean) {
-        for (packet in client.packets) if (packet is ClientboundPlayerPositionPacket) corrections++
-        client.packets.clear()
         if (!moving || !client.player.connection.hasClientLoaded()) return
         val next = distance + speed
         val (x, z) = position(next)

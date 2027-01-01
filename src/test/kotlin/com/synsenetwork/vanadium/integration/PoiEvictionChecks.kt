@@ -2,19 +2,14 @@ package com.synsenetwork.vanadium.integration
 
 import com.synsenetwork.vanadium.integration.PoiChecks.ARMORER
 import com.synsenetwork.vanadium.integration.PoiChecks.NOT_A_VILLAGE
-import com.synsenetwork.vanadium.integration.PoiChecks.WAIT_SECONDS
 import com.synsenetwork.vanadium.integration.PoiChecks.addArmorer
 import com.synsenetwork.vanadium.integration.PoiChecks.currentRecord
 import com.synsenetwork.vanadium.integration.PoiChecks.isArmorer
 import com.synsenetwork.vanadium.integration.PoiChecks.section
 import com.synsenetwork.vanadium.integration.PoiChecks.stored
-import com.synsenetwork.vanadium.tick.WorkerPool
 import it.unimi.dsi.fastutil.longs.Long2ObjectMap
 import it.unimi.dsi.fastutil.longs.LongSet
 import java.util.Optional
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicReference
 import net.minecraft.core.BlockPos
 import net.minecraft.core.SectionPos
 import net.minecraft.server.level.ServerLevel
@@ -23,11 +18,9 @@ import net.minecraft.world.level.ChunkPos
 import net.minecraft.world.level.chunk.storage.SectionStorage
 
 /**
- * POI column eviction and persistence through C2ME's own unload entry points, called directly so each veto and
- * reload is forced in a fixed order (part of [PoiChecks.run]): a column holding a village centre, or reached during a
- * parallel wave, stays installed with its tickets; a released column unloads and reloads with its saved free ticket.
- * [PoiUnloadChecks] drives the same unloading through C2ME's real downgrade over ticks, where an in-wave downgrade is
- * not guaranteed to happen, so the wave veto is forced only here.
+ * POI column eviction and persistence through C2ME's own unload entry points, called directly (part of [PoiChecks.run]): a
+ * column holding a village centre stays installed with its tickets; a released column unloads and reloads with its saved free
+ * ticket. [PoiUnloadChecks] drives the same unloading through C2ME's real downgrade over ticks.
  */
 internal object PoiEvictionChecks {
     /**
@@ -61,10 +54,8 @@ internal object PoiEvictionChecks {
     }
 
     /**
-     * C2ME's unload, through its own entry points: refused while the server thread runs a parallel wave with a worker
-     * in it (the worker then claims the job site on the record that stayed), refused outside waves while the column
-     * holds that village centre (through a save), and done once the ticket is released, after which the column
-     * reloads with the saved free ticket.
+     * C2ME's unload, through its own entry points: refused while the column holds a village centre (through a save), and done
+     * once the ticket is released, after which the column reloads with the saved free ticket.
      */
     fun checkUnloadKeepsColumnsInUse(level: ServerLevel, c2me: C2meUnload, pos: BlockPos) {
         val poi = level.poiManager
@@ -73,37 +64,8 @@ internal object PoiEvictionChecks {
         val record = addArmorer(level, pos)
         try {
             val before = section(poi, sectionPos)
-            check(!c2me.unloadVetoed(chunk)) { "C2ME would not unload a column with a free job site outside waves" }
-            val workerStarted = CountDownLatch(1)
-            val callerDone = CountDownLatch(1)
-            val vetoed = AtomicReference<Boolean>()
-            val kept = AtomicReference<Boolean>()
-            val claimed = AtomicReference<Boolean>()
-            WorkerPool(1).use { pool ->
-                pool.runWave(List(2) {
-                    Runnable {
-                        if (WorkerPool.isWorkerThread()) {
-                            workerStarted.countDown()
-                            check(callerDone.await(WAIT_SECONDS, TimeUnit.SECONDS)) { "unload attempt gate timed out" }
-                            claimed.set(poi.take(isArmorer, { _, p -> p == pos }, pos, 1) == Optional.of(pos))
-                        } else {
-                            try {
-                                check(workerStarted.await(WAIT_SECONDS, TimeUnit.SECONDS)) { "no worker joined the wave" }
-                                check(WorkerPool.isParallelWaveCaller()) { "caller is not running a parallel wave" }
-                                vetoed.set(c2me.unloadVetoed(chunk))
-                                c2me.unload(chunk)
-                                kept.set(section(poi, sectionPos) === before)
-                            } finally {
-                                callerDone.countDown()
-                            }
-                        }
-                    }
-                })
-            }
-            check(vetoed.get() == true) { "C2ME may unload POI while a parallel wave runs" }
-            check(kept.get() == true) { "C2ME unloaded a POI column during a parallel wave" }
-            check(claimed.get() == true) { "the worker could not claim the job site the wave kept" }
-            check(section(poi, sectionPos) === before && record.pack().freeTickets() == 0) { "the claimed ticket is not on the installed record" }
+            check(!c2me.unloadVetoed(chunk)) { "C2ME would not unload a column with a free job site" }
+            check(poi.take(isArmorer, { _, p -> p == pos }, pos, 1) == Optional.of(pos)) { "free job site not claimed" }
             check(poi.sectionsToVillage(SectionPos.of(pos)) == 0) { "claimed job site is not a village centre" }
 
             check(c2me.unloadVetoed(chunk)) { "C2ME may unload a column holding a village centre" }
@@ -127,7 +89,7 @@ internal object PoiEvictionChecks {
     /** C2ME's POI unload entry points, merged into section storage; reflective, since C2ME is not on the compile path. */
     internal class C2meUnload(private val poi: PoiManager, private val should: java.lang.reflect.Method, private val unload: java.lang.reflect.Method,
                               val enabled: Boolean) {
-        /** The merged answer, C2ME's own check and Vanadium's vetoes together: false when the column must stay. */
+        /** The merged answer, C2ME's own check and Vanadium's veto together: true when the column must stay. */
         fun unloadVetoed(chunk: ChunkPos): Boolean = !(should.invoke(poi, chunk) as Boolean)
 
         fun unload(chunk: ChunkPos) {

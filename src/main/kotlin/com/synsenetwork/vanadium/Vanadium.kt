@@ -2,7 +2,6 @@ package com.synsenetwork.vanadium
 
 import com.synsenetwork.vanadium.chunk.AsyncTasks
 import com.synsenetwork.vanadium.commands.VanadiumCommand
-import com.synsenetwork.vanadium.io.AsyncPlayerIo
 import com.synsenetwork.vanadium.concurrent.Interactions
 import com.synsenetwork.vanadium.concurrent.PerThreadRandValue
 import com.synsenetwork.vanadium.config.ConfigFile
@@ -13,9 +12,12 @@ import com.synsenetwork.vanadium.diagnostics.TickBenchmark
 import com.synsenetwork.vanadium.diagnostics.TickProfiler
 import com.synsenetwork.vanadium.diagnostics.WaveDiagnostics
 import com.synsenetwork.vanadium.entity.CrowdGrid
-import com.synsenetwork.vanadium.navigation.NavigationAccess
+import com.synsenetwork.vanadium.io.AsyncPlayerIo
+import com.synsenetwork.vanadium.network.PlayerInput
+import com.synsenetwork.vanadium.stage.Frame
 import com.synsenetwork.vanadium.tick.IdleWorkers
 import com.synsenetwork.vanadium.tick.ServerSpin
+import com.synsenetwork.vanadium.tick.SpareTime
 import com.synsenetwork.vanadium.tick.TickScheduler
 import com.synsenetwork.vanadium.tick.WorkerPool
 import java.lang.management.ManagementFactory
@@ -41,6 +43,12 @@ object Vanadium : ModInitializer {
     /** Created at server start; mixins read it as a static field. */
     lateinit var scheduler: TickScheduler
 
+    /** Created at server start, like [scheduler]. */
+    lateinit var frame: Frame
+
+    /** Created at server start, like [scheduler]. */
+    lateinit var spareTime: SpareTime
+
     private var pool: WorkerPool? = null
     private var diagnostics: WaveDiagnostics? = null
     private var tickEvent: ServerTickEvent? = null
@@ -58,20 +66,17 @@ object Vanadium : ModInitializer {
         CommandRegistrationCallback.EVENT.register { dispatcher, _, _ -> VanadiumCommand.register(dispatcher) }
         ServerLifecycleEvents.SERVER_STARTING.register(::onServerStarting)
         ServerTickEvents.START_SERVER_TICK.register(::onTickStart)
-        ServerTickEvents.START_LEVEL_TICK.register { level ->
-            scheduler.setDimension(level.dimension().identifier().toString())
-            if (config.enabled) (level as NavigationAccess).`vanadium$navigations`().refresh()
-        }
-        ServerTickEvents.END_LEVEL_TICK.register { level ->
-            scheduler.finishWorld(level.dimension().identifier().toString())
-        }
         ServerTickEvents.END_SERVER_TICK.register(::onTickEnd)
-        ServerLifecycleEvents.SERVER_STOPPING.register { AsyncTasks.shutdown() }
+        ServerLifecycleEvents.SERVER_STOPPING.register {
+            AsyncTasks.shutdown()
+            spareTime.stop()
+        }
         ServerLifecycleEvents.SERVER_STOPPED.register(::onServerStopped)
         LOGGER.info("Vanadium Initialized")
     }
 
     private fun onServerStarting(server: MinecraftServer) {
+        spareTime = SpareTime()
         // Validated before any thread starts: a mistyped experiment fails the launch instead of measuring `auto`.
         val spawnParticipants = DeveloperProperties.participantLimit(TickScheduler.SPAWN_PARTICIPANTS_PROPERTY)
         val workers = VanadiumConfig.resolveWorkers()
@@ -85,6 +90,7 @@ object Vanadium : ModInitializer {
         this.pool = pool
         PerThreadRandValue.setServerThread(Thread.currentThread())
         scheduler = TickScheduler(pool, config.isolation, spawnParticipants)
+        frame = Frame(server)
         if (spawnParticipants != null) {
             LOGGER.warn("Experimental: natural spawn attempts use at most {} of {} threads (-D{})",
                 spawnParticipants, workers + 1, TickScheduler.SPAWN_PARTICIPANTS_PROPERTY)
@@ -128,6 +134,7 @@ object Vanadium : ModInitializer {
     private fun onServerStopped(server: MinecraftServer) {
         AsyncTasks.shutdown()
         AsyncPlayerIo.drainAndShutdown()
+        PlayerInput.waiting.clear()
         TickBenchmark.onServerStopped()
         TickProfiler.onServerStopped()
         diagnostics?.close()

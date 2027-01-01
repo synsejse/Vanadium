@@ -4,16 +4,21 @@ import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.synsenetwork.vanadium.Vanadium;
 import com.synsenetwork.vanadium.chunk.ParallelChunkCache;
-import com.synsenetwork.vanadium.collections.ConcurrentLongSet;
 import com.synsenetwork.vanadium.collections.ConcurrentIntObjectMap;
+import com.synsenetwork.vanadium.collections.ConcurrentLongSet;
 import com.synsenetwork.vanadium.spawning.SpawningPlayerSnapshot;
-import com.synsenetwork.vanadium.tick.Stage;
-import com.synsenetwork.vanadium.tracking.NearbyTrackers;
+import com.synsenetwork.vanadium.tick.WorkerPool;
+import com.synsenetwork.vanadium.tracking.EntityTracker;
+import com.synsenetwork.vanadium.tracking.EntityTrackerAccess;
+import com.synsenetwork.vanadium.tracking.TrackedAccess;
 import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
+import it.unimi.dsi.fastutil.longs.Long2LongMap;
+import it.unimi.dsi.fastutil.longs.Long2ObjectLinkedOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongIterator;
 import it.unimi.dsi.fastutil.longs.LongSet;
 import it.unimi.dsi.fastutil.objects.ObjectCollection;
 import it.unimi.dsi.fastutil.objects.ObjectLists;
+import java.util.Iterator;
 import java.util.List;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -25,6 +30,7 @@ import net.minecraft.server.level.DistanceManager;
 import net.minecraft.server.level.PlayerMap;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.util.Util;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.chunk.LevelChunk;
@@ -39,7 +45,7 @@ import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(ChunkMap.class)
-public abstract class ChunkMapMixin {
+public abstract class ChunkMapMixin implements EntityTrackerAccess {
     @Shadow
     @Final
     @Mutable
@@ -68,6 +74,18 @@ public abstract class ChunkMapMixin {
     private PlayerMap playerMap;
 
     @Shadow
+    private volatile Long2ObjectLinkedOpenHashMap<ChunkHolder> visibleChunkMap;
+
+    @Shadow
+    @Final
+    private Long2LongMap nextChunkSaveTime;
+
+    @Shadow
+    private boolean saveChunkIfNeeded(ChunkHolder chunk, long now) {
+        throw new AssertionError();
+    }
+
+    @Shadow
     public abstract DistanceManager getDistanceManager();
 
     @Shadow
@@ -79,7 +97,7 @@ public abstract class ChunkMapMixin {
     private final ConcurrentLinkedQueue<ChunkPos> vanadium$dirtyChunks = new ConcurrentLinkedQueue<>();
 
     @Unique
-    private final NearbyTrackers vanadium$nearbyTrackers = new NearbyTrackers();
+    private EntityTracker vanadium$tracker;
 
     @Unique
     private double[] vanadium$spawnPlayerX = new double[16];
@@ -92,6 +110,12 @@ public abstract class ChunkMapMixin {
         entityMap = new ConcurrentIntObjectMap<>();
         pendingGenerationTasks = new CopyOnWriteArrayList<>();
         toDrop = new ConcurrentLongSet();
+        vanadium$tracker = new EntityTracker(level);
+    }
+
+    @Override
+    public EntityTracker vanadium$tracker() {
+        return this.vanadium$tracker;
     }
 
     @Inject(method = "setChunkUnsaved", at = @At("HEAD"), cancellable = true)
@@ -109,63 +133,33 @@ public abstract class ChunkMapMixin {
         }
     }
 
-    /** Only player joins/leaves touch {@code playerMap}/distance tracking; non-player entities use lock-free maps and queues. */
-    @WrapMethod(method = "addEntity")
-    private void synchronizeAddEntity(Entity entity, Operation<Void> original) {
-        if (entity instanceof ServerPlayer) {
-            synchronized (this) {
-                original.call(entity);
-            }
-            return;
+    /** Other entities come and go through concurrent maps and queues. A player changes tickets and views, which waves rely on. */
+    @Inject(method = {"addEntity", "removeEntity"}, at = @At("HEAD"))
+    private void vanadium$refusePlayerInWave(Entity entity, CallbackInfo ci) {
+        if (entity instanceof ServerPlayer && WorkerPool.isInWave()) {
+            throw new IllegalStateException(entity + " joins or leaves its level during a wave");
         }
-        original.call(entity);
     }
 
-    @WrapMethod(method = "removeEntity")
-    private void synchronizeRemoveEntity(Entity entity, Operation<Void> original) {
-        if (entity instanceof ServerPlayer) {
-            synchronized (this) {
-                original.call(entity);
-            }
-            return;
-        }
-        original.call(entity);
-    }
-
-    /**
-     * Runs entity tracking as a flat parallel TRACKING wave driven by the {@link NearbyTrackers}
-     * area-map index instead of vanilla's O(entities x players) scans. Each tracker owns a unique
-     * task, so no region isolation is needed.
-     */
+    /** Keeps vanilla's first loop; {@link com.synsenetwork.vanadium.tracking.TrackingStage} does the rest when the tick ends. */
     @Inject(method = "tick()V", at = @At("HEAD"), cancellable = true)
-    private void vanadium$parallelTracking(CallbackInfo ci) {
-        if (!Vanadium.config.enabled || !Vanadium.config.parallelTracking) {
-            return;
-        }
-        Vanadium.scheduler.begin(Stage.TRACKING);
+    private void vanadium$updateChunkTracking(CallbackInfo ci) {
         for (ServerPlayer player : this.playerMap.getAllPlayers()) {
             this.updateChunkTracking(player);
         }
-        this.vanadium$nearbyTrackers.tick(this.level.players(), this.getDistanceManager());
         ci.cancel();
     }
 
-    /**
-     * Registers new trackers with the index. Runs in both config modes: add() performs the
-     * same initial per-player visibility pass vanilla did here, and always-on registration
-     * keeps the index warm so parallelTracking can be toggled live.
-     */
     @Redirect(method = "addEntity", at = @At(value = "INVOKE",
             target = "Lnet/minecraft/server/level/ChunkMap$TrackedEntity;updatePlayers(Ljava/util/List;)V"))
-    private void vanadium$registerTracker(ChunkMap.TrackedEntity tracker, List<ServerPlayer> players) {
-        this.vanadium$nearbyTrackers.add(tracker, players);
+    private void vanadium$startTracking(ChunkMap.TrackedEntity tracker, List<ServerPlayer> players) {
+        this.vanadium$tracker.add(((TrackedAccess) tracker).vanadium$tracked());
     }
 
     @Redirect(method = "removeEntity", at = @At(value = "INVOKE",
             target = "Lnet/minecraft/server/level/ChunkMap$TrackedEntity;broadcastRemoved()V"))
-    private void vanadium$unregisterTracker(ChunkMap.TrackedEntity tracker) {
-        this.vanadium$nearbyTrackers.remove(tracker);
-        tracker.broadcastRemoved();
+    private void vanadium$stopTracking(ChunkMap.TrackedEntity tracker) {
+        this.vanadium$tracker.remove(((TrackedAccess) tracker).vanadium$tracked());
     }
 
     /**
@@ -234,17 +228,27 @@ public abstract class ChunkMapMixin {
         return holder.getTickingChunk();
     }
 
-    /**
-     * Kills the full-tracker scans on player join/leave/move when the index is live — the
-     * per-tick diff (and add()'s load-time pass) covers them. Vanilla behavior when off.
-     */
+    /** The scans over every tracker when a player joins, leaves or moves; the player's own job covers them each tick. */
     @Redirect(method = {"addEntity", "removeEntity", "move"}, at = @At(value = "INVOKE",
             target = "Lit/unimi/dsi/fastutil/ints/Int2ObjectMap;values()Lit/unimi/dsi/fastutil/objects/ObjectCollection;"))
-    private ObjectCollection<ChunkMap.TrackedEntity> vanadium$skipFullScans(
-            Int2ObjectMap<ChunkMap.TrackedEntity> instance) {
-        if (Vanadium.config.enabled && Vanadium.config.parallelTracking) {
-            return ObjectLists.emptyList();
+    private ObjectCollection<ChunkMap.TrackedEntity> vanadium$skipFullScans(Int2ObjectMap<ChunkMap.TrackedEntity> instance) {
+        return ObjectLists.emptyList();
+    }
+
+    /** One chunk at a time during an autosave, until {@code /save-off}; {@code visibleChunkMap} is a copy that never changes. */
+    @WrapMethod(method = "saveAllChunks")
+    private void vanadium$saveInSpareTime(boolean flush, Operation<Void> original) {
+        if (flush || !Vanadium.spareTime.getAutosaving()) {
+            original.call(flush);
+            return;
         }
-        return instance.values();
+        this.nextChunkSaveTime.clear();
+        long now = Util.getMillis();
+        Iterator<ChunkHolder> rest = this.visibleChunkMap.values().iterator();
+        Vanadium.spareTime.add(() -> {
+            if (!rest.hasNext() || this.level.noSave) return false;
+            this.saveChunkIfNeeded(rest.next(), now);
+            return true;
+        });
     }
 }
