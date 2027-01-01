@@ -54,6 +54,8 @@ V3 has its own entry point and resources in `src/v3/` and its tests in `src/v3Te
   one running turn. Any worker may take ready work or timers from another shard. `TurnClock` supplies game slots.
 - `runtime/` in `src/v3/java/`: `VanadiumServer` owns the server's workers and publications. `RunPolicy` controls
   the clock, `CpuBudget` sizes the pool and `TurnWatchdog` reports turns that do not return.
+- `terrain/` and `column/` in `src/v3/java/`: `TerrainSection` and `CollisionShape` are immutable. Each worker
+  has its own `MotionSolver`. Only the host captures and updates loaded chunks in a level's `ColumnDirectory`.
 
 The v2 paths below are relative to `com/synsenetwork/vanadium/` under `src/main/java/`.
 [architecture.mdx](docs/src/content/docs/architecture.mdx) explains how the parts work; the rules below are the invariants.

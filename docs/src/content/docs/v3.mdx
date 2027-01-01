@@ -962,6 +962,8 @@ and a flushed shutdown. Vanilla still runs the simulation. There is no v3 perfor
 | `publication` | Immutable images of typed slots, private plans, one publisher per writer and save generations in memory.                           |
 | `turn`        | Independent owners, ready bits and timers per worker, work stealing, weighted priorities and a clock with freeze and rate changes. |
 | `runtime`     | A server's worker budget, clock policy, watchdog and failure reports.                                                              |
+| `terrain`     | Immutable sections, palettes of 4 × 4 × 4 blocks, captured collision shapes and a motion solver per worker.                        |
+| `column`      | Loaded column lives, section requests and host publication of terrain edits.                                                       |
 
 `Plan.require` pins a specific image. `Publisher.publish` tries the changed slots in key order and checks the
 remaining inputs against their exact heads. Readers can use the last committed value during a claim. A competing
@@ -976,6 +978,12 @@ It does not detect socket boundaries or move an owner's home in response to load
 publishes through its own `Publisher`. The host has one more for lifecycle changes. `RunPolicy` gives plans a
 strict input for rate changes and freezes. On shutdown it closes admission to simulation, then the pool finishes
 running turns before vanilla saves. A failed turn stops the server and records the owner in a crash report.
+
+`ColumnDirectory.view` records both the column life and the section image in the reader's plan. A miss queues
+one capture for all interested owners. Only the host reads a live chunk, and only if it is already loaded.
+`MotionSolver` checks the swept box against immutable shapes, tries stepping and reports missing sections,
+entity-dependent shapes and oversized sweeps to its caller. The caller handles other entities and the world border.
+Generation, lighting and chunk I/O still belong to Minecraft.
 
 ### Keeping vanilla outside a turn
 

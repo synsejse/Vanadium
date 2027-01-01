@@ -25,6 +25,7 @@ public final class ServerIntegrationChecks implements DedicatedServerModInitiali
         ServerLifecycleEvents.SERVER_STARTED.register(server -> {
             checkMods();
             placeBlock(server);
+            ColumnChecks.run(server.overworld());
             LiveServer.finish(() -> checkPlacedBlock(server.overworld()));
         });
     }
