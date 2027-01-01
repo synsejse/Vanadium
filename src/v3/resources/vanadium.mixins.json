@@ -68,6 +68,7 @@
     "world.entity.ai.navigation.PathNavigationAccessor",
     "world.entity.ai.village.poi.PoiRecordInvoker",
     "world.entity.item.ItemEntityMixin",
+    "world.entity.item.MergingItemMixin",
     "world.entity.item.PrimedTntMixin",
     "world.entity.player.PlayerCombatMixin",
     "world.entity.projectile.arrow.AbstractArrowMixin",

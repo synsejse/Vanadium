@@ -1000,6 +1000,7 @@ In that test v2 uses less CPU and answers players sooner. The
 | `redstone`    | Dust circuits, power along their wires and unfinished updates at the edge of loaded terrain.                                       |
 | `fluid`       | Due water and lava updates, grouped by section and solved against captured blocks.                                                 |
 | `fill`        | Large player and console fills, sliced between complete block edits and neighbour updates.                                         |
+| `merging`     | Nearby dropped items, shared searches and reservations for a whole-stack merge.                                                    |
 
 `Plan.require` pins a specific image. `Publisher.publish` tries the changed slots in key order and checks the
 remaining inputs against their exact heads. Readers can use the last committed value during a claim. A competing
@@ -1341,6 +1342,16 @@ permissions, drop and inventory again before installing the result. If one side 
 transfer and later transfers based on it. The next touch starts from live state. Players keep their places in
 the pickup order independently. Two transfers from the same drop install in the order of its revisions.
 Only the live objects enter a world save. Player motion and the discovery of touches still run on the host.
+
+`MergeTurns` keeps moving drops in two-block cells. A search reads up to 256 neighbours per turn,
+continuing where it left off. It reserves up to 16 drops that fit together, including the one that
+asked. Up to 128 searches run at once. A search that loses eight attempts rejoins the queue.
+Before combining stacks the host checks the same drops, components, owners, counts and reach. A
+pickup can take the items while the merge waits. A changed participant invalidates the whole merge.
+
+A merge can land a tick later. The largest stack survives. The drops must all reach the one that
+asked but may be too far from the survivor to have merged directly with it. Only whole stacks that
+fit within 64 items merge, including for items whose maximum stack size is higher.
 
 `CombatTurns` handles ordinary survival attacks with bare hands, blocks or plain unenchanted items
 against adult pigs, cows, sheep and chickens without equipment or effects. The click spends the charge.

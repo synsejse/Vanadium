@@ -9,6 +9,7 @@ import com.synsenetwork.vanadium.due.DueTurns;
 import com.synsenetwork.vanadium.fluid.FluidTurns;
 import com.synsenetwork.vanadium.light.LightTurns;
 import com.synsenetwork.vanadium.machine.MachineTurns;
+import com.synsenetwork.vanadium.merging.MergeTurns;
 import com.synsenetwork.vanadium.mob.MobTurns;
 import com.synsenetwork.vanadium.pickup.PickupTurns;
 import com.synsenetwork.vanadium.poi.PoiProbes;
@@ -47,6 +48,7 @@ public final class WorldSimulation {
     private final PortalTravel travel;
     private final RedstoneTurns redstone;
     private final FluidTurns fluids;
+    private final MergeTurns merges;
 
     /** Set before the mobs are settled for the last time. */
     private boolean closing;
@@ -71,6 +73,7 @@ public final class WorldSimulation {
         this.travel = new PortalTravel(server, level);
         this.redstone = new RedstoneTurns(server, level);
         this.fluids = new FluidTurns(server, level, this.columns);
+        this.merges = new MergeTurns(server, level, dimension);
     }
 
     /** The level's, or null before it starts and after it has closed. */
@@ -112,6 +115,10 @@ public final class WorldSimulation {
 
     public PoiProbes probes() {
         return this.probes;
+    }
+
+    public MergeTurns merges() {
+        return this.merges;
     }
 
     public FluidTurns fluids() {
@@ -162,6 +169,7 @@ public final class WorldSimulation {
             this.mobs.remove(entity);
             this.arrows.remove(entity);
             this.pickups.remove(entity);
+            this.merges.remove(entity);
             this.combat.remove(entity);
         }
     }
@@ -172,7 +180,7 @@ public final class WorldSimulation {
         this.closing = true;
         try (this.light; this.due; this.columns; this.blasts; this.arrows; this.probes; this.mobs; this.machines;
                 this.demand; this.streaming; this.combat; this.spawnCounts; this.naturalSpawns; this.travel;
-                this.redstone; this.fluids) {
+                this.redstone; this.fluids; this.merges) {
             this.pickups.close();
         }
     }

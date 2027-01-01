@@ -183,6 +183,11 @@ final class TurnBoundaryTest {
         assertReaches(pickups, "inventory/SlotFill", "merge");
         assertReaches(pickups, "publication/Publisher", "publish");
 
+        BoundaryScan merge = this.scan(this.classes.declared(ROOT + "merging/MergeTurn", "run"));
+        assertReaches(merge, "merging/MergeCells", "around");
+        assertReaches(merge, "merging/MergeItem", "takes");
+        assertReaches(merge, "publication/Publisher", "publish");
+
         BoundaryScan hopper = this.scan(this.classes.declared(ROOT + "machine/HopperTurn", "run"));
         assertReaches(hopper, "inventory/HopperTransfer", "move");
         assertReaches(hopper, "publication/Publisher", "publish");
@@ -333,6 +338,7 @@ final class TurnBoundaryTest {
                 this.classes.declared(ROOT + "column/ColumnDirectory", "pump").getFirst(),
                 this.classes.declared(ROOT + "terrain/TerrainSection", "capture").getFirst(),
                 this.classes.declared(ROOT + "mob/MobTurns", "tick").getFirst(),
+                this.classes.declared(ROOT + "merging/LiveItems", "capture").getFirst(),
                 this.classes.declared(ROOT + "spawning/SpawnCounts", "createState").getFirst(),
                 this.classes.declared(ROOT + "inventory/HeldStack", "toItemStack").getFirst())) {
             boolean live = false;

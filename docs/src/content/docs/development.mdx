@@ -227,6 +227,12 @@ cover size changes, crossings between sections and levels, unloading and reloadi
 changes a slot before installation and lets both players race for one drop. It checks worker and host counts,
 each live inventory, the remainder and the pickup and removal packets at both clients.
 
+`MergeCellsTest` checks borders and moving drops. `PublishedMergesTest` runs competing searches
+against changing stacks. A partner that moves between two cell reads can only count once.
+`MergeChecks` brings a pile together at a negative chunk corner, holds one search, changes its
+participants and races merges with a player and a hopper. It checks totals and removals.
+The count displayed by a client has no live check.
+
 `ActionChecks` has two players break flowers and replace one with stone. It checks consecutive breaks,
 two players breaking the same block, a changed block, a teleport and a refusal out of reach. Each drop
 and mined block counts once. The check compares both clients' block updates with the acknowledgements.
