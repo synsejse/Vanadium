@@ -608,6 +608,35 @@ The sum covers the server thread, `Worker-Main-` threads and Vanadium's turn wor
 estimates bytes allocated, including temporary objects. The later run also includes the
 palette checks. Neither run measures a change in retained memory, save time or player latency.
 
+## Queueing reads behind region writes in v3
+
+A read of a chunk waiting to be written can use the copy already in memory. In
+[981069e6](https://github.com/synsejse/Vanadium/commit/981069e6f1e3f28967e406a0dcae4c431697d275),
+each earlier request for the file could cost another round of writes to the other files.
+[7d8e9576](https://github.com/synsejse/Vanadium/commit/7d8e9576e0036c8bd3c79a42ec1340d3662e7c14)
+answers up to 64 requests in one visit. It starts no more after 2 ms and lets at most 16 such
+visits pass a pending write. A single request can still take longer.
+
+| Arrival at the ninth file                                | Other writes before | Other writes with batching | Last reply before | Last reply with batching |
+| -------------------------------------------------------- | ------------------: | -------------------------: | ----------------: | -----------------------: |
+| Nine reads after 462 stores, all files starting together |                 304 |                          0 |          246.4 ms |                   0.8 ms |
+| Nine reads after 462 stores, eight files already writing |               4,000 |                         64 |        3,028.2 ms |                  47.1 ms |
+| 462 reads of missing chunks, eight files already writing |               3,696 |                         64 |        2,769.4 ms |                  47.9 ms |
+
+Measured 2027-01-01 on a shared Xeon E5-2699 v3 host restricted to eight physical cores on one
+socket, Linux x86-64, Java 25.0.4.1, `-XX:ActiveProcessorCount=2 -Xms512m -Xmx512m -XX:+UseZGC`.
+A temporary test ran each revision's storage code with Minecraft 26.3, a single manually drained
+slot and an in-memory substitute for the files. Each write compressed NBT with four arrays of
+256 longs. After the run the test decoded all the stored data. Every store had to reach the file once
+and every read had to return the right data. There was no running server, mod stack or simulation worker.
+
+Each of the eight other files received 462 stores in the first case and 1,024 in the other two.
+In those two the ninth file received its requests during the 1,024th write across those eight files.
+The nine reads asked for the last nine stores. Other writes count those after arrival up to the
+last read's reply. Times run from each read request to its answer. The table gives medians of
+five rounds after two warmup rounds per revision, earlier code first. It measures queueing and
+compression under contention. Actual disk and player delays can differ.
+
 ## JVM flags
 
 **Run Generational ZGC (`-XX:+UseZGC`) on every machine.** It is the only collector Vanadium supports: its parallel workers allocate heavily across cores, and a stop-the-world collector pauses every one of them at once. Vanadium prints a prominent startup warning when ZGC is not active.
