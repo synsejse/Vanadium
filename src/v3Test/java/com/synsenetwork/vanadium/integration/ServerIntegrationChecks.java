@@ -79,6 +79,7 @@ public final class ServerIntegrationChecks implements DedicatedServerModInitiali
             new PlayOutputChecks(server, independence).schedule(checks);
             new InterestChecks(server, independence).schedule(checks);
             new StationaryChecks(server).schedule(checks);
+            new IdleTrackingChecks(server).schedule(checks);
             new HostileChecks(server, independence).schedule(checks);
             new OnlookerChecks(server).schedule(checks);
             new SaveChecks(server).schedule(checks);

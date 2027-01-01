@@ -6,6 +6,8 @@ import com.llamalad7.mixinextras.sugar.Local;
 import com.synsenetwork.vanadium.interest.ChunkInterest;
 import com.synsenetwork.vanadium.interest.ChunkInterestAccess;
 import com.synsenetwork.vanadium.interest.TrackedEntityAccess;
+import com.synsenetwork.vanadium.tracking.TrackingRounds;
+import com.synsenetwork.vanadium.tracking.TrackingRoundsAccess;
 import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
 import it.unimi.dsi.fastutil.objects.ObjectCollection;
 import it.unimi.dsi.fastutil.objects.ObjectLists;
@@ -25,12 +27,16 @@ import java.util.List;
 /**
  * Vanilla tests every tracked entity of the level whenever a player moves, joins or leaves, which can be several times
  * a tick for each of them. The level's {@link ChunkInterest} does it for those entities where it can matter. Each
- * update stays where vanilla has it, so nobody sees an entity later than before.
+ * update stays where vanilla has it, so nobody sees an entity later than before. In each tick vanilla also visits every
+ * tracked entity for changes, and the {@link TrackingRounds} leave out those that have none.
  */
 @Mixin(ChunkMap.class)
-public abstract class ChunkMapInterestMixin implements ChunkInterestAccess {
+public abstract class ChunkMapInterestMixin implements ChunkInterestAccess, TrackingRoundsAccess {
     @Unique
     private ChunkInterest vanadium$interest;
+
+    @Unique
+    private TrackingRounds vanadium$rounds;
 
     @Shadow
     protected abstract int getPlayerViewDistance(ServerPlayer player);
@@ -38,11 +44,17 @@ public abstract class ChunkMapInterestMixin implements ChunkInterestAccess {
     @Inject(method = "<init>", at = @At("RETURN"))
     private void vanadium$createInterest(CallbackInfo ci) {
         this.vanadium$interest = new ChunkInterest((ChunkMap) (Object) this);
+        this.vanadium$rounds = new TrackingRounds();
     }
 
     @Override
     public ChunkInterest vanadium$interest() {
         return this.vanadium$interest;
+    }
+
+    @Override
+    public TrackingRounds vanadium$rounds() {
+        return this.vanadium$rounds;
     }
 
     @Override
@@ -80,6 +92,15 @@ public abstract class ChunkMapInterestMixin implements ChunkInterestAccess {
         this.vanadium$interest.update(player);
         Object own = trackers.get(player.getId());
         return own == null ? ObjectLists.emptyList() : ObjectLists.singleton(own);
+    }
+
+    /** The first loop of the tick, for changes to send. */
+    @WrapOperation(method = "tick()V", at = @At(value = "INVOKE", ordinal = 0,
+            target = "Lit/unimi/dsi/fastutil/ints/Int2ObjectMap;values()"
+                    + "Lit/unimi/dsi/fastutil/objects/ObjectCollection;"))
+    private ObjectCollection<Object> vanadium$leaveOutUnchanged(Int2ObjectMap<Object> trackers,
+                                                                Operation<ObjectCollection<Object>> original) {
+        return this.vanadium$rounds.changed(original.call(trackers));
     }
 
     /** The second loop of the tick, for those who have changed their section. */

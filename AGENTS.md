@@ -133,6 +133,7 @@ V3 has its own entry point and resources in `src/v3/` and its tests in `src/v3Te
   captured containers. `HopperMirrors` installs it if both sides are still current.
 - `session/` and `tracking/` in `src/v3/java/`: `PacketOutput` bounds a connection's queued groups.
   `EntityMotion` opens a pairing per viewer. A worker offers the pose and Netty validates the pairing at write.
+  `TrackingRounds` passes trackers with changes to Minecraft for the rest of the update.
   `MotionCadence` spreads mob updates across the slots of their type's tracking interval.
   `PacketStream` orders these groups, ordinary play packets, flushes and receipts on the event loop.
   `SharedPacket` holds encoded broadcasts for all viewers. `FrameBatch` frames and gathers them for one channel.

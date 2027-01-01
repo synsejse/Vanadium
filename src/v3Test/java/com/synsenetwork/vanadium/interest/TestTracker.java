@@ -20,6 +20,9 @@ final class TestTracker implements TrackedEntityAccess {
     /** Only selective entities may be. */
     boolean isHidden;
 
+    /** How often it was told of another section. */
+    int sectionChanges;
+
     private TestTracker(int range, double x, double z, boolean isSelective) {
         this.x = x;
         this.z = z;
@@ -98,5 +101,10 @@ final class TestTracker implements TrackedEntityAccess {
     @Override
     public void vanadium$removePlayer(ServerPlayer player) {
         throw new UnsupportedOperationException();
+    }
+
+    @Override
+    public void vanadium$noteSectionChange() {
+        this.sectionChanges++;
     }
 }

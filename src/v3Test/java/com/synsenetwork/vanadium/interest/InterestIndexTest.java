@@ -98,6 +98,18 @@ final class InterestIndexTest {
         assertTrue(late.isSeenBy(viewer));
     }
 
+    /** Above and below are other sections of the same chunk, which vanilla's tracker compares, too. */
+    @Test
+    void tellsTheTrackerOfEachSectionAlsoWithinTheChunk() {
+        TestTracker entity = this.add(TestTracker.shownToAll(WIDE, -1, -1));
+        assertEquals(0, entity.sectionChanges, "a new tracker knows its section");
+
+        entity.moveTo(0, -1);
+        assertEquals(1, entity.sectionChanges);
+        entity.moveTo(0, -1);
+        assertEquals(2, entity.sectionChanges);
+    }
+
     @Test
     void waitsForTheChunk() {
         this.addCrowd();

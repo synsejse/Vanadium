@@ -8,6 +8,8 @@ import com.synsenetwork.vanadium.interest.ChunkInterest;
 import com.synsenetwork.vanadium.interest.InterestMember;
 import com.synsenetwork.vanadium.interest.InterestedEntityAccess;
 import com.synsenetwork.vanadium.interest.TrackedEntityAccess;
+import com.synsenetwork.vanadium.tracking.RoundAccess;
+import net.minecraft.server.level.ServerEntity;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.ServerPlayerConnection;
 import net.minecraft.world.entity.Entity;
@@ -22,10 +24,15 @@ import java.util.Set;
 
 /**
  * Tells the level's {@link ChunkInterest} which clients get and remove the entity. Vanilla also collects all passengers
- * for each test to find the entity's range, which only changes with them.
+ * for each test to find the entity's range, which only changes with them. And it compares the entity's section with the
+ * last one in each tick, where a move to another one can say so.
  */
 @Mixin(targets = "net.minecraft.server.level.ChunkMap$TrackedEntity")
-public abstract class TrackedEntityInterestMixin implements TrackedEntityAccess {
+public abstract class TrackedEntityInterestMixin implements TrackedEntityAccess, RoundAccess {
+    @Shadow
+    @Final
+    private ServerEntity serverEntity;
+
     @Shadow
     @Final
     private Entity entity;
@@ -37,6 +44,10 @@ public abstract class TrackedEntityInterestMixin implements TrackedEntityAccess 
     @Shadow
     @Final
     private Set<ServerPlayerConnection> seenBy;
+
+    /** Since the last tick of the tracker, which then compares the sections as in vanilla. */
+    @Unique
+    private boolean vanadium$sectionChanged;
 
     @Shadow
     public abstract void updatePlayer(ServerPlayer player);
@@ -70,6 +81,18 @@ public abstract class TrackedEntityInterestMixin implements TrackedEntityAccess 
     @Override
     public void vanadium$removePlayer(ServerPlayer player) {
         this.removePlayer(player);
+    }
+
+    @Override
+    public void vanadium$noteSectionChange() {
+        this.vanadium$sectionChanged = true;
+    }
+
+    @Override
+    public boolean vanadium$passUnchanged() {
+        boolean sectionChanged = this.vanadium$sectionChanged;
+        this.vanadium$sectionChanged = false;
+        return !sectionChanged && ((RoundAccess) this.serverEntity).vanadium$passUnchanged();
     }
 
     /** Null before and after the level tracks the entity with this tracker. */

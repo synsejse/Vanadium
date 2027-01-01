@@ -52,9 +52,10 @@ public final class InterestMember {
         }
     }
 
-    /** After the entity has moved, and before anybody looks at it there. */
+    /** After the entity has moved to another section, and before anybody looks at it there. */
     public void moveTo(int chunkX, int chunkZ) {
         this.ownIndex().move(this, chunkX, chunkZ);
+        this.tracker.vanadium$noteSectionChange();
     }
 
     /** After the client was added to those that have the entity. */

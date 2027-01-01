@@ -21,4 +21,7 @@ public interface TrackedEntityAccess {
 
     /** Has the player's client remove the entity, if it has it. */
     void vanadium$removePlayer(ServerPlayer player);
+
+    /** After the entity has changed its section, which makes vanilla test all players in its next tick. */
+    void vanadium$noteSectionChange();
 }

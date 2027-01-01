@@ -1464,7 +1464,13 @@ On the host, `InterestIndex` groups tracked entities by chunk. Each connection h
 group it sees. A group wholly in range and already sent needs no individual checks for a player move.
 An unseen group outside the range or in a chunk the player lacks also needs none. Entities with their
 own visibility rules and groups on the boundary still go through Minecraft's check. A mount's range
-follows its passengers. The host still visits every tracker for the normal change packets.
+follows its passengers.
+
+`TrackingRounds` checks each tracker on the host. A mob or a boat sending its own poses can skip
+the rest of the visit. A section change, dirty metadata, a passenger change or an explicit request
+for an update brings it back to Minecraft's loop. Head turns, velocity and attributes can wait
+for the tracking interval. At that interval the host records the latest position for new viewers
+even when it sends nothing to the others.
 
 When the closing packet of a chunk batch goes out, `ChunkInterest` visits just the entities of those
 chunks. A stationary player can receive spawns after a teleport without sending another move. The
