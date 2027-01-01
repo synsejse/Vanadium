@@ -229,6 +229,55 @@ samples included `ChunkMap.move`. Queued packets can trigger that work before th
 timer. Neither run sustains 20 host ticks per second. These two runs establish a workload for testing
 player tracking and network costs. They do not measure capacity on both sockets.
 
+### Repeating the overloaded hub after tracking changes
+
+On 1 January 2027 the 2,048-animal run above was repeated four times with the same machine, seed,
+settings and 100 ms holds. All four builds include the login correction in
+[6ec3189](https://github.com/synsejse/Vanadium/commit/6ec318983b2507b03091c9030225da651cea0f9d).
+The two middle runs use [b53bd19](https://github.com/synsejse/Vanadium/commit/b53bd190912e758feb42b2e4d62012cd91435499).
+This includes a summary of ready owners, sharing motion frames across viewers, indexing viewers by
+chunk and sharing nearby entity searches between animals.
+
+| In run order                       |      6ec3189 |      b53bd19 |      b53bd19 |      6ec3189 |
+| ---------------------------------- | -----------: | -----------: | -----------: | -----------: |
+| 100 ms holds                       |           31 |           30 |           30 |           31 |
+| Client observations with movement  |          465 |          450 |          450 |          465 |
+| Other turns during a hold, median  |        4,159 |        4,159 |        4,159 |        4,159 |
+| Host ticks                         |          278 |          569 |          581 |          264 |
+| Host ticks per second              |          9.2 |         18.9 |         19.3 |          8.8 |
+| Host tick mean                     |      69.2 ms |      50.2 ms |      49.2 ms |      74.2 ms |
+| Host tick p99                      |     108.0 ms |      84.9 ms |      88.1 ms |     122.7 ms |
+| Interval between tick ends p99     |     172.0 ms |      92.3 ms |      94.4 ms |     176.2 ms |
+| Client movement gap p99            |      43.0 ms |      45.6 ms |      44.6 ms |      41.9 ms |
+| Block acknowledgement p99          |     239.1 ms |     148.9 ms |     144.7 ms |     253.8 ms |
+| Block acknowledgements             |          450 |          449 |          449 |          449 |
+| Hits                               |          207 |          423 |          435 |          198 |
+| Hopper transfers                   |        2,376 |        2,400 |        2,403 |        2,349 |
+| Redstone clock changes             |          465 |          950 |          965 |          440 |
+| New Nether chunks                  |          410 |          353 |          353 |          403 |
+| Distance flown by explorer         | 283.0 blocks | 285.0 blocks | 284.0 blocks | 282.5 blocks |
+| Published animal turns             |    1,212,345 |    1,211,163 |    1,210,530 |    1,214,201 |
+| CPU time on server network threads |      124.7 s |       94.9 s |       98.5 s |      124.4 s |
+| CPU time on the host               |       27.7 s |       29.2 s |       29.1 s |       27.5 s |
+| CPU time on turn workers           |       48.0 s |       40.3 s |       41.6 s |       49.7 s |
+| CPU time on test clients           |       51.3 s |       56.4 s |       63.1 s |       50.1 s |
+| CPU time for the whole process     |      320.4 s |      268.2 s |      274.6 s |      324.8 s |
+
+The earlier build averaged 9.0 host ticks per second across its two runs and the later build 19.1.
+Mean host tick time fell by 31% and network thread CPU time by 22%. The host itself used 6% more CPU
+time. These are averages of two runs per build. The host still missed its 50 ms budget, and the p99
+gap between observations of movement rose slightly. There were 1,830 observations during holds.
+All included movement from other animals. All 1,797 block actions received answers and every surviving
+animal published a turn.
+
+The explorer flew a similar distance with no corrections or steps waiting for terrain. Fewer fresh
+Nether chunks completed on the later build. This workload does not establish generation throughput.
+Combat and redstone follow the host clock, so the faster host also did more of that work.
+
+In the last run on `b53bd19`, `ChunkMap.move` appeared in 18 of 2,409 host execution samples,
+`TrackedEntity.updatePlayer` in 19 and `MobTurns.tick` in 895. Samples cover the whole recording,
+including setup. The benchmark does not isolate the effect of any one of the four changes.
+
 ## JVM flags
 
 **Run Generational ZGC (`-XX:+UseZGC`) on every machine.** It is the only collector Vanadium supports: its parallel workers allocate heavily across cores, and a stop-the-world collector pauses every one of them at once. Vanadium prints a prominent startup warning when ZGC is not active.
