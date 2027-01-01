@@ -1582,8 +1582,9 @@ as the visit reaches each position. Other commands can change the same area betw
 accepted fills where the chunks are available and reports partial changes otherwise.
 
 The [live checks](development#the-v3-build) hold one pig inside its ordinary turn while a neighbour moves
-and two players observe the world. Hopper turns in two dimensions must finish before release. The test proves
-that these operations can finish during that turn. It does not show how much work one server can sustain.
+and two players observe the world. In the End, a third player walks and a fourth must see the move.
+Both this walk and hopper turns in two dimensions must finish before release. These checks cover
+independence. Capacity depends on the workload and the hardware.
 The [hub benchmark](profiling#v3-hub-benchmark) measures published turns and what the clients see with
 and without injected delays.
 

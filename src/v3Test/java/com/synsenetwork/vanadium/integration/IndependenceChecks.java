@@ -57,8 +57,8 @@ import static com.synsenetwork.vanadium.live.Checks.check;
 /**
  * A pig's turn is held on its worker with a move that is worked out and not published. Until its release, and seen
  * through real connections, the cow beside it moves, a player breaks a block in the same section and gets the answer,
- * and hoppers there and in the End move an item. Nobody sees the pig's move before the release, everyone does after
- * it, and the files have each mob once, where the level had it last.
+ * hoppers there and in the End move an item, and a player in the End sees another one walk. Nobody sees the pig's move
+ * before the release, everyone does after it, and the files have each mob once, where the level had it last.
  */
 final class IndependenceChecks {
     /** How many layers of blocks the fixture's flat world has. */
@@ -138,6 +138,7 @@ final class IndependenceChecks {
     private final Mob pig;
     private final Mob cow;
     private final HeldMobTurn pigTurn;
+    private final RemoteWalk remoteWalk;
 
     /** From {@link #connect} on. */
     private TestClient miner;
@@ -168,9 +169,13 @@ final class IndependenceChecks {
         this.pig = this.create(EntityTypes.PIG, PIG);
         this.cow = this.create(EntityTypes.COW, COW);
         this.pigTurn = new HeldMobTurn(this.pig.getUUID());
+        this.remoteWalk = new RemoteWalk(server, this.end);
 
         ServerLifecycleEvents.SERVER_STOPPING.addPhaseOrdering(RELEASE, VanadiumMod.STOP_TURNS);
-        ServerLifecycleEvents.SERVER_STOPPING.register(RELEASE, _ -> this.release());
+        ServerLifecycleEvents.SERVER_STOPPING.register(RELEASE, _ -> {
+            this.release();
+            this.remoteWalk.removePlayers();
+        });
         ServerLifecycleEvents.SERVER_STOPPED.register(_ -> this.stopped());
     }
 
@@ -195,9 +200,9 @@ final class IndependenceChecks {
     }
 
     void schedule(TickedChecks checks) {
-        checks.then("connect two players", this::connect);
-        checks.await("both are in the game", LOADING_LIMIT, () -> this.seenByAll(view ->
-                view.status() == ClientView.Status.READY));
+        checks.then("connect two players, and two for the End", this::connect);
+        checks.await("all are in the game", LOADING_LIMIT, () -> this.seenByAll(view ->
+                view.status() == ClientView.Status.READY) && this.remoteWalk.isConnected());
         checks.then("set the scene", this::setScene);
         checks.await("the players and chunks are in place", LOADING_LIMIT, this::isSceneReady);
 
@@ -229,6 +234,13 @@ final class IndependenceChecks {
                 this.pigTurn.turns(this.pig.getUUID()) > this.pigTurns
                         && this.pigTurn.turns(this.cow.getUUID()) > this.cowTurns
                         && this.seenByAll(this::sawPigMove));
+
+        // The other checks count on the miner and the watcher being the only players.
+        checks.then("bring the two players back from the End", this.remoteWalk::comeBack);
+        checks.await("they are where they logged in", LOADING_LIMIT, this.remoteWalk::isBack);
+        checks.then("disconnect them", this.remoteWalk::closeClients);
+        checks.await("they are gone", TURN_LIMIT, () -> this.remoteWalk.isGone()
+                && this.seenByAll(view -> !this.remoteWalk.isSeenBy(view)));
     }
 
     private void connect() {
@@ -237,6 +249,7 @@ final class IndependenceChecks {
         this.watcher = TestClient.connect("Watcher", this.server.getPort(), this.server.registryAccess());
         this.clients = List.of(this.miner, this.watcher);
         this.views = List.of(this.miner.view(), this.watcher.view());
+        this.remoteWalk.connect();
 
         // Not setChunkForced, which waits for the chunk.
         this.end.getChunkSource().updateChunkForced(ChunkPos.containing(END_BARREL), true);
@@ -248,6 +261,7 @@ final class IndependenceChecks {
     private void setScene() {
         this.place("Miner", MINER);
         this.place("Watcher", WATCHER);
+        this.remoteWalk.enterEnd();
     }
 
     private void place(String name, Vec3 spot) {
@@ -260,7 +274,7 @@ final class IndependenceChecks {
         return this.seenByAll(view -> view.status() == ClientView.Status.READY)
                 && isAt(this.miner, this.onGround(MINER)) && isAt(this.watcher, this.onGround(WATCHER))
                 && this.level.isPositionEntityTicking(this.pig.blockPosition())
-                && this.end.isPositionEntityTicking(END_BARREL);
+                && this.end.isPositionEntityTicking(END_BARREL) && this.remoteWalk.isInPlace();
     }
 
     private static boolean isAt(TestClient client, Vec3 spot) {
@@ -272,6 +286,7 @@ final class IndependenceChecks {
         check(this.level.getBlockState(this.grass.below()).is(Blocks.GRASS_BLOCK), "no floor under the mobs");
         this.level.setBlockAndUpdate(this.grass, Blocks.SHORT_GRASS.defaultBlockState());
         this.transfers.forEach(Transfer::place);
+        this.remoteWalk.buildPlatform();
 
         this.pigTurn.install(this.level);
         check(this.level.addFreshEntity(this.pig), "the pig was not added");
@@ -292,6 +307,7 @@ final class IndependenceChecks {
         this.cow.push(new Vec3(0.9, 0, 0));
         this.breaking = this.miner.startBreaking(this.grass, Direction.UP);
         this.transfers.forEach(Transfer::begin);
+        this.remoteWalk.begin();
     }
 
     /** The turn has not ended, the pig has no other, and what this one has worked out is nowhere to be seen. */
@@ -316,6 +332,7 @@ final class IndependenceChecks {
         boolean cowWalked = this.pigTurn.turns(this.cow.getUUID()) > this.cowTurns
                 && this.seenByAll(this::sawCowWalk);
         boolean grassBroke = this.minerGotAnswer() && this.seenByAll(this::sawGrassBreak);
+        boolean remoteWalkSeen = this.remoteWalk.isSeen();
         // All of them each time, because each also checks that no item was lost or doubled.
         int transfersDone = 0;
         for (Transfer transfer : this.transfers) {
@@ -324,10 +341,11 @@ final class IndependenceChecks {
 
         // What the clients still show of the pig has to be the published state, not just anything but the planned one.
         Vec3 published = Objects.requireNonNull(this.pigTurn.held()).published();
-        return cowWalked && grassBroke && transfersDone == this.transfers.size() && this.seenByAll(view -> {
-            KnownEntity seen = view.entity(this.pig.getId());
-            return seen != null && seen.position().distanceTo(published) < SAME_PLACE;
-        });
+        return cowWalked && grassBroke && remoteWalkSeen && transfersDone == this.transfers.size()
+                && this.seenByAll(view -> {
+                    KnownEntity seen = view.entity(this.pig.getId());
+                    return seen != null && seen.position().distanceTo(published) < SAME_PLACE;
+                });
     }
 
     /** Far enough to be no move from before the hold, and still beside the pig. */
@@ -401,11 +419,13 @@ final class IndependenceChecks {
     /** After vanilla's shutdown has closed the files. What fails here keeps {@link LiveServer} from passing the run. */
     private void stopped() {
         try {
+            check(this.remoteWalk.isGone(), "a player of the walk in the End was not removed");
             if (this.isSettled) {
                 this.checkSaved();
             }
         } finally {
             this.clients.forEach(TestClient::close);
+            this.remoteWalk.closeClients();
         }
     }
 

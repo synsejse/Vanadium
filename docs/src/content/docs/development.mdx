@@ -100,10 +100,12 @@ The `inventory` tests race a player and a hopper for one stack, submit a pickup 
 each in-memory save cut during concurrent transfers. The tests include partial stacks, named items and tools.
 
 The [live test prerequisites](#live-server-integration-tests) apply to both builds. The v3 suite launches a fresh
-flat server on loopback and connects two offline TCP clients. `IndependenceChecks` holds an ordinary pig's
-turn after planning its move. Both clients must see a neighbouring cow move and a block break, the miner must
+flat server on loopback and connects four offline TCP clients. `IndependenceChecks` holds an ordinary pig's
+turn after planning its move. Two clients must see a neighbouring cow move and a block break, the miner must
 receive an acknowledgement, and hoppers in the Overworld and the End must transfer their items before release.
-The pig remains at its published position and cannot start another turn. After release both clients see it move.
+`RemoteWalk` places the other two clients in the End. The first must walk without a correction and the
+second must see it reach the destination during the hold. The pig remains at its published position and
+cannot start another turn. After release the clients in the Overworld see it move.
 The suite checks the final positions and UUIDs in the saved vanilla entity regions after shutdown.
 
 `HostPauseChecks` holds the server thread while an observer releases one cow's turns. Both clients must see two
