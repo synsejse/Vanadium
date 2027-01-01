@@ -1,6 +1,7 @@
 package com.synsenetwork.vanadium;
 
 import com.synsenetwork.vanadium.generation.GenerationTurns;
+import com.synsenetwork.vanadium.light.LightSolvers;
 import com.synsenetwork.vanadium.publication.Plan;
 import com.synsenetwork.vanadium.publication.Publications;
 import com.synsenetwork.vanadium.publication.Publisher;
@@ -48,6 +49,7 @@ public final class VanadiumServer {
     private final RunPolicy policy;
     private final TurnPool turns;
     private final GenerationTurns generation;
+    private final LightSolvers lightSolvers;
     private final TurnWatchdog watchdog;
     private final WorldSimulations worlds = new WorldSimulations(this);
 
@@ -69,6 +71,7 @@ public final class VanadiumServer {
         this.hostPublisher = this.publications.publisher(budget.workers());
         this.clock = new TurnClock(0, server.tickRateManager().nanosecondsPerTick());
         this.policy = new RunPolicy(this.publications, this.hostPublisher, this.clock);
+        this.lightSolvers = new LightSolvers(budget.workers());
 
         this.turns = new TurnPool(budget.workers(), OWNER_CAPACITY, budget.backgroundWorkers(), this::fail);
         try {
@@ -136,6 +139,10 @@ public final class VanadiumServer {
 
     public GenerationTurns generation() {
         return this.generation;
+    }
+
+    public LightSolvers lightSolvers() {
+        return this.lightSolvers;
     }
 
     public TurnClock clock() {

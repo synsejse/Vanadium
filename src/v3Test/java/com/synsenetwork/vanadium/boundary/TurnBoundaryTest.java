@@ -177,6 +177,11 @@ final class TurnBoundaryTest {
         BoundaryScan poi = this.scan(this.classes.declared(ROOT + "poi/PoiProbe", "run"));
         assertReaches(poi, "poi/WalkSearch", "advance");
         assertReaches(poi, "poi/WalkSteps", "neighbours");
+
+        BoundaryScan light = this.scan(this.classes.declared(ROOT + "light/LightTurns$Lane", "run"));
+        assertReaches(light, "light/LightSolver", "solveBlock");
+        assertReaches(light, "light/LightSolver", "spread");
+        assertReaches(light, "light/LightMaterials", "occludes");
     }
 
     /** Also what no turn uses yet. */

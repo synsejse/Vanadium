@@ -133,6 +133,9 @@ A stale answer must leave the ticket free.
 `LightSolverTest` lights a small world with both `LightSolver` and Minecraft's light engine and
 compares every block in the inner sections. It includes a lamp removed at a corner, open and closed
 roofs, a tunnel blocked by two slabs, missing neighbours and mixtures of registered states.
+`LightTurnsTest` exercises overlapping edits, a stalled worker, unloading and handoff to Minecraft.
+In `LightChecks`, workers light lanterns across a chunk edge. The checks remove and replace them,
+unload the chunks, load them from the save and inspect the light sent to a player.
 
 `SpatialChecks` compares small box queries with the live lists in the same sections. A player, animals,
 a boat and a happy ghast move near the corner of four chunks at negative coordinates. The comparisons

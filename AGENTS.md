@@ -74,7 +74,8 @@ V3 has its own entry point and resources in `src/v3/` and its tests in `src/v3Te
 - `poi/` in `src/v3/java/`: `PoiSearch` selects free records in loaded sections on the host. `PoiProbes` starts
   a `PoiProbe` per path search. A claim rechecks the villager, record, route and ticket on the host.
 - `light/` in `src/v3/java/`: `LightMaterials` describes the registered blocks. A worker's `LightSolver`
-  reads `LightSection` and `SkySources` copies and produces one `SectionLight` at a time.
+  reads `LightSection` and `SkySources` copies and produces one `SectionLight` at a time. `LightTurns`
+  groups edits on the host. The light thread installs the results between batches of Minecraft's engine.
 - `world/` and `mob/` in `src/v3/java/`: `WorldSimulation` belongs to one level. `MobTurns` adopts eligible
   animals and projects their poses. `MobTurn` computes its next body from immutable inputs on any turn worker.
   `MobCells` changes membership in the body's plan. `MobContacts` reads nearby bodies and pushes only its own.
