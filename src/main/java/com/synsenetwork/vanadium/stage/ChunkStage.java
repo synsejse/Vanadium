@@ -5,7 +5,7 @@ import com.synsenetwork.vanadium.Vanadium;
 import com.synsenetwork.vanadium.chunk.LoadedChunkCache;
 import com.synsenetwork.vanadium.collections.ConcurrentLongByteMap;
 import com.synsenetwork.vanadium.config.VanadiumConfig;
-import com.synsenetwork.vanadium.spawning.LevelSpawnCount;
+import com.synsenetwork.vanadium.spawning.ParallelSpawnCount;
 import com.synsenetwork.vanadium.tick.RegionGrid;
 import com.synsenetwork.vanadium.tick.Stage;
 import com.synsenetwork.vanadium.tick.TaskTurns;
@@ -129,9 +129,6 @@ public final class ChunkStage {
     private final TickFrame frame;
     private final TickScheduler scheduler;
 
-    /** The spawn count {@code tickChunks} makes before spawning, skipped while nothing can use it. */
-    private final LevelSpawnCount spawnCount;
-
     private final RegionGrid spawning = new RegionGrid(Stage.SPAWNING);
     private final TaskTurns spawningTurns = new TaskTurns(LEAST_SPAWNING_CHUNKS);
 
@@ -167,7 +164,6 @@ public final class ChunkStage {
         this.level = level;
         this.frame = frame;
         this.scheduler = scheduler;
-        this.spawnCount = new LevelSpawnCount(level, scheduler);
         this.tickChunk = chunk -> level.tickChunk(chunk, this.tickSpeed);
 
         String name = level.dimension().identifier().toString();
@@ -175,19 +171,30 @@ public final class ChunkStage {
         this.chunkTicks.selectWorld(name);
     }
 
-    public LevelSpawnCount spawnCount() {
-        return this.spawnCount;
-    }
-
     /** {@code tickChunks} HEAD: starts the spawning stage. */
     public void beginTick() {
         this.scheduler.begin(this.spawning);
     }
 
-    /** Replaces {@code NaturalSpawner.createState}. The spawning chunks share the time that is left after it. */
+    /**
+     * Replaces {@code NaturalSpawner.createState}. The spawning chunks share the time that is left after it.
+     *
+     * <p>Vanilla counts even with {@code spawn_mobs} off, when only the client's debug screen, {@code /perf}'s report
+     * and mods see the count. A dedicated server, which has no such client, leaves it empty then.
+     */
     public NaturalSpawner.SpawnState countMobs(int spawningChunks, NaturalSpawner.ChunkGetter chunks,
                                                LocalMobCapCalculator caps) {
-        NaturalSpawner.SpawnState state = this.spawnCount.count(spawningChunks, chunks, caps);
+        VanadiumConfig config = Vanadium.config();
+        NaturalSpawner.SpawnState state;
+        if (!config.enabled || !config.parallelSpawning) {
+            state = NaturalSpawner.createState(spawningChunks, this.level, chunks, caps);
+        } else if (this.level.getServer().isDedicatedServer()
+                && !this.level.getGameRules().get(GameRules.SPAWN_MOBS)) {
+            // Through vanilla's method all the same, which other mods wrap.
+            state = ParallelSpawnCount.createState(spawningChunks, this.level, List.of(), chunks, caps);
+        } else {
+            state = ParallelSpawnCount.count(this.scheduler, spawningChunks, this.level, chunks, caps);
+        }
         this.spawningTurns.begin(this.frame.timeFor(TickFrame.Part.SPAWNING));
         return state;
     }

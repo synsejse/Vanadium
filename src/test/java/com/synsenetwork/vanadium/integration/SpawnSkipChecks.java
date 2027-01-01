@@ -1,10 +1,6 @@
 package com.synsenetwork.vanadium.integration;
 
-import com.synsenetwork.vanadium.live.Reflection;
-import com.synsenetwork.vanadium.live.Threads;
-import com.synsenetwork.vanadium.spawning.LevelSpawnCount;
 import com.synsenetwork.vanadium.spawning.ParallelSpawnCount;
-import com.synsenetwork.vanadium.stage.ChunkStageAccess;
 import net.minecraft.server.level.ServerChunkCache;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
@@ -16,10 +12,7 @@ import net.minecraft.world.level.LocalMobCapCalculator;
 import net.minecraft.world.level.NaturalSpawner;
 import net.minecraft.world.level.gamerules.GameRules;
 import net.minecraft.world.phys.Vec3;
-import org.jspecify.annotations.Nullable;
 
-import java.lang.reflect.Field;
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.SplittableRandom;
@@ -29,19 +22,13 @@ import static com.synsenetwork.vanadium.live.Checks.check;
 
 /**
  * The spawn count of real ticks against vanilla's own {@code NaturalSpawner.createState} over the same entities: with
- * {@code spawn_mobs} true (counted every tick, through the parallel column split), then false (skipped until read; read
- * off the server thread it is null, read on it the count is made then), and every tick once it has been read. The
- * fixture is enough mobs in enough columns for the counting wave, simulated by C2ME.
+ * {@code spawn_mobs} true (counted every tick, through the parallel column split), then false, when a dedicated server
+ * counts nothing. The fixture is enough mobs in enough columns for the counting wave, simulated by C2ME.
  */
 final class SpawnSkipChecks {
     private static final ChunkPos CENTER = new ChunkPos(-96, 96);
     private static final int RADIUS = 2;
     private static final int ENTITIES = 1800;
-    private static final Duration READING_LIMIT = Duration.ofSeconds(10);
-    private static final Field LAST_SPAWN_STATE = Reflection.field(ServerChunkCache.class, "lastSpawnState");
-
-    /** The placeholder {@link LevelSpawnCount} stores in place of a count; null while the stored state is real. */
-    private static final Field DEFERRED = Reflection.field(LevelSpawnCount.class, "deferred");
 
     private final ServerLevel level;
     private final ServerChunkCache source;
@@ -73,12 +60,7 @@ final class SpawnSkipChecks {
             this.setSpawnMobs(false);
         });
 
-        checks.then("spawn count skipped with spawn_mobs false", this::checkSkipped);
-
-        checks.then("spawn counts every tick once read", () -> {
-            check(!this.isDeferred(), "count skipped after it was read");
-            SpawnCountChecks.same(this.reference(), this.stored(), "after a read");
-        });
+        checks.then("no spawn count with spawn_mobs false", this::checkSkipped);
 
         StageDispatchChecks dispatch = new StageDispatchChecks(this.level, CENTER);
         // The fixture's centre chunk is simulated and spawnable: tickSpawningChunk's dispatch order there.
@@ -128,13 +110,11 @@ final class SpawnSkipChecks {
     }
 
     private void checkCounted() {
-        check(!this.isDeferred(), "count skipped while spawn_mobs is true");
         NaturalSpawner.SpawnState expected = this.reference();
         check(expected.mobCategoryCounts.values().intStream().sum() >= ENTITIES / 2,
                 "fixture mobs not counted: " + expected.mobCategoryCounts);
         NaturalSpawner.SpawnState state = this.source.getLastSpawnState();
         check(state != null, "no spawn state");
-        check(state == this.stored(), "getLastSpawnState replaced a counted state");
         SpawnCountChecks.same(expected, state, "spawn_mobs true");
 
         for (boolean enemies : new boolean[]{true, false}) {
@@ -147,39 +127,11 @@ final class SpawnSkipChecks {
     }
 
     private void checkSkipped() {
-        check(this.isDeferred(), "count made with spawn_mobs false and nothing reading it");
-        NaturalSpawner.SpawnState placeholder = this.stored();
-        check(placeholder.mobCategoryCounts.isEmpty() && placeholder.spawnPotential.charges.isEmpty(),
-                "placeholder holds counts");
-        NaturalSpawner.SpawnState expected = this.reference();
-        check(placeholder.getSpawnableChunkCount() == expected.getSpawnableChunkCount(),
-                "placeholder spawnable chunk count");
-
-        // Another thread cannot count: it sees no state yet.
-        Threads.runTogether(1, READING_LIMIT, _ -> {
-            NaturalSpawner.SpawnState offThread = this.source.getLastSpawnState();
-            check(offThread == null, "off-thread read returned " + offThread);
-        });
-
-        // The server thread, between ticks, gets the count made now.
         NaturalSpawner.SpawnState state = this.source.getLastSpawnState();
-        check(state != null, "server-thread read returned null");
-        check(state != placeholder && this.stored() == state, "count not stored as lastSpawnState");
-        check(!this.isDeferred(), "still deferred after a count");
-        SpawnCountChecks.same(expected, state, "read while skipped");
-        check(this.source.getLastSpawnState() == state, "second read recounted");
-    }
-
-    /** Whether the last tick skipped its count. */
-    private boolean isDeferred() {
-        return Reflection.get(DEFERRED, ((ChunkStageAccess) this.source).vanadium$chunkStage().spawnCount()) != null;
-    }
-
-    /** What the last tick stored, without the read that would make it count. */
-    private NaturalSpawner.SpawnState stored() {
-        NaturalSpawner.@Nullable SpawnState stored = Reflection.get(LAST_SPAWN_STATE, this.source);
-        check(stored != null, "no stored spawn state");
-        return stored;
+        check(state != null, "no spawn state");
+        check(state.mobCategoryCounts.isEmpty() && state.spawnPotential.charges.isEmpty(),
+                "counted with spawn_mobs false: " + state.mobCategoryCounts);
+        check(state.getSpawnableChunkCount() == this.reference().getSpawnableChunkCount(), "spawnable chunk count");
     }
 
     private NaturalSpawner.SpawnState reference() {
