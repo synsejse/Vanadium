@@ -4,6 +4,7 @@ import com.synsenetwork.vanadium.VanadiumServer;
 import com.synsenetwork.vanadium.due.DueProgress;
 import com.synsenetwork.vanadium.generation.GenerationTurns;
 import com.synsenetwork.vanadium.projectile.FlightProgress;
+import com.synsenetwork.vanadium.randomtick.RandomTickProgress;
 import com.synsenetwork.vanadium.runtime.TurnFailure;
 import com.synsenetwork.vanadium.session.ConnectionAccess;
 import com.synsenetwork.vanadium.session.PacketOutput;
@@ -138,6 +139,8 @@ final class StatusReport {
         long repeatedSteps = 0;
         long ticks = 0;
         long orderedTicks = 0;
+        long randomTicks = 0;
+        long missed = 0;
         for (ServerLevel level : server.getAllLevels()) {
             WorldSimulation simulation = WorldSimulation.of(level);
             if (simulation == null) {
@@ -152,10 +155,14 @@ final class StatusReport {
             DueProgress fluids = simulation.due().fluids();
             ticks += blocks.admitted() + fluids.admitted();
             orderedTicks += blocks.admittedFromTurns() + fluids.admittedFromTurns();
+            RandomTickProgress random = simulation.randomTicks().progress();
+            randomTicks += random.ticked();
+            missed += random.missed();
         }
         return Component.literal("From workers since the worlds loaded: " + transfers + " hopper transfers, "
                 + arrowSteps + " arrow steps (" + repeatedSteps + " more by Minecraft), the order of " + orderedTicks
-                + " of " + ticks + " scheduled ticks");
+                + " of " + ticks + " scheduled ticks, " + randomTicks + " random positions visited ("
+                + missed + " chunk ticks missed while waiting for draws)");
     }
 
     private static Component generation(GenerationTurns generation) {

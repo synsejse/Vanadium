@@ -17,6 +17,7 @@ import com.synsenetwork.vanadium.mob.MobTurns;
 import com.synsenetwork.vanadium.pickup.PickupTurns;
 import com.synsenetwork.vanadium.poi.PoiProbes;
 import com.synsenetwork.vanadium.projectile.ArrowTurns;
+import com.synsenetwork.vanadium.randomtick.RandomTicks;
 import com.synsenetwork.vanadium.redstone.RedstoneTurns;
 import com.synsenetwork.vanadium.spawning.NaturalSpawns;
 import com.synsenetwork.vanadium.spawning.SpawnCounts;
@@ -57,6 +58,7 @@ public final class WorldSimulation {
     private final VehicleTurns vehicles;
     private final DropTurns drops;
     private final FurnaceTurns furnaces;
+    private final RandomTicks randomTicks;
 
     /** Set before the mobs are settled for the last time. */
     private boolean closing;
@@ -86,6 +88,7 @@ public final class WorldSimulation {
         this.vehicles = new VehicleTurns(server, level, this.columns);
         this.drops = new DropTurns(server, level, this.columns, this.merges);
         this.furnaces = new FurnaceTurns(server, level, dimension);
+        this.randomTicks = new RandomTicks(server, level);
     }
 
     /** The level's, or null before it starts and after it has closed. */
@@ -127,6 +130,10 @@ public final class WorldSimulation {
 
     public PoiProbes probes() {
         return this.probes;
+    }
+
+    public RandomTicks randomTicks() {
+        return this.randomTicks;
     }
 
     public FurnaceTurns furnaces() {
@@ -212,7 +219,8 @@ public final class WorldSimulation {
         this.closing = true;
         try (this.light; this.due; this.columns; this.blasts; this.arrows; this.probes; this.mobs; this.machines;
                 this.demand; this.streaming; this.combat; this.spawnCounts; this.naturalSpawns; this.travel;
-                this.redstone; this.fluids; this.merges; this.menus; this.vehicles; this.drops; this.furnaces) {
+                this.redstone; this.fluids; this.merges; this.menus; this.vehicles; this.drops; this.furnaces;
+                this.randomTicks) {
             this.pickups.close();
         }
     }

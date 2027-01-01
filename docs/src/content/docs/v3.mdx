@@ -1007,6 +1007,7 @@ In that test v2 uses less CPU and answers players sooner. The
 | `save`        | Flushed saves, the copies still needed by a level and replies to the caller.                                                       |
 | `drop`        | Independent motion, age and pickup delay for ordinary dropped items on dry ground.                                                 |
 | `furnace`     | Fire, cooking time and sleeping tickers for furnaces, smokers and blast furnaces.                                                  |
+| `randomtick`  | Draws of precipitation and random block ticks for each active chunk, with a limit on overdue work.                                 |
 
 `Plan.require` pins a specific image. `Publisher.publish` tries the changed slots in key order and checks the
 remaining inputs against their exact heads. Readers can use the last committed value during a claim. A competing
@@ -1143,6 +1144,20 @@ non-ticking column stays in the tree. The host can order a batch itself if it re
 The host merges due batches, checks the tick limit and runs the callbacks. Overdue work takes precedence
 across columns, where vanilla can choose by priority. Ticks admitted but still waiting to run count in
 a save. On shutdown `DueTicks` hands the remaining ticks back in vanilla queues.
+
+`RandomTicks` gets the block-ticking chunks from Minecraft. Each chunk's worker draws up to 80 game
+ticks ahead from packed sections. It skips draws that would hit inert blocks. At ordinary speed
+each drawn position has the same chance as in Minecraft, but the order and random sequence differ.
+The host checks that the same chunk still ticks and calls the current block and fluid. A newly
+placed crop can wait for a fresh draw. Zero speed or unloading drops the pending work.
+
+The host visits up to 16 drawn positions per chunk before the next chunk gets a turn. Per level
+it spends up to 4 ms running callbacks and 1 ms preparing draws. One callback or one copy can take
+longer. Up to 4,096 draws can be outstanding. If the waiting chunks need room, the host checks up
+to 256 draws per tick, oldest first. An idle chunk keeps the answer without using up a place. A fresh
+request for an idle chunk waits for the chunk to tick again. A chunk waiting for work can fall 20 game ticks
+behind before it starts missing ticks. If the expected number of hits exceeds 512 per chunk per
+game tick, draws are thinned across the sections and the server logs a warning.
 
 `RedstoneTurns` collects dust updates. The host captures the nearby wires and external sources,
 up to 1,024 wires per circuit. A worker computes the power with the weakest and the strongest possible

@@ -22,7 +22,9 @@ It reports again every thirty seconds and when the worker becomes free.
 
 On v3, `/vanadium` and `/vanadium status` require gamemaster permission (level 2). The reply names
 the longest running turn, its worker, the owners waiting for service, the mobs with their own turns,
-work completed, generation jobs and Vanadium's own output queues. The rates and average number of
+work completed, generation jobs and Vanadium's own output queues. The random tick counts include
+precipitation sites. A missed chunk tick means the chunk ran out of room for overdue work.
+The rates and average number of
 busy workers cover the time since the last status from any operator, or since startup on the first
 call. Reloading commands resets that window. Busy time includes time paused inside a turn.
 

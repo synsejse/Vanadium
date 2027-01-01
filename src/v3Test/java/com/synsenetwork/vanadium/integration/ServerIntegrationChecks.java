@@ -64,6 +64,7 @@ public final class ServerIntegrationChecks implements DedicatedServerModInitiali
             new ScheduledChecks(server).schedule(checks);
             new RedstoneChecks(server).schedule(checks);
             new FluidChecks(server).schedule(checks);
+            new RandomTickChecks(server).schedule(checks);
             new ProjectionChecks(server).schedule(checks);
             new ProjectionEvidenceChecks(server).schedule(checks);
             new SpatialChecks(server, independence).schedule(checks);

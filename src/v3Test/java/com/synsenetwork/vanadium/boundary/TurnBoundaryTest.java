@@ -217,6 +217,9 @@ final class TurnBoundaryTest {
         BoundaryScan due = this.scan(this.classes.declared(ROOT + "due/DueRun", "run"));
         assertReaches(due, "due/DueRun", "inOrder");
 
+        BoundaryScan draw = this.scan(this.classes.declared(ROOT + "randomtick/DrawTurn", "run"));
+        assertReaches(draw, "randomtick/TickDraw", "draw");
+
         BoundaryScan redstone = this.scan(this.classes.declared(ROOT + "redstone/CircuitTurn", "run"));
         assertReaches(redstone, "redstone/WireCircuit", "solve");
 

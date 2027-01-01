@@ -201,6 +201,12 @@ the save. Repeaters must switch and water must start at their due game times. Th
 water to reach the foot of every shaft. The unit tests
 hold the workers, enforce the tick limit and check that unloading releases far-future work.
 
+`TickDrawTest` checks the distribution and limits. `PackedSectionTest` compares each palette kind
+with Minecraft. `TickColumnsTest` exercises stale work, fairness and removal during a callback. It fills
+all the places for draws, lets the chunks stop ticking and checks that another can start.
+`RandomTickChecks` holds one field's draw while another grows, stops growth at zero speed, and
+checks the field after an unload and reload.
+
 `RedstoneTurnsTest` compares randomized circuits and checks edits, missing chunks, saves and shutdown
 while a turn is busy. `RedstoneChecks` switches a line and a loop beside a repeater, lamp and observer.
 It checks a frozen game, a cut line and a chunk with missing neighbours, unloads and reloads the chunk
