@@ -23,6 +23,7 @@
     "server.network.PlayerMovementMixin",
     "server.network.PredictedActionsMixin",
     "server.network.RespawnPacketMixin",
+    "server.network.SentChunkInterestMixin",
     "world.entity.EntityCrowdMixin",
     "world.entity.EntityInterestMixin",
     "world.entity.EntityMixin",

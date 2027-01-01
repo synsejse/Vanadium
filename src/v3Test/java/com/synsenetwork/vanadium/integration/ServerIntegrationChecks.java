@@ -53,6 +53,7 @@ public final class ServerIntegrationChecks implements DedicatedServerModInitiali
             new LightChecks(server).schedule(checks);
             new MotionOutputChecks(server, independence).schedule(checks);
             new InterestChecks(server, independence).schedule(checks);
+            new StationaryChecks(server).schedule(checks);
             checks.start(() -> LiveServer.finish(() -> {
                 checkPlacedBlock(server.overworld());
                 independence.checkSettled();

@@ -102,6 +102,9 @@ They cover the gathering timer, urgent packets and cleanup after a failed write.
 visitor to the two observers. The checks cover a herd visible in full, the edge of tracking range, a
 passenger, spectator mode, dimension changes, removal and disconnect. They compare the actual viewers
 with Minecraft's visibility rule and count which entities still need individual checks.
+`SentChunkInterestTest` checks a single chunk's members. `StationaryChecks` holds back a client's chunks
+until the last move after a teleport. It checks spawn order, range, metadata and duplicates when the
+chunks arrive, and tests leaving the dimension and disconnecting with chunks still pending.
 
 `ContactChecks` puts two idle cows at one position and pushes just one. With the host paused, both clients
 must see the other cow move away. It repeats the contact with the host running and checks that vanilla does

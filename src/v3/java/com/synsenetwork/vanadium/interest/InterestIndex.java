@@ -246,6 +246,15 @@ public final class InterestIndex {
         return found;
     }
 
+    /** Append just the members whose chunk the viewer has received. */
+    void addInChunk(long chunk, List<InterestMember> found) {
+        InterestCell cell = this.cells.get(chunk);
+        if (cell != null) {
+            cell.shownToAll().addAllTo(found);
+            cell.selective().addAllTo(found);
+        }
+    }
+
     /** How many entities there are. */
     public int size() {
         return this.size;

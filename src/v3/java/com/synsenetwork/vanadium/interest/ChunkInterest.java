@@ -5,6 +5,10 @@ import net.minecraft.server.level.ChunkMap;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.level.chunk.LevelChunk;
+
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * Brings a player's view of a level's entities up to date in place of vanilla's tests of all of them: owns the level's
@@ -51,7 +55,20 @@ public final class ChunkInterest {
     public void update(ServerPlayer player) {
         int viewDistance = ((ChunkInterestAccess) this.chunks).vanadium$viewDistance(player);
         PlayerSight sight = new PlayerSight(player, this.chunks, SectionPos.sectionToBlockCoord(viewDistance));
-        for (InterestMember member : this.index.unsettled(sight)) {
+        update(player, this.index.unsettled(sight));
+    }
+
+    /** After the closing packet of a batch. A stationary player may have had their last move before the chunks. */
+    public void sent(ServerPlayer player, List<LevelChunk> chunks) {
+        List<InterestMember> inside = new ArrayList<>();
+        for (LevelChunk chunk : chunks) {
+            this.index.addInChunk(chunk.getPos().pack(), inside);
+        }
+        update(player, inside);
+    }
+
+    private static void update(ServerPlayer player, List<InterestMember> members) {
+        for (InterestMember member : members) {
             // A mod that hears of an earlier one may have removed it.
             if (member.isIndexed()) {
                 member.tracker().vanadium$updatePlayer(player);

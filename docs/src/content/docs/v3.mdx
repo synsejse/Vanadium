@@ -1214,6 +1214,10 @@ An unseen group outside the range or in a chunk the player lacks also needs none
 own visibility rules and groups on the boundary still go through Minecraft's check. A mount's range
 follows its passengers. The host still visits every tracker for the normal change packets.
 
+When the closing packet of a chunk batch goes out, `ChunkInterest` visits just the entities of those
+chunks. A stationary player can receive spawns after a teleport without sending another move. The
+normal range and visibility checks still apply and a client that has the entity gets no second spawn.
+
 `PredictedActions` orders a connection's block acknowledgements. A break of an ordinary flower or dry plant
 with an unenchanted hand can start a `BreakTurn`. The worker checks the captured block and reach. The host
 checks the live block again before running the normal handler, which checks permissions, tools and reach.
