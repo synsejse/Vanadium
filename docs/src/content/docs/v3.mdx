@@ -1175,11 +1175,17 @@ can already prove the section is dark or open to the sky. Each worker spreads li
 sources down, skipping paths too long to reach the output. `SectionLight` exports the levels in Minecraft's
 nibble layout.
 
-`LightTurns` takes changes in emission that let light through as before, such as a lantern or a lamp.
-The host groups nearby edits, checks that the surrounding chunks are loaded and lit and copies sections
-as needed. Up to four turns per level solve block light one section at a time. The light thread installs a
-group between batches. If Minecraft has other light work nearby, its own engine checks the changed blocks
-instead. It also handles missing neighbours, groups over 128 sections, changes to opacity and sky light.
+`LightTurns` takes changes in emission and opacity. For an opaque edit the host needs the lowest sky
+source in the column before and after the edit. The host groups nearby edits and copies sections
+from loaded, lit chunks. Up to four turns per level solve block and sky light one section at a time.
+The light thread installs both kinds in the same batch. A dark sky section keeps an explicit array
+so loading the chunk again never fills it with light from above.
+
+Minecraft handles missing inputs, other lighting already in progress nearby, edits off the host,
+and groups over 128 sections or 1,024 block edits. The first or last block of a section often needs
+Minecraft's engine because the section is still changing its empty status. A job handed back to
+Minecraft waits for a marker behind each affected chunk's section changes. A task for another
+chunk cannot advance that marker.
 
 The last save on unload depends on nearby jobs. A periodic save can still contain the previous light.
 Installation marks changed sections for another save and sends them through Minecraft's light updates.

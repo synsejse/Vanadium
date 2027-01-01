@@ -11,6 +11,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.DataLayer;
 import org.jspecify.annotations.Nullable;
@@ -24,17 +25,19 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.LongAdder;
 
 /**
- * Computes the block light of one level in turns where a block begins or ceases to shine and nothing else changes for
- * the light: a lantern, a torch, a lamp or a furnace that is switched. All other light is Minecraft's engine's, which
- * also keeps, saves and sends the light from here.
+ * Computes the light of one level in turns where a block changes for it: a lantern or a lamp that is switched, which
+ * only changes the light of blocks, and a wall, a roof or a hole in them, which changes that of the sky as well.
+ * Minecraft's engine keeps, saves and sends the light from here. It computes all other light itself: that of new
+ * chunks, of changes near chunks that aren't loaded, of a section's first block and its last, and of very many changes
+ * at once.
  *
  * <p>Three threads have their part in it:
  * <ol>
  * <li>The server thread {@linkplain #take takes} a change, so that Minecraft's engine doesn't hear of it. In
  * {@link #pump} it copies the blocks around it into a {@link LightJob}.
- * <li>Workers solve the sections of the job from these copies alone.
+ * <li>Workers solve the sections of the job from these copies alone, each for one of the two kinds of light.
  * <li>The light thread {@linkplain #settle settles} it between two of Minecraft's batches, and the next one publishes
- * the light of all its sections at once.
+ * the light of all its sections at once, that of blocks and of the sky.
  * </ol>
  *
  * <p>Minecraft's engine goes on from the light that it has, so solved light may only replace it if both are about the
@@ -51,11 +54,25 @@ public final class LightTurns implements AutoCloseable {
     /** Enough to keep the lanes busy. Later changes wait together, which saves more than an earlier copy. */
     private static final int MAX_JOBS = 32;
 
-    /** One lantern has 7 to 20. With more the copies and the wait get long, and Minecraft's engine gets the blocks. */
+    /**
+     * One lantern has 7 to 20, a wall twice as many, and a hole in a roof also those down to the ground. With more the
+     * copies and the wait get long, and Minecraft's engine gets the blocks.
+     */
     private static final int MAX_TILES = 128;
+
+    /** Of one job. The host looks at each of them, which Minecraft's engine does on its own thread. Not measured. */
+    private static final int MAX_BLOCKS = 1024;
 
     /** After this much time a pump ends with the section it copies. */
     private static final long PUMP_NANOS = TimeUnit.MILLISECONDS.toNanos(1);
+
+    /**
+     * How far the sky shines down around a change, before Minecraft's engine is to check the block.
+     *
+     * @param column null if that is as before
+     */
+    private record SkyNote(long block, @Nullable LightChange column) {
+    }
 
     /** An owner that solves one section in each of its turns. */
     private final class Lane implements Turn {
@@ -82,6 +99,9 @@ public final class LightTurns implements AutoCloseable {
             } else {
                 boolean ended = job.solve(tile, LightTurns.this.solvers.of(worker));
                 LightTurns.this.solved.increment();
+                if (job.isSky(tile)) {
+                    LightTurns.this.solvedSky.increment();
+                }
                 if (ended) {
                     LightTurns.this.ended.add(job);
                 }
@@ -91,7 +111,7 @@ public final class LightTurns implements AutoCloseable {
 
         @Override
         public String toString() {
-            return "the block light of a level";
+            return "the light of a level";
         }
     }
 
@@ -110,13 +130,13 @@ public final class LightTurns implements AutoCloseable {
     /** What the lanes work on, the first one first. */
     private final Queue<LightJob> waiting = new ConcurrentLinkedQueue<>();
 
-    /** Solved or given back, for the light thread. */
+    /** Solved or given back, for the light thread. One that {@link #awaitSections waits} isn't in here meanwhile. */
     private final Queue<LightJob> ended = new ConcurrentLinkedQueue<>();
 
     /** In the light thread's current batch, and its own. */
     private final List<LightJob> settling = new ArrayList<>();
 
-    /** The next four are the host's. */
+    /** The next five are the host's. */
     private final LightEdits edits = new LightEdits();
 
     /** Those that haven't finished. */
@@ -124,10 +144,14 @@ public final class LightTurns implements AutoCloseable {
 
     /** Whether nothing can begin before a job has finished or a block changes. Spares most pumps the search. */
     private boolean waitsForJobs;
+
+    /** From {@link #noteSky} until the {@link #take} that follows. */
+    private @Nullable SkyNote skyNote;
     private boolean closed;
 
     private final LongAdder taken = new LongAdder();
     private final LongAdder solved = new LongAdder();
+    private final LongAdder solvedSky = new LongAdder();
     private final LongAdder installed = new LongAdder();
     private final LongAdder givenBack = new LongAdder();
 
@@ -158,15 +182,51 @@ public final class LightTurns implements AutoCloseable {
     }
 
     /**
-     * In place of Minecraft's check of a block that has changed for the light. Returns false if Minecraft has to do it.
+     * Right before the {@link #take} of the same change, as Minecraft finds out how far down the sky shines since then.
      * Any thread, but only the host's changes are taken.
+     *
+     * @param lowestBefore the y of the column's lowest source before the change, as Minecraft has it
+     * @param lowestAfter  the same after it
+     */
+    public void noteSky(BlockPos pos, int lowestBefore, int lowestAfter) {
+        if (Thread.currentThread() != this.host) {
+            return;
+        }
+
+        LightChange column = null;
+        if (lowestBefore != lowestAfter) {
+            // Minecraft's lowest y of all stands for a column without an end.
+            int bottom = SectionPos.sectionToBlockCoord(this.minSectionY);
+            column = new LightChange(pos.getX(), pos.getZ(), Math.max(Math.min(lowestBefore, lowestAfter), bottom),
+                    Math.max(lowestBefore, lowestAfter));
+        }
+        this.skyNote = new SkyNote(pos.asLong(), column);
+    }
+
+    /**
+     * In place of Minecraft's check of a block that has changed for the light. Returns false if Minecraft has to do it.
+     * Any thread, but only the host's changes are taken. One that lets light through differently needs
+     * {@link #noteSky} before.
      */
     public boolean take(BlockPos pos, BlockState before, BlockState after) {
-        if (Thread.currentThread() != this.host || this.closed || !isSameToPassingLight(before, after)) {
+        if (Thread.currentThread() != this.host) {
+            return false;
+        }
+        SkyNote note = this.skyNote;
+        this.skyNote = null;
+        if (this.closed) {
             return false;
         }
 
-        this.edits.add(pos);
+        if (isSameToPassingLight(before, after)) {
+            this.edits.add(pos);
+        } else if (note == null || note.block() != pos.asLong()) {
+            return false;
+        } else if (this.inputs.hasSky()) {
+            this.edits.addBarrier(pos, note.column());
+        } else {
+            this.edits.add(pos);
+        }
         this.waitsForJobs = false;
         this.taken.increment();
         return true;
@@ -233,12 +293,23 @@ public final class LightTurns implements AutoCloseable {
         long[] near = cluster.near().toLongArray();
         int completed = this.work.completed(near);
         int submitted = this.work.submitted(near);
-        LongSet tiles = this.tiles(cluster);
-        if (completed != submitted || tiles.size() > MAX_TILES || !this.inputs.areLit(cluster.near())) {
+        if (completed != submitted || cluster.blocks().length > MAX_BLOCKS || !this.inputs.areLit(cluster.near())) {
             this.giveBack(cluster);
             return true;
         }
 
+        LongSet blockTiles = this.tiles(cluster.blocks());
+        LongSet skyTiles = this.tiles(cluster.barriers());
+        for (LightChange column : cluster.columns()) {
+            column.addAffected(skyTiles, this.minSectionY, this.maxSectionY);
+        }
+        if (blockTiles.size() + skyTiles.size() > MAX_TILES) {
+            this.giveBack(cluster);
+            return true;
+        }
+
+        LongSet tiles = new LongOpenHashSet(blockTiles);
+        tiles.addAll(skyTiles);
         Long2ObjectOpenHashMap<LightSection> copies = new Long2ObjectOpenHashMap<>();
         for (long tile : tiles) {
             for (int i = 0; i < 27; i++) {
@@ -262,7 +333,19 @@ public final class LightTurns implements AutoCloseable {
             }
         }
 
-        LightJob job = new LightJob(cluster, submitted, tiles.toLongArray(), copies);
+        Long2ObjectOpenHashMap<SkySources> skies = new Long2ObjectOpenHashMap<>();
+        for (long tile : skyTiles) {
+            for (int i = 0; i < 9; i++) {
+                int x = SectionPos.x(tile) + i % 3 - 1;
+                int z = SectionPos.z(tile) + i / 3 - 1;
+                long chunk = ChunkPos.pack(x, z);
+                if (!skies.containsKey(chunk)) {
+                    skies.put(chunk, this.inputs.sky(x, z));
+                }
+            }
+        }
+
+        LightJob job = new LightJob(cluster, submitted, blockTiles, skyTiles, copies, skies);
         this.edits.remove(cluster);
         this.jobs.add(job);
         this.waiting.add(job);
@@ -272,10 +355,10 @@ public final class LightTurns implements AutoCloseable {
         return true;
     }
 
-    /** All sections that light from or through the cluster's blocks can reach. */
-    private LongSet tiles(LightCluster cluster) {
+    /** All sections that light from or through these blocks can reach. */
+    private LongSet tiles(long[] blocks) {
         LongSet tiles = new LongOpenHashSet();
-        for (long block : cluster.blocks()) {
+        for (long block : blocks) {
             int y = BlockPos.getY(block);
             new LightChange(BlockPos.getX(block), BlockPos.getZ(block), y, y)
                     .addAffected(tiles, this.minSectionY, this.maxSectionY);
@@ -337,6 +420,9 @@ public final class LightTurns implements AutoCloseable {
             if (job.isSolved() && !job.isDisturbed(this.work)) {
                 this.install(job);
                 this.installed.add(blocks);
+            } else if (!job.canCheck()) {
+                this.awaitSections(job);
+                continue;
             } else {
                 for (long block : job.cluster().blocks()) {
                     this.engine.vanadium$checkBlock(block);
@@ -351,15 +437,39 @@ public final class LightTurns implements AutoCloseable {
         }
     }
 
+    /**
+     * Brings the job back once Minecraft's engine knows which sections of its chunks are empty. Each chunk has an
+     * action of its own in Minecraft's queue, because the engine gets the tasks of different chunks in any order.
+     */
+    private void awaitSections(LightJob job) {
+        Runnable caughtUp = () -> {
+            if (job.catchUp()) {
+                this.ended.add(job);
+            }
+        };
+        for (long chunk : job.cluster().chunks()) {
+            this.engine.vanadium$afterSectionChanges(chunk, caughtUp);
+        }
+    }
+
     private void install(LightJob job) {
         long[] tiles = job.tiles();
         for (int i = 0; i < tiles.length; i++) {
-            DataLayer present = this.engine.vanadium$blockLight(tiles[i]);
+            LightLayer layer = job.isSky(i) ? LightLayer.SKY : LightLayer.BLOCK;
+            DataLayer present = this.engine.vanadium$light(layer, tiles[i]);
             SectionLight light = job.light(i);
-            // No light gets to where Minecraft stores none: there is a section of air between that and any block.
-            if (present != null && !isSame(present, light)) {
-                this.engine.vanadium$setBlockLight(tiles[i], light.toDataLayer());
+            // Where Minecraft stores none there is a section of air between that and any block. No light of blocks gets
+            // there, and that of the sky is the same as at the bottom of the next section above that has some.
+            if (present == null || isSame(present, light)) {
+                continue;
             }
+
+            DataLayer solved = light.toDataLayer();
+            if (layer == LightLayer.SKY) {
+                // Without an array a dark layer isn't saved, and Minecraft may load the light from above it instead.
+                solved.getData();
+            }
+            this.engine.vanadium$setLight(layer, tiles[i], solved);
         }
     }
 
@@ -391,7 +501,8 @@ public final class LightTurns implements AutoCloseable {
 
     /** Any thread. */
     public LightProgress progress() {
-        return new LightProgress(this.taken.sum(), this.solved.sum(), this.installed.sum(), this.givenBack.sum());
+        return new LightProgress(this.taken.sum(), this.solved.sum(), this.solvedSky.sum(), this.installed.sum(),
+                this.givenBack.sum());
     }
 
     /**

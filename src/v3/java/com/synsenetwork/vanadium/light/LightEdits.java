@@ -1,11 +1,13 @@
 package com.synsenetwork.vanadium.light;
 
+import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectLinkedOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongArrayFIFOQueue;
 import it.unimi.dsi.fastutil.longs.LongArrayList;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongSet;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.SectionPos;
 import net.minecraft.world.level.ChunkPos;
 import org.jspecify.annotations.Nullable;
 
@@ -13,25 +15,60 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * The blocks that have begun or ceased to shine, and whose light nobody has begun to solve. A block that changes again
- * is in here once. One thread at a time.
+ * The blocks that have changed for the light, and whose light nobody has begun to solve. A block that changes again is
+ * in here once. One thread at a time.
  */
 final class LightEdits {
-    /** Packed blocks by packed chunk, in the order in which the chunks got their first. */
-    private final Long2ObjectLinkedOpenHashMap<LongSet> blocks = new Long2ObjectLinkedOpenHashMap<>();
+    /** Those of one chunk. */
+    private static final class ChunkEdits {
+        /** Packed. */
+        private final LongSet blocks = new LongOpenHashSet();
 
-    boolean isEmpty() {
-        return this.blocks.isEmpty();
+        /** Those of them that let light through differently. */
+        private final LongSet barriers = new LongOpenHashSet();
+
+        /** By z, then x in the chunk: between which heights the lowest source of the sky has been. */
+        private final Int2ObjectOpenHashMap<LightChange> columns = new Int2ObjectOpenHashMap<>();
     }
 
+    /** By packed chunk, in the order in which the chunks got their first. */
+    private final Long2ObjectLinkedOpenHashMap<ChunkEdits> chunks = new Long2ObjectLinkedOpenHashMap<>();
+
+    boolean isEmpty() {
+        return this.chunks.isEmpty();
+    }
+
+    /** A block that only shines differently. */
     void add(BlockPos pos) {
-        long chunk = ChunkPos.pack(pos);
-        LongSet inChunk = this.blocks.get(chunk);
-        if (inChunk == null) {
-            inChunk = new LongOpenHashSet();
-            this.blocks.put(chunk, inChunk);
+        this.inChunk(pos).blocks.add(pos.asLong());
+    }
+
+    /**
+     * A block that lets light through differently.
+     *
+     * @param column from the lowest source of the sky before the change to the one after it, or null if that is the
+     *               same
+     */
+    void addBarrier(BlockPos pos, @Nullable LightChange column) {
+        ChunkEdits inChunk = this.inChunk(pos);
+        inChunk.blocks.add(pos.asLong());
+        inChunk.barriers.add(pos.asLong());
+        if (column != null) {
+            int index = SectionPos.sectionRelative(pos.getZ()) * SectionPos.SECTION_SIZE
+                    + SectionPos.sectionRelative(pos.getX());
+            LightChange before = inChunk.columns.get(index);
+            inChunk.columns.put(index, before == null ? column : before.joined(column));
         }
-        inChunk.add(pos.asLong());
+    }
+
+    private ChunkEdits inChunk(BlockPos pos) {
+        long chunk = ChunkPos.pack(pos);
+        ChunkEdits inChunk = this.chunks.get(chunk);
+        if (inChunk == null) {
+            inChunk = new ChunkEdits();
+            this.chunks.put(chunk, inChunk);
+        }
+        return inChunk;
     }
 
     /** All of them, where no two clusters are within reach of each other. They stay in here. */
@@ -39,7 +76,7 @@ final class LightEdits {
         List<LightCluster> clusters = new ArrayList<>();
         LongSet seen = new LongOpenHashSet();
         LongArrayFIFOQueue open = new LongArrayFIFOQueue();
-        for (long first : this.blocks.keySet()) {
+        for (long first : this.chunks.keySet()) {
             if (!seen.add(first)) {
                 continue;
             }
@@ -68,7 +105,7 @@ final class LightEdits {
 
     void remove(LightCluster cluster) {
         for (long chunk : cluster.chunks()) {
-            this.blocks.remove(chunk);
+            this.chunks.remove(chunk);
         }
     }
 
@@ -78,7 +115,7 @@ final class LightEdits {
         for (int x = -LightCluster.REACH; x <= LightCluster.REACH; x++) {
             for (int z = -LightCluster.REACH; z <= LightCluster.REACH; z++) {
                 long neighbour = ChunkPos.pack(ChunkPos.getX(chunk) + x, ChunkPos.getZ(chunk) + z);
-                if (this.blocks.containsKey(neighbour)) {
+                if (this.chunks.containsKey(neighbour)) {
                     chunks.add(neighbour);
                 }
             }
@@ -87,10 +124,15 @@ final class LightEdits {
     }
 
     private LightCluster cluster(LongSet chunks) {
-        LongArrayList inChunks = new LongArrayList();
+        LongArrayList blocks = new LongArrayList();
+        LongArrayList barriers = new LongArrayList();
+        List<LightChange> columns = new ArrayList<>();
         for (long chunk : chunks) {
-            inChunks.addAll(this.blocks.get(chunk));
+            ChunkEdits inChunk = this.chunks.get(chunk);
+            blocks.addAll(inChunk.blocks);
+            barriers.addAll(inChunk.barriers);
+            columns.addAll(inChunk.columns.values());
         }
-        return LightCluster.of(inChunks.toLongArray(), chunks);
+        return LightCluster.of(blocks.toLongArray(), barriers.toLongArray(), columns, chunks);
     }
 }

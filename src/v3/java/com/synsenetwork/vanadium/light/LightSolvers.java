@@ -6,7 +6,7 @@ import org.jspecify.annotations.Nullable;
 public final class LightSolvers {
     private final LightMaterials materials;
 
-    /** Each place belongs to its worker, which fills it with its first tile. */
+    /** Each place belongs to its worker, which fills it with its first tile. The first worker's is never empty. */
     private final @Nullable LightSolver[] solvers;
 
     /** Once the registries are frozen. Takes a while, so before the first tick. */
@@ -17,6 +17,8 @@ public final class LightSolvers {
     LightSolvers(LightMaterials materials, int workers) {
         this.materials = materials;
         this.solvers = new LightSolver[workers];
+        // Loads the class here. Workers that begin at the same time would wait for the first one to do it.
+        this.solvers[0] = new LightSolver(materials);
     }
 
     LightMaterials materials() {

@@ -64,6 +64,21 @@ final class LightEditsTest {
         assertNull(this.edits.near(ChunkPos.pack(0, 5)));
     }
 
+    /** The hole has been open to the floor at 4, whatever came after that. */
+    @Test
+    void allHeightsThatTheSkyHasReachedAreKept() {
+        BlockPos hole = new BlockPos(-3, 20, 17);
+        this.edits.addBarrier(hole, new LightChange(-3, 17, 4, 21));
+        this.edits.addBarrier(hole, new LightChange(-3, 17, 9, 30));
+        this.edits.addBarrier(hole.east(), null);
+        this.edits.add(hole.west());
+
+        LightCluster cluster = this.edits.clusters().getFirst();
+        assertEquals(3, cluster.blocks().length);
+        assertEquals(2, cluster.barriers().length);
+        assertEquals(List.of(new LightChange(-3, 17, 4, 30)), cluster.columns());
+    }
+
     private void add(int chunkX, int chunkZ) {
         this.edits.add(new ChunkPos(chunkX, chunkZ).getMiddleBlockPosition(0));
     }

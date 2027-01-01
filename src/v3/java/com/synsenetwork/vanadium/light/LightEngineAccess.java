@@ -1,5 +1,6 @@
 package com.synsenetwork.vanadium.light;
 
+import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.chunk.DataLayer;
 import org.jspecify.annotations.Nullable;
 
@@ -17,14 +18,24 @@ public interface LightEngineAccess {
     /** Server thread. Lets the light thread begin if there is something for it, and doesn't wait. */
     void vanadium$scheduleUpdate();
 
+    /**
+     * Any thread. Runs the action on the light thread, once the next batch has all the changes of empty sections that
+     * vanilla was given for the chunk before this call. Those of other chunks, and later ones, don't count.
+     *
+     * @param chunk its packed position
+     */
+    void vanadium$afterSectionChanges(long chunk, Runnable action);
+
     /** Light thread, between two batches. In the next, vanilla looks at the block and repairs the light around it. */
     void vanadium$checkBlock(long block);
 
     /**
-     * Light thread, between two batches. The block light that vanilla works on, not to be changed, or null if it stores
-     * none for the section.
+     * Light thread, between two batches. The light that vanilla works on, not to be changed, or null if it stores none
+     * for the section.
+     *
+     * @param layer that of the sky only in a level that has one
      */
-    @Nullable DataLayer vanadium$blockLight(long section);
+    @Nullable DataLayer vanadium$light(LightLayer layer, long section);
 
     /**
      * Light thread, between two batches, for a section whose light vanilla stores. The next batch publishes it and
@@ -32,5 +43,5 @@ public interface LightEngineAccess {
      *
      * @param light vanilla keeps it and writes to it
      */
-    void vanadium$setBlockLight(long section, DataLayer light);
+    void vanadium$setLight(LightLayer layer, long section, DataLayer light);
 }

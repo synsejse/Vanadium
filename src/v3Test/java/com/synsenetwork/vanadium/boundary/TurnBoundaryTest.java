@@ -232,6 +232,8 @@ final class TurnBoundaryTest {
 
         BoundaryScan light = this.scan(this.classes.declared(ROOT + "light/LightTurns$Lane", "run"));
         assertReaches(light, "light/LightSolver", "solveBlock");
+        assertReaches(light, "light/LightSolver", "solveSky");
+        assertReaches(light, "light/LightSolver", "seedSky");
         assertReaches(light, "light/LightSolver", "spread");
         assertReaches(light, "light/LightMaterials", "occludes");
     }

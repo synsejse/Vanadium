@@ -1,10 +1,8 @@
 package com.synsenetwork.vanadium.light;
 
-import com.synsenetwork.vanadium.live.Reflection;
 import com.synsenetwork.vanadium.turn.TurnHandle;
 import com.synsenetwork.vanadium.turn.TurnPool;
 import com.synsenetwork.vanadium.turn.TurnPriority;
-import it.unimi.dsi.fastutil.longs.LongSet;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
 import net.minecraft.world.level.ChunkPos;
@@ -12,9 +10,6 @@ import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.RedstoneLampBlock;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.level.chunk.DataLayer;
-import net.minecraft.world.level.lighting.DataLayerStorageMap;
-import net.minecraft.world.level.lighting.LayerLightSectionStorage;
 import net.minecraft.world.level.lighting.LevelLightEngine;
 import net.minecraft.world.level.lighting.LightEngine;
 import org.jspecify.annotations.Nullable;
@@ -22,7 +17,6 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
 import java.util.concurrent.CompletableFuture;
@@ -60,8 +54,8 @@ final class LightTurnsTest {
     private final TurnPool pool = new TurnPool(1, 64, 1, (_, thrown) -> this.failure.set(thrown));
     private final CountDownLatch released = new CountDownLatch(1);
 
-    private final World world = new World();
-    private final Engine engine = new Engine(this.world.blocks);
+    private final TestLightInputs world = new TestLightInputs(false);
+    private final TestLightEngine engine = new TestLightEngine(this.world.blocks, false);
     private final LightTurns turns = new LightTurns(this.pool, new LightSolvers(LightWorld.MATERIALS, 1), this.engine,
             this.world, LightWorld.MIN_SECTION_Y - 1, LightWorld.MAX_SECTION_Y + 1);
 
@@ -152,8 +146,7 @@ final class LightTurnsTest {
     void tasksFarAwayDisturbNoJob() {
         this.set(CORNER, LANTERN);
         this.turns.pump();
-        this.engine.work.submit(ChunkPos.pack(3, 0), () -> this.engine.tasks.add(new BlockPos(48, 0, 0).asLong()))
-                .run();
+        this.engine.submitCheck(new BlockPos(48, 0, 0));
         await(this.turns::hasEndedJobs, "the job was not solved");
         this.engine.runBatch();
         assertEquals(1, this.turns.progress().installed());
@@ -232,6 +225,27 @@ final class LightTurnsTest {
         this.assertLightIsRight();
     }
 
+    /** In a level without a sky a wall only changes the light of blocks. */
+    @Test
+    void aWallIsTakenOnceTheSkyIsKnown() {
+        this.set(CORNER, LANTERN);
+        this.settleAll();
+        BlockPos wall = CORNER.east();
+        this.world.blocks.set(wall.getX(), wall.getY(), wall.getZ(), STONE);
+        this.turns.noteSky(wall, 0, 0);
+        assertTrue(this.turns.take(wall, AIR, STONE));
+        this.settleAll();
+
+        assertEquals(0, this.engine.level(wall));
+        assertEquals(2, this.turns.progress().installed());
+        assertEquals(0, this.turns.progress().solvedSky());
+        this.assertLightIsRight();
+
+        this.turns.noteSky(wall, 0, 0);
+        assertFalse(this.turns.take(CORNER, LANTERN, STONE), "what is known about one block counted for another");
+        assertFalse(this.turns.take(wall, STONE, AIR), "what was known about a block counted twice");
+    }
+
     /** Any order of changes, pumps and batches ends with the light that Minecraft gives the same world at once. */
     @Test
     void bothEnginesTogetherAreRight() {
@@ -294,7 +308,7 @@ final class LightTurnsTest {
 
     /** In every section that has all its neighbours. */
     private void assertLightIsRight() {
-        LevelLightEngine expected = Engine.light(this.world.blocks);
+        LevelLightEngine expected = TestLightEngine.light(this.world.blocks, false);
         BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
         int lastY = LightWorld.MIN_Y + LightWorld.HEIGHT + SectionPos.SECTION_MASK;
         for (int y = LightWorld.MIN_Y - SectionPos.SECTION_SIZE; y <= lastY; y++) {
@@ -305,141 +319,6 @@ final class LightTurnsTest {
                             this.engine.level(pos), pos::toShortString);
                 }
             }
-        }
-    }
-
-    /** Lets a test take a chunk away. */
-    private static final class World implements LightInputs {
-        private final LightWorld blocks = new LightWorld();
-        private @Nullable ChunkPos missing;
-
-        private World() {
-            this.blocks.fill(LightWorld.MIN_BLOCK, -20, LightWorld.MIN_BLOCK, LightWorld.MAX_BLOCK, -20,
-                    LightWorld.MAX_BLOCK, STONE);
-        }
-
-        private BlockState state(BlockPos pos) {
-            return this.blocks.getChunkForLighting(SectionPos.blockToSectionCoord(pos.getX()),
-                    SectionPos.blockToSectionCoord(pos.getZ())).getBlockState(pos);
-        }
-
-        /** The blocks that change here have all sections that matter, also at the edge of the small world. */
-        @Override
-        public boolean areLit(LongSet chunks) {
-            return this.missing == null || !chunks.contains(this.missing.pack());
-        }
-
-        /** All are, so that one pump begins with every job, however slow the machine is. */
-        @Override
-        public LightSection known(int sectionX, int sectionY, int sectionZ) {
-            LightSection section = this.blocks.section(sectionX, sectionY, sectionZ);
-            assertNotNull(section, () -> "the world is too small for " + sectionX + " " + sectionY + " " + sectionZ);
-            return section;
-        }
-
-        @Override
-        public LightSection copy(int sectionX, int sectionY, int sectionZ) {
-            throw new AssertionError("every section is known");
-        }
-    }
-
-    /** Minecraft's engine with a list of tasks, as the threaded one has, and what the mixins add to that. */
-    private static final class Engine implements LightEngineAccess {
-        private final LevelLightEngine vanilla;
-        private final VanillaLightWork work = new VanillaLightWork();
-
-        private final DataLayerStorageMap<?> light;
-        private final LongSet changedSections;
-
-        /** Blocks that the next batch checks. */
-        private final List<Long> tasks = new ArrayList<>();
-
-        /** Blocks that were given back. */
-        private final List<Long> checked = new ArrayList<>();
-        private int scheduled;
-        private @Nullable LightTurns turns;
-
-        private Engine(LightWorld world) {
-            this.vanilla = light(world);
-            Object storage = Reflection.get(Reflection.field(LightEngine.class, "storage"),
-                    this.vanilla.getLayerListener(LightLayer.BLOCK));
-            this.light = Reflection.get(Reflection.field(LayerLightSectionStorage.class, "updatingSectionData"),
-                    storage);
-            this.changedSections = Reflection.get(Reflection.field(LayerLightSectionStorage.class, "changedSections"),
-                    storage);
-        }
-
-        /** Lights the world from nothing. */
-        private static LevelLightEngine light(LightWorld world) {
-            LevelLightEngine engine = new LevelLightEngine(world, true, false);
-            List<ChunkPos> chunks = ChunkPos.rangeClosed(ChunkPos.ZERO, 2).toList();
-            for (ChunkPos chunk : chunks) {
-                for (int y = LightWorld.MIN_SECTION_Y; y <= LightWorld.MAX_SECTION_Y; y++) {
-                    engine.updateSectionStatus(SectionPos.of(chunk, y), false);
-                }
-            }
-            chunks.forEach(engine::propagateLightSources);
-            engine.runLightUpdates();
-            return engine;
-        }
-
-        private int level(BlockPos pos) {
-            return this.vanilla.getLayerListener(LightLayer.BLOCK).getLightValue(pos);
-        }
-
-        private void submitCheck(BlockPos pos) {
-            this.work.submit(ChunkPos.pack(pos), () -> this.tasks.add(pos.asLong())).run();
-        }
-
-        private void runBatch() {
-            LightTurns turns = this.turns;
-            assertNotNull(turns);
-            turns.settle();
-            for (long block : this.tasks) {
-                this.vanilla.checkBlock(BlockPos.of(block));
-            }
-            this.tasks.clear();
-            this.vanilla.runLightUpdates();
-            this.work.complete(0);
-            turns.finishSettled();
-        }
-
-        @Override
-        public VanillaLightWork vanadium$work() {
-            return this.work;
-        }
-
-        @Override
-        public @Nullable LightTurns vanadium$lightTurns() {
-            return this.turns;
-        }
-
-        @Override
-        public void vanadium$setLightTurns(LightTurns turns) {
-            this.turns = turns;
-        }
-
-        @Override
-        public void vanadium$scheduleUpdate() {
-            this.scheduled++;
-        }
-
-        @Override
-        public void vanadium$checkBlock(long block) {
-            this.checked.add(block);
-            this.vanilla.checkBlock(BlockPos.of(block));
-        }
-
-        @Override
-        public @Nullable DataLayer vanadium$blockLight(long section) {
-            return this.light.getLayer(section);
-        }
-
-        @Override
-        public void vanadium$setBlockLight(long section, DataLayer light) {
-            this.light.setLayer(section, light);
-            this.light.clearCache();
-            this.changedSections.add(section);
         }
     }
 }

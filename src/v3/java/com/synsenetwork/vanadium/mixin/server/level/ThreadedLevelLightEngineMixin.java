@@ -8,6 +8,7 @@ import com.synsenetwork.vanadium.light.VanillaLightWork;
 import com.synsenetwork.vanadium.mixin.world.level.lighting.LightEngineAccessor;
 import it.unimi.dsi.fastutil.objects.ObjectList;
 import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ChunkTaskDispatcher;
 import net.minecraft.server.level.ThreadedLevelLightEngine;
 import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.chunk.DataLayer;
@@ -34,6 +35,10 @@ public abstract class ThreadedLevelLightEngineMixin extends LevelLightEngine imp
     @Shadow
     @Final
     private ObjectList<?> lightTasks;
+
+    @Shadow
+    @Final
+    private ChunkTaskDispatcher taskDispatcher;
 
     @Unique
     private VanillaLightWork vanadium$work;
@@ -115,6 +120,15 @@ public abstract class ThreadedLevelLightEngineMixin extends LevelLightEngine imp
         }
     }
 
+    /**
+     * Vanilla submits the changes of empty sections with level 0 as well. The dispatcher keeps the order of a chunk's
+     * tasks with the same level, and runs them where they join the list for the next batch.
+     */
+    @Override
+    public void vanadium$afterSectionChanges(long chunk, Runnable action) {
+        this.taskDispatcher.submit(action, chunk, () -> 0);
+    }
+
     @Override
     public void vanadium$checkBlock(long block) {
         // This class's own method would only submit a task for it.
@@ -122,18 +136,18 @@ public abstract class ThreadedLevelLightEngineMixin extends LevelLightEngine imp
     }
 
     @Override
-    public @Nullable DataLayer vanadium$blockLight(long section) {
-        return this.vanadium$blockStorage().vanadium$light(section);
+    public @Nullable DataLayer vanadium$light(LightLayer layer, long section) {
+        return this.vanadium$storage(layer).vanadium$light(section);
     }
 
     @Override
-    public void vanadium$setBlockLight(long section, DataLayer light) {
-        this.vanadium$blockStorage().vanadium$setLight(section, light);
+    public void vanadium$setLight(LightLayer layer, long section, DataLayer light) {
+        this.vanadium$storage(layer).vanadium$setLight(section, light);
     }
 
     @Unique
-    private LightStorageAccess vanadium$blockStorage() {
-        LightEngineAccessor engine = (LightEngineAccessor) this.getLayerListener(LightLayer.BLOCK);
+    private LightStorageAccess vanadium$storage(LightLayer layer) {
+        LightEngineAccessor engine = (LightEngineAccessor) this.getLayerListener(layer);
         return (LightStorageAccess) engine.vanadium$storage();
     }
 }

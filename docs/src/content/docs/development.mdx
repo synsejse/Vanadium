@@ -200,6 +200,10 @@ roofs, a tunnel blocked by two slabs, missing neighbours and mixtures of registe
 `LightTurnsTest` exercises overlapping edits, a stalled worker, unloading and handoff to Minecraft.
 In `LightChecks`, workers light lanterns across a chunk edge. The checks remove and replace them,
 unload the chunks, load them from the save and inspect the light sent to a player.
+`SkyLightTurnsTest` compares every sky and block light level with Minecraft across roofs, a shaft,
+stale jobs and a mix of edits. `SkyLightChecks` opens and closes a roof over two chunks and checks
+the levels after saving, unloading and loading the chunks again. The unit tests reorder tasks
+from two chunks and close a level while one chunk still has a section change pending.
 
 `SpatialChecks` compares small box queries with the live lists in the same sections. A player, animals,
 a boat and a happy ghast move near the corner of four chunks at negative coordinates. The comparisons

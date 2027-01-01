@@ -20,6 +20,11 @@ final class LoadedLightInputs implements LightInputs {
     }
 
     @Override
+    public boolean hasSky() {
+        return this.level.dimensionType().hasSkyLight();
+    }
+
+    @Override
     public boolean areLit(LongSet chunks) {
         for (long position : chunks) {
             LevelChunk chunk = this.level.getChunkSource()
@@ -46,6 +51,11 @@ final class LoadedLightInputs implements LightInputs {
         LightSection section = LightSection.capture(this.level, chunk, sectionY, this.materials);
         sections(chunk)[this.level.getSectionIndexFromSectionY(sectionY)] = section;
         return section;
+    }
+
+    @Override
+    public SkySources sky(int chunkX, int chunkZ) {
+        return SkySources.capture(this.level, this.chunk(chunkX, chunkZ));
     }
 
     private LevelChunk chunk(int chunkX, int chunkZ) {

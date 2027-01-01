@@ -19,6 +19,15 @@ public record LightChange(int blockX, int blockZ, int minY, int maxY) {
         }
     }
 
+    /** Both changes in one. They are in the same column of blocks. */
+    LightChange joined(LightChange other) {
+        if (this.blockX != other.blockX || this.blockZ != other.blockZ) {
+            throw new IllegalArgumentException(this + " and " + other + " are in different columns");
+        }
+        return new LightChange(this.blockX, this.blockZ, Math.min(this.minY, other.minY),
+                Math.max(this.maxY, other.maxY));
+    }
+
     /**
      * Adds the packed positions of all sections whose light the change can reach. That includes sections of chunks that
      * aren't loaded.

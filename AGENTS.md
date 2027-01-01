@@ -90,6 +90,7 @@ V3 has its own entry point and resources in `src/v3/` and its tests in `src/v3Te
 - `light/` in `src/v3/java/`: `LightMaterials` describes the registered blocks. A worker's `LightSolver`
   reads `LightSection` and `SkySources` copies and produces one `SectionLight` at a time. `LightTurns`
   groups edits on the host. The light thread installs the results between batches of Minecraft's engine.
+  `SkyLightEditMixin` captures the change in a column's sky sources at the edit.
 - `storage/` in `src/v3/java/`: `ChunkFiles` owns a `RegionQueue` per region file. `DiskSlots` bounds disk
   operations across levels. `VanillaRegion` reads and writes through Minecraft's own `RegionFileStorage`.
   A queue retires only after closing the file, answering its requests and reporting its failures.
