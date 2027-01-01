@@ -4,8 +4,8 @@ import net.minecraft.network.protocol.Packet;
 
 /**
  * Where a {@link PacketOutput} writes: a connection ({@link ConnectionTransport}), or a test that decides when the
- * client reads and when turns run. {@link #write}, {@link #flush}, {@link #disconnect} and {@link #detach} are only
- * called in a turn of the output, the others from any thread.
+ * client reads and when turns run. {@link #write}, {@link #writeShared}, {@link #flush}, {@link #disconnect} and
+ * {@link #detach} are only called in a turn of the output, the others from any thread.
  */
 public interface PacketTransport {
     /** Has {@code ready} run whenever the transport becomes writable and once it is closed, also if it already is. */
@@ -28,6 +28,11 @@ public interface PacketTransport {
     boolean isWritable();
 
     void write(Packet<?> packet);
+
+    /** As {@link #write}, for a packet whose bytes can be used again. They may stay here until {@link #flush}. */
+    default void writeShared(SharedPacket<?> packet) {
+        this.write(packet.packet());
+    }
 
     void flush();
 

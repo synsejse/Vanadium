@@ -3,6 +3,7 @@ package com.synsenetwork.vanadium.tracking;
 import com.synsenetwork.vanadium.session.OutputLimits;
 import com.synsenetwork.vanadium.session.PacketOutput;
 import com.synsenetwork.vanadium.session.PacketTransport;
+import com.synsenetwork.vanadium.session.SharedPacket;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.PacketType;
 import net.minecraft.network.protocol.game.ClientGamePacketListener;
@@ -39,6 +40,9 @@ final class TestObserver implements ServerPlayerConnection, PacketTransport {
     }
 
     final List<Packet<?>> written = new ArrayList<>();
+
+    /** Those of {@link #written} that came with bytes for everyone. */
+    final List<SharedPacket<?>> shared = new ArrayList<>();
     final Queue<Runnable> loop = new ConcurrentLinkedQueue<>();
 
     /** What the output may write until the client stops reading. */
@@ -157,6 +161,12 @@ final class TestObserver implements ServerPlayerConnection, PacketTransport {
     public void write(Packet<?> packet) {
         this.room--;
         this.writeNow(packet);
+    }
+
+    @Override
+    public void writeShared(SharedPacket<?> packet) {
+        this.shared.add(packet);
+        this.write(packet.packet());
     }
 
     @Override

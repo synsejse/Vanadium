@@ -1,5 +1,6 @@
 package com.synsenetwork.vanadium.tracking;
 
+import com.synsenetwork.vanadium.session.SharedPacket;
 import net.minecraft.network.protocol.game.ClientboundEntityPositionSyncPacket;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.PositionPath;
@@ -22,8 +23,8 @@ public final class MotionPublisher {
     /** Never changed, but replaced by the server thread. In the order of {@link EntityMotion}'s viewers. */
     private volatile Pairing[] pairings;
 
-    /** Null before the first motion. Only turns write it. */
-    private volatile @Nullable ClientboundEntityPositionSyncPacket latest;
+    /** Null before the first motion. Only turns write it, and the first viewer's event loop encodes it for all. */
+    private volatile @Nullable SharedPacket<ClientboundEntityPositionSyncPacket> latest;
 
     private volatile boolean retired;
 
@@ -43,14 +44,14 @@ public final class MotionPublisher {
      * @param yRot in degrees, as {@code xRot}
      */
     public void publish(Vec3 position, float yRot, float xRot, boolean onGround) {
-        ClientboundEntityPositionSyncPacket last = this.latest;
-        if (this.retired || last != null && looksSame(last, position, yRot, xRot, onGround)) {
+        SharedPacket<ClientboundEntityPositionSyncPacket> last = this.latest;
+        if (this.retired || last != null && looksSame(last.packet(), position, yRot, xRot, onGround)) {
             return;
         }
 
         // Before the look at the pairings: one that opens meanwhile finds it.
-        this.latest = new ClientboundEntityPositionSyncPacket(this.entityId, PositionPath.of(position), yRot, xRot,
-                onGround);
+        this.latest = new SharedPacket<>(new ClientboundEntityPositionSyncPacket(this.entityId,
+                PositionPath.of(position), yRot, xRot, onGround));
         for (Pairing pairing : this.pairings) {
             pairing.offer();
         }
@@ -68,7 +69,7 @@ public final class MotionPublisher {
         return this.entityId;
     }
 
-    @Nullable ClientboundEntityPositionSyncPacket latest() {
+    @Nullable SharedPacket<ClientboundEntityPositionSyncPacket> latest() {
         return this.latest;
     }
 

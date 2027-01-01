@@ -93,6 +93,11 @@ The suite checks the final positions and UUIDs in the saved vanilla entity regio
 successive committed positions before the host resumes. The test also checks the first relative move after a
 handback to vanilla and releases a stale turn after removal.
 
+`MotionOutputChecks` watches a dozen cows from both clients. It stalls one channel, checks that the other
+keeps receiving motion, returns an animal to Minecraft and checks a viewer leaving and coming back.
+The session tests compare packet bytes, order, compression framing and encryption against Minecraft.
+They cover the gathering timer, urgent packets and cleanup after a failed write.
+
 `ContactChecks` puts two idle cows at one position and pushes just one. With the host paused, both clients
 must see the other cow move away. It repeats the contact with the host running and checks that vanilla does
 not push the same pair a second time. The unit tests cover cell changes across zero, failed drafts, retired

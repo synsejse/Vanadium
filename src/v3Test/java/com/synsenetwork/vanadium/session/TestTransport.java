@@ -85,6 +85,9 @@ final class TestTransport implements PacketTransport {
 
     @Override
     public void schedule(Runnable task, long delayNanos) {
+        if (this.rejects) {
+            throw new RejectedExecutionException();
+        }
         this.timers.add(task);
     }
 

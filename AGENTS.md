@@ -98,6 +98,7 @@ V3 has its own entry point and resources in `src/v3/` and its tests in `src/v3Te
   captured containers. `HopperMirrors` installs it if both sides are still current.
 - `session/` and `tracking/` in `src/v3/java/`: `PacketOutput` bounds a connection's queued groups.
   `EntityMotion` opens a pairing per viewer. A worker offers the pose and Netty validates the pairing at write.
+  `SharedPacket` holds encoded motion for all its viewers. `FrameBatch` frames and gathers it for one channel.
 - `player/` in `src/v3/java/`: `PlayerMoves` prepares a session's moves on its turns. `PlayerMovement` checks
   the answer at both of vanilla's collision searches on the server thread.
 - `action/` in `src/v3/java/`: `PredictedActions` owns a play connection's outstanding breaks and receipts.

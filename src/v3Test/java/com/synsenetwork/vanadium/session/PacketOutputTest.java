@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -21,6 +22,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 final class PacketOutputTest {
     private static final long STALL_NANOS = 1_000;
     private static final OutputLimits LIMITS = new OutputLimits(4, 1 << 20, 4, 1 << 20, STALL_NANOS);
+
+    private static final long GATHER_NANOS = 100;
+    private static final OutputLimits GATHERING = new OutputLimits(8, 1 << 20, 4, 1 << 20, STALL_NANOS, GATHER_NANOS);
 
     private final TestTransport transport = new TestTransport();
     private final PacketOutput output = PacketOutput.open(this.transport, LIMITS);
@@ -39,6 +43,196 @@ final class PacketOutputTest {
         this.transport.runTurns();
         assertEquals(packets(1, 2, 3), this.transport.written);
         assertEquals(1, this.transport.flushes);
+    }
+
+    @Test
+    void whatCanWaitAfterATurnSharesTheNextOne() {
+        PacketOutput gathering = PacketOutput.open(this.transport, GATHERING);
+        gathering.tryAppendSoon(TestPacket.group(1));
+        assertEquals(1, this.transport.turns.size(), "nothing to wait for after a quiet time");
+        this.transport.runTurns();
+
+        gathering.tryAppendSoon(TestPacket.group(2));
+        this.transport.now += GATHER_NANOS / 2;
+        gathering.tryAppendSoon(TestPacket.group(3));
+        assertEquals(0, this.transport.turns.size());
+        assertEquals(1, this.transport.timers.size(), "one timer, however much is appended");
+
+        this.transport.now += GATHER_NANOS / 2;
+        this.transport.timers.remove().run();
+        this.transport.runTurns();
+        assertEquals(packets(1, 2, 3), this.transport.written);
+        assertEquals(2, this.transport.flushes);
+    }
+
+    @Test
+    void whatCannotWaitTakesAlongWhatCameBeforeIt() {
+        PacketOutput gathering = this.openGathering();
+        gathering.tryAppendSoon(TestPacket.group(1));
+        gathering.tryAppend(TestPacket.group(2));
+        gathering.tryAppendSoon(TestPacket.group(3));
+        this.transport.runTurns();
+        assertEquals(packets(1, 2, 3), this.transport.written);
+
+        this.transport.timers.remove().run();
+        assertEquals(0, this.transport.turns.size(), "the timer finds nothing left");
+    }
+
+    @Test
+    void theEndOfTheStreamDoesNotWaitForTheTimer() {
+        AtomicInteger finished = new AtomicInteger();
+        PacketOutput gathering = this.openGathering();
+        gathering.tryAppendSoon(TestPacket.group(1));
+        gathering.tryFinish(TestPacket.group(2), finished::incrementAndGet);
+        this.transport.runTurns();
+        assertEquals(packets(1, 2), this.transport.written);
+        assertEquals(1, finished.get());
+
+        this.transport.timers.remove().run();
+        this.transport.runTurns();
+        assertEquals(1, finished.get());
+    }
+
+    @Test
+    void whatCanWaitAndComesAtTheEndOfATurnGathers() {
+        PacketOutput gathering = this.openGathering();
+        gathering.tryAppend(TestPacket.group(1));
+        this.transport.atTurnEnd = () -> gathering.tryAppendSoon(TestPacket.group(2));
+        this.transport.runTurn();
+        assertEquals(0, this.transport.turns.size());
+
+        this.transport.timers.remove().run();
+        this.transport.runTurns();
+        assertEquals(packets(1, 2), this.transport.written);
+    }
+
+    @Test
+    void whatIsLeftOfAShareDoesNotGatherAgain() {
+        PacketOutput gathering = this.openGathering();
+        for (int id = 1; id <= GATHERING.turnPackets() + 1; id++) {
+            gathering.tryAppendSoon(TestPacket.group(id));
+        }
+        this.transport.timers.remove().run();
+        this.transport.runTurn();
+        assertEquals(packets(1, 2, 3, 4), this.transport.written);
+        assertEquals(1, this.transport.turns.size());
+
+        this.transport.runTurns();
+        assertEquals(packets(1, 2, 3, 4, 5), this.transport.written);
+    }
+
+    /** What gathers is as good a reason to give up on a client as anything else. */
+    @Test
+    void aFullClientIsTimedWhenTheGatheringEnds() {
+        PacketOutput gathering = this.openGathering();
+        this.transport.room = 0;
+        gathering.tryAppendSoon(TestPacket.group(1));
+        this.transport.timers.remove().run();
+        this.transport.runTurns();
+        this.assertDisconnectsAfterStall(gathering);
+    }
+
+    @Test
+    void anEventLoopThatIsShutDownWhileOthersGatherClosesTheOutput() {
+        AtomicInteger told = new AtomicInteger();
+        PacketOutput gathering = this.openGathering();
+        gathering.onSpace(told::incrementAndGet);
+        this.transport.rejects = true;
+        gathering.tryAppendSoon(TestPacket.group(1));
+        assertTrue(gathering.isClosed());
+        assertEquals(1, told.get());
+    }
+
+    /** An output that has just had a turn, which wrote nothing. */
+    private PacketOutput openGathering() {
+        PacketOutput gathering = PacketOutput.open(this.transport, GATHERING);
+        this.transport.read(Integer.MAX_VALUE);
+        this.transport.runTurns();
+        return gathering;
+    }
+
+    /** After the last append nothing else wakes the output. Whatever a timer and a turn missed would stay in it. */
+    @Test
+    void nothingThatGathersIsForgottenWhileTurnsRace() throws InterruptedException {
+        int appenders = 4;
+        int rounds = 2_000;
+        try (ScheduledExecutorService loop = Executors.newSingleThreadScheduledExecutor();
+             ExecutorService pool = Executors.newFixedThreadPool(appenders)) {
+            try {
+                CountDownLatch written = new CountDownLatch(appenders * rounds);
+                PacketOutput busy = PacketOutput.open(new ScheduledTransport(loop, written),
+                        new OutputLimits(appenders * rounds, 1 << 30, 3, 1 << 20, Long.MAX_VALUE, 1_000));
+                for (int i = 0; i < appenders; i++) {
+                    int appender = i;
+                    pool.execute(() -> {
+                        for (int round = 0; round < rounds; round++) {
+                            PacketGroup group = TestPacket.group(round);
+                            if (appender == 0 && round % 8 == 0) {
+                                busy.tryAppend(group);
+                            } else {
+                                busy.tryAppendSoon(group);
+                            }
+                        }
+                    });
+                }
+                assertTrue(written.await(30, TimeUnit.SECONDS),
+                        () -> written.getCount() + " groups were never written");
+            } finally {
+                pool.shutdownNow();
+                loop.shutdownNow();
+            }
+        }
+    }
+
+    /** A client that always reads, on an event loop with a clock. */
+    private record ScheduledTransport(ScheduledExecutorService loop, CountDownLatch written)
+            implements PacketTransport {
+        @Override
+        public void listen(Runnable ready) {
+        }
+
+        @Override
+        public void execute(Runnable turn) {
+            this.loop.execute(turn);
+        }
+
+        @Override
+        public void schedule(Runnable task, long delayNanos) {
+            this.loop.schedule(task, delayNanos, TimeUnit.NANOSECONDS);
+        }
+
+        @Override
+        public long nanoTime() {
+            return System.nanoTime();
+        }
+
+        @Override
+        public boolean isOpen() {
+            return true;
+        }
+
+        @Override
+        public boolean isWritable() {
+            return true;
+        }
+
+        @Override
+        public void write(Packet<?> packet) {
+            this.written.countDown();
+        }
+
+        @Override
+        public void flush() {
+        }
+
+        @Override
+        public void disconnect(long stalledNanos) {
+            throw new AssertionError("The client was disconnected");
+        }
+
+        @Override
+        public void detach() {
+        }
     }
 
     @Test

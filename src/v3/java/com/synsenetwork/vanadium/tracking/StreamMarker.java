@@ -7,11 +7,11 @@ import net.minecraft.network.protocol.game.GamePacketTypes;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Takes a place among the packets of a connection, and becomes a packet or nothing when that place is written. So what
- * is sent is decided on the event loop, in order with everything that vanilla sends. No encoder ever sees a marker:
- * {@link ObserverSession#atWrite} replaces it.
+ * Takes a place among the packets that vanilla sends to a connection, and becomes a packet or nothing when that place
+ * is written. So what is sent is decided on the event loop, in order with everything that vanilla sends. No encoder
+ * ever sees a marker: {@link ObserverSession#atWrite} replaces it.
  */
-public sealed interface StreamMarker extends Packet<ClientGamePacketListener> permits Pairing, Pairing.Opening {
+public sealed interface StreamMarker extends Packet<ClientGamePacketListener> permits Pairing.Opening {
     /** What to write in its place, or null for nothing. The event loop of the session's connection. */
     @Nullable Packet<?> atWrite(ObserverSession session);
 

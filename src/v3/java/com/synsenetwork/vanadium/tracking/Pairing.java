@@ -1,10 +1,15 @@
 package com.synsenetwork.vanadium.tracking;
 
 import com.synsenetwork.vanadium.session.PacketGroup;
+import com.synsenetwork.vanadium.session.SharedMarker;
+import com.synsenetwork.vanadium.session.SharedPacket;
 import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.PacketType;
 import net.minecraft.network.protocol.game.ClientboundEntityPositionSyncPacket;
+import net.minecraft.network.protocol.game.GamePacketTypes;
 import org.jspecify.annotations.Nullable;
 
+import java.util.Objects;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
@@ -14,7 +19,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * <p>It is also the marker for its motion, and has at most one place in the stream however often the entity moves. What
  * is written there is the newest motion by then, so a slow client skips the older ones.
  */
-final class Pairing implements StreamMarker {
+final class Pairing implements SharedMarker {
     /** Follows the packets that add the entity to the client, from where on the client can be told of its motion. */
     record Opening(Pairing pairing) implements StreamMarker {
         @Override
@@ -37,7 +42,7 @@ final class Pairing implements StreamMarker {
 
     /** Only the event loop uses these: the session's {@link ObserverSession#world}, and what was written last. */
     private int world;
-    private @Nullable ClientboundEntityPositionSyncPacket written;
+    private @Nullable SharedPacket<ClientboundEntityPositionSyncPacket> written;
 
     Pairing(MotionPublisher publisher) {
         this.publisher = publisher;
@@ -69,27 +74,35 @@ final class Pairing implements StreamMarker {
     private @Nullable Packet<?> open(ObserverSession session) {
         this.world = session.world();
         this.session = session;
-        return this.newMotion(session);
+        SharedPacket<ClientboundEntityPositionSyncPacket> motion = this.newMotion(session);
+        return motion == null ? null : motion.packet();
     }
 
     @Override
-    public @Nullable Packet<?> atWrite(ObserverSession session) {
+    public @Nullable SharedPacket<ClientboundEntityPositionSyncPacket> atWrite() {
         // Before the look at the motion: what is published after it gets a place of its own.
         this.queued.set(false);
-        return this.newMotion(session);
+        // Only an open pairing gets into an output, and only into that of its session.
+        return this.newMotion(Objects.requireNonNull(this.session));
     }
 
-    private @Nullable Packet<?> newMotion(ObserverSession session) {
-        if (this.isOver() || session != this.session || session.world() != this.world) {
+    private @Nullable SharedPacket<ClientboundEntityPositionSyncPacket> newMotion(ObserverSession session) {
+        if (this.isOver() || session.world() != this.world) {
             return null;
         }
 
-        ClientboundEntityPositionSyncPacket latest = this.publisher.latest();
+        SharedPacket<ClientboundEntityPositionSyncPacket> latest = this.publisher.latest();
         if (latest == this.written) {
             return null;
         }
         this.written = latest;
         return latest;
+    }
+
+    /** What it may become. */
+    @Override
+    public PacketType<ClientboundEntityPositionSyncPacket> type() {
+        return GamePacketTypes.CLIENTBOUND_ENTITY_POSITION_SYNC;
     }
 
     @Override

@@ -6,6 +6,7 @@
   "server": [
     "network.ConnectionChannelAccessor",
     "network.ConnectionMixin",
+    "network.ConnectionMotionOutputMixin",
     "network.protocol.game.ServerboundMovePlayerPacketMixin",
     "server.MinecraftServerMixin",
     "server.level.CheckedBreaksMixin",

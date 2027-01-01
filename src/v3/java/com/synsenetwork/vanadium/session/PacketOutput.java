@@ -15,6 +15,9 @@ import java.util.concurrent.atomic.AtomicLong;
  * is refused. At most one turn of an output is queued or running: it writes while the client keeps up, up to its share
  * ({@link OutputLimits}), and then lets the other connections of the event loop go first.
  *
+ * <p>A turn costs a wake of the event loop and a system call, however little it writes. What comes in many small groups
+ * from many threads can therefore wait a moment for the others ({@link #tryAppendSoon}).
+ *
  * <p>A client that stops reading fills its own queue, and is disconnected when it has read nothing for too long.
  */
 public final class PacketOutput implements Runnable, AutoCloseable {
@@ -61,6 +64,15 @@ public final class PacketOutput implements Runnable, AutoCloseable {
     /** A turn is queued or running. Whoever sets it is the only one to take from the queue. */
     private final AtomicBoolean scheduled = new AtomicBoolean();
 
+    /** The next turn must not wait for {@link #gathering}. Cleared by each turn before it looks at the queue. */
+    private volatile boolean urgent;
+
+    /** A timer is set that gives a turn to what {@link #tryAppendSoon} has put in the queue. */
+    private final AtomicBoolean gathering = new AtomicBoolean();
+
+    /** When the last turn began. Only turns write it. */
+    private volatile long lastTurnNanos;
+
     private final Queue<SpaceListener> spaceListeners = new ConcurrentLinkedQueue<>();
 
     /** A group was refused since the listeners last heard of space. */
@@ -84,6 +96,7 @@ public final class PacketOutput implements Runnable, AutoCloseable {
     private PacketOutput(PacketTransport transport, OutputLimits limits) {
         this.transport = transport;
         this.limits = limits;
+        this.lastTurnNanos = transport.nanoTime() - limits.gatherNanos();
     }
 
     public static PacketOutput open(PacketTransport transport, OutputLimits limits) {
@@ -103,16 +116,33 @@ public final class PacketOutput implements Runnable, AutoCloseable {
 
     /** Appends all of {@code group} or nothing. Any thread; those of one thread stay in order. */
     public Admission tryAppend(PacketGroup group) {
-        this.checkAppendable(group);
-        if (group.isEmpty()) {
-            throw new IllegalArgumentException("An empty group has no place in the stream");
-        }
-
-        Admission admission = this.reserve(group, 0);
+        Admission admission = this.reservePlace(group);
         if (admission == Admission.ACCEPTED) {
             this.enqueue(group);
         }
         return admission;
+    }
+
+    /**
+     * {@link #tryAppend} for a group that may share its turn with others. It has the same place in the stream. If the
+     * last turn was less than {@link OutputLimits#gatherNanos} ago, the next one waits for the rest of that time,
+     * unless something else needs it earlier.
+     */
+    public Admission tryAppendSoon(PacketGroup group) {
+        Admission admission = this.reservePlace(group);
+        if (admission == Admission.ACCEPTED) {
+            this.queue.add(group);
+            this.wakeSoon();
+        }
+        return admission;
+    }
+
+    private Admission reservePlace(PacketGroup group) {
+        this.checkAppendable(group);
+        if (group.isEmpty()) {
+            throw new IllegalArgumentException("An empty group has no place in the stream");
+        }
+        return this.reserve(group, 0);
     }
 
     /**
@@ -134,7 +164,7 @@ public final class PacketOutput implements Runnable, AutoCloseable {
         Admission admission = this.reserve(last, CLOSED);
         if (admission == Admission.ACCEPTED) {
             this.last = new Last(last, afterwards);
-            this.wake();
+            this.wakeNow();
         }
         return admission;
     }
@@ -189,7 +219,7 @@ public final class PacketOutput implements Runnable, AutoCloseable {
     /** Puts a group in the queue that {@link #reserve} accepted. */
     void enqueue(PacketGroup group) {
         this.queue.add(group);
-        this.wake();
+        this.wakeNow();
     }
 
     private Admission admit(PacketGroup group, long closing) {
@@ -214,6 +244,44 @@ public final class PacketOutput implements Runnable, AutoCloseable {
         return ((long) group.packets().size() << BYTE_BITS) + group.retainedBytes();
     }
 
+    /** For new work. A turn that is running takes another one for it if it has missed it. */
+    private void wakeNow() {
+        this.urgent = true;
+        this.wake();
+    }
+
+    /** For a group that is in the queue already. */
+    private void wakeSoon() {
+        // The timer clears this before it looks at the queue, so it finds the group.
+        if (this.gathering.get()) {
+            return;
+        }
+
+        long waitNanos = this.lastTurnNanos + this.limits.gatherNanos() - this.transport.nanoTime();
+        if (waitNanos <= 0) {
+            this.wakeNow();
+            return;
+        }
+        if (!this.gathering.compareAndSet(false, true)) {
+            return;
+        }
+
+        try {
+            this.transport.schedule(this::endGathering, waitNanos);
+        } catch (RejectedExecutionException _) {
+            // The event loop is shut down, which a wake deals with.
+            this.endGathering();
+        }
+    }
+
+    private void endGathering() {
+        this.gathering.set(false);
+        // Another turn may have taken everything meanwhile.
+        if (!this.queue.isEmpty()) {
+            this.wakeNow();
+        }
+    }
+
     private void wake() {
         if (!this.scheduled.compareAndSet(false, true)) {
             return;
@@ -235,6 +303,8 @@ public final class PacketOutput implements Runnable, AutoCloseable {
     /** One turn. */
     @Override
     public void run() {
+        this.urgent = false;
+        this.lastTurnNanos = this.transport.nanoTime();
         try {
             if (this.stallTimerFired) {
                 this.stallTimerFired = false;
@@ -266,7 +336,9 @@ public final class PacketOutput implements Runnable, AutoCloseable {
             return !this.endNoted || !this.queue.isEmpty() || this.last != null;
         }
         // What came too late for the turn to note the stall needs another one. Then the timer or the client wakes it.
-        return this.stallTimerFired || this.hasWork() && (this.transport.isWritable() || !this.stalled);
+        // Work that is not urgent came with a timer of its own.
+        return this.stallTimerFired
+                || this.urgent && this.hasWork() && (this.transport.isWritable() || !this.stalled);
     }
 
     /** Whether there is something to write, if the client has room. */
@@ -295,6 +367,11 @@ public final class PacketOutput implements Runnable, AutoCloseable {
             this.write(group);
             packets += group.packets().size();
             bytes += group.retainedBytes();
+        }
+
+        // Nothing else wakes the output for what this turn leaves.
+        if (this.hasWork()) {
+            this.urgent = true;
         }
 
         // A stall can be made of packets that vanilla wrote and did not flush.
@@ -326,6 +403,14 @@ public final class PacketOutput implements Runnable, AutoCloseable {
         boolean written = false;
         try {
             for (Packet<?> packet : group.packets()) {
+                if (packet instanceof SharedMarker marker) {
+                    SharedPacket<?> shared = marker.atWrite();
+                    if (shared != null) {
+                        this.transport.writeShared(shared);
+                    }
+                    continue;
+                }
+
                 Packet<?> current = packet instanceof Acknowledgement waiting ? waiting.atWrite() : packet;
                 if (current != null) {
                     this.transport.write(current);

@@ -26,6 +26,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -318,6 +319,30 @@ final class EntityMotionTest {
         }
         assertEquals(List.of("add 7"), stalled.story());
         assertEquals(List.of("add 7", "move 7 to 1.0", "move 7 to 2.0", "move 7 to 3.0"), this.observer.story());
+    }
+
+    /** What one of them has encoded serves all others, and the one that was slow gets what is new by then. */
+    @Test
+    void viewersShareOnePacketPerMove() {
+        TestObserver slow = new TestObserver(64);
+        List<TestObserver> viewers = List.of(this.observer, new TestObserver(64), slow);
+        viewers.forEach(viewer -> viewer.add(this.motion, MOB, NO_RESYNC));
+        MotionPublisher publisher = this.motion.begin(MOB);
+        viewers.forEach(TestObserver::runLoop);
+
+        slow.room = 0;
+        move(publisher, 1.0);
+        viewers.forEach(TestObserver::runLoop);
+        move(publisher, 2.0);
+        viewers.forEach(TestObserver::runLoop);
+        slow.read();
+
+        assertEquals(2, this.observer.shared.size());
+        for (int i = 0; i < 2; i++) {
+            assertSame(this.observer.shared.get(i), viewers.get(1).shared.get(i));
+        }
+        assertEquals(1, slow.shared.size());
+        assertSame(this.observer.shared.getLast(), slow.shared.getFirst());
     }
 
     /** A worker, the server thread and an event loop at once: motion is only ever between an add and its removal. */

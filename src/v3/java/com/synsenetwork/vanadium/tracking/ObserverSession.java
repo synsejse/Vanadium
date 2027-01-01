@@ -12,8 +12,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * The play phase of one connection, as the motion of entities sees it: owns the connection's {@link PacketOutput}, and
- * replaces the {@link StreamMarker}s in its stream. Vanilla's packets don't go through the output, but both are written
- * by the same event loop, which {@link #atWrite} relies on.
+ * replaces the {@link StreamMarker}s among what vanilla sends. Vanilla's packets don't go through the output, but both
+ * are written by the same event loop, which {@link #atWrite} relies on.
  */
 public final class ObserverSession implements AutoCloseable {
     private final PacketOutput output;
@@ -62,7 +62,7 @@ public final class ObserverSession implements AutoCloseable {
 
     /** Gives the pairing's motion a place in the stream, later if there is no space. Any thread. */
     void append(Pairing pairing) {
-        if (this.output.tryAppend(pairing.group()) == Admission.FULL) {
+        if (this.output.tryAppendSoon(pairing.group()) == Admission.FULL) {
             this.refused.add(pairing);
             // There may have been space again before it was in the queue.
             this.retry();
@@ -90,7 +90,7 @@ public final class ObserverSession implements AutoCloseable {
     /** Ends when the output is full again, which then tells of space once more. */
     private void appendRefused() {
         for (Pairing next = this.refused.peek(); next != null; next = this.refused.peek()) {
-            if (!next.isOver() && this.output.tryAppend(next.group()) == Admission.FULL) {
+            if (!next.isOver() && this.output.tryAppendSoon(next.group()) == Admission.FULL) {
                 return;
             }
             this.refused.remove();

@@ -1195,6 +1195,11 @@ removal invalidates older updates. Handing control back to vanilla resets the ba
 
 `PacketOutput` limits the queued packet count, retained bytes and work per event loop turn. Space wakes a
 sender that was refused. A stalled client has its own disconnect timer.
+Motion can gather for up to 2 ms after the preceding output turn starts. Other packets and the end of
+the stream can bring the turn forward. The first viewer to encode a pose shares its bytes. Two viewers
+can encode concurrently without waiting. `FrameBatch` frames consecutive moves in one buffer for each
+viewer and leaves encryption to Minecraft. A move large enough for compression goes through Minecraft's
+encoder. An unsupported pipeline does the same for all moves and logs the reason when the output opens.
 
 `PredictedActions` orders a connection's block acknowledgements. A break of an ordinary flower or dry plant
 with an unenchanted hand can start a `BreakTurn`. The worker checks the captured block and reach. The host
