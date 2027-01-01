@@ -60,7 +60,7 @@ final class ReceiptChecks {
     /** Further than a drop gets from its block, in blocks. */
     private static final double DROP_DISTANCE = 4;
 
-    /** Vanilla counts a dig in ticks. Dirt takes a hand 15, of which it has to see 70 %. */
+    /** Coarse dirt takes a hand 15 ticks, like dirt, but grass cannot spread to it during the dig. */
     private static final int DIG_TICKS = 15;
 
     private static final int STONES = 2;
@@ -138,7 +138,7 @@ final class ReceiptChecks {
         /** How many flowers and blocks of dirt they have broken, ever. */
         int mined() {
             return this.player.getStats().getValue(Stats.BLOCK_MINED, Blocks.POPPY)
-                    + this.player.getStats().getValue(Stats.BLOCK_MINED, Blocks.DIRT);
+                    + this.player.getStats().getValue(Stats.BLOCK_MINED, Blocks.COARSE_DIRT);
         }
     }
 
@@ -224,10 +224,10 @@ final class ReceiptChecks {
 
     /** A held break: the start is acknowledged while the block stays, and the end once it is gone. */
     private void scheduleDig(TickedChecks checks) {
-        String name = "dirt between two ticks";
+        String name = "coarse dirt between two ticks";
         checks.then(name + ": begin", () -> {
             this.tries = 0;
-            this.prepare(Blocks.DIRT, MINER);
+            this.prepare(Blocks.COARSE_DIRT, MINER);
         });
         checks.await(name + ": a try is answered early", LIMIT, () -> {
             // Ticks are what the dig itself is measured in.
@@ -235,7 +235,7 @@ final class ReceiptChecks {
                 if (!this.isAnswered(this.miner) || this.level.getGameTime() - this.digStart < DIG_TICKS) {
                     return false;
                 }
-                check(this.level.getBlockState(this.block).is(Blocks.DIRT), "the start alone broke the dirt");
+                check(this.level.getBlockState(this.block).is(Blocks.COARSE_DIRT), "the start alone broke the dirt");
                 this.digStart = -1;
                 this.miner.expect(this.miner.client.finishBreaking(this.block, Direction.UP), this.block, Blocks.AIR);
                 this.justActed = true;
@@ -244,9 +244,9 @@ final class ReceiptChecks {
             return this.advance(MINER, () -> {
                 // In the air, where a teleport leaves a player, digging takes five times as long.
                 this.miner.client.move(this.onGround(MINER), 0, 0, true);
-                this.startBreaking(this.miner, this.block, Blocks.DIRT);
+                this.startBreaking(this.miner, this.block, Blocks.COARSE_DIRT);
                 this.digStart = this.level.getGameTime();
-            }, () -> this.checkEnd(Blocks.AIR, Blocks.DIRT, 1), true);
+            }, () -> this.checkEnd(Blocks.AIR, Blocks.COARSE_DIRT, 1), true);
         });
     }
 
