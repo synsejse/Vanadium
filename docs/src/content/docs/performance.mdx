@@ -451,6 +451,57 @@ The clients receive all 2,395 block replies across these runs. No client reports
 or skips an observation. Every surviving animal takes turns. An attack sent in warmup can land
 during measurement, so hits and attacks in the window need not match.
 
+### Sharing nearby players between mobs
+
+On 1 January 2027 the hub runs alternate between `dd82a17` and `e71d0e9` in the order below.
+The latter shares searches for nearby players and checks for food in their hands. Each run has
+2,048 pigs and cows within 32 blocks, 15 survival players and one Nether explorer. The fixture
+holds a mob for 100 ms once a second. Measurement lasts 30 seconds after 10 seconds of warmup.
+The host can catch up on ticks owed during setup.
+
+The VM exposes eight physical cores and 16 threads on one socket of the Xeon E5-2699 v3.
+Minecraft 26.3 runs with Fabric Loader 0.20.1, Fabric API 0.165.2+26.3 and Vanadium v3,
+OpenJDK 25.0.4.1, ZGC, a fixed 2 GiB heap and JFR with a 100 µs monitor threshold. There
+are eight turn workers, two for background work. The seed is 12345, view distance six
+and simulation distance four.
+
+| In run order                         |    `dd82a17` |    `e71d0e9` |    `e71d0e9` |    `dd82a17` |
+| ------------------------------------ | -----------: | -----------: | -----------: | -----------: |
+| Host ticks                           |          635 |          618 |          631 |          625 |
+| Host ticks per second                |         21.1 |         20.6 |         21.0 |         20.8 |
+| Host tick mean                       |      37.9 ms |      38.2 ms |      35.0 ms |      38.0 ms |
+| Host tick p99                        |      69.2 ms |      70.3 ms |      67.1 ms |      66.6 ms |
+| Interval between tick ends p99       |      83.9 ms |      76.5 ms |      79.7 ms |      78.6 ms |
+| Client movement gap p99              |      45.6 ms |      46.1 ms |      47.2 ms |      46.7 ms |
+| Block acknowledgement median         |       6.0 ms |       5.2 ms |       5.2 ms |       7.8 ms |
+| Block acknowledgement p99            |      29.9 ms |      30.4 ms |      29.1 ms |      51.9 ms |
+| Block actions sent                   |          449 |          450 |          449 |          449 |
+| Block acknowledgements               |          449 |          450 |          449 |          449 |
+| Attacks sent                         |          449 |          449 |          450 |          449 |
+| Hits                                 |          447 |          447 |          447 |          448 |
+| Changes to redstone clocks           |        1,060 |        1,030 |        1,050 |        1,040 |
+| Movement packets observed            |   16,327,607 |   16,304,877 |   16,221,668 |   16,174,511 |
+| Distance flown by explorer           | 284.5 blocks | 285.0 blocks | 285.0 blocks | 284.0 blocks |
+| New Nether chunks                    |          306 |          294 |          306 |          306 |
+| CPU time on server network threads   |       35.9 s |       35.3 s |       36.0 s |       33.8 s |
+| CPU time on the host                 |       24.6 s |       24.0 s |       22.5 s |       24.1 s |
+| CPU time on test clients             |       62.2 s |       67.1 s |       63.8 s |       68.2 s |
+| CPU time for the whole process       |      218.2 s |      222.7 s |      212.1 s |      221.5 s |
+| Holds                                |           31 |           31 |           31 |           30 |
+| Client observations of holds         |          465 |          465 |          465 |          450 |
+| Observations with another mob moving |          465 |          465 |          465 |          450 |
+| Block answers inside holds           |           46 |           43 |           35 |           25 |
+
+Mean CPU time on the host falls from 24.3 s to 23.3 s. Whole-process CPU time changes by
+about 1%. Host tick durations overlap. The slowest run on the parent brings up its average
+p99 block reply time, and the other three runs agree to within 1.3 ms. Two runs per revision
+give little evidence of a change in response time.
+
+Every surviving animal takes turns. Clients receive all 1,797 block replies and report no
+position corrections or skipped observations. Each of the 15 hub clients sees another mob
+move during every hold. A hold need not contain a block action. The last run also spends
+about 30 seconds saving the Overworld at shutdown, outside the measurement window.
+
 ## JVM flags
 
 **Run Generational ZGC (`-XX:+UseZGC`) on every machine.** It is the only collector Vanadium supports: its parallel workers allocate heavily across cores, and a stop-the-world collector pauses every one of them at once. Vanadium prints a prominent startup warning when ZGC is not active.
