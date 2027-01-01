@@ -11,15 +11,12 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.EntityDimensions;
-import net.minecraft.world.level.block.Block;
-import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.jspecify.annotations.Nullable;
 
-import java.util.BitSet;
 import java.util.Objects;
 import java.util.concurrent.atomic.LongAdder;
 
@@ -27,9 +24,10 @@ import java.util.concurrent.atomic.LongAdder;
  * Lets the moves of one connection's player be checked against the blocks in turns of their own. The event loop hands
  * each move to {@link PlayerMoves} as it arrives. Vanilla still handles the packet after every action that was sent
  * before it, and with all of its checks of speed, teleports, flight and falls. It does so once the turn is done with
- * the move, or when the tick's queue gets there, whichever is first. Only where it would search the blocks it gets the
- * turn's answer, if the player and the terrain are still as the turn had them. Otherwise, or if there is none yet, it
- * searches itself. Nobody waits for an answer.
+ * the move, or when the tick's queue gets there, whichever is first. Only where it would search the blocks, for what
+ * stops the player, what holds them and what fluid they are in, it gets the turn's answer, if the player and the
+ * terrain are still as the turn had them. Otherwise, or if there is none yet, it searches itself. Nobody waits for an
+ * answer.
  *
  * <p>So the live player stays the authority on where they are. One per connection in the play phase, across respawns
  * and travel, closed when the player leaves. Server thread, except where it says otherwise.
@@ -40,8 +38,8 @@ public final class PlayerMovement {
     /** Terrain so far around a player is asked for before a move needs it, in blocks. */
     private static final double PREPARED_DISTANCE = 2.0;
 
-    /** By block state id. Made once the registries are complete, and never changed. */
-    private static final BitSet CHANGING_SHAPES = changingShapes();
+    /** Made once the registries are complete. */
+    private static final WalkedBlocks BLOCKS = WalkedBlocks.ofRegisteredBlocks();
 
     private final MinecraftServer server;
     private final Plan turnPlan;
@@ -56,6 +54,9 @@ public final class PlayerMovement {
     private final LongAdder stale = new LongAdder();
     private final LongAdder obstructed = new LongAdder();
     private final LongAdder corrected = new LongAdder();
+    private final LongAdder supported = new LongAdder();
+    private final LongAdder dry = new LongAdder();
+    private final LongAdder undisturbed = new LongAdder();
 
     /** The event loop's: the last move that arrived. */
     private long lastSequence;
@@ -82,11 +83,14 @@ public final class PlayerMovement {
     private @Nullable PlayerMove handling;
     private @Nullable SolvedMove usedAnswer;
 
+    /** Whether the move has set something off since the entities nearby were looked at for {@link #usedAnswer}. */
+    private boolean disturbed;
+
     private PlayerMovement(VanadiumServer server, ServerPlayer player, ReadyMoves readyMoves) {
         this.server = server.server();
         this.turnPlan = server.publications().newPlan();
         this.hostPlan = server.publications().newPlan();
-        this.moves = new PlayerMoves(player.getUUID(), this.turnPlan, CHANGING_SHAPES, readyMoves);
+        this.moves = new PlayerMoves(player.getUUID(), this.turnPlan, BLOCKS, readyMoves);
         int home = Math.floorMod(player.getUUID().hashCode(), server.turns().workerCount());
         this.handle = server.turns().admit(TurnPriority.PLAYER, home, this.moves);
         this.closed = this.handle == null;
@@ -115,15 +119,6 @@ public final class PlayerMovement {
     /** That of the player's connection, or null. Any thread that may read the player's connection. */
     public static @Nullable PlayerMovement of(ServerPlayer player) {
         return player.connection == null ? null : ((PlayerMovementAccess) player.connection).vanadium$movement();
-    }
-
-    private static BitSet changingShapes() {
-        BitSet changing = new BitSet(Block.BLOCK_STATE_REGISTRY.size());
-        for (int id = 0; id < Block.BLOCK_STATE_REGISTRY.size(); id++) {
-            BlockState state = Block.stateById(id);
-            changing.set(id, state.getBlock().hasDynamicShape());
-        }
-        return changing;
     }
 
     /** Any thread. */
@@ -199,6 +194,7 @@ public final class PlayerMovement {
         }
 
         this.usedAnswer = answer;
+        this.disturbed = movement.y != 0.0 || !answer.displacement().equals(movement);
         return answer.displacement();
     }
 
@@ -221,7 +217,49 @@ public final class PlayerMovement {
                 || current.maxX > target.maxX || current.maxY > target.maxY || current.maxZ > target.maxZ) {
             return false;
         }
+
+        // For an unclipped horizontal walk the first search covered this box. A landing, collision response
+        // or footstep can have other effects, so check the entities again in those cases.
+        if (!this.disturbed) {
+            this.undisturbed.increment();
+            return true;
+        }
         return player.level().getEntityCollisions(player, target).isEmpty();
+    }
+
+    /** When a footstep of the player is about to make a sound or a game event. */
+    public void noteFootstep() {
+        this.disturbed = true;
+    }
+
+    /**
+     * In place of vanilla's {@code findSupportingBlock} for a player on the ground, which it does twice after a move:
+     * what the turn has found in this very area, or null if vanilla has to look.
+     */
+    public @Nullable Footing footing(ServerPlayer player, AABB area) {
+        SolvedMove answer = this.usedAnswer;
+        Footing footing = answer == null ? null : answer.footing();
+        if (footing == null || !footing.area().equals(area) || !this.isAtEnd(player, answer)) {
+            return null;
+        }
+        this.supported.increment();
+        return footing;
+    }
+
+    /** Whether vanilla needn't look for fluids around the player, because a turn has found none where they are. */
+    public boolean isDry(ServerPlayer player) {
+        SolvedMove answer = this.usedAnswer;
+        if (answer == null || !answer.dry() || player.isPassenger() || !this.isAtEnd(player, answer)) {
+            return false;
+        }
+        this.dry.increment();
+        return true;
+    }
+
+    /** Whether the player is exactly where the answer's move ends, with the terrain that is there now. */
+    private boolean isAtEnd(ServerPlayer player, SolvedMove answer) {
+        return player.position().equals(answer.to()) && player.getBoundingBox().equals(answer.end())
+                && this.isCurrent(player, answer);
     }
 
     /** After vanilla has handled a move, or failed to. */
@@ -341,6 +379,7 @@ public final class PlayerMovement {
     public MovementProgress progress() {
         return new MovementProgress(this.moves.received(), this.moves.refused(), this.moves.solved(),
                 this.moves.left(), this.applied.sum(), this.unanswered.sum(), this.stale.sum(),
-                this.obstructed.sum(), this.corrected.sum());
+                this.obstructed.sum(), this.corrected.sum(), this.supported.sum(), this.dry.sum(),
+                this.undisturbed.sum());
     }
 }

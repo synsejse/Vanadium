@@ -21,6 +21,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Random;
 import java.util.TreeSet;
 
@@ -57,7 +58,7 @@ final class MoveSolverTest {
     };
 
     private final WalkTerrain terrain = new WalkTerrain();
-    private final MoveSolver solver = new MoveSolver(WalkTerrain.changingShapes());
+    private final MoveSolver solver = new MoveSolver(WalkTerrain.blocks());
 
     private MoveResult solve(Vec3 from, Vec3 to) {
         return this.solver.solve(new MoveBase(1, 0, from, PLAYER, STEP_HEIGHT, this.terrain), from, to);
@@ -405,6 +406,139 @@ final class MoveSolverTest {
         assertFalse(again.isCurrent(this.terrain));
     }
 
+    private static Optional<BlockPos> support(SolvedMove move) {
+        Footing footing = move.footing();
+        assertNotNull(footing);
+        return footing.support();
+    }
+
+    /** Across the border between two blocks the nearer one holds the player, also where a slab lies on the floor. */
+    @Test
+    void theNearestBlockBelowTheFeetHoldsThePlayer() {
+        assertEquals(Optional.of(new BlockPos(4, -1, 4)), support(this.solved(START, STEP)));
+        assertEquals(Optional.of(new BlockPos(5, -1, 4)), support(this.solved(START, new Vec3(5.1, 0.0, 4.5))));
+
+        this.terrain.put(5, 0, 4, WalkTerrain.SLAB);
+        assertEquals(Optional.of(new BlockPos(5, 0, 4)), support(this.solved(START, new Vec3(4.75, 0.5, 4.5))));
+    }
+
+    @Test
+    void anAnswerEndsWithTheBlockThatHoldsThePlayer() {
+        SolvedMove move = this.solved(START, STEP);
+        assertTrue(move.isCurrent(this.terrain));
+
+        this.terrain.put(4, -1, 4, TerrainBlock.AIR);
+        assertFalse(move.isCurrent(this.terrain));
+    }
+
+    /** Vanilla takes the higher coordinates where two blocks are equally near. */
+    @Test
+    void betweenTwoBlocksVanillasOrderDecides() {
+        assertEquals(Optional.of(new BlockPos(5, -1, 4)), support(this.solved(START, new Vec3(5.0, 0.0, 4.5))));
+    }
+
+    @Test
+    void nothingHoldsAPlayerInTheAir() {
+        assertEquals(Optional.empty(), support(this.solved(START, START.add(0.0, 0.4, 0.0))));
+    }
+
+    /** Its shape reaches half a block out of the one that it belongs to. */
+    @Test
+    void aFenceHoldsWhoStandsOnIt() {
+        this.terrain.put(4, 0, 4, WalkTerrain.FENCE);
+        Vec3 onFence = new Vec3(4.5, 1.5, 4.5);
+
+        assertEquals(Optional.of(new BlockPos(4, 0, 4)), support(this.solved(onFence, onFence.add(0.1, 0.0, 0.0))));
+    }
+
+    /** The floor below a wall that the player touches may or may not reach below the feet, but is further away. */
+    @Test
+    void theFloorBelowAWallIsNoReasonToDoubt() {
+        Vec3 atWall = new Vec3(5.0 - HALF_WIDTH, 0.0, 4.5);
+        this.terrain.put(5, 0, 4, WalkTerrain.STONE);
+        this.terrain.put(5, 1, 4, WalkTerrain.STONE);
+
+        assertEquals(Optional.of(new BlockPos(4, -1, 4)), support(this.solved(START, atWall)));
+    }
+
+    /** With a hole below the player, the edge that they just touch would decide. */
+    @Test
+    void anEdgeThatMayHoldThePlayerIsLeftToVanilla() {
+        for (BlockPos pos : BlockPos.betweenClosed(3, -1, 3, 4, -1, 5)) {
+            this.terrain.put(pos.getX(), pos.getY(), pos.getZ(), TerrainBlock.AIR);
+        }
+
+        assertNull(this.solved(START, new Vec3(5.0 - HALF_WIDTH, 0.0, 4.5)).footing());
+    }
+
+    /** What the player stands on and in counts from the block that they touch, whatever its height. */
+    @Test
+    void onlyWhoTouchesNoFluidIsDry() {
+        assertTrue(this.solved(START, STEP).dry());
+
+        this.terrain.put(5, -1, 4, WalkTerrain.WET_SLAB);
+        assertTrue(this.solved(START, STEP).dry());
+        this.terrain.put(5, 0, 4, WalkTerrain.WET_SLAB);
+        SolvedMove onSlab = this.solved(START, STEP.add(0.0, 0.5, 0.0));
+        assertNotNull(onSlab.target());
+        assertFalse(onSlab.dry());
+    }
+
+    @Test
+    void whoEndsInABlockGetsNoAnswerAboutTheEnd() {
+        this.terrain.put(5, 0, 4, WalkTerrain.STONE);
+        SolvedMove move = this.solved(START, START.add(0.5, 0.0, 0.0));
+
+        assertNull(move.target());
+        assertNull(move.footing());
+        assertFalse(move.dry());
+    }
+
+    /** At heights where players stand, and as far out as coordinates round the most. */
+    @Test
+    void theSupportIsVanillas() {
+        Random random = new Random(98765);
+        int held = 0;
+        int free = 0;
+        int doubtful = 0;
+        for (int origin : new int[] {0, -1, 16, -16, 29_999_980, -29_999_980}) {
+            for (int round = 0; round < 50; round++) {
+                Map<BlockPos, VoxelShape> blocks = randomBlocks(random, origin, 4);
+                TerrainView view = terrainOf(blocks);
+                for (int i = 0; i < 20; i++) {
+                    Vec3 from = new Vec3(origin + random.nextDouble(-1.0, 1.0), 0.5 * random.nextInt(-2, 3),
+                            origin + random.nextDouble(-1.0, 1.0));
+                    // Some ends are in the middle between two blocks, or have a side on the border of one.
+                    double toX = switch (i % 4) {
+                        case 0 -> origin + random.nextInt(-1, 2);
+                        case 1 -> origin + random.nextInt(-1, 2) - HALF_WIDTH;
+                        default -> from.x + random.nextDouble(-0.7, 0.7);
+                    };
+                    Vec3 to = new Vec3(toX, from.y, from.z + random.nextDouble(-0.7, 0.7));
+                    SolvedMove move = assertInstanceOf(SolvedMove.class,
+                            this.solver.solve(new MoveBase(1, 0, from, PLAYER, 0.0F, view), from, to));
+                    if (move.target() == null) {
+                        continue;
+                    }
+
+                    Footing footing = move.footing();
+                    if (footing == null) {
+                        doubtful++;
+                        continue;
+                    }
+                    assertEquals(vanillaSupport(blocks, footing.area(), to), footing.support(),
+                            () -> from + " to " + to + " in " + blocks);
+                    if (footing.support().isPresent()) {
+                        held++;
+                    } else {
+                        free++;
+                    }
+                }
+            }
+        }
+        assertTrue(held > 0 && free > 0 && doubtful < held);
+    }
+
     @Test
     void missingTerrainGivesNoAnswer() {
         this.terrain.remove(0, 0, 0);
@@ -453,6 +587,44 @@ final class MoveSolverTest {
             }
         });
         return found;
+    }
+
+    /**
+     * {@code CollisionGetter.findSupportingBlock}, which needs a level. Like vanilla's {@code BlockCollisions} it asks
+     * blocks beside the area only for shapes that reach out of them, and none that are beside it along two axes.
+     */
+    private static Optional<BlockPos> vanillaSupport(Map<BlockPos, VoxelShape> blocks, AABB area, Vec3 position) {
+        BlockPos first = BlockPos.containing(area.minX - 1.0E-7, area.minY - 1.0E-7, area.minZ - 1.0E-7);
+        BlockPos last = BlockPos.containing(area.maxX + 1.0E-7, area.maxY + 1.0E-7, area.maxZ + 1.0E-7);
+        VoxelShape areaShape = Shapes.create(area);
+        BlockPos support = null;
+        double supportDistance = Double.MAX_VALUE;
+        for (Map.Entry<BlockPos, VoxelShape> entry : blocks.entrySet()) {
+            BlockPos pos = entry.getKey();
+            VoxelShape shape = entry.getValue();
+            int outside = 0;
+            boolean reached = true;
+            for (Direction.Axis axis : Direction.Axis.values()) {
+                int beside = Math.max(first.get(axis) - pos.get(axis), pos.get(axis) - last.get(axis));
+                outside += beside > 0 ? 1 : 0;
+                reached &= beside <= 1;
+            }
+            boolean large = shape == FENCE || shape == SHIFTED;
+            boolean inside = shape == Shapes.block()
+                    ? area.intersects(pos)
+                    : Shapes.joinIsNotEmpty(shape.move(pos), areaShape, BooleanOp.AND);
+            if (!reached || outside > 1 || outside == 1 && !large || !inside) {
+                continue;
+            }
+
+            double distance = pos.distToCenterSqr(position);
+            if (distance < supportDistance
+                    || distance == supportDistance && (support == null || support.compareTo(pos) < 0)) {
+                support = pos;
+                supportDistance = distance;
+            }
+        }
+        return Optional.ofNullable(support);
     }
 
     /** What {@code Entity.collide} does among blocks, which needs a level. */

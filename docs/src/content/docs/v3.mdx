@@ -1543,6 +1543,13 @@ border on the host. Workers can solve moves against walls, fences, slabs and sta
 on whether the player is standing, Minecraft decides the move. An uncertain destination leaves the
 last collision check to Minecraft. A stale answer or a changed pose can require both checks again.
 Speed, flight, teleport and fall checks remain in the normal packet handler.
+
+A worker can also find the closest block supporting the player and check the destination for fluids.
+The host uses these answers only at the expected position and size, after checking the terrain again.
+A close call at the edge of a shape leaves the support search to Minecraft. A level walk with no
+collision or footstep can use one entity search for the entire step. A passenger or a player with
+fluid contact still recorded gets Minecraft's fluid check.
+
 The distance check starts at the login position. A teleport shifts the start by the same amount as the
 player, so distance already travelled in the tick still counts. A correction leaves the start in place.
 This lets a client confirm its position before the connection's first tick.

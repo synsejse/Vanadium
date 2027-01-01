@@ -351,6 +351,9 @@ Neither a refused move nor a teleport may give the player extra movement in the 
 `OrderedMoveChecks` holds one player's move while another player walks. The clients send a click
 between moves and cross a slab. The check adds a wall after a worker has answered, checks the single
 correction and reconnects. `PredictedActionsTest` checks that a move cannot pass an unresolved break.
+`PlayerFootingChecks` compares a walk with Minecraft's support search and checks the statistics.
+It removes the floor, adds water, puts a boat in the way, teleports the player and sends a move
+that is too fast. `MoveSolverTest` compares support on random arrangements of blocks.
 
 `PortalChecks` removes a pig and disconnects a player while a search is pending. A second pig gets a
 portal while the player waits. The player reconnects, uses that portal and returns. The trips cross

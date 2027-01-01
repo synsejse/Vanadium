@@ -169,6 +169,7 @@ V3 has its own entry point and resources in `src/v3/` and its tests in `src/v3Te
   A sent batch brings only its chunks' entities into view, even when the player stands still.
 - `player/` in `src/v3/java/`: `PlayerMoves` prepares a session's moves and announces them in order.
   `PlayerMovement` rechecks the answer at both of Minecraft's collision searches on the host.
+  `MoveSolver` finds the supporting block and checks for fluids in the same sections.
 - `travel/` in `src/v3/java/`: `PortalTravel` follows each traveller through a Nether portal. A
   `Journey` holds its destination tickets while `SiteTurn` looks for a place on captured terrain.
   `PlayerRespawn` holds one request per connection. `RespawnWait` prepares the place and `SpawnSearch`

@@ -47,7 +47,7 @@ final class PlayerMovesTest {
     /** How often the turns have announced something. */
     private final AtomicInteger announced = new AtomicInteger();
     private final PlayerMoves moves = new PlayerMoves(new UUID(1, 1), this.publications.newPlan(),
-            WalkTerrain.changingShapes(), this.announced::incrementAndGet);
+            WalkTerrain.blocks(), this.announced::incrementAndGet);
     private final TurnHandle handle =
             Objects.requireNonNull(this.pool.admit(TurnPriority.PLAYER, 0, this.moves));
     private final CountDownLatch released = new CountDownLatch(1);
@@ -292,7 +292,7 @@ final class PlayerMovesTest {
 
         AtomicInteger otherAnnounced = new AtomicInteger();
         PlayerMoves other = new PlayerMoves(new UUID(2, 2), this.publications.newPlan(),
-                WalkTerrain.changingShapes(), otherAnnounced::incrementAndGet);
+                WalkTerrain.blocks(), otherAnnounced::incrementAndGet);
         TurnHandle otherHandle = Objects.requireNonNull(this.pool.admit(TurnPriority.PLAYER, 0, other));
         other.setBase(base(1, 0, START, this.terrain));
         other.submit(new PlayerMove(1, START.add(0.0, 0.0, STEP)));

@@ -25,6 +25,9 @@ final class WalkTerrain implements TerrainView {
     /** Without a shape at the moment, but that can change. */
     static final TerrainBlock MOVING = new TerrainBlock(5, CollisionShape.EMPTY, ShapeDependence.NONE);
 
+    /** A slab with water in it. Its id says so, as its shape doesn't. */
+    static final TerrainBlock WET_SLAB = new TerrainBlock(8, SLAB.shape(), ShapeDependence.NONE);
+
     /** In sections to each side. */
     private static final int RADIUS = 2;
 
@@ -39,11 +42,14 @@ final class WalkTerrain implements TerrainView {
         }
     }
 
-    /** For a {@link MoveSolver}: the ids above whose shape can change. */
-    static BitSet changingShapes() {
+    /** For a {@link MoveSolver}: the ids above whose shape can change or that have a fluid in them. */
+    static WalkedBlocks blocks() {
         BitSet changing = new BitSet();
         changing.set(MOVING.stateId());
-        return changing;
+        BitSet fluids = new BitSet();
+        fluids.set(WATER.stateId());
+        fluids.set(WET_SLAB.stateId());
+        return new WalkedBlocks(changing, fluids);
     }
 
     private static TerrainSection floor(SectionPos pos) {

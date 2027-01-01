@@ -7,7 +7,6 @@ import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayDeque;
-import java.util.BitSet;
 import java.util.Queue;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentLinkedQueue;
@@ -69,14 +68,14 @@ final class PlayerMoves implements Turn {
     private long startSequence;
 
     /**
-     * @param plan           the one that the terrain of all bases is read with. The turns clear it
-     * @param changingShapes as for {@link MoveSolver}
-     * @param readyMoves     is told when the server thread can go on
+     * @param plan       the one that the terrain of all bases is read with. The turns clear it
+     * @param blocks     as for {@link MoveSolver}
+     * @param readyMoves is told when the server thread can go on
      */
-    PlayerMoves(UUID player, Plan plan, BitSet changingShapes, ReadyMoves readyMoves) {
+    PlayerMoves(UUID player, Plan plan, WalkedBlocks blocks, ReadyMoves readyMoves) {
         this.player = player;
         this.plan = plan;
-        this.solver = new MoveSolver(changingShapes);
+        this.solver = new MoveSolver(blocks);
         this.readyMoves = readyMoves;
     }
 
