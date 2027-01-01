@@ -1,15 +1,54 @@
 package com.synsenetwork.vanadium;
 
 import net.fabricmc.api.DedicatedServerModInitializer;
+import net.fabricmc.fabric.api.event.Event;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
+import net.minecraft.resources.Identifier;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
-/** The mod's entry point, on dedicated servers only. */
+import java.util.function.Consumer;
+
+/**
+ * The mod's entry point, on dedicated servers only: gives every server that starts its {@link VanadiumServer}.
+ *
+ * <p>What the turns work on hooks into the same events, on the server thread:
+ * <ol>
+ * <li>{@code SERVER_STARTING}: the {@link VanadiumServer} is there, before any level. Its turns are held.
+ * <li>{@code SERVER_STARTED}: systems admit their owners. {@link VanadiumServer#requireRunning} still refuses.
+ * <li>The first {@code START_SERVER_TICK}: the turns are let go, and every owner gets a signal.
+ * <li>{@code SERVER_STOPPING}, phase {@link #STOP_TURNS}: no turn runs after it. What needs turns to finish its work
+ * registers in a phase that it orders before this one.
+ * <li>{@code SERVER_STOPPING}, default phase: the published state is final, and can be handed to vanilla.
+ * <li>Vanilla saves and closes the levels.
+ * <li>{@code SERVER_STOPPED}: the {@link VanadiumServer} is gone.
+ * </ol>
+ * A server that fails to start goes through the last four, too, and may have no levels then.
+ */
 public final class VanadiumMod implements DedicatedServerModInitializer {
-    private static final Logger LOGGER = LogManager.getLogger("Vanadium");
+    /** The phase of {@code SERVER_STOPPING} that ends the turns, before the default one. */
+    public static final Identifier STOP_TURNS = Identifier.fromNamespaceAndPath("vanadium", "stop_turns");
+
+    static final Logger LOGGER = LogManager.getLogger("Vanadium");
 
     @Override
     public void onInitializeServer() {
-        LOGGER.warn("This development build of Vanadium 3 does not simulate anything yet: vanilla ticks the server");
+        LOGGER.warn("This is a development alpha of Vanadium 3. Use it only with flat worlds that you can throw away: "
+                + "it can lose or damage what is in them");
+
+        ServerLifecycleEvents.SERVER_STARTING.register(VanadiumServer::start);
+        ServerTickEvents.START_SERVER_TICK.register(_ -> withServer(VanadiumServer::syncPolicy));
+        ServerLifecycleEvents.SERVER_STOPPING.addPhaseOrdering(STOP_TURNS, Event.DEFAULT_PHASE);
+        ServerLifecycleEvents.SERVER_STOPPING.register(STOP_TURNS, _ -> withServer(VanadiumServer::stopTurns));
+        ServerLifecycleEvents.SERVER_STOPPED.register(_ -> VanadiumServer.stop());
+    }
+
+    /** A server that was refused has none, and still says that it stops. */
+    private static void withServer(Consumer<VanadiumServer> action) {
+        VanadiumServer vanadium = VanadiumServer.instance();
+        if (vanadium != null) {
+            action.accept(vanadium);
+        }
     }
 }

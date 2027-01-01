@@ -952,7 +952,8 @@ save only after every required write succeeds. Test the actual files with an unm
 
 ### Implementation status
 
-Use the [v3 build](development#the-v3-build) on a disposable flat world. The dedicated entry point in `src/v3/`
+Use the [v3 build](development#the-v3-build) on a disposable flat world. It refuses to open other world types.
+The dedicated entry point in `src/v3/`
 loads without v2's mixins, Lithium or C2ME. The live fixture in `src/v3Test/` checks that boundary, block editing
 and a flushed shutdown. Vanilla still runs the simulation. There is no v3 performance result.
 
@@ -960,6 +961,7 @@ and a flushed shutdown. Vanilla still runs the simulation. There is no v3 perfor
 | ------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
 | `publication` | Immutable images of typed slots, private plans, one publisher per writer and save generations in memory.                           |
 | `turn`        | Independent owners, ready bits and timers per worker, work stealing, weighted priorities and a clock with freeze and rate changes. |
+| `runtime`     | A server's worker budget, clock policy, watchdog and failure reports.                                                              |
 
 `Plan.require` pins a specific image. `Publisher.publish` tries the changed slots in key order and checks the
 remaining inputs against their exact heads. Readers can use the last committed value during a claim. A competing
@@ -969,6 +971,11 @@ a generation once its publishers leave, and retains failed writes for the next c
 `TurnHandle.signal` coalesces arrivals. A signal during a turn requests one more turn after it ends. Workers can visit
 the same shard and service its timers while a turn is still running. The scheduler uses worker numbers for locality.
 It does not detect socket boundaries or move an owner's home in response to load. Pool shutdown waits for active turns.
+
+`VanadiumServer` starts one pool before the levels load. The first server tick releases the owners. Each worker
+publishes through its own `Publisher`. The host has one more for lifecycle changes. `RunPolicy` gives plans a
+strict input for rate changes and freezes. On shutdown it closes admission to simulation, then the pool finishes
+running turns before vanilla saves. A failed turn stops the server and records the owner in a crash report.
 
 ### Keeping vanilla outside a turn
 

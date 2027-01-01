@@ -54,6 +54,8 @@ The `publication` tests hold a publisher before and after its decision, race two
 and cut saves while transfers run. They check the images in memory. They do not open a world file.
 The `turn` tests hold one owner while its neighbours run on the same shard. They also race arrivals with parking,
 check timer delivery and exercise rate changes and shutdown.
+The `runtime` tests cover Linux CPU sets, the worker budget, changing the simulation clock, stale plans, watchdog
+reports and collector detection. A live launch exercises the actual Fabric events.
 
 The [live test prerequisites](#live-server-integration-tests) apply to both builds. The v3 suite launches a fresh
 flat server on loopback with two offline player slots, checks the loaded mods, changes a block, saves and shuts

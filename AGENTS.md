@@ -52,6 +52,8 @@ V3 has its own entry point and resources in `src/v3/` and its tests in `src/v3Te
   `SaveCuts`. A publisher never runs two plans at once. A failed claim ends the attempt without waiting.
 - `turn/` in `src/main/java/`: v3's `TurnPool` owns the servers' per-worker shards. A `TurnHandle` has at most
   one running turn. Any worker may take ready work or timers from another shard. `TurnClock` supplies game slots.
+- `runtime/` in `src/v3/java/`: `VanadiumServer` owns the server's workers and publications. `RunPolicy` controls
+  the clock, `CpuBudget` sizes the pool and `TurnWatchdog` reports turns that do not return.
 
 The v2 paths below are relative to `com/synsenetwork/vanadium/` under `src/main/java/`.
 [architecture.mdx](docs/src/content/docs/architecture.mdx) explains how the parts work; the rules below are the invariants.
