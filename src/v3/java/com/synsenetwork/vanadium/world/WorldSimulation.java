@@ -11,6 +11,7 @@ import com.synsenetwork.vanadium.mob.MobTurns;
 import com.synsenetwork.vanadium.pickup.PickupTurns;
 import com.synsenetwork.vanadium.poi.PoiProbes;
 import com.synsenetwork.vanadium.projectile.ArrowTurns;
+import com.synsenetwork.vanadium.streaming.StreamingTurns;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
 import org.jspecify.annotations.Nullable;
@@ -33,6 +34,7 @@ public final class WorldSimulation {
     private final PoiProbes probes;
     private final LightTurns light;
     private final PlayerDemand demand;
+    private final StreamingTurns streaming;
 
     /** Set before the mobs are settled for the last time. */
     private boolean closing;
@@ -50,6 +52,7 @@ public final class WorldSimulation {
         this.probes = new PoiProbes(server, level, this.columns);
         this.light = LightTurns.start(server.turns(), server.lightSolvers(), level);
         this.demand = PlayerDemand.start(server.turns(), level);
+        this.streaming = new StreamingTurns(server, level);
     }
 
     /** The level's, or null before it starts and after it has closed. */
@@ -93,6 +96,10 @@ public final class WorldSimulation {
         return this.probes;
     }
 
+    public StreamingTurns streaming() {
+        return this.streaming;
+    }
+
     /**
      * In place of vanilla's tick of an entity and its passengers, which the level only asks for while the entity is
      * neither removed nor frozen and its chunk ticks entities. False if vanilla has to do it.
@@ -121,7 +128,7 @@ public final class WorldSimulation {
         this.checkHost();
         this.closing = true;
         try (this.light; this.due; this.columns; this.blasts; this.arrows; this.probes; this.mobs; this.machines;
-                this.demand) {
+                this.demand; this.streaming) {
             this.pickups.close();
         }
     }

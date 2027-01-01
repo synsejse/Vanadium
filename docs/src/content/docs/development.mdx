@@ -150,6 +150,11 @@ of distance, moves and departures with held plans. `DemandChecks` joins two more
 a plan on a worker while the other travels. The checks cover obsolete answers, unload, changes to
 both distances, tickets from other sources and disconnects.
 
+`SectionRecorderTest` compares all palette layouts with Minecraft. `ChunkStreamsTest` covers sharing,
+stale results, full queues, expiry and shutdown. `StreamingChecks` holds one chunk while two clients get
+the others, places a chest in it, checks the chest and entity packet order on release and has both
+viewers leave with another chunk still pending.
+
 `ScheduledChecks` compares tick order and queue contents with vanilla across replacements, clears and
 unloads. A frozen level has 16 repeaters and 16 water shafts. Workers have to order the ticks before
 the save. Repeaters and water have to change at their due game times once the level runs. The unit tests

@@ -61,6 +61,8 @@ V3 has its own entry point and resources in `src/v3/` and its tests in `src/v3Te
   has its own `MotionSolver`. Only the host captures and updates loaded chunks in a level's `ColumnDirectory`.
 - `demand/` in `src/v3/java/`: `PlayerDemand` owns the player counts and loading tickets of a level.
   Each `DemandSource` has one turn to plan which chunks enter or leave when players move.
+- `streaming/` in `src/v3/java/`: `StreamingTurns` shares `RecordedSections` of a live chunk across viewers.
+  `ChunkStreams` bounds outstanding copies and chooses the prepared chunks to send in a batch.
 - `generation/` in `src/v3/java/`: `GenerationTurns` schedules Minecraft's biome and terrain jobs on the
   background workers. Hand waiting and later jobs to Minecraft before closing the pool.
   `TerrainWrites` holds the exclusive sections of one chunk while a worker builds its surface or carves caves.

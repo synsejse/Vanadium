@@ -989,6 +989,7 @@ cover a subset of the target machine.
 | `interest`    | Viewer counts by tracked chunk, with range checks for players and passengers.                                                      |
 | `decoration`  | Ordinary ore proposals and the layer of changes for one chunk's own terrain.                                                       |
 | `demand`      | Player loading and spawning distances, one source per occupied chunk and changes to loading tickets.                               |
+| `streaming`   | Shared section bytes for chunk batches and refusal of stale encodings.                                                             |
 
 `Plan.require` pins a specific image. `Publisher.publish` tries the changed slots in key order and checks the
 remaining inputs against their exact heads. Readers can use the last committed value during a claim. A competing
@@ -1029,6 +1030,16 @@ per source and 64 per level. Memory use with many simultaneous explorers is unme
 The host applies whole plans, checks the loading queue and limits removals on each pass. It can run a
 plan itself if the worker pool refuses a source and reports this in the log. Simulation tickets, chunk
 promotion and tickets for forced chunks, portals and pearls still use Minecraft's rules.
+
+`StreamingTurns` takes a copy of the block and biome arrays on the host. A session turn writes the
+section bytes once for all viewers. The host picks the nearest ready chunks, checks their section
+versions and appends current heightmaps, block entity data and light. Minecraft sends the whole batch
+in order on the same connection as the spawns and chunk removals. A waiting chunk stays pending.
+
+The first delivery can cost an extra tick. Each level keeps at most 256 copies for up to 40 ticks
+after use. A player can have up to 64 chunks in preparation ahead of a batch. If a copy keeps going
+stale or the queue runs out of space, the host prepares that chunk and logs the reason. Compression
+still runs on each connection. Direct edits to the underlying palettes by other mods are unsupported.
 
 `GenerationTurns` takes the jobs that `ChunkGenerator.createBiomes` and
 `NoiseBasedChunkGenerator.buildTerrain` submit to `CompletableFuture.supplyAsync`. One job runs per background

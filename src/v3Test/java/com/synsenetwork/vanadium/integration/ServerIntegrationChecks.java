@@ -49,6 +49,7 @@ public final class ServerIntegrationChecks implements DedicatedServerModInitiali
             new TeleportChecks(server).schedule(checks);
             new GenerationChecks(server).schedule(checks);
             new DemandChecks(server).schedule(checks);
+            new StreamingChecks(server).schedule(checks);
             new ScheduledChecks(server).schedule(checks);
             new ProjectionChecks(server).schedule(checks);
             new SpatialChecks(server, independence).schedule(checks);

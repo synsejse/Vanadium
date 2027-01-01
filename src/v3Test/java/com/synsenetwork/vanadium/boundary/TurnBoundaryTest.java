@@ -199,6 +199,9 @@ final class TurnBoundaryTest {
         BoundaryScan demand = this.scan(this.classes.declared(ROOT + "demand/DemandTurn", "run"));
         assertReaches(demand, "demand/DemandRequest", "plan");
 
+        BoundaryScan streaming = this.scan(this.classes.declared(ROOT + "streaming/ChunkTurn", "run"));
+        assertReaches(streaming, "streaming/RecordedSections", "encode");
+
         BoundaryScan blast = this.scan(this.classes.declared(ROOT + "blast/BlastTurn", "run"));
         assertReaches(blast, "blast/BlastRays", "trace");
         assertReaches(blast, "column/CaptureRequests", "request");
