@@ -44,6 +44,7 @@ public abstract class ServerLevelMixin implements WorldSimulationAccess {
             simulation.pickups().pump();
             simulation.merges().pump();
             simulation.combat().settle();
+            simulation.menus().settle();
             simulation.streaming().pump();
         }
     }

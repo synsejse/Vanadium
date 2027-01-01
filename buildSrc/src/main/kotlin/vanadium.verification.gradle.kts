@@ -113,6 +113,7 @@ LiveFixture.of(modBuild).forEach { fixture ->
             include("com/synsenetwork/vanadium/${fixture.packageDirectory()}/**", "com/synsenetwork/vanadium/live/**")
             if (modBuild == ModBuild.V3 && fixture == LiveFixture.INTEGRATION) {
                 include("com/synsenetwork/vanadium/mob/*Trace*.class")
+                include("com/synsenetwork/vanadium/menu/MenuParity*.class")
             }
             if (guardWorkers) {
                 include("com/synsenetwork/vanadium/boundary/Worker*.class",

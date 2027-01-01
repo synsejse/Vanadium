@@ -1001,6 +1001,7 @@ In that test v2 uses less CPU and answers players sooner. The
 | `fluid`       | Due water and lava updates, grouped by section and solved against captured blocks.                                                 |
 | `fill`        | Large player and console fills, sliced between complete block edits and neighbour updates.                                         |
 | `merging`     | Nearby dropped items, shared searches and reservations for a whole-stack merge.                                                    |
+| `menu`        | Chest and barrel clicks, published per viewer across shared container slots.                                                       |
 
 `Plan.require` pins a specific image. `Publisher.publish` tries the changed slots in key order and checks the
 remaining inputs against their exact heads. Readers can use the last committed value during a claim. A competing
@@ -1352,6 +1353,20 @@ pickup can take the items while the merge waits. A changed participant invalidat
 A merge can land a tick later. The largest stack survives. The drops must all reach the one that
 asked but may be too far from the survivor to have merged directly with it. Only whole stacks that
 fit within 64 items merge, including for items whose maximum stack size is higher.
+
+`ViewerTurn` works out left, right and shift clicks on ordinary stacks in chests and barrels. Each
+half of a double chest has its own slots, shared by every viewer. The player's inventory and cursor
+belong to the viewer. The host checks the live menu and slots and applies the result in packet order
+for each player and publication order for shared slots. Minecraft still checks distance and sends
+corrections. A chest that goes out of reach can invalidate a pending click. A shift click also depends on
+the slots it passed over. An earlier slot that can take the items or a full inventory that gains space
+makes Minecraft work the click out again.
+
+The host hands a click to Minecraft by the third check. A player can have up to 16 clicks pending.
+At the limit the host finishes them before handling the next click. Closing the menu, a command or
+another use of an item also ends earlier clicks. Other menus, drag, double clicks, number keys,
+drops, bundles and ungenerated loot keep Minecraft's handling. If several viewers hit the deadline
+together, clicks on the same container can reach Minecraft out of publication order.
 
 `CombatTurns` handles ordinary survival attacks with bare hands, blocks or plain unenchanted items
 against adult pigs, cows, sheep and chickens without equipment or effects. The click spends the charge.

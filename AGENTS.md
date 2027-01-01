@@ -122,6 +122,8 @@ V3 has its own entry point and resources in `src/v3/` and its tests in `src/v3Te
   their results in order after `LivePickup` rechecks both participants. The tentative copies stay out of saves.
 - `merging/` in `src/v3/java/`: `MergeCells` groups drops by position, item and owner. `MergeTurn` reserves
   whole stacks. `PublishedMerges` rechecks and combines them on the host after pickups.
+- `menu/` in `src/v3/java/`: `ViewerTurn` stages clicks against the player's slots and the containers
+  shared by the viewers. `PublishedMenus` orders the clicks. `LiveClick` installs them on the host.
 - `combat/` in `src/v3/java/`: `CombatTurns` owns a level's strikes. `AttackerTurn` stages one blow with
   both participants and `PublishedCombat` installs it after checking the live attacker and target.
 - `machine/` in `src/v3/java/`: `MachineTurns` owns a level's hoppers. `HopperTurn` publishes a transfer from

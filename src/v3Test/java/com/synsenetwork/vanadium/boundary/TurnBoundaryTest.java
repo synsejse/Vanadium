@@ -232,6 +232,10 @@ final class TurnBoundaryTest {
         assertReaches(combat, "combat/MeleeRules", "decide");
         assertReaches(combat, "publication/Publisher", "publish");
 
+        BoundaryScan menu = this.scan(this.classes.declared(ROOT + "menu/ViewerTurn", "run"));
+        assertReaches(menu, "menu/ClickRules", "apply");
+        assertReaches(menu, "publication/Publisher", "publish");
+
         BoundaryScan demand = this.scan(this.classes.declared(ROOT + "demand/DemandTurn", "run"));
         assertReaches(demand, "demand/DemandRequest", "plan");
 

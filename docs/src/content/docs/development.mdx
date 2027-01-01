@@ -233,6 +233,12 @@ against changing stacks. A partner that moves between two cell reads can only co
 participants and races merges with a player and a hopper. It checks totals and removals.
 The count displayed by a client has no live check.
 
+`ClickRulesTest` covers primary, secondary and shift clicks. `ClickResultTest` compares a shift click
+with a second search after edits to the destination slots. `PublishedMenusTest` races two viewers,
+changes slots between clicks and checks item totals. `MenuChecks` compares with a real chest menu, races
+two players for a stack, breaks the chest and checks a held click, a teleport, departure from reach,
+closing and dropping. It puts the packets in the server queue directly.
+
 `ActionChecks` has two players break flowers and replace one with stone. It checks consecutive breaks,
 two players breaking the same block, a changed block, a teleport and a refusal out of reach. Each drop
 and mined block counts once. The check compares both clients' block updates with the acknowledgements.
