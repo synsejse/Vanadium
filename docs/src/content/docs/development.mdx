@@ -134,6 +134,10 @@ and a wall placed across an active path. They repeat a turn on a worker that han
 find and walk a detour. Both clients have to see the detour and the end of the walk. The check compares
 each movement they see with the positions the workers published.
 
+`MotionCadenceTest` covers stops, pushes, landings, slow and late viewers and a handoff to Minecraft.
+`MotionCadenceChecks` pauses the host while a cow walks and stops. It compares both clients' final
+position and update count with the walk and the entity type's tracking interval.
+
 `LivestockChecks` follows a chicken's eggs through a return to Minecraft, adoption, a save and an edit to
 the laying timer. A sheep regains wool from a meal. A second bite pauses after choosing the grass. Replacing
 it with stone must leave the sheep shorn and the new block intact.

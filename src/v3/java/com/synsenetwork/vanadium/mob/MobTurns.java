@@ -505,6 +505,7 @@ public final class MobTurns implements AutoCloseable {
         known.evidence = body.evidence();
         this.projection.setOnGround(known, pose.onGround(), pose.blocked(), displacement);
         mob.fallDistance = pose.fallDistance();
+        known.turn.motion().noteLivePose(body.lastTurn());
         known.noteGiven();
     }
 

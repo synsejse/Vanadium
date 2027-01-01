@@ -88,6 +88,8 @@ final class PublishedMobs {
             MobBody moved = body.movedTo(pose, impulse);
             this.plan.update(image, moved);
             if (this.publishWithCells(image, moved)) {
+                // Only the next turn begins from there.
+                mob.motion().noteLivePose(moved.lastTurn() + 1);
                 return true;
             }
         }

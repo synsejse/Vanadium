@@ -14,6 +14,9 @@ import java.util.List;
  * <p>The server thread's. Turns get nothing but the publisher.
  */
 public final class EntityMotion {
+    /** The entity type's, in ticks of vanilla's tracker, which are a publisher's slots. */
+    private final int updateInterval;
+
     /** Those that vanilla has sent the entity to, in the order of the publisher's pairings. */
     private final List<ServerPlayerConnection> viewers = new ArrayList<>();
 
@@ -23,8 +26,14 @@ public final class EntityMotion {
     /** Null while vanilla sends the motion. */
     private @Nullable MotionPublisher publisher;
 
-    /** For tests, which have no entity. Others use {@link #of}. */
+    /** For tests, which have no entity: one that is due in every slot. Others use {@link #of}. */
     public EntityMotion() {
+        this(1);
+    }
+
+    /** As above, for an entity type with this interval. */
+    public EntityMotion(int updateInterval) {
+        this.updateInterval = updateInterval;
     }
 
     /** The entity's, which lasts as long as the entity. Mobs and boats have viewers in it. */
@@ -32,7 +41,7 @@ public final class EntityMotion {
         EntityMotionAccess access = (EntityMotionAccess) entity;
         EntityMotion motion = access.vanadium$motion();
         if (motion == null) {
-            motion = new EntityMotion();
+            motion = new EntityMotion(entity.getType().updateInterval());
             access.vanadium$setMotion(motion);
         }
         return motion;
@@ -49,7 +58,7 @@ public final class EntityMotion {
             throw new IllegalStateException("Entity " + entityId + " already has a publisher");
         }
 
-        MotionPublisher begun = new MotionPublisher(entityId, this.viewers.size());
+        MotionPublisher begun = new MotionPublisher(entityId, this.updateInterval, this.viewers.size());
         this.publisher = begun;
         for (int i = 0; i < this.viewers.size(); i++) {
             this.viewers.get(i).send(new Pairing.Opening(begun.pairing(i)));

@@ -65,6 +65,7 @@ final class MobTurn implements Turn {
             return;
         }
         if (!this.simulation.requireRunning(plan)) {
+            this.motion.flush();
             return;
         }
 
@@ -78,6 +79,8 @@ final class MobTurn implements Turn {
         TerrainView terrain = this.simulation.terrain(plan, handle);
         MobBody next = worker.motion().advance(current, input, terrain, slot, push);
         if (next == null) {
+            // It stands still until the terrain is there, and its viewers should see it where it does.
+            this.motion.flush();
             handle.scheduleSlot(this.simulation.clock(), slot + 1);
             return;
         }
@@ -104,11 +107,22 @@ final class MobTurn implements Turn {
 
         if (result == PublishResult.RETRY) {
             handle.schedule(System.nanoTime() + RETRY_NANOS);
-        } else if (!next.handedBack()) {
+        } else if (next.handedBack()) {
+            // This was the last turn, and the server thread may be a while.
+            this.motion.flush();
+        } else {
             gate.published(this.mob);
+            if (!next.impulse().equals(current.impulse())) {
+                // Vanilla doesn't wait for the interval either after a push.
+                this.motion.expedite();
+            }
             MobPose pose = next.pose();
-            this.motion.publish(pose.position(), pose.yRot(), pose.xRot(), pose.onGround());
+            this.motion.publish(slot, pose.position(), pose.yRot(), pose.xRot(), pose.onGround());
             handle.scheduleSlot(this.simulation.clock(), slot + 1);
+            if (this.simulation.clock().isFrozen()) {
+                // If the clock stopped before that, no turn comes until it goes on.
+                this.motion.flush();
+            }
         }
     }
 
@@ -116,6 +130,10 @@ final class MobTurn implements Turn {
     @Nullable MobBody body() {
         Image<MobBody> image = this.body.observe();
         return image.life() == this.life ? image.value() : null;
+    }
+
+    MotionPublisher motion() {
+        return this.motion;
     }
 
     Slot<MobBody> bodySlot() {

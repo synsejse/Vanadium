@@ -1429,6 +1429,15 @@ still determines who sees the entity and sends its spawn, metadata and removal. 
 latest pose and at most one queued update. Netty checks the pairing and play phase at the write. A respawn or
 removal invalidates older updates. Handing control back to vanilla resets the base for relative moves.
 
+Every mob turn records its pose. `MotionCadence` spreads offers across the tracking interval of the
+entity type, three clock slots for the mobs above. A first pose, a push from the host or a move of
+more than 0.375 blocks since the last offer can go out immediately. A pause for terrain or a freeze
+sends the last pose. A new viewer can get it before the others. A stop or landing can wait for the
+next interval. Contacts between two adopted mobs do not force an early offer. Boats still offer
+their motion every turn.
+
+A viewer opening between an external move and the next host tick can briefly see the old position.
+
 `PacketStream` puts ordinary play packets, groups of published moves, receipts and flushes in order on
 each connection's event loop. A flush schedules work for that connection if none is already queued.
 Several viewers of one broadcast can share the encoded body. Listeners, bundles, large packets and

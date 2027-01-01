@@ -17,7 +17,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * against: network ids, connections and bodies can come back, a pairing never does.
  *
  * <p>It is also the marker for its motion, and has at most one place in the stream however often the entity moves. What
- * is written there is the newest motion by then, so a slow client skips the older ones.
+ * is written there is the newest motion by then, so a slow client skips the older ones. Nothing is written that is
+ * older than what the client may have got with the entity itself.
  */
 final class Pairing implements SharedMarker {
     /** Follows the packets that add the entity to the client, from where on the client can be told of its motion. */
@@ -29,6 +30,9 @@ final class Pairing implements SharedMarker {
     }
 
     private final MotionPublisher publisher;
+
+    /** The slot of the oldest pose that it may be told of. */
+    private final long firstSlot;
     private final PacketGroup group = PacketGroup.ofSmall(this);
 
     /** Its motion has a place in the stream, or waits for one. */
@@ -44,8 +48,9 @@ final class Pairing implements SharedMarker {
     private int world;
     private @Nullable SharedPacket<ClientboundEntityPositionSyncPacket> written;
 
-    Pairing(MotionPublisher publisher) {
+    Pairing(MotionPublisher publisher, long firstSlot) {
         this.publisher = publisher;
+        this.firstSlot = firstSlot;
     }
 
     PacketGroup group() {
@@ -87,7 +92,7 @@ final class Pairing implements SharedMarker {
     }
 
     private @Nullable SharedPacket<ClientboundEntityPositionSyncPacket> newMotion(ObserverSession session) {
-        if (this.isOver() || session.world() != this.world) {
+        if (this.isOver() || session.world() != this.world || !this.publisher.hasPoseOf(this.firstSlot)) {
             return null;
         }
 
