@@ -118,6 +118,10 @@ each movement they see with the positions the workers published.
 the laying timer. A sheep regains wool from a meal. A second bite pauses after choosing the grass. Replacing
 it with stone must leave the sheep shorn and the new block intact.
 
+`NeighbourhoodsTest` compares shared searches with a full scan across seeded crowds and negative coordinates.
+`MobHostChecks` keeps an animal with vanilla to check that adopted cows still push it. It adds and removes
+a boat to check handback and adoption, then puts cows together to check cramming damage.
+
 `DryLandTest` compares support and the blocks touched during movement with Minecraft's own searches.
 `ProjectionChecks` changes the floor under an adopted cow. It checks where the animal stands and how
 redstone ore, a pressure plate, water and fire react to it.

@@ -42,6 +42,7 @@ record Onlookers(boolean tempting, @Nullable Vec3 eyes) {
     }
 
     private static boolean isTempting(Animal animal, ItemStack held) {
-        return animal.isFood(held) || animal instanceof Pig && held.is(Items.CARROT_ON_A_STICK);
+        // Most hands are empty, and the tags of an item take longer to look up.
+        return !held.isEmpty() && (animal.isFood(held) || animal instanceof Pig && held.is(Items.CARROT_ON_A_STICK));
     }
 }

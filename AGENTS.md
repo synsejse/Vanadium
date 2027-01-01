@@ -88,6 +88,7 @@ V3 has its own entry point and resources in `src/v3/` and its tests in `src/v3Te
   unfinished searches in `MobIntent`.
   `MobChores` keeps a sheep's meals and a chicken's eggs. `AnimalChores` settles them against the live level.
   `MobProjection` uses `DryLand` for support and block effects that can be decided on ordinary ground.
+  `Neighbourhoods` shares the host's search for unowned neighbours across nearby animals in a tick.
 - `spatial/` in `src/v3/java/`: `SectionCrowd` indexes a crowded vanilla entity section on the server thread.
   `CrowdGrid` follows every change to a member's bounding box and filters small box queries in list order.
 - `inventory/` in `src/v3/java/`: `ItemIdentities` captures the item and components at the host. `Pickup`

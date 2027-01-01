@@ -1150,6 +1150,12 @@ and long falls. Bodies wider than one block or taller than 1.5 blocks and teams 
 rules stay with vanilla. Other species stay with vanilla. Unloading uses the last projected pose. At shutdown the host
 applies the final published pose unless an external move or a change of ownership supersedes it.
 
+`Neighbourhoods` shares one host search per eight-block cube per tick. The host checks the current boxes
+of nearby entities that lack turns. An arrival, handback or fast move into range after the search can
+wait until the next tick. A count by block column rules out cramming in sparse groups. In denser groups
+the host draws the chance of damage first and checks the exact crowd before applying damage. This changes
+the sequence of random draws.
+
 `MobProjection` checks the floor below a body's centre before looking for support across its entire box.
 It can skip block effects when the blocks along the move and under the feet have no effects. The host
 reads only loaded chunks for these checks. Uncertain shapes, fluids, active blocks and debugging of

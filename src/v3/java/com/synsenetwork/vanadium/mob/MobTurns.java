@@ -15,14 +15,17 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntitySelector;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.animal.Animal;
 import net.minecraft.world.entity.animal.chicken.Chicken;
 import net.minecraft.world.entity.animal.pig.Pig;
 import net.minecraft.world.entity.animal.sheep.Sheep;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.border.WorldBorder;
 import net.minecraft.world.level.gameevent.GameEvent;
 import net.minecraft.world.level.gamerules.GameRules;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -87,6 +90,17 @@ public final class MobTurns implements AutoCloseable {
     /** By entity id, for how many ticks a mob has been suitable; below 0 while it rests. */
     private final Int2IntOpenHashMap settling = new Int2IntOpenHashMap();
 
+    private final Neighbourhoods<Entity> neighbourhoods;
+
+    /** The level's, from the first tick of a suitable mob on. */
+    private WorldBorder border;
+
+    /** The level's limit in this tick, or 0 for none. */
+    private int maxCramming;
+
+    /** The game time of the last tick in which a mob asked. */
+    private long tickTime = Long.MIN_VALUE;
+
     private boolean warnedOfFullPool;
     private boolean closed;
 
@@ -102,6 +116,7 @@ public final class MobTurns implements AutoCloseable {
                 server::requireRunning, columns::view, this.ground, cells);
         this.published = new PublishedMobs(server.publications(), server.hostPublisher(), columns.dimension(),
                 cells);
+        this.neighbourhoods = new Neighbourhoods<>(box -> level.getEntities(null, box), this.adopted::containsKey);
     }
 
     /**
@@ -114,6 +129,7 @@ public final class MobTurns implements AutoCloseable {
             return false;
         }
 
+        this.beginTick();
         this.published.retryRetirements();
         AdoptedMob known = this.adopted.get(mob.getId());
         if (known == null) {
@@ -127,6 +143,18 @@ public final class MobTurns implements AutoCloseable {
 
         this.follow(known);
         return true;
+    }
+
+    /** Finds out anew what all mobs of a tick share. Does nothing for all but the first mob of a tick. */
+    private void beginTick() {
+        long time = this.level.getGameTime();
+        if (time == this.tickTime) {
+            return;
+        }
+        this.tickTime = time;
+        this.neighbourhoods.clear();
+        this.border = this.level.getWorldBorder();
+        this.maxCramming = this.level.getGameRules().get(GameRules.MAX_ENTITY_CRAMMING);
     }
 
     /**
@@ -165,6 +193,7 @@ public final class MobTurns implements AutoCloseable {
         }
         this.adopted.clear();
         this.settling.clear();
+        this.neighbourhoods.clear();
     }
 
     /** For tests: what the turns of a mob look like, or null if vanilla ticks it. */
@@ -184,7 +213,7 @@ public final class MobTurns implements AutoCloseable {
             this.settling.put(mob.getId(), settled);
             return null;
         }
-        if (!OrdinaryMobs.isSuitable(this.level, mob) || !OrdinaryMobs.canBegin(this.level, mob, this.ground)) {
+        if (!OrdinaryMobs.isSuitable(this.border, mob) || !OrdinaryMobs.canBegin(this.level, mob, this.ground)) {
             this.settling.remove(mob.getId());
             return null;
         }
@@ -195,7 +224,7 @@ public final class MobTurns implements AutoCloseable {
         }
 
         Onlookers onlookers = Onlookers.of(this.level, mob);
-        if (!OrdinaryMobs.isUndisturbed(this.level, mob, onlookers)) {
+        if (!this.isUndisturbed(mob, onlookers)) {
             this.settling.remove(mob.getId());
             return null;
         }
@@ -251,7 +280,7 @@ public final class MobTurns implements AutoCloseable {
             this.settling.put(mob.getId(), -REST_TICKS);
             return false;
         }
-        if (this.missedTicks(known) || !OrdinaryMobs.isSuitable(this.level, mob) || this.chores.wereChanged(known)) {
+        if (this.missedTicks(known) || !OrdinaryMobs.isSuitable(this.border, mob) || this.chores.wereChanged(known)) {
             this.release(known);
             return false;
         }
@@ -260,7 +289,7 @@ public final class MobTurns implements AutoCloseable {
         // As often as vanilla's goals look around.
         if ((mob.tickCount + mob.getId()) % Mob.UPDATE_GOAL_SELECTOR_EVERY_N_TICKS == 0) {
             Onlookers onlookers = Onlookers.of(this.level, mob);
-            if (!OrdinaryMobs.isUndisturbed(this.level, mob, onlookers)) {
+            if (!this.isUndisturbed(mob, onlookers)) {
                 this.release(known);
                 return false;
             }
@@ -413,33 +442,47 @@ public final class MobTurns implements AutoCloseable {
         return Objects.requireNonNull(mob.get(DataComponents.COW_SOUND_VARIANT)).value().stepSound().value();
     }
 
+    private boolean isUndisturbed(Animal mob, Onlookers onlookers) {
+        return OrdinaryMobs.isUndisturbed(mob, onlookers,
+                this.neighbourhoods.around(mob.getBoundingBox()).outsiders());
+    }
+
     /**
      * Vanilla's {@code LivingEntity.pushEntities}, which mods' entities and players take part in. Mobs with turns count
      * for cramming, but push each other in their turns ({@link MobContacts}).
      */
     private void pushNeighbours(Animal mob) {
-        List<Entity> neighbours = this.level.getPushableEntities(mob, mob.getBoundingBox());
-        if (neighbours.isEmpty()) {
-            return;
+        AABB box = mob.getBoundingBox();
+        Neighbourhoods.Neighbourhood<Entity> neighbourhood = this.neighbourhoods.around(box);
+        // Vanilla counts first and then hurts one in four. The chance is the same, and three of four need no search.
+        if (this.maxCramming > 0 && neighbourhood.mostTouching(box) > this.maxCramming - 1
+                && mob.getRandom().nextInt(4) == 0) {
+            this.hurtIfCrammed(mob);
         }
 
-        int maxCramming = this.level.getGameRules().get(GameRules.MAX_ENTITY_CRAMMING);
-        if (maxCramming > 0 && neighbours.size() > maxCramming - 1 && mob.getRandom().nextInt(4) == 0) {
-            int count = 0;
-            for (Entity neighbour : neighbours) {
-                if (!neighbour.isPassenger()) {
-                    count++;
-                }
+        List<Entity> outsiders = neighbourhood.outsiders();
+        for (int i = 0; i < outsiders.size(); i++) {
+            Entity outsider = outsiders.get(i);
+            // The list is from earlier in this tick.
+            if (outsider == mob || !outsider.getBoundingBox().intersects(box) || this.isGone(outsider)
+                    || this.adopted.containsKey(outsider.getId())) {
+                continue;
             }
-            if (count > maxCramming - 1) {
-                mob.hurtServer(this.level, mob.damageSources().cramming(), CRAMMING_DAMAGE);
+            if (EntitySelector.pushableBy(mob).test(outsider)) {
+                outsider.push(mob);
             }
         }
+    }
 
-        for (Entity neighbour : neighbours) {
-            if (!this.adopted.containsKey(neighbour.getId())) {
-                neighbour.push(mob);
+    private void hurtIfCrammed(Animal mob) {
+        int count = 0;
+        for (Entity neighbour : this.level.getPushableEntities(mob, mob.getBoundingBox())) {
+            if (!neighbour.isPassenger()) {
+                count++;
             }
+        }
+        if (count > this.maxCramming - 1) {
+            mob.hurtServer(this.level, mob.damageSources().cramming(), CRAMMING_DAMAGE);
         }
     }
 
@@ -451,8 +494,8 @@ public final class MobTurns implements AutoCloseable {
         return this.level.getGameTime() - known.lastTick > 1;
     }
 
-    private boolean isGone(Animal mob) {
-        return mob.isRemoved() || mob.level() != this.level;
+    private boolean isGone(Entity entity) {
+        return entity.isRemoved() || entity.level() != this.level;
     }
 
     private static boolean isIdle(Animal mob) {
