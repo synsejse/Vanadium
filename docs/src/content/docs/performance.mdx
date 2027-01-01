@@ -105,6 +105,36 @@ Travellers to the End and to new terrain wait a little longer than at `a413ce0`,
 
 **Method.** Measured 2026-12-31, two runs per commit in the order A B B A: AMD Ryzen 5 9600X (6 cores, 12 threads), 30 GiB of memory, OpenJDK 25.0.4.1 with ZGC and a 6 GiB heap, the mod versions that the build pins, and nothing else running but desktop programs. The first table holds two windows of 300 ticks per run (`-Pcrowd.players=100 -Pcrowd.mobs=1000 -Pcrowd.radius=32 -Pcrowd.heap=6g`), the second every stutter once per run, spread over three servers because travellers leave the crowd. The clients share the machine and the JVM.
 
+## V3 hub with one slow animal
+
+On [6639389](https://github.com/synsejse/Vanadium/commit/663938934d41b8c26e57a1a4725df7720ecace9a),
+all three players in the hub saw other animals move during each of 20 holds. The other workers published
+a median of 567 animal turns per hold. The server thread completed a median of two ticks. All 60 block actions
+sent during measurement received an acknowledgement, although no action both started and finished within
+one hold. The [live pause check](development#the-v3-build) tests output separately with the host stopped.
+
+| [Hub workload](profiling#v3-hub-benchmark) |    No hold | 100 ms hold every second |
+| ------------------------------------------ | ---------: | -----------------------: |
+| Host ticks                                 |        401 |                      401 |
+| Tick time p99                              |    28.6 ms |                  26.0 ms |
+| Interval between tick ends p99             |    66.1 ms |                  65.0 ms |
+| Client movement gap p99                    |    51.4 ms |                  51.4 ms |
+| Block acknowledgement p99                  |    71.3 ms |                  81.5 ms |
+| Published animal turns                     |    100,084 |                   99,905 |
+| Hits / hopper transfers                    | 60 / 1,616 |               59 / 1,600 |
+| Terrain jobs completed                     |        252 |                      252 |
+
+Measured 2027-01-01 on a shared Xeon E5-2699 v3 host restricted to eight physical cores and 16 logical
+processors. Eight workers, at most two on background work, no region isolation. Linux x86-64, Java 25.0.4.1,
+`-Xms2g -Xmx2g -XX:+UseZGC`, Minecraft 26.3, Fabric Loader 0.20.1, Fabric API 0.165.2+26.3,
+Vanadium 3.0.0-alpha.1+26.3, no Lithium or C2ME. JFR was enabled in both runs.
+
+Each run used a fresh flat world with seed 12345, 256 pigs and cows, three survival clients and one Nether
+explorer, view distance six and simulation distance four. The stall run came first. Each warmed up for 10 s
+and measured for 20 s. The hold occupied one worker before publication and used no CPU while waiting.
+One pair of short runs tests progress. It cannot establish a speedup, isolate the cost of the delay or
+predict performance on all 36 cores. The other measurements on this page cover v2.
+
 ## JVM flags
 
 **Run Generational ZGC (`-XX:+UseZGC`) on every machine.** It is the only collector Vanadium supports: its parallel workers allocate heavily across cores, and a stop-the-world collector pauses every one of them at once. Vanadium prints a prominent startup warning when ZGC is not active.
