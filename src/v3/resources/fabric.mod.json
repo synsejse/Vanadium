@@ -18,6 +18,7 @@
       "com.synsenetwork.vanadium.VanadiumMod"
     ]
   },
+  "accessWidener": "vanadium.accesswidener",
   "mixins": [
     "vanadium.mixins.json"
   ],

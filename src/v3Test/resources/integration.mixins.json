@@ -6,7 +6,8 @@
   "server": [
     "server.EmptyLoginMixin",
     "server.level.HeldLoginEntitiesMixin",
-    "travel.UnreadableLoginEntitiesMixin"
+    "travel.UnreadableLoginEntitiesMixin",
+    "world.level.chunk.InterruptedCopyMixin"
   ],
   "injectors": {
     "defaultRequire": 1

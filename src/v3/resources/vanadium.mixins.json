@@ -154,6 +154,7 @@
     "world.level.chunk.LoadedLookupAccessor",
     "world.level.chunk.NotedWiresMixin",
     "world.level.chunk.PalettePackMixin",
+    "world.level.chunk.PaletteWritesMixin",
     "world.level.chunk.RingPositionsMixin",
     "world.level.chunk.SkyLightEditMixin",
     "world.level.chunk.SnapshotDetectorMixin",

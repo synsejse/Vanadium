@@ -43,6 +43,9 @@ final class DistributionTest {
                     manifest.getAsJsonObject("depends").keySet());
             assertTrue(manifest.getAsJsonObject("breaks").keySet().containsAll(List.of("c2me", "lithium")));
 
+            String accessWidener = manifest.get("accessWidener").getAsString();
+            assertNotNull(jar.getEntry(accessWidener), "Access widener missing from release: " + accessWidener);
+
             JsonObject entrypoints = manifest.getAsJsonObject("entrypoints");
             assertEquals(Set.of("server"), entrypoints.keySet());
             for (JsonElement entrypoint : entrypoints.getAsJsonArray("server")) {

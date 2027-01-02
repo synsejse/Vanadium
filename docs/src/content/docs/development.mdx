@@ -291,6 +291,10 @@ and compares allocated bytes with Minecraft's encoder on the same thread.
 `SnapshotDetectorTest` races two threads for the same palette and checks that a failed claim
 leaves the owner in control. `SectionSnapshotChecks` races claims in a running world, edits the
 original while a worker packs a copy and compares the memory used to make and claim a copy.
+`SharedWordsTest` checks which methods change a palette or its packed words. `SharedWordsChecks`
+holds two copies open, tries to write while both are copying, injects a failed copy and races
+independent writes. It checks palette and array identity, allocations on the first write and
+complete and truncated packets, including a section with a single value.
 
 `SpatialChecks` compares small box queries with the live lists in the same sections. A player, animals,
 a boat and a happy ghast move near the corner of four chunks at negative coordinates. The comparisons

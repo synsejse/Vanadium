@@ -26,22 +26,31 @@ import java.util.Objects;
  *
  * <p>The owner goes on, because the second thread was turned away before it changed anything. Leaving the collision
  * for the owner could also fail a later use: the same thread may have left and come back since it was seen here.
+ *
+ * <p>Vanilla does not check {@code copy}. Here it marks the data of the original as shared
+ * ({@link PaletteWritesMixin}), and a write at the same time could miss the mark and change the copy as well. So a copy
+ * keeps every other use out while it is made. Any number of threads may copy together, and the owner may copy what it
+ * has.
  */
 @Mixin(PalettedContainer.class)
 public abstract class SnapshotDetectorMixin {
     @Unique
     private static final VarHandle VANADIUM$OWNER = vanadium$findOwner();
 
-    /** The thread that has the container, or null while it is free. Only that thread takes itself out. */
+    /**
+     * The {@link Thread} that has the container, the number of threads that are copying it as an {@link Integer} from 1
+     * on, or null while it is free. Only its thread takes itself out, and each copy only itself. The next one in sees
+     * all that they wrote, as every change is a compare-and-set.
+     */
     @Unique
-    private volatile @Nullable Thread vanadium$owner;
+    private volatile @Nullable Object vanadium$owner;
 
     /** In the class that this is mixed into, or in this one for the unit tests. */
     @Unique
     private static VarHandle vanadium$findOwner() {
         MethodHandles.Lookup lookup = MethodHandles.lookup();
         try {
-            return lookup.findVarHandle(lookup.lookupClass(), "vanadium$owner", Thread.class);
+            return lookup.findVarHandle(lookup.lookupClass(), "vanadium$owner", Object.class);
         } catch (ReflectiveOperationException e) {
             throw new IllegalStateException("The owner of a container not found", e);
         }
@@ -66,7 +75,7 @@ public abstract class SnapshotDetectorMixin {
             return;
         }
 
-        Thread found = (Thread) VANADIUM$OWNER.compareAndExchange((Object) this, null, Thread.currentThread());
+        Object found = VANADIUM$OWNER.compareAndExchange((Object) this, null, Thread.currentThread());
         if (found != null) {
             throw this.vanadium$collision(found);
         }
@@ -88,10 +97,69 @@ public abstract class SnapshotDetectorMixin {
         }
     }
 
-    /** What the calling thread fails with, which found this owner. Changes nothing, as the owner may be back by now. */
+    /** Around all of the copy, because the original is marked inside. */
+    @WrapOperation(method = "copy()Lnet/minecraft/world/level/chunk/PalettedContainer;", at = @At(value = "NEW",
+            target = "(Lnet/minecraft/world/level/chunk/PalettedContainer;)"
+                    + "Lnet/minecraft/world/level/chunk/PalettedContainer;"))
+    private <V> PalettedContainer<V> vanadium$copyWithoutWriters(PalettedContainer<V> source,
+            Operation<PalettedContainer<V>> original) {
+        if (this.vanadium$owner == Thread.currentThread()) {
+            return original.call(source);
+        }
+
+        this.vanadium$beginCopy();
+        try {
+            return original.call(source);
+        } finally {
+            this.vanadium$endCopy();
+        }
+    }
+
+    /** Tries again only if another copy has begun or ended meanwhile. Allocates nothing for up to 127 of them. */
     @Unique
-    private IllegalStateException vanadium$collision(Thread owner) {
+    private void vanadium$beginCopy() {
+        Object found = this.vanadium$owner;
+        while (true) {
+            if (found instanceof Thread) {
+                throw this.vanadium$collision(found);
+            }
+
+            Integer copies = found == null ? 1 : (Integer) found + 1;
+            Object current = VANADIUM$OWNER.compareAndExchange((Object) this, found, copies);
+            if (current == found) {
+                return;
+            }
+            found = current;
+        }
+    }
+
+    /** No thread can have the container before the last copy has ended. */
+    @Unique
+    private void vanadium$endCopy() {
+        Object found = this.vanadium$owner;
+        while (true) {
+            int copies = (Integer) found;
+            Integer left = copies == 1 ? null : Integer.valueOf(copies - 1);
+            Object current = VANADIUM$OWNER.compareAndExchange((Object) this, found, left);
+            if (current == found) {
+                return;
+            }
+            found = current;
+        }
+    }
+
+    /**
+     * What the calling thread fails with. Changes nothing, as the owner may be back by now.
+     *
+     * @param found what was in {@link #vanadium$owner}, and not null
+     */
+    @Unique
+    private IllegalStateException vanadium$collision(Object found) {
         Thread caller = Thread.currentThread();
+        if (!(found instanceof Thread owner)) {
+            return new IllegalStateException(Objects.toIdentityString(this) + " is being copied by " + found
+                    + " thread(s), and " + caller.getName() + " asked for it");
+        }
         if (owner == caller) {
             // Vanilla would wait for itself forever.
             return new IllegalStateException("this thread has the container already");

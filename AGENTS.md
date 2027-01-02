@@ -124,7 +124,9 @@ V3 has its own entry point and resources in `src/v3/` and its tests in `src/v3Te
   `ClientCalls` closes pending calls on stop. `ManagementSaves` orders requests on one management connection.
 - `palette/` in `src/v3/java/`: `UsedIds` renumbers a section's used block and biome ids in the order
   the values appear and writes the packed words of the save.
-  `SnapshotDetectorMixin` guards each palette with its owning thread, including copies made for saving.
+  `SnapshotDetectorMixin` guards a palette while a writer or readers copying it have it.
+  `PaletteWritesMixin` shares the palette and packed words until a write. To name the pair it uses
+  the one class that `src/v3/resources/vanadium.accesswidener` opens.
 - `savefailures/` in `src/v3Test/java/`: `ServerSaveFailureChecks` runs the copy failure and unreadable
   region checks on a disposable server whose shutdown save fails.
 - `blending/` in `src/v3/java/`: `OldTerrain` shares searches for old chunks and resumes the biome and terrain

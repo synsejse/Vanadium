@@ -41,7 +41,7 @@ public enum LiveFixture {
 
     /**
      * What v3's hub benchmark is compared with, and this build can run: itself, or Minecraft as it is. That one comes
-     * with v3, whose Minecraft jar has no access widener applied.
+     * with v3, whose access widener only makes the section palette's data class public.
      */
     public static LiveFixture hubBaseline(ModBuild build) {
         return switch (build) {

@@ -88,9 +88,7 @@ tasks.processResources {
 }
 
 loom {
-    if (modBuild == ModBuild.V2) {
-        accessWidenerPath = file("src/main/resources/vanadium.accesswidener")
-    }
+    accessWidenerPath = file("${modBuild.mainDirectory()}/resources/vanadium.accesswidener")
     // v2's directory has worlds of v2 and the mods that v3 refuses to run with.
     val defaultRunDirectory = if (modBuild == ModBuild.V2) "run" else ".vanadium/run-v3"
     runs {
