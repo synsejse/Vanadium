@@ -216,10 +216,12 @@ final class StatusReport {
 
     private static Component generation(GenerationTurns generation) {
         GenerationTurns.Progress structures = generation.progress(GenerationTurns.Step.STRUCTURES);
+        GenerationTurns.Progress references = generation.progress(GenerationTurns.Step.REFERENCES);
         GenerationTurns.Progress biomes = generation.progress(GenerationTurns.Step.BIOMES);
         GenerationTurns.Progress terrain = generation.progress(GenerationTurns.Step.TERRAIN);
-        long finished = structures.finished() + biomes.finished() + terrain.finished();
-        return Component.literal("Chunk generation: " + structures.outstanding() + " structure, "
+        long finished = structures.finished() + references.finished() + biomes.finished() + terrain.finished();
+        return Component.literal("Chunk generation: " + structures.outstanding() + " structure starts, "
+                + references.outstanding() + " reference, "
                 + biomes.outstanding() + " biome and " + terrain.outstanding() + " terrain jobs left, "
                 + finished + " done since the start");
     }

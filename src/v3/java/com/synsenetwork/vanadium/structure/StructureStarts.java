@@ -47,7 +47,8 @@ import java.util.TreeSet;
  * Which new chunks of a level have their structure starts created by a worker. That takes long only where the grid of
  * a structure meets the chunk, and is safe beside others only for code that shares nothing that changes. So Minecraft's
  * own structures are listed by their exact class, and whatever a mod adds stays on the one thread that vanilla uses.
- * One per level. Any thread, once the level knows its {@link RingPositions}.
+ * Also whether workers look for the structures that reach into a chunk. One per level. Any thread, once the level knows
+ * its {@link RingPositions}.
  */
 public final class StructureStarts {
     private static final Logger LOGGER = LogManager.getLogger("Vanadium");
@@ -80,10 +81,14 @@ public final class StructureStarts {
     /** Those that the level can have. Empty if nothing may leave Minecraft's thread. */
     private final List<Candidates> sets = new ArrayList<>();
 
+    private final boolean areReferencesForWorker;
+
     /** Says in the log what stays on Minecraft's thread because of a mod. */
     public StructureStarts(ResourceKey<Level> dimension, ChunkGenerator generator,
             ChunkGeneratorStructureState state) {
         this.state = state;
+        this.areReferencesForWorker = !state.possibleStructureSets().isEmpty()
+                && KNOWN_GENERATORS.contains(generator.getClass());
         if (state.possibleStructureSets().isEmpty()) {
             return;
         }
@@ -158,5 +163,14 @@ public final class StructureStarts {
             isAnyPossible = true;
         }
         return isAnyPossible;
+    }
+
+    /**
+     * Whether a worker looks for the structures that reach into a new chunk. It doesn't in a level without structures,
+     * nor for a generator that may have a way of its own to do it. Structures of mods don't matter here, because all
+     * that is asked of them is known by then.
+     */
+    public boolean areReferencesForWorker() {
+        return this.areReferencesForWorker;
     }
 }

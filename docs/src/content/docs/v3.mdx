@@ -1128,7 +1128,12 @@ waiting jobs. The first lookup of a template can still wait for a file.
 Each End city attempt keeps its own record of whether a bridge has a ship. A nested attempt gets
 a fresh record and restores the outer one on return or failure. Unknown generators, biome sources
 or structure parts can keep a level's starts on the dispatcher. The log names the obstacle.
-The dispatcher still manages references and the placement of structure blocks.
+
+`StructureReferences` reads the starts in the 17 × 17 chunks around a destination on a generation
+worker. The dispatcher computes each valid start's bounds before making the start available. Pieces
+can move later during placement. The search uses the horizontal extent of the original box and keeps
+Minecraft's order. The dispatcher installs the references and still manages the placement of blocks.
+An empty result needs no installation.
 
 `OreAssembly` computes ordinary Overworld veins for a single destination. It uses the seed, feature
 index and biome cells of the nine possible origins. Its private `OreRandom` computes the two scales

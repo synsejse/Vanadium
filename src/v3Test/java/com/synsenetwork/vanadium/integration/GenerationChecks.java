@@ -42,8 +42,8 @@ import static com.synsenetwork.vanadium.live.Checks.check;
  * workers are held its jobs wait, and the server thread, the clock and another owner go on. Then the clock is frozen
  * with the jobs still waiting: they end all the same, and so do those that are asked for while it stands still.
  *
- * <p>Structure starts share the workers and come before the biomes. So the chunks that wait for the held workers get
- * theirs beforehand, or none of them would get as far as asking for its biomes.
+ * <p>Structure starts and references share the workers and come before the biomes. Finish both before holding the
+ * workers, or no chunk could ask for its biomes.
  *
  * <p>The chunks stop after the terrain's step, before features of other chunks could change them. The tickets here
  * are not saved, and nothing in the Overworld changes. Other chunks may be generated meanwhile, so the counts are

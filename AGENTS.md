@@ -81,6 +81,7 @@ V3 has its own entry point and resources in `src/v3/` and its tests in `src/v3Te
   A box gets a private copy of its block selector. `EndCityShip` keeps the ship flag of one city.
   `RingPositions` resumes the structure step once the level knows the positions of its strongholds.
   `StructureStarts` checks candidate chunks. `StartCreation` sends a worker's result to the dispatcher.
+  `StructureReferences` checks their published bounds. The dispatcher installs references on the receiving chunk.
 - `decoration/` in `src/v3/java/`: `OreAssembly` computes veins from a 3 × 3 area for one destination.
   The destination's `OreLayer` holds its changes until decoration begins.
 - `due/` in `src/v3/java/`: `DueTicks` connects the level's block or fluid ticks to `DueQueues`.

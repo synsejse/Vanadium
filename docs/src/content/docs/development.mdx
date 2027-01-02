@@ -428,6 +428,9 @@ while another job on the same dispatcher completes, then checks the chunk, posit
 one village on a worker while another chunk finishes, checks the announcement, then checks the pieces
 and references again after unloading and reloading. `StartCreationTest` covers dispatch and failure.
 `StructureStartsTest` checks which candidates may run on workers.
+`StructureReferenceChecks` compares the reference lists with Minecraft's on both sides of the origin,
+including the saved order and the chunks outside the structure. `StructureReferencesTest` checks
+negative coordinates, stalled searches, failures and closing with jobs waiting.
 `EndCityChecks` finds interleavings that cost a city its ship or give it two in the original code.
 It checks the layouts and random draws against serial generation, including after a nested failure.
 It assembles the pieces directly. Generating cities in the End itself remains a manual check.

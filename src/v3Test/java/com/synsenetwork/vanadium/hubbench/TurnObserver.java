@@ -41,7 +41,8 @@ final class TurnObserver implements HubObserver, TurnGate {
      */
     private record Totals(long slot, long drafts, Map<WorkerTurns, Long> workerTurns, long installedTransfers,
                           long refusedTransfers, GenerationTurns.Progress structures,
-                          GenerationTurns.Progress biomes, GenerationTurns.Progress terrain, PoolUsage usage,
+                          GenerationTurns.Progress references, GenerationTurns.Progress biomes,
+                          GenerationTurns.Progress terrain, PoolUsage usage,
                           @Nullable Map<TurnPriority, Long> remoteTurns) {
     }
 
@@ -151,9 +152,9 @@ final class TurnObserver implements HubObserver, TurnGate {
         GenerationTurns generation = this.vanadium.generation();
         return new Totals(this.vanadium.clock().slot(), drafts, workerTurns,
                 this.simulation.machines().installedTransfers(), this.simulation.machines().refusedTransfers(),
-                generation.progress(Step.STRUCTURES), generation.progress(Step.BIOMES),
-                generation.progress(Step.TERRAIN), this.vanadium.turns().usage(),
-                remoteTurns(this.vanadium.turns()));
+                generation.progress(Step.STRUCTURES), generation.progress(Step.REFERENCES),
+                generation.progress(Step.BIOMES), generation.progress(Step.TERRAIN),
+                this.vanadium.turns().usage(), remoteTurns(this.vanadium.turns()));
     }
 
     /**
@@ -182,6 +183,7 @@ final class TurnObserver implements HubObserver, TurnGate {
         machines.addProperty("refusedTransfers", to.refusedTransfers - from.refusedTransfers);
         JsonObject generation = result.getAsJsonObject("generation");
         generation.add("structures", reportStep(from.structures, to.structures));
+        generation.add("references", reportStep(from.references, to.references));
         generation.add("biomes", reportStep(from.biomes, to.biomes));
         generation.add("terrain", reportStep(from.terrain, to.terrain));
         result.add("turnWaits", reportWaits(to.usage.since(from.usage)));
