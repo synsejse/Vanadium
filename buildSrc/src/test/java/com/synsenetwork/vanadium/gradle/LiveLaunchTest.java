@@ -172,7 +172,7 @@ final class LiveLaunchTest {
     @Test
     void v3RunsOnlyItsOwnSuiteWithoutSettingsForTheModsOfV2() throws IOException {
         assertEquals(List.of(LiveFixture.INTEGRATION, LiveFixture.HUB_BENCH, LiveFixture.TERRAIN,
-                LiveFixture.SAVE_FAILURES), LiveFixture.of(ModBuild.V3));
+                LiveFixture.SAVE_FAILURES, LiveFixture.ROUND_TRIP), LiveFixture.of(ModBuild.V3));
         assertEquals(List.of(LiveFixture.INTEGRATION, LiveFixture.FEATURE_BENCH, LiveFixture.MIXED_BENCH,
                 LiveFixture.CROWD_BENCH), LiveFixture.of(ModBuild.V2));
         LiveLaunch launch = LiveLaunch.resolve(ModBuild.V3, LiveFixture.INTEGRATION, Map.of("live.jfr", "true")::get);
@@ -218,6 +218,13 @@ final class LiveLaunchTest {
         assertEquals("savefailures", LiveFixture.SAVE_FAILURES.packageDirectory());
         assertEquals("save-failures", LiveFixture.SAVE_FAILURES.modName());
         assertEquals("verification", LiveFixture.SAVE_FAILURES.group());
+
+        // runRoundTrip is the whole trip, of which this is the part on v3.
+        assertEquals("runRoundTripV3", LiveFixture.ROUND_TRIP.runTask());
+        assertEquals("roundTripV3Jar", LiveFixture.ROUND_TRIP.jarTask());
+        assertEquals("roundtrip", LiveFixture.ROUND_TRIP.packageDirectory());
+        assertEquals("round-trip", LiveFixture.ROUND_TRIP.modName());
+        assertEquals("verification", LiveFixture.ROUND_TRIP.group());
     }
 
     @Test
@@ -255,6 +262,22 @@ final class LiveLaunchTest {
                 "level-type=minecraft:normal")));
         assertFalse(Files.exists(run.resolve("config/vanadium.toml")));
         assertFalse(Files.exists(run.resolve("config/c2me.toml")));
+    }
+
+    @Test
+    void theRoundTripLetsOnePlayerIntoAnOrdinaryWorld() throws IOException {
+        LiveLaunch launch = LiveLaunch.resolve(ModBuild.V3, LiveFixture.ROUND_TRIP, Map.<String, String>of()::get);
+        assertEquals(Map.of("vanadium.live.mode", "roundTripV3", "vanadium.live.jfr", "false"),
+                launch.systemProperties());
+        assertEquals(List.of("-Xms2g", "-Xmx2g", "-XX:+UseZGC"), launch.settings().jvmArgs());
+        assertEquals(List.of(), launch.settings().expectedErrors());
+
+        Path run = this.directory.resolve("run");
+        Task task = this.task();
+        this.prepare(run, task.getProject(), launch).execute(task);
+        assertTrue(Files.readAllLines(run.resolve("server.properties")).containsAll(List.of("server-ip=127.0.0.1",
+                "level-type=minecraft:normal", "online-mode=false", "white-list=false", "max-players=1")));
+        assertFalse(Files.exists(run.resolve("config/vanadium.toml")));
     }
 
     @Test

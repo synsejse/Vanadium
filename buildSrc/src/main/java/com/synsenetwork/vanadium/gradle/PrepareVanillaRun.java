@@ -64,7 +64,7 @@ public final class PrepareVanillaRun implements Action<Task> {
         task.getLogger().lifecycle("Isolated vanilla run: {}", this.run);
     }
 
-    private static void checkUnmodified(Path jar, String sha1) throws IOException {
+    static void checkUnmodified(Path jar, String sha1) throws IOException {
         MessageDigest digest;
         try {
             digest = MessageDigest.getInstance("SHA-1");
@@ -84,22 +84,12 @@ public final class PrepareVanillaRun implements Action<Task> {
             throw new IllegalStateException("Refusing to reuse a live-test world: " + this.run);
         }
 
-        Path savedWorld = this.savedRun.resolve("world");
-        List<String> foreign = foreignFiles(savedWorld);
-        if (!foreign.isEmpty()) {
-            throw new IllegalStateException("The world has files that Minecraft doesn't know: " + foreign
-                    + "; inspect " + savedWorld);
-        }
-
+        CopySavedWorld.checkFiles(this.savedRun);
         Files.createDirectories(this.run);
         // The accepted one that the saved run was given.
         Files.copy(this.savedRun.resolve("eula.txt"), this.run.resolve("eula.txt"));
         Files.copy(this.savedRun.resolve("server.properties"), this.run.resolve("server.properties"));
-        try (Stream<Path> files = Files.walk(savedWorld)) {
-            for (Path file : files.toList()) {
-                Files.copy(file, this.run.resolve("world").resolve(savedWorld.relativize(file)));
-            }
-        }
+        CopySavedWorld.copy(this.savedRun, this.run);
     }
 
     /** What a mod has left in a world, relative to it. */

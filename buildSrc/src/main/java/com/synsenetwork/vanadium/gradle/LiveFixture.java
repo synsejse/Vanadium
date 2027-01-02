@@ -21,7 +21,8 @@ public enum LiveFixture {
     HUB_BENCH_FABRIC("hubBenchFabric",
             "Manual control of v3's hub benchmark: the same hub on Fabric API without Vanadium"),
     TERRAIN("terrain", "Check generation, light and reloads in a normal Overworld without clients"),
-    SAVE_FAILURES("saveFailures", "Check a server that stops with contents that can't be saved");
+    SAVE_FAILURES("saveFailures", "Check a server that stops with contents that can't be saved"),
+    ROUND_TRIP("roundTripV3", "Change a world of the unmodified server; part of runRoundTrip");
 
     private final String runName;
     private final @Nullable String description;
@@ -35,7 +36,7 @@ public enum LiveFixture {
     public static List<LiveFixture> of(ModBuild build) {
         return switch (build) {
             case V2 -> List.of(INTEGRATION, FEATURE_BENCH, MIXED_BENCH, CROWD_BENCH);
-            case V3 -> List.of(INTEGRATION, HUB_BENCH, TERRAIN, SAVE_FAILURES);
+            case V3 -> List.of(INTEGRATION, HUB_BENCH, TERRAIN, SAVE_FAILURES, ROUND_TRIP);
         };
     }
 
@@ -65,7 +66,7 @@ public enum LiveFixture {
 
     /** Where its classes are, below {@code com/synsenetwork/vanadium}: {@code mixedbench}. */
     public String packageDirectory() {
-        return this.runName.toLowerCase(Locale.ROOT);
+        return this.name().toLowerCase(Locale.ROOT).replace("_", "");
     }
 
     /** What the names of its jar and of its test resources begin with: {@code mixed-bench}. */
@@ -76,7 +77,7 @@ public enum LiveFixture {
     /** Only the integration suite is routine verification; the other checks and the benchmarks are opt-in. */
     public String group() {
         return switch (this) {
-            case INTEGRATION, TERRAIN, SAVE_FAILURES -> "verification";
+            case INTEGRATION, TERRAIN, SAVE_FAILURES, ROUND_TRIP -> "verification";
             case FEATURE_BENCH, MIXED_BENCH, CROWD_BENCH, HUB_BENCH, HUB_BENCH_V2, HUB_BENCH_FABRIC -> "benchmark";
         };
     }

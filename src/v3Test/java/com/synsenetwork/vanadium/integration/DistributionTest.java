@@ -71,8 +71,8 @@ final class DistributionTest {
             assertFalse(names.contains("worker-boundary.mixins.json"));
             assertFalse(names.contains("integration.mixins.json"));
             assertFalse(names.contains("com/synsenetwork/vanadium/turn/WorkerTurns.class"));
-            for (String folder : List.of("boundary", "integration", "hubbench", "live", "removal", "compat",
-                    "tick", "stage")) {
+            for (String folder : List.of("boundary", "integration", "hubbench", "live", "removal", "roundtrip",
+                    "compat", "tick", "stage")) {
                 assertTrue(names.stream().noneMatch(name -> name.startsWith(ROOT + folder + "/")), folder);
             }
             assertTrue(names.stream().noneMatch(name -> name.endsWith("/ServerTerrainChecks.class")));

@@ -45,6 +45,7 @@ public record LiveLaunch(String mode, boolean jfr, Map<String, String> systemPro
             case HUB_BENCH_V2, HUB_BENCH_FABRIC -> HubBenchSettings.ofBaseline(properties);
             case TERRAIN -> TerrainSettings.of(properties);
             case SAVE_FAILURES -> SaveFailuresSettings.of();
+            case ROUND_TRIP -> RoundTripSettings.of();
         };
 
         Map<String, String> systemProperties = new LinkedHashMap<>();

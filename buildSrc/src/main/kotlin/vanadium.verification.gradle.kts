@@ -1,6 +1,7 @@
 import com.synsenetwork.vanadium.gradle.BuildFeaturesAccess
 import com.synsenetwork.vanadium.gradle.CheckModDependencies
 import com.synsenetwork.vanadium.gradle.CompareTerrainOrder
+import com.synsenetwork.vanadium.gradle.CopySavedWorld
 import com.synsenetwork.vanadium.gradle.DownloadRuntimeMod
 import com.synsenetwork.vanadium.gradle.InstallRuntimeMods
 import com.synsenetwork.vanadium.gradle.LiveFixture
@@ -8,6 +9,7 @@ import com.synsenetwork.vanadium.gradle.LiveLaunch
 import com.synsenetwork.vanadium.gradle.LiveServerTurn
 import com.synsenetwork.vanadium.gradle.ModBuild
 import com.synsenetwork.vanadium.gradle.PrepareLiveRun
+import com.synsenetwork.vanadium.gradle.PrepareVanillaCreation
 import com.synsenetwork.vanadium.gradle.PrepareVanillaRun
 import com.synsenetwork.vanadium.gradle.VerifyLiveRun
 import net.fabricmc.loom.LoomGradleExtension
@@ -121,7 +123,7 @@ LiveFixture.of(modBuild).forEach { fixture ->
         archiveFileName = "${fixture.modName()}.jar"
         destinationDirectory = layout.buildDirectory.dir("test-mods")
         val guardWorkers = modBuild == ModBuild.V3 &&
-            fixture in listOf(LiveFixture.INTEGRATION, LiveFixture.TERRAIN, LiveFixture.SAVE_FAILURES)
+            fixture in listOf(LiveFixture.INTEGRATION, LiveFixture.TERRAIN, LiveFixture.SAVE_FAILURES, LiveFixture.ROUND_TRIP)
         from(testOutput) {
             include("com/synsenetwork/vanadium/${fixture.packageDirectory()}/**", "com/synsenetwork/vanadium/live/**")
             if (modBuild == ModBuild.V3 && fixture == LiveFixture.INTEGRATION) {
@@ -220,6 +222,10 @@ val awaitLiveServerTurn = tasks.register("awaitLiveServerTurn") {
     doLast { liveServerTurn.get().await() }
 }
 
+// Where the unmodified server has created the world that a run of v3 opens.
+fun createdRun(run: LiveRun) = file("${run.directory.asFile.path}-created")
+
+val acceptedEula = layout.projectDirectory.file(".vanadium/eula.txt").asFile
 val configurationCache = objects.newInstance(BuildFeaturesAccess::class.java).features.configurationCache.requested.getOrElse(false)
 liveRuns.forEach { (fixture, run) ->
     tasks.named<JavaExec>(fixture.runTask()) {
@@ -229,7 +235,12 @@ liveRuns.forEach { (fixture, run) ->
         usesService(liveServerTurn)
         timeout.set(run.launch.map { Duration.ofMinutes(it.settings().timeoutMinutes()) })
         args("nogui")
-        doFirst(PrepareLiveRun(run.directory.asFile, configurationCache, layout.projectDirectory.file(".vanadium/eula.txt").asFile,
+        if (fixture == LiveFixture.ROUND_TRIP) {
+            dependsOn("runRoundTripCreation")
+            // Each doFirst goes before those that are there: this one runs once PrepareLiveRun has made the directory.
+            doFirst(CopySavedWorld(createdRun(run), run.directory.asFile))
+        }
+        doFirst(PrepareLiveRun(run.directory.asFile, configurationCache, acceptedEula,
             runtimeMods.map { it.get().destination.get().asFile }, layout.buildDirectory.file("test-mods/${fixture.modName()}.jar").get().asFile,
             run.launch.map { it.settings().serverSettings() }))
         doLast(VerifyLiveRun(run.launch))
@@ -246,30 +257,58 @@ if (modBuild == ModBuild.V3) {
         report.set(layout.buildDirectory.file("reports/terrain-order.txt"))
     }
 
-    val savedRun = liveRuns.getValue(LiveFixture.INTEGRATION)
-    val vanillaRun = file("${savedRun.directory.asFile.path}-vanilla")
     // Loom has the server as Mojang publishes it, beside the merged jar that it compiles against.
     val minecraft = providers.provider { LoomGradleExtension.get(project).minecraftProvider }
     val serverJar = minecraft.map { it.minecraftServerJar }
+    val serverSha1 = minecraft.map { it.versionInfo.download("server").sha1() }
 
-    tasks.register<JavaExec>("runRemoval") {
-        group = "verification"
-        description = "Reopens the world that runIntegration saved on the unmodified Minecraft server, without Fabric and Vanadium"
-        dependsOn("testClasses", LiveFixture.INTEGRATION.runTask(), awaitLiveServerTurn)
-        usesService(liveServerTurn)
-        timeout.set(savedRun.launch.map { Duration.ofMinutes(it.settings().timeoutMinutes()) })
-        classpath = files(testOutput)
-        mainClass = "com.synsenetwork.vanadium.removal.VanillaServerChecks"
-        workingDir = vanillaRun
-        jvmArgs("-XX:+UseZGC")
-        systemProperty("vanadium.live.lock", liveServerLock.path)
-        // Where the server unpacks its libraries, which every run can share.
-        val libraries = temporaryDir
-        argumentProviders.add(CommandLineArgumentProvider {
-            savedRun.launch.get().settings().jvmArgs() +
-                listOf("-DbundlerRepoDir=$libraries", "-jar", serverJar.get().path, "nogui")
-        })
-        doFirst(PrepareVanillaRun(savedRun.directory.asFile, vanillaRun, serverJar, minecraft.map { it.versionInfo.download("server").sha1() }))
+    // Checks that start the unmodified server themselves, with the JVM and the time of the fixture that they belong to.
+    fun registerVanillaRun(name: String, summary: String, checks: String, fixtureRun: LiveRun, directory: File, prepare: Action<Task>) =
+        tasks.register<JavaExec>(name) {
+            group = "verification"
+            description = summary
+            dependsOn("testClasses", awaitLiveServerTurn)
+            usesService(liveServerTurn)
+            timeout.set(fixtureRun.launch.map { Duration.ofMinutes(it.settings().timeoutMinutes()) })
+            classpath = files(testOutput)
+            mainClass = "com.synsenetwork.vanadium.$checks"
+            workingDir = directory
+            // The checker scans an entire save before starting Minecraft. Only one chunk needs to fit at a time.
+            maxHeapSize = "512m"
+            jvmArgs("-XX:+UseZGC")
+            systemProperty("vanadium.live.lock", liveServerLock.path)
+            // Where the server unpacks its libraries, which every run can share.
+            val libraries = temporaryDir
+            argumentProviders.add(CommandLineArgumentProvider {
+                fixtureRun.launch.get().settings().jvmArgs() +
+                    listOf("-DbundlerRepoDir=$libraries", "-jar", serverJar.get().path, "nogui")
+            })
+            doFirst(prepare)
+        }
+
+    // The directory in which the unmodified server opens what a run has saved.
+    fun vanillaRun(run: LiveRun) = file("${run.directory.asFile.path}-vanilla")
+    fun prepareVanillaRun(run: LiveRun) = PrepareVanillaRun(run.directory.asFile, vanillaRun(run), serverJar, serverSha1)
+
+    val savedRun = liveRuns.getValue(LiveFixture.INTEGRATION)
+    registerVanillaRun("runRemoval",
+        "Reopens the world that runIntegration saved on the unmodified Minecraft server, without Fabric and Vanadium",
+        "removal.VanillaServerChecks", savedRun, vanillaRun(savedRun), prepareVanillaRun(savedRun)).configure {
+        dependsOn(LiveFixture.INTEGRATION.runTask())
+    }
+
+    val roundTrip = liveRuns.getValue(LiveFixture.ROUND_TRIP)
+    registerVanillaRun("runRoundTripCreation",
+        "Creates a world on the unmodified Minecraft server; part of runRoundTrip",
+        "roundtrip.VanillaWorldCreation", roundTrip, createdRun(roundTrip), PrepareVanillaCreation(createdRun(roundTrip),
+            configurationCache, acceptedEula, roundTrip.launch.map { it.settings().serverSettings() }, serverJar, serverSha1)).configure {
+        // The jar of the next part, so that a mistake in it shows before any server starts.
+        dependsOn(LiveFixture.ROUND_TRIP.jarTask())
+    }
+    registerVanillaRun("runRoundTrip",
+        "Takes a world of the unmodified Minecraft server to v3 and back",
+        "roundtrip.VanillaWorldReturn", roundTrip, vanillaRun(roundTrip), prepareVanillaRun(roundTrip)).configure {
+        dependsOn(LiveFixture.ROUND_TRIP.runTask())
     }
 }
 

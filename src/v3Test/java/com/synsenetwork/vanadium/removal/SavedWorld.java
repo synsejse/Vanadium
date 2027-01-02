@@ -24,7 +24,7 @@ import java.util.zip.InflaterInputStream;
  * The files of a world that no server has open, read without Minecraft. Vanilla drops much of what it doesn't know
  * without a word, so its log alone doesn't tell whether a mod has left something in them.
  */
-final class SavedWorld {
+public final class SavedWorld {
     private static final int SECTOR_BYTES = 4096;
 
     /** Of a region, along x and z. */
@@ -53,12 +53,12 @@ final class SavedWorld {
 
     private final Path folder;
 
-    SavedWorld(Path folder) {
+    public SavedWorld(Path folder) {
         this.folder = folder;
     }
 
     /** @param file relative to the world */
-    Map<String, Object> read(String file) throws IOException {
+    public Map<String, Object> read(String file) throws IOException {
         return readCompressed(this.folder.resolve(file));
     }
 
@@ -66,18 +66,24 @@ final class SavedWorld {
      * @param dimension the name of its folder
      * @param kind      region, entities or poi
      */
-    Map<String, Object> readChunk(String dimension, String kind, int chunkX, int chunkZ) throws IOException {
-        Path region = this.folder.resolve("dimensions/minecraft").resolve(dimension).resolve(kind).resolve("r."
-                + Math.floorDiv(chunkX, REGION_CHUNKS) + "." + Math.floorDiv(chunkZ, REGION_CHUNKS) + ".mca");
-        Map<String, Object> chunk = readChunk(region, Files.readAllBytes(region), chunkX, chunkZ);
+    public Map<String, Object> readChunk(String dimension, String kind, int chunkX, int chunkZ) throws IOException {
+        Map<String, Object> chunk = this.findChunk(dimension, kind, chunkX, chunkZ);
         if (chunk == null) {
-            throw new IOException("the chunk " + chunkX + ", " + chunkZ + " is not in " + region);
+            throw new IOException("the chunk " + chunkX + ", " + chunkZ + " is not in " + kind + " of " + dimension);
         }
         return chunk;
     }
 
+    /** {@link #readChunk}, or null if the world doesn't have it. A chunk without entities has none of that kind. */
+    public @Nullable Map<String, Object> findChunk(String dimension, String kind, int chunkX, int chunkZ)
+            throws IOException {
+        Path region = this.folder.resolve("dimensions/minecraft").resolve(dimension).resolve(kind).resolve("r."
+                + Math.floorDiv(chunkX, REGION_CHUNKS) + "." + Math.floorDiv(chunkZ, REGION_CHUNKS) + ".mca");
+        return Files.exists(region) ? readChunk(region, Files.readAllBytes(region), chunkX, chunkZ) : null;
+    }
+
     /** What is in the files that Minecraft would not have written, with its place. Reads the whole world. */
-    List<String> foreignContents() throws IOException {
+    public List<String> foreignContents() throws IOException {
         List<String> foreign = new ArrayList<>();
         try (Stream<Path> files = Files.walk(this.folder)) {
             for (Path file : files.filter(Files::isRegularFile).sorted().toList()) {

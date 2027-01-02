@@ -20,6 +20,7 @@ import java.util.Random;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -101,6 +102,9 @@ final class SavedWorldTest {
             assertEquals(chunk, this.world.readChunk("overworld", "region", chunk, -chunk).get("xPos"));
         }
         assertThrows(IOException.class, () -> this.world.readChunk("overworld", "region", 1, 1));
+        // Neither in a region that exists nor in one that doesn't.
+        assertNull(this.world.findChunk("overworld", "region", 1, 1));
+        assertNull(this.world.findChunk("overworld", "entities", 0, 0));
         assertEquals(List.of(), this.world.foreignContents());
     }
 

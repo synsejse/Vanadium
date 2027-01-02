@@ -47,11 +47,7 @@ public final class PrepareLiveRun implements Action<Task> {
 
     @Override
     public void execute(Task task) {
-        if (this.configurationCache) {
-            throw new IllegalStateException(
-                    "Live runs require --no-configuration-cache for fresh launch directories");
-        }
-
+        checkConfigurationCache(this.configurationCache);
         try {
             this.prepare();
         } catch (IOException e) {
@@ -60,28 +56,42 @@ public final class PrepareLiveRun implements Action<Task> {
         task.getLogger().lifecycle("Isolated live run: {}", this.run);
     }
 
-    private void prepare() throws IOException {
-        if (!Files.isRegularFile(this.eula)
-                || Files.readAllLines(this.eula).stream().noneMatch(line -> line.strip().equals("eula=true"))) {
+    static void checkConfigurationCache(boolean configurationCache) {
+        if (configurationCache) {
+            throw new IllegalStateException(
+                    "Live runs require --no-configuration-cache for fresh launch directories");
+        }
+    }
+
+    /** Creates the directory with what every server reads, with or without mods. */
+    static void prepareServer(Path run, Path eula, ServerSettings settings) throws IOException {
+        if (!Files.isRegularFile(eula)
+                || Files.readAllLines(eula).stream().noneMatch(line -> line.strip().equals("eula=true"))) {
             throw new IllegalStateException(
                     "Accept the Minecraft EULA in .vanadium/eula.txt before running live tests");
         }
-        if (Files.exists(this.run)) {
-            throw new IllegalStateException("Refusing to reuse a live-test world: " + this.run);
+        if (Files.exists(run)) {
+            throw new IllegalStateException("Refusing to reuse a live-test world: " + run);
         }
 
+        Files.createDirectories(run);
+        Files.copy(eula, run.resolve("eula.txt"));
+        Map<String, String> properties = isolatedDefaults();
+        properties.putAll(settings.serverProperties());
+        write(run.resolve("server.properties"), properties, "=");
+    }
+
+    private void prepare() throws IOException {
         ServerSettings settings = this.settings.get();
+        prepareServer(this.run, this.eula, settings);
+
         Path mods = Files.createDirectories(this.run.resolve("mods"));
         Path config = Files.createDirectories(this.run.resolve("config"));
         for (File mod : this.runtimeMods) {
             Files.copy(mod.toPath(), mods.resolve(mod.getName()));
         }
         Files.copy(this.fixture, mods.resolve(this.fixture.getFileName()));
-        Files.copy(this.eula, this.run.resolve("eula.txt"));
 
-        Map<String, String> properties = isolatedDefaults();
-        properties.putAll(settings.serverProperties());
-        write(this.run.resolve("server.properties"), properties, "=");
         if (!settings.vanadium().isEmpty()) {
             write(config.resolve("vanadium.toml"), settings.vanadium(), " = ");
         }

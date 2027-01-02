@@ -558,6 +558,9 @@ the wrong chunk. `BlendingChecks` in `runTerrain` holds a file containing an old
 must finish while the neighbouring one waits. Once the file is released, the new chunk has to pick up
 the old one's distinctive biome along the border.
 
+The process that checks vanilla files and drives the unmodified server has a 512 MiB heap limit.
+Minecraft runs in its own JVM with the fixture's heap settings.
+
 `runRemoval` includes `runIntegration`. It checks the world for unexpected files and opens a copy in a sibling
 directory ending in `-vanilla`. `RemovalStateChecks` leaves a player, a circuit, scheduled ticks, a villager
 with a job site, a boat with passengers and items in both dimensions. `SavedWorld` reads the region files,
@@ -573,6 +576,24 @@ Fabric's missing built-in data packs. If the test player disconnects during a co
 can notice the closed connection again on the next tick. The check accepts that warning once after
 logout. An unknown block, entity or saved data warning fails the run.
 This tests clean shutdown and removal. It cannot rule out partial writes after a crash.
+
+`./gradlew -Pvanadium.v3=true runRoundTrip` starts with an ordinary world that Minecraft creates.
+It uses seed 12345, a 2 GiB ZGC heap, a loopback TCP player and a separate directory for each stage.
+The test uses the same server lock, EULA file and check of Mojang's jar as `runRemoval`.
+
+1. `runRoundTripCreation` uses the unmodified server to build across four region files at
+   x = −512, z = −512. It saves a named stack of diamonds, a cow, a redstone circuit, command
+   storage and a player's items, level and advancement.
+2. `runRoundTripV3` opens a copy, connects the player and checks the scene. The player moves
+   across a chunk border and places a block. The test switches the circuit on, runs a hopper
+   and checks a worker's planned movement against the live cow.
+3. `runRoundTrip` opens a copy of that save without Fabric. It checks the files before boot
+   and after each stop. The server must see the power, items and player, save the circuit
+   with its lever removed and load it again. The cow must appear exactly once.
+
+The three directories in `.vanadium/runs/` share a `roundTripV3-` name, with `-created` on the first
+and `-vanilla` on the last. The scene covers the Overworld and clean stops. There is no crash or
+data pack change between boots.
 
 These fixtures share the live-server lock with v2. Add `-Plive.jfr=true` for a recording. The v2 benchmark tasks
 only exist in the default build. The gate tests progress without imposing a speed threshold.

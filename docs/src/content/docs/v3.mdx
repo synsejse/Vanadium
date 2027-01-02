@@ -1826,7 +1826,9 @@ and without injected delays.
 `runRemoval` inspects a saved world, reopens a copy with the stock server and logs a player back in.
 It checks inventory, advancements, statistics, the player's map, passengers, block edits, a villager's job
 site, a circuit, pending ticks and container contents before and after the second save. The
-[removal checks](development#the-v3-build) cover a clean stop. Minecraft still writes separate files.
+[removal checks](development#the-v3-build) cover a clean stop. `runRoundTrip` also starts from a
+world created by the unmodified server, plays a copy under v3 and boots the result twice under
+vanilla. Minecraft still writes separate files.
 
 ### Keeping vanilla outside a turn
 

@@ -18,7 +18,7 @@ import java.util.zip.InflaterInputStream;
  * login and configuration with nothing but the JDK, and then does no more than stay connected. The numbers of the
  * packets are those of Minecraft 26.3; a unit test compares them with its protocol.
  */
-final class PlayerConnection implements AutoCloseable {
+public final class PlayerConnection implements AutoCloseable {
     static final int INTENTION = 0;
 
     static final int LOGIN_REFUSED = 0;
@@ -91,7 +91,7 @@ final class PlayerConnection implements AutoCloseable {
     }
 
     /** Returns when the server has all it needs to let the player in. It says so itself once they have joined. */
-    static PlayerConnection join(String name, int port, int protocolVersion) throws IOException {
+    public static PlayerConnection join(String name, int port, int protocolVersion) throws IOException {
         PlayerConnection connection = new PlayerConnection(name, port);
         try {
             connection.logIn(port, protocolVersion);

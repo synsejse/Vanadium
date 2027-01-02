@@ -19,7 +19,7 @@ import static com.synsenetwork.vanadium.live.Checks.check;
 /**
  * Looks through the files of the world that the integration run saved. Then opens it on the unmodified Minecraft
  * server, in a JVM of its own without Fabric or any class of ours, and asks over its console whether what was saved is
- * there and goes on. Needs nothing but the JDK itself.
+ * there and goes on. Needs nothing but the JDK itself. The round trip's checks run their servers through it, too.
  */
 public final class VanillaServerChecks {
     /** The byte of the live-server lock that belongs to the server, as in the integration run. */
@@ -50,41 +50,67 @@ public final class VanillaServerChecks {
     private record WorldCheck(String what, String position, String condition) {
     }
 
+    /** What to ask a server that has started. It is saved and stopped afterwards. */
+    @FunctionalInterface
+    public interface Conversation {
+        void hold(ServerConsole console, int port, int protocolVersion) throws IOException;
+    }
+
     private VanillaServerChecks() {
     }
 
     /** @param args what the server's JVM is started with, in the working directory */
     public static void main(String[] args) throws IOException, InterruptedException {
-        // Held for as long as this process lives, which is longer than the server does.
+        FileChannel turn = takeTurn();
+        SavedSceneChecks scene = new SavedSceneChecks(new SavedWorld(Path.of("world")));
+        scene.checkFiles();
+        runServer(args, (console, port, protocolVersion) -> {
+            checkWorld(console);
+            scene.checkServer(console);
+            scene.checkPlayer(console, port, protocolVersion);
+            scene.checkProgress(console);
+        });
+        scene.checkSavedAgain();
+        turn.close();
+        System.out.println("Minecraft reopened the world without Vanadium; evidence retained in "
+                + Path.of("").toAbsolutePath());
+    }
+
+    /**
+     * The server's part of the live-server lock. Whoever takes it closes it after their last server, and not after a
+     * failure: then it lasts as long as this process, which is longer than the server does.
+     */
+    public static FileChannel takeTurn() throws IOException {
         FileChannel turn = FileChannel.open(Path.of(System.getProperty("vanadium.live.lock")),
                 StandardOpenOption.WRITE);
         turn.lock(SERVER_PART, 1, false);
+        return turn;
+    }
 
-        SavedSceneChecks scene = new SavedSceneChecks(new SavedWorld(Path.of("world")));
-        scene.checkFiles();
-
+    /**
+     * Runs the unmodified server in the working directory until it has saved its world and stopped. The caller has
+     * {@linkplain #takeTurn the turn}.
+     *
+     * @param args as for {@link #main}
+     */
+    public static void runServer(String[] args, Conversation conversation) throws IOException, InterruptedException {
         List<String> command = new ArrayList<>();
         command.add(Path.of(System.getProperty("java.home"), "bin", "java").toString());
         command.addAll(List.of(args));
         Process server = new ProcessBuilder(command).redirectErrorStream(true).start();
         // Also after a failed check, and when the build is cancelled or runs out of time.
-        Runtime.getRuntime().addShutdownHook(new Thread(() -> server.destroyForcibly().onExit().join()));
+        Thread stop = new Thread(() -> server.destroyForcibly().onExit().join(), "Stop the unmodified server");
+        Runtime.getRuntime().addShutdownHook(stop);
 
         ServerConsole console = new ServerConsole(server.inputReader(StandardCharsets.UTF_8),
                 server.outputWriter(StandardCharsets.UTF_8));
         console.await("Done (");
-        checkWorld(console);
-        scene.checkServer(console);
-        scene.checkPlayer(console, serverPort(), protocolVersion(args));
-        scene.checkProgress(console);
+        conversation.hold(console, serverPort(), protocolVersion(args));
         saveAndStop(console);
 
         int exitCode = server.waitFor();
+        Runtime.getRuntime().removeShutdownHook(stop);
         check(exitCode == 0, "the server ended with exit code " + exitCode);
-        scene.checkSavedAgain();
-        turn.close();
-        System.out.println("Minecraft reopened the world without Vanadium; evidence retained in "
-                + Path.of("").toAbsolutePath());
     }
 
     private static int serverPort() throws IOException {

@@ -14,7 +14,7 @@ import java.util.regex.Pattern;
  * only warns about much of what it can't read in a world, so any warning that isn't expected ends the conversation, as
  * an error does. A server that says nothing is waited for; the build's timeout ends that.
  */
-final class ServerConsole {
+public final class ServerConsole {
     /** {@code [06:44:28] [Server thread/INFO]: Done}; other lines are the JVM's or the rest of a longer message. */
     private static final Pattern LOG_LINE = Pattern.compile("\\[[^]]*] \\[.*?/([A-Z]+)]: (.*)");
 
@@ -24,6 +24,7 @@ final class ServerConsole {
     /** What it says instead of an answer when a command is about a single entity. */
     private static final String NO_ENTITY = "No entity was found";
     private static final String SYSTEM_CHAT = "System chat: ";
+    private static final String PLAYER_LEFT = " left the game";
 
     /** The beginnings of warnings that say nothing about the world's contents. */
     private static final List<String> EXPECTED_WARNINGS = List.of(
@@ -47,13 +48,13 @@ final class ServerConsole {
         this.commands = commands;
     }
 
-    void send(String command) throws IOException {
+    public void send(String command) throws IOException {
         this.commands.write(command + "\n");
         this.commands.flush();
     }
 
     /** The next message that begins with one of these. */
-    String await(String... beginnings) throws IOException {
+    public String await(String... beginnings) throws IOException {
         for (String message = this.next(); message != null; message = this.next()) {
             for (String beginning : beginnings) {
                 if (message.startsWith(beginning)) {
@@ -71,12 +72,12 @@ final class ServerConsole {
     }
 
     /** @param condition what follows {@code /execute if}; its position has to be loaded */
-    boolean passes(String condition) throws IOException {
+    public boolean passes(String condition) throws IOException {
         return this.test("if " + condition);
     }
 
     /** @param subcommands what follows {@code /execute}, with a condition at the end, and for one entity at most */
-    boolean test(String subcommands) throws IOException {
+    public boolean test(String subcommands) throws IOException {
         this.send("execute " + subcommands);
         return this.await("Test passed", "Test failed").startsWith("Test passed");
     }
@@ -102,7 +103,8 @@ final class ServerConsole {
         }
 
         String message = parts.group(2);
-        if (parts.group(1).equals("INFO") && message.equals(SYSTEM_CHAT + SavedScene.PLAYER + " left the game")) {
+        if (parts.group(1).equals("INFO") && message.startsWith(SYSTEM_CHAT)
+                && message.endsWith(PLAYER_LEFT)) {
             this.playerLeft = true;
         }
         if (this.playerLeft && parts.group(1).equals("WARN") && message.equals("handleDisconnection() called twice")) {
