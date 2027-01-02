@@ -200,7 +200,8 @@ public final class TestClient implements AutoCloseable {
 
     /**
      * From now on the view has each menu that opens and what the server says about menus. Off at first, so that
-     * clients without a use for them, such as a benchmark's, don't even decode those packets.
+     * clients without a use for them, such as a benchmark's, don't even decode those packets. Off again when the
+     * server takes the client out of the game.
      */
     public synchronized void watchMenus() {
         this.checkReady();

@@ -382,6 +382,12 @@ a wall is placed and ignore the third after a teleport. The checks include the c
 connection ticks. It also checks stale confirmations, excessive moves, corrections and a walk into a wall.
 Neither a refused move nor a teleport may give the player extra movement in the same tick.
 
+`PlayLivenessTest` advances an event loop's clock through delays, lost and duplicate answers and
+changes of listener. `LivenessChecks` holds the host while a TCP client answers a ping, stays silent
+or sends the wrong answer. It checks the latency, disconnect and cleanup.
+`ReconfigurationChecks` holds an answer over a switch from play to configuration and back. It checks
+the timer, player position and latency, then breaks a flower and checks the reply over the same socket.
+
 `OrderedMoveChecks` holds one player's move while another player walks. The clients send a click
 between moves and cross a slab. The check adds a wall after a worker has answered, checks the single
 correction and reconnects. `PredictedActionsTest` checks that a move cannot pass an unresolved break.

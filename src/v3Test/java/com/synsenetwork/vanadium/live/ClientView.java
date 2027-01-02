@@ -65,7 +65,10 @@ public final class ClientView {
 
     /** How far a client has come. */
     public enum Status {
-        CONNECTING, LOGIN, CONFIGURATION,
+        CONNECTING, LOGIN,
+
+        /** Before the game, and again whenever the server takes the client out of it. */
+        CONFIGURATION,
 
         /** In the game, but without a place or chunks, as at first and after each respawn. */
         LOADING,
@@ -122,7 +125,7 @@ public final class ClientView {
     private Status status = Status.CONNECTING;
     private @Nullable IOException failure;
 
-    /** The own player's network ID, 0 before the game begins. */
+    /** The own player's network ID, 0 outside the game. */
     private int player;
     private @Nullable ResourceKey<Level> dimension;
     private PositionMoveRotation placement = new PositionMoveRotation(Vec3.ZERO, Vec3.ZERO, 0, 0);
@@ -154,7 +157,7 @@ public final class ClientView {
     /** The network ID of the client's own player. */
     public synchronized int player() {
         if (this.player == 0) {
-            throw new IllegalStateException(this.name + " is not in the game yet");
+            throw new IllegalStateException(this.name + " is not in the game");
         }
         return this.player;
     }
@@ -298,6 +301,14 @@ public final class ClientView {
     /** The own player closed the menu, or doesn't watch it any more. */
     synchronized void forgetMenu() {
         this.menu = null;
+    }
+
+    /** The server takes the client back to the configuration. What was observed before is kept. */
+    synchronized void leaveGame() {
+        this.player = 0;
+        this.dimension = null;
+        this.menu = null;
+        this.entities.clear();
     }
 
     /** Takes in a packet about the world, as vanilla's client does. */

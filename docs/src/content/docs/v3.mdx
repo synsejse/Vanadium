@@ -1696,6 +1696,13 @@ can encode concurrently without waiting. `FrameBatch` frames consecutive moves i
 viewer and leaves encryption to Minecraft. A move large enough for compression goes through Minecraft's
 encoder. An unsupported pipeline does the same for all moves and logs the reason when the output opens.
 
+`PlayLiveness` runs the play connection's ping timer on its event loop. Every 15 seconds it asks for
+an answer and publishes the smoothed round trip for the player list and next listener. A missing
+or invalid answer can close the connection during a host pause. The host removes the player later.
+If the timer itself runs at least a second late, the client can get one extension of up to 15 seconds.
+Leaving play gives it 15 seconds to confirm the switch. Minecraft handles login and configuration.
+The output limits and Minecraft's read timeout still apply to a client that stops reading.
+
 On the host, `InterestIndex` groups tracked entities by chunk. Each connection has a count for each
 group it sees. A group wholly in range and already sent needs no individual checks for a player move.
 An unseen group outside the range or in a chunk the player lacks also needs none. Entities with their

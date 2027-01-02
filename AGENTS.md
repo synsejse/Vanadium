@@ -174,6 +174,7 @@ V3 has its own entry point and resources in `src/v3/` and its tests in `src/v3Te
   `TrackingRounds` passes trackers with changes to Minecraft for the rest of the update.
   `MotionCadence` spreads mob updates across the slots of their type's tracking interval.
   `PacketStream` orders these groups, ordinary play packets, flushes and receipts on the event loop.
+  `PlayLiveness` pings one player, publishes the round trip and closes a timed-out play connection.
   `SharedPacket` holds encoded broadcasts for all viewers. `FrameBatch` frames and gathers them for one channel.
 - `interest/` in `src/v3/java/`: `ChunkInterest` indexes the entities of a level by chunk. `InterestIndex`
   keeps the counts each connection sees and skips groups whose visibility cannot have changed.

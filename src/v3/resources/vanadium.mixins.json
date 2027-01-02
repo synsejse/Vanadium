@@ -5,6 +5,7 @@
   "compatibilityLevel": "JAVA_25",
   "server": [
     "network.ConnectionChannelAccessor",
+    "network.ConnectionLivenessMixin",
     "network.ConnectionMixin",
     "network.ConnectionMotionOutputMixin",
     "network.ReceiptArrivalsMixin",
@@ -72,6 +73,7 @@
     "server.network.FillChatMixin",
     "server.network.HeldTravellerMixin",
     "server.network.MenuPacketsMixin",
+    "server.network.PlayLivenessMixin",
     "server.network.PlayerMovementMixin",
     "server.network.PlayerRespawnMixin",
     "server.network.PredictedActionsMixin",

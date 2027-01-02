@@ -40,10 +40,12 @@ import net.minecraft.network.protocol.cookie.CookiePacketTypes;
 import net.minecraft.network.protocol.game.ClientboundChunkBatchFinishedPacket;
 import net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket;
 import net.minecraft.network.protocol.game.ClientboundRespawnPacket;
+import net.minecraft.network.protocol.game.ClientboundStartConfigurationPacket;
 import net.minecraft.network.protocol.game.GamePacketTypes;
 import net.minecraft.network.protocol.game.GameProtocols;
 import net.minecraft.network.protocol.game.ServerboundAcceptTeleportationPacket;
 import net.minecraft.network.protocol.game.ServerboundChunkBatchReceivedPacket;
+import net.minecraft.network.protocol.game.ServerboundConfigurationAcknowledgedPacket;
 import net.minecraft.network.protocol.game.ServerboundPlayerLoadedPacket;
 import net.minecraft.network.protocol.handshake.ClientIntent;
 import net.minecraft.network.protocol.handshake.ClientIntentionPacket;
@@ -66,10 +68,11 @@ import java.net.InetSocketAddress;
 import java.util.Set;
 
 /**
- * The client's end of the protocol: it goes through login and configuration, answers what a client must answer, and
- * hands what it is told of the world to the {@link ClientView}. Framing and compression are vanilla's own handlers. It
- * decodes only the packets it has a use for. A packet that needs an answer it doesn't have ends the connection with
- * that reason. All of it runs on the client's event loop.
+ * The client's end of the protocol: it goes through login and configuration, also when the server asks for another
+ * configuration during the game, answers what a client must answer, and hands what it is told of the world to the
+ * {@link ClientView}. Framing and compression are vanilla's own handlers. It decodes only the packets it has a use for.
+ * A packet that needs an answer it doesn't have ends the connection with that reason. All of it runs on the client's
+ * event loop.
  */
 final class ClientSession extends SimpleChannelInboundHandler<ByteBuf> {
     private static final String FRAME_DECODER = "frame_decoder";
@@ -226,6 +229,7 @@ final class ClientSession extends SimpleChannelInboundHandler<ByteBuf> {
             case ClientboundSelectKnownPacks packs ->
                     this.send(context, new ServerboundSelectKnownPacks(packs.knownPacks()));
             case ClientboundFinishConfigurationPacket _ -> this.beginGame(context);
+            case ClientboundStartConfigurationPacket _ -> this.returnToConfiguration(context);
             case ClientboundKeepAlivePacket alive ->
                     this.send(context, new ServerboundKeepAlivePacket(alive.getId()));
             case ClientboundPingPacket ping -> this.send(context, new ServerboundPongPacket(ping.getId()));
@@ -263,8 +267,7 @@ final class ClientSession extends SimpleChannelInboundHandler<ByteBuf> {
         PacketType<?> type = packet.type();
         return type == CommonPacketTypes.CLIENTBOUND_RESOURCE_PACK_PUSH
                 || type == CommonPacketTypes.CLIENTBOUND_TRANSFER
-                || type == CookiePacketTypes.CLIENTBOUND_COOKIE_REQUEST
-                || type == GamePacketTypes.CLIENTBOUND_START_CONFIGURATION;
+                || type == CookiePacketTypes.CLIENTBOUND_COOKIE_REQUEST;
     }
 
     /** The server compresses from the packet after this one on, and may say so only once. Negative: not at all. */
@@ -277,15 +280,32 @@ final class ClientSession extends SimpleChannelInboundHandler<ByteBuf> {
 
     private void beginConfiguration(ChannelHandlerContext context) {
         this.send(context, ServerboundLoginAcknowledgedPacket.INSTANCE);
-        this.inbound = ConfigurationProtocols.CLIENTBOUND;
-        this.outbound = ConfigurationProtocols.SERVERBOUND;
-        this.wanted = CONFIGURATION;
-        this.view.enter(Status.CONFIGURATION);
+        this.enterConfiguration();
 
         ClientInformation usual = ClientInformation.createDefault();
         this.send(context, new ServerboundClientInformationPacket(new ClientInformation(usual.language(),
                 VIEW_DISTANCE, usual.chatVisibility(), usual.chatColors(), usual.modelCustomisation(),
                 usual.mainHand(), usual.textFilteringEnabled(), usual.allowsListing(), usual.particleStatus())));
+    }
+
+    /**
+     * Out of the game. Like vanilla's client, this one says nothing after the confirmation until the server does: the
+     * server still has the client's settings.
+     */
+    private void returnToConfiguration(ChannelHandlerContext context) {
+        this.send(context, ServerboundConfigurationAcknowledgedPacket.INSTANCE);
+        this.isPlaced = false;
+        this.hasChunks = false;
+        this.view.leaveGame();
+        this.enterConfiguration();
+    }
+
+    /** From the next packet on, in both directions. */
+    private void enterConfiguration() {
+        this.inbound = ConfigurationProtocols.CLIENTBOUND;
+        this.outbound = ConfigurationProtocols.SERVERBOUND;
+        this.wanted = CONFIGURATION;
+        this.view.enter(Status.CONFIGURATION);
     }
 
     private void beginGame(ChannelHandlerContext context) {
