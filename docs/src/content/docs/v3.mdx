@@ -1360,7 +1360,10 @@ changes. `WorldFlush` gives the remaining copies about 2 ms per tick, allows a s
 and checks completed writes without waiting for the others. A flush includes earlier writes.
 A direct call to Minecraft's blocking save, closing a level and stopping the server can still wait.
 
-A chunk leaving memory stays available to a returning player until its latest copy is encoded.
+The storage hands each chunk copy to one worker to encode. When saving an unfinished chunk, the
+host uses the file type recorded on load. A missing type fails the save so a partial chunk cannot
+replace a complete one. A chunk leaving memory stays available to a returning player until its
+latest copy is encoded.
 On failure `KeptChunks` makes it dirty again. A flush can retry at once. Otherwise the chunk retries
 after one minute. Over 512 failed copies in one level trigger an orderly stop. A last change during
 unload, or repeated changes during encoding, can leave a final write without a live chunk to retry.

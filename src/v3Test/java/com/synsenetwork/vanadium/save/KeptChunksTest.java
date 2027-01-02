@@ -1,6 +1,7 @@
 package com.synsenetwork.vanadium.save;
 
 import it.unimi.dsi.fastutil.longs.LongList;
+import net.minecraft.nbt.CompoundTag;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -12,6 +13,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -181,6 +183,39 @@ final class KeptChunksTest {
             this.kept.keep(CHUNK, START);
         }
         assertTrue(this.kept.isKept(CHUNK));
+    }
+
+    /** The storage runs it on a thread of its own, and a second one must not wait for that. */
+    @Test
+    void anEncoderRunsOnceAndOnTheThreadThatAsks() {
+        KeptChunks.Encoding encoding = this.kept.beginEncoding(CHUNK);
+        assertTrue(this.kept.awaitEncoding(CHUNK));
+        CompoundTag data = new CompoundTag();
+        List<Thread> encoders = new ArrayList<>();
+
+        assertSame(data, encoding.encode(() -> {
+            assertNull(this.kept.pollFailed());
+            assertEquals(LongList.of(), this.kept.takeAll(), "the chunk left before its copy was encoded");
+            encoders.add(Thread.currentThread());
+            return data;
+        }));
+
+        assertEquals(List.of(Thread.currentThread()), encoders);
+        assertNull(this.kept.pollFailed());
+        assertEquals(LongList.of(CHUNK), this.kept.takeAll());
+    }
+
+    /** Who waits for the save may begin the next one at once, and that has to find the chunk unsaved. */
+    @Test
+    void aBrokenEncoderIsKnownWhenTheStorageHearsOfIt() {
+        KeptChunks.Encoding encoding = this.kept.beginEncoding(CHUNK);
+        IllegalStateException thrown = new IllegalStateException("a broken chunk");
+
+        assertSame(thrown, assertThrows(IllegalStateException.class, () -> encoding.encode(() -> {
+            throw thrown;
+        })));
+        assertSame(encoding, this.kept.pollFailed());
+        assertFalse(encoding.hasLeft());
     }
 
     /** The storage reports a failure that the encoder has reported already, or one of a later write. */

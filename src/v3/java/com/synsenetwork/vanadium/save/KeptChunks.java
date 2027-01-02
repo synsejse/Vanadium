@@ -8,12 +8,14 @@ import it.unimi.dsi.fastutil.longs.LongLinkedOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongList;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongSet;
+import net.minecraft.nbt.CompoundTag;
 import org.jspecify.annotations.Nullable;
 
 import java.util.Queue;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Supplier;
 
 /**
  * The chunks of a level that have to stay in memory because their copy for the disk failed or is not encoded yet, and
@@ -60,12 +62,27 @@ public final class KeptChunks {
             this.ended = ended;
         }
 
-        /** The storage has the data now, and keeps it until it is written. Any thread. */
-        public void succeed() {
+        /**
+         * Runs the encoder here and takes note of how it ends. That is known before the storage hears of it, so a save
+         * that fails for it is followed by one that tries again. Any thread.
+         */
+        public CompoundTag encode(Supplier<CompoundTag> encoder) {
+            try {
+                CompoundTag encoded = encoder.get();
+                this.succeed();
+                return encoded;
+            } catch (Throwable t) {
+                this.fail();
+                throw t;
+            }
+        }
+
+        /** The storage gets the data now, and keeps it until it is written. Any thread. */
+        void succeed() {
             this.end(false);
         }
 
-        /** Any thread. */
+        /** Also for a copy that nobody encodes, because the storage doesn't take it. Any thread. */
         public void fail() {
             this.end(true);
         }

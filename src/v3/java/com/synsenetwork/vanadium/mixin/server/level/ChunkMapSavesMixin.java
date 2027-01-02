@@ -1,39 +1,44 @@
 package com.synsenetwork.vanadium.mixin.server.level;
 
-import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.synsenetwork.vanadium.save.ChunkSavesAccess;
 import com.synsenetwork.vanadium.save.KeptChunks;
+import it.unimi.dsi.fastutil.longs.Long2ByteMap;
 import it.unimi.dsi.fastutil.longs.Long2LongMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectLinkedOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongList;
 import it.unimi.dsi.fastutil.longs.LongSet;
-import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ChunkHolder;
 import net.minecraft.server.level.ChunkMap;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.Util;
+import net.minecraft.util.profiling.Profiler;
+import net.minecraft.world.entity.ai.village.poi.PoiManager;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.chunk.ChunkAccess;
+import net.minecraft.world.level.chunk.status.ChunkStatus;
+import net.minecraft.world.level.chunk.status.ChunkType;
+import net.minecraft.world.level.chunk.storage.SerializableChunkData;
+import net.minecraft.world.level.chunk.storage.SimpleRegionStorage;
+import net.minecraft.world.level.levelgen.structure.StructureStart;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Overwrite;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import java.util.Collection;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
-import java.util.function.Supplier;
 
 /**
  * Lets a flushed save go through the chunks, and keeps the changes of one that can't be copied. Vanilla marks a chunk
@@ -41,6 +46,9 @@ import java.util.function.Supplier;
  * report success. Here a chunk stays in memory until its copy is encoded, and is unsaved again if that or the copy
  * fails. Whoever needs it again gets it from there. With too many of them the server stops, and only then lets go of
  * one that still fails.
+ *
+ * <p>Vanilla also keeps a background thread waiting while another one encodes the chunk. Here the storage gets the
+ * encoder itself.
  */
 @Mixin(ChunkMap.class)
 public abstract class ChunkMapSavesMixin implements ChunkSavesAccess {
@@ -63,6 +71,18 @@ public abstract class ChunkMapSavesMixin implements ChunkSavesAccess {
     @Final
     private ServerLevel level;
 
+    @Shadow
+    @Final
+    private PoiManager poiManager;
+
+    /**
+     * By packed position, what the file has or is about to get: 1 for a full chunk, -1 for anything that an unfinished
+     * one may replace, and 0 if nobody has looked. Never forgets a position.
+     */
+    @Shadow
+    @Final
+    private Long2ByteMap chunkTypeCache;
+
     /** By packed position, when vanilla may save a chunk again between two autosaves. */
     @Shadow
     @Final
@@ -81,7 +101,7 @@ public abstract class ChunkMapSavesMixin implements ChunkSavesAccess {
     private KeptChunks vanadium$kept;
 
     @Shadow
-    private boolean save(ChunkAccess chunk) {
+    private byte markPosition(ChunkPos pos, ChunkType type) {
         throw new AssertionError();
     }
 
@@ -100,47 +120,55 @@ public abstract class ChunkMapSavesMixin implements ChunkSavesAccess {
         this.vanadium$kept = new KeptChunks();
     }
 
-    @WrapMethod(method = "save")
-    private boolean vanadium$noteThrown(ChunkAccess chunk, Operation<Boolean> original) {
+    /**
+     * @author Vanadium
+     * @reason vanilla forgets the changes of a chunk that can't be copied, and has one thread wait for the encoder of
+     *         another
+     */
+    @Overwrite
+    private boolean save(ChunkAccess chunk) {
         try {
-            return original.call(chunk);
+            this.poiManager.flush(chunk.getPos());
+            return chunk.tryMarkSaved() && this.vanadium$copy(chunk);
         } catch (Throwable t) {
             this.vanadium$keepUnsaved(chunk);
             throw t;
         }
     }
 
-    /** Only for the copy. A write that fails reports from another method, and the storage keeps its data. */
-    @Inject(method = "save", at = @At(value = "INVOKE",
-            target = "Lnet/minecraft/server/MinecraftServer;reportChunkSaveFailure(Ljava/lang/Throwable;"
-                    + "Lnet/minecraft/world/level/chunk/storage/RegionStorageInfo;"
-                    + "Lnet/minecraft/world/level/ChunkPos;)V"))
-    private void vanadium$noteFailedCopy(ChunkAccess chunk, CallbackInfoReturnable<Boolean> cir) {
-        this.vanadium$keepUnsaved(chunk);
-    }
-
-    /** Not before its time does vanilla try it again, or each tick would. An autosave and a flushed save do. */
+    /** Returns false for a chunk that vanilla doesn't save, and for one that can't be copied and is unsaved again. */
     @Unique
-    private void vanadium$keepUnsaved(ChunkAccess chunk) {
-        chunk.markUnsaved();
-        this.nextChunkSaveTime.put(chunk.getPos().pack(), Util.getMillis() + KeptChunks.RETRY_MILLIS);
+    private boolean vanadium$copy(ChunkAccess chunk) {
+        ChunkPos pos = chunk.getPos();
+        try {
+            ChunkStatus status = chunk.getPersistedStatus();
+            if (status.getChunkType() != ChunkType.LEVELCHUNK) {
+                if (this.isExistingChunkFull(pos)) {
+                    return false;
+                }
+                if (status == ChunkStatus.EMPTY
+                        && chunk.getAllStarts().values().stream().noneMatch(StructureStart::isValid)) {
+                    return false;
+                }
+            }
+
+            Profiler.get().incrementCounter("chunkSave");
+            this.vanadium$store(pos, SerializableChunkData.copyOf(this.level, chunk));
+            this.markPosition(pos, status.getChunkType());
+            return true;
+        } catch (Exception e) {
+            this.vanadium$keepUnsaved(chunk);
+            this.level.getServer().reportChunkSaveFailure(e, ((SimpleRegionStorage) (Object) this).storageInfo(), pos);
+            return false;
+        }
     }
 
     /**
-     * Vanilla counts the write before it copies the chunk, and never takes back the count of a copy that fails. After
-     * 128 of them it only saves with the autosave.
+     * Has the copy encoded and written in the background. The storage keeps a chunk's stores in order, whichever
+     * encoder ends first.
      */
-    @WrapOperation(method = "save", at = @At(value = "INVOKE",
-            target = "Ljava/util/concurrent/atomic/AtomicInteger;incrementAndGet()I"))
-    private int vanadium$countLater(AtomicInteger writes, Operation<Integer> original) {
-        return writes.get();
-    }
-
-    @WrapOperation(method = "save", at = @At(value = "INVOKE",
-            target = "Lnet/minecraft/server/level/ChunkMap;write(Lnet/minecraft/world/level/ChunkPos;"
-                    + "Ljava/util/function/Supplier;)Ljava/util/concurrent/CompletableFuture;"))
-    private CompletableFuture<Void> vanadium$countWrite(ChunkMap map, ChunkPos pos, Supplier<CompoundTag> data,
-            Operation<CompletableFuture<Void>> original) {
+    @Unique
+    private void vanadium$store(ChunkPos pos, SerializableChunkData data) {
         long chunk = pos.pack();
         KeptChunks.Encoding encoding = this.vanadium$kept.beginEncoding(chunk);
         if (!this.updatingChunkMap.containsKey(chunk) && !this.pendingUnloads.containsKey(chunk)) {
@@ -148,33 +176,47 @@ public abstract class ChunkMapSavesMixin implements ChunkSavesAccess {
             this.vanadium$kept.noteLeft(chunk);
         }
 
-        Supplier<CompoundTag> noted = () -> {
-            try {
-                CompoundTag encoded = data.get();
-                encoding.succeed();
-                return encoded;
-            } catch (Throwable t) {
-                // Before the storage hears of it, so a save that it fails is followed by one that tries again.
-                encoding.fail();
-                throw t;
-            }
-        };
-
+        SimpleRegionStorage storage = (SimpleRegionStorage) (Object) this;
+        // Not before the copy, as vanilla does: it never takes back the count of one that fails, and after 128 of them
+        // it only saves with the autosave.
         this.activeChunkWrites.incrementAndGet();
         try {
-            CompletableFuture<Void> write = original.call(map, pos, noted);
-            // A storage that is closed never asks for the data. After a failed write it keeps the data itself.
-            write.whenComplete((_, failure) -> {
+            storage.write(pos, () -> encoding.encode(data::write)).whenComplete((_, failure) -> {
                 if (failure != null) {
+                    // A storage that is closed never asks for the data. After a failed write it keeps the data itself.
                     encoding.fail();
+                    this.level.getServer().reportChunkSaveFailure(failure, storage.storageInfo(), pos);
                 }
+                this.activeChunkWrites.decrementAndGet();
             });
-            return write;
         } catch (Throwable t) {
             encoding.fail();
             this.activeChunkWrites.decrementAndGet();
             throw t;
         }
+    }
+
+    /**
+     * @author Vanadium
+     * @reason for a position that nobody has looked at, vanilla reads the file while the server thread waits. There is
+     *         none: a chunk only gets into memory through {@code scheduleChunkLoad}, which notes its type on the server
+     *         thread first, also if there is no file or it can't be read
+     */
+    @Overwrite
+    private boolean isExistingChunkFull(ChunkPos pos) {
+        byte type = this.chunkTypeCache.get(pos.pack());
+        if (type == 0) {
+            // The chunk stays unsaved, because the file may have a full one that it must not replace.
+            throw new IllegalStateException("Chunk " + pos + " was not loaded from the storage that should save it");
+        }
+        return type == 1;
+    }
+
+    /** Not before its time does vanilla try it again, or each tick would. An autosave and a flushed save do. */
+    @Unique
+    private void vanadium$keepUnsaved(ChunkAccess chunk) {
+        chunk.markUnsaved();
+        this.nextChunkSaveTime.put(chunk.getPos().pack(), Util.getMillis() + KeptChunks.RETRY_MILLIS);
     }
 
     @Inject(method = "processUnloads", at = @At("HEAD"))

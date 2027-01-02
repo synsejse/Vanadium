@@ -498,7 +498,8 @@ server with requests still arriving.
 and an entity fail. It also checks that a section that fails to encode cannot replace a complete file,
 even after unload, and that a retry writes all the records.
 `UncopiedChunkChecks` fails a chunk copy and an encoder, asks for a chunk again while
-it unloads and supplies an unreadable entity file. The last save deliberately fails. The other levels
+it unloads and supplies an unreadable entity file. It checks the stored types of loaded chunks and
+looks for workers parked on the held encoder. The last save deliberately fails. The other levels
 must still close. Only the expected errors for these failures are allowed in the log.
 
 `OldTerrainTest` exercises shared searches, failure, eviction, cancellation and a step that asks about

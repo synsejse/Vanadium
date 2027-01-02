@@ -5,6 +5,7 @@ import com.synsenetwork.vanadium.live.SaveListener;
 import com.synsenetwork.vanadium.live.TickedChecks;
 import com.synsenetwork.vanadium.save.ChunkSavesAccess;
 import com.synsenetwork.vanadium.save.LevelEntitiesAccess;
+import it.unimi.dsi.fastutil.longs.Long2ByteMap;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLevelEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.minecraft.core.BlockPos;
@@ -24,8 +25,10 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.entity.BarrelBlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.PalettedContainer;
+import net.minecraft.world.level.chunk.status.ChunkType;
 import net.minecraft.world.level.dimension.DimensionType;
 import net.minecraft.world.level.storage.LevelResource;
 import net.minecraft.world.level.storage.ValueOutput;
@@ -38,6 +41,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Collection;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
@@ -49,8 +53,9 @@ import static com.synsenetwork.vanadium.live.Checks.check;
  * Chunks and entities that can't be saved. Each flushed save fails for them, not only the first. A chunk that can't be
  * copied stays in memory when nobody needs it any more, while others leave, and who comes back gets it with its
  * changes. Once it can be copied, a flushed save has it and it leaves. The same goes for a chunk whose copy can't be
- * encoded, also if that is known only after nobody needs the chunk any more or while somebody comes back. Entities
- * whose file can't be read end a flushed save instead of holding it. Neither keeps a server from stopping.
+ * encoded, also if that is known only after nobody needs the chunk any more or while somebody comes back. No other
+ * thread waits for an encoder meanwhile. Entities whose file can't be read end a flushed save instead of holding it.
+ * Neither keeps a server from stopping.
  */
 final class UncopiedChunkChecks {
     /** How many layers of blocks the fixture's flat world has. */
@@ -216,6 +221,7 @@ final class UncopiedChunkChecks {
             this.force(OTHER, true);
         });
         checks.await("leaving: they tick", LIMIT, () -> this.isTicking(PLACE) && this.isTicking(OTHER));
+        checks.then("leaving: the type of each chunk's file is known", this::checkTypesKnown);
         checks.then("leaving: change a chunk, hold its encoder and let both go", () -> {
             this.place(this.marker, Blocks.EMERALD_BLOCK);
             this.chunk = this.loaded();
@@ -231,6 +237,7 @@ final class UncopiedChunkChecks {
         checks.await("leaving: the chunk ticks again", LIMIT, () -> this.isTicking(PLACE));
         checks.then("leaving: fail the encoder", () -> {
             check(this.loaded() == this.chunk, "another chunk was loaded in place of the one that waited");
+            checkNobodyWaitsForEncoder();
             this.held().fail();
         });
         checks.await("leaving: the chunk that came back is unsaved again", LIMIT, () -> this.loaded().isUnsaved());
@@ -261,6 +268,37 @@ final class UncopiedChunkChecks {
             check(this.level.getBlockState(this.marker).is(Blocks.NETHERITE_BLOCK),
                     "the replacement was loaded without the change");
         });
+    }
+
+    /** To save an unfinished chunk whose type is unknown, the server thread would have to wait for its file. */
+    private void checkTypesKnown() {
+        Long2ByteMap types = Reflection.get(Reflection.field(ChunkMap.class, "chunkTypeCache"), this.chunks);
+        int unfinished = 0;
+        for (ChunkHolder holder : this.saves.vanadium$visibleChunks()) {
+            ChunkAccess loaded = holder.getLatestChunk();
+            if (loaded == null) {
+                continue;
+            }
+            check(types.containsKey(holder.getPos().pack()), () -> "nobody knows the type of " + holder.getPos());
+            if (loaded.getPersistedStatus().getChunkType() == ChunkType.PROTOCHUNK) {
+                unfinished++;
+            }
+        }
+        check(unfinished > 0, "no unfinished chunk was in memory");
+    }
+
+    /** While one is held. It has been for long enough that a thread which waits for it would be there. */
+    private static void checkNobodyWaitsForEncoder() {
+        for (Map.Entry<Thread, StackTraceElement[]> thread : Thread.getAllStackTraces().entrySet()) {
+            boolean isWaiting = false;
+            boolean isSaving = false;
+            for (StackTraceElement frame : thread.getValue()) {
+                isWaiting |= frame.getClassName().equals(CompletableFuture.class.getName())
+                        && frame.getMethodName().equals("waitingGet");
+                isSaving |= frame.getClassName().equals(ChunkMap.class.getName());
+            }
+            check(!isWaiting || !isSaving, () -> thread.getKey().getName() + " waits for an encoder");
+        }
     }
 
     private void scheduleUnreadable(TickedChecks checks) {
