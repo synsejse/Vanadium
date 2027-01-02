@@ -22,6 +22,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -285,6 +286,84 @@ final class MobCellsTest {
         assertEquals(0, this.bodies.entries(first, target));
     }
 
+    /** The cells are read one after the other, and the body is always in the one that isn't being looked at. */
+    @Test
+    void aCrossingBetweenTwoReadsIsNoticed() {
+        MobBody start = at(1.5, 0.0, 0.5);
+        MobBody target = at(2.5, 0.0, 0.5);
+        Slot<MobBody> walking = this.bodies.create(1, start);
+        int area = MobCells.areaAt(0, 0);
+        long before = this.bodies.cells.settledCrossings(area);
+
+        assertEquals(0, this.bodies.population(target));
+        this.bodies.move(walking, target);
+        assertEquals(0, this.bodies.population(start));
+        assertNotEquals(before, this.bodies.cells.begunCrossings(area));
+    }
+
+    /** It can be published at any time until then, so the cells can't be trusted after a single look. */
+    @Test
+    void aCrossingIsUnderWayUntilItsPlanIsDone() {
+        MobBody start = at(1.5, 0.0, 0.5);
+        Slot<MobBody> walking = this.bodies.create(1, start);
+        int area = MobCells.areaAt(0, 0);
+        long before = this.bodies.cells.settledCrossings(area);
+        assertNotEquals(MobCells.UNDER_WAY, before);
+
+        Crossing failed = this.bodies.draft(walking, at(2.5, 0.0, 0.5));
+        Crossing givenUp = this.bodies.draft(walking, at(1.5, 0.0, 2.5));
+        // Within the cell, which is no crossing of its own.
+        this.bodies.move(walking, at(1.25, 0.0, 0.5));
+        assertEquals(PublishResult.RETRY, failed.publish(1));
+        assertEquals(MobCells.UNDER_WAY, this.bodies.cells.settledCrossings(area));
+        givenUp.giveUp();
+        assertEquals(before + 2, this.bodies.cells.settledCrossings(area));
+    }
+
+    @Test
+    void movesWithinACellAreNoCrossings() {
+        Slot<MobBody> walking = this.bodies.create(1, at(1.5, 0.0, 0.5));
+        int area = MobCells.areaAt(0, 0);
+        long before = this.bodies.cells.settledCrossings(area);
+        this.bodies.move(walking, at(1.25, 0.0, 0.5));
+        assertEquals(before, this.bodies.cells.settledCrossings(area));
+    }
+
+    /** Whoever looks at cells of only one of them has to notice it, too. Also below zero. */
+    @Test
+    void aCrossingCountsInBothAreas() {
+        Slot<MobBody> walking = this.bodies.create(1, at(-0.5, 0.0, 0.5));
+        int left = MobCells.areaAt(-1, 0);
+        int entered = MobCells.areaAt(0, 0);
+        assertNotEquals(left, entered);
+        long leftBefore = this.bodies.cells.settledCrossings(left);
+        long enteredBefore = this.bodies.cells.settledCrossings(entered);
+
+        Crossing held = this.bodies.draft(walking, at(0.5, 0.0, 0.5));
+        assertEquals(MobCells.UNDER_WAY, this.bodies.cells.settledCrossings(left));
+        assertEquals(MobCells.UNDER_WAY, this.bodies.cells.settledCrossings(entered));
+        assertEquals(PublishResult.APPLIED, held.publish(0));
+        assertEquals(leftBefore + 1, this.bodies.cells.settledCrossings(left));
+        assertEquals(enteredBefore + 1, this.bodies.cells.settledCrossings(entered));
+    }
+
+    /** The cell is emptied and has another slot afterwards, with the same mob in it. */
+    @Test
+    void aLaterLifeInTheSameCellIsNoticed() {
+        MobBody body = at(1.5, 0.0, 0.5);
+        Slot<MobBody> old = this.bodies.create(1, body);
+        int area = MobCells.areaAt(0, 0);
+        long before = this.bodies.cells.settledCrossings(area);
+
+        this.bodies.retire(old);
+        long retired = this.bodies.cells.settledCrossings(area);
+        assertEquals(before + 1, retired);
+        Slot<MobBody> later = this.bodies.create(1, body);
+        assertEquals(retired + 1, this.bodies.cells.settledCrossings(area));
+        assertEquals(0, this.bodies.entries(old, body));
+        assertEquals(1, this.bodies.entries(later, body));
+    }
+
     private Slot<MobBody> inSameShard(Slot<MobBody> other, MobBody body) {
         for (int id = 1; id <= 64; id++) {
             Slot<MobBody> slot = this.bodies.create(id, body);
@@ -373,8 +452,15 @@ final class MobCellsTest {
 
         MobTraits traits = new MobTraits(8.0F, 8.0F, 7.0F, 0.25F, 0.08, 0.6F, 0.42F, 1.0F, 1.0F);
         MobBody giant = MobBody.adopted(traits, at(0.5, 0.0, 0.5).pose(), 1, 0);
-        assertThrows(IllegalArgumentException.class, () -> this.bodies.create(1, giant));
+        Plan plan = this.bodies.publications.newPlan();
+        Image<MobBody> before = plan.require(
+                this.bodies.publications.slots().slot(new SlotKey<>(0, MobBody.KIND, 0, 1)));
+        plan.create(before, giant);
+        assertThrows(IllegalArgumentException.class, () -> this.bodies.cells.stage(plan, before, giant));
+        this.bodies.cells.forgetEmpty(before, giant);
         assertEquals(0, this.bodies.slots(giant));
+        // The refused crossing is over like any other.
+        assertEquals(1, this.bodies.cells.settledCrossings(MobCells.areaAt(0, 0)));
     }
 
     /**
@@ -414,5 +500,6 @@ final class MobCellsTest {
         for (int cell = 0; cell < cells; cell++) {
             assertEquals(0, this.bodies.slots(at(cell * 2 + 0.5, 0.0, 0.5)));
         }
+        assertNotEquals(MobCells.UNDER_WAY, this.bodies.cells.settledCrossings(MobCells.areaAt(0, 0)));
     }
 }

@@ -3,6 +3,7 @@ package com.synsenetwork.vanadium.mob;
 import com.synsenetwork.vanadium.live.Threads;
 import com.synsenetwork.vanadium.mob.MobCellsTest.Bodies;
 import com.synsenetwork.vanadium.mob.MobCellsTest.Crossing;
+import com.synsenetwork.vanadium.publication.AllocatedBytes;
 import com.synsenetwork.vanadium.publication.Publications;
 import com.synsenetwork.vanadium.publication.PublishResult;
 import com.synsenetwork.vanadium.publication.Slot;
@@ -118,6 +119,33 @@ final class MobContactsTest {
 
         assertEquals(PublishResult.APPLIED, held.publish(1));
         assertPush(-HALF_BLOCK_PUSH, 0.0, this.pull(watching, 3));
+    }
+
+    /** Another crossing nearby is under way all the time, so each look is checked by a second one. */
+    @Test
+    void neighboursCountOnceWhileAnotherCrossingIsHeld() {
+        Slot<MobBody> watching = this.bodies.create(1, at(2.0, 0.0, 0.5));
+        Slot<MobBody> walking = this.bodies.create(2, at(1.5, 0.0, 0.5));
+        Slot<MobBody> distant = this.bodies.create(3, at(9.5, 0.0, 0.5));
+        Crossing held = this.bodies.draft(distant, at(10.5, 0.0, 0.5));
+        assertEquals(MobCells.UNDER_WAY, this.bodies.cells.settledCrossings(MobCells.areaAt(0, 0)));
+
+        assertPush(HALF_BLOCK_PUSH, 0.0, this.pull(watching, 1));
+        this.bodies.move(walking, at(2.5, 0.0, 0.5));
+        assertPush(-HALF_BLOCK_PUSH, 0.0, this.pull(watching, 2));
+        this.bodies.retire(walking);
+        assertSame(Vec3.ZERO, this.pull(watching, 3));
+        this.bodies.create(2, at(1.5, 0.0, 0.5));
+        assertPush(HALF_BLOCK_PUSH, 0.0, this.pull(watching, 4));
+        held.giveUp();
+        assertPush(HALF_BLOCK_PUSH, 0.0, this.pull(watching, 5));
+    }
+
+    @Test
+    void lookingAroundAllocatesNothingWithoutAPush() {
+        Slot<MobBody> alone = this.bodies.create(1, at(0.0, 0.0, 0.0));
+        MobBody body = Bodies.body(alone);
+        assertEquals(0, AllocatedBytes.least(() -> this.contacts.pull(alone, body, 1)));
     }
 
     @Test

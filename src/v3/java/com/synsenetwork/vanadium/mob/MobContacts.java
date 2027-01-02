@@ -38,12 +38,19 @@ final class MobContacts {
      * exactly a cell's width.
      */
     private static final int MAX_CELLS = 3 * 2 * 3;
+    /** Three cells in a row are in two areas at most. */
+    private static final int MAX_AREAS = 2 * 2;
 
     private final MobCells cells;
 
     /** The cells that the current call looks at, {@link #cellCount} of them. */
     private final long[] asked = new long[MAX_CELLS];
     private int cellCount;
+
+    /** The areas with these cells, {@link #areaCount} of them, and the crossings in each before the first look. */
+    private final int[] areas = new int[MAX_AREAS];
+    private final long[] crossings = new long[MAX_AREAS];
+    private int areaCount;
 
     /** What is in them, one shard after the other; then only what isn't null, {@link #occupied} of them. */
     private final @Nullable CellMembers[] members = new CellMembers[MAX_CELLS * MobCells.SHARDS];
@@ -75,30 +82,66 @@ final class MobContacts {
     private void askAround(MobBody body) {
         Vec3 position = body.pose().position();
         double reach = (body.traits().width() + MobCells.MAX_WIDTH) / 2.0;
+        int minX = MobCells.cellXZ(position.x - reach);
+        int minZ = MobCells.cellXZ(position.z - reach);
         int maxX = MobCells.cellXZ(position.x + reach);
         int maxY = MobCells.cellY(position.y + body.traits().height());
         int maxZ = MobCells.cellXZ(position.z + reach);
         this.cellCount = 0;
         for (int y = MobCells.cellY(position.y - MobCells.MAX_HEIGHT); y <= maxY; y++) {
-            for (int z = MobCells.cellXZ(position.z - reach); z <= maxZ; z++) {
-                for (int x = MobCells.cellXZ(position.x - reach); x <= maxX; x++) {
+            for (int z = minZ; z <= maxZ; z++) {
+                for (int x = minX; x <= maxX; x++) {
                     this.asked[this.cellCount++] = MobCells.cellAt(x, y, z);
                 }
+            }
+        }
+
+        this.areaCount = 0;
+        for (int z = minZ >> MobCells.AREA_BITS; z <= maxZ >> MobCells.AREA_BITS; z++) {
+            for (int x = minX >> MobCells.AREA_BITS; x <= maxX >> MobCells.AREA_BITS; x++) {
+                this.areas[this.areaCount++] = MobCells.areaAt(x, z);
             }
         }
     }
 
     /**
-     * Reads the cells again until none has changed, so that a body that walks from one to another is neither missed nor
-     * counted twice. Gives up where bodies come and go all the time, and then that can happen for a turn.
+     * Reads the cells once if nobody enters or leaves one nearby meanwhile. Otherwise reads them again until none has
+     * changed, so that a body that walks from one to another is neither missed nor counted twice. Gives up where bodies
+     * come and go all the time, and then that can happen for a turn.
      */
     private void settle() {
+        boolean settled = this.noteCrossings();
         this.read();
+        if (settled && !this.hasNewCrossings()) {
+            return;
+        }
+
         for (int pass = 0; pass < MAX_PASSES; pass++) {
             if (!this.read()) {
                 return;
             }
         }
+    }
+
+    /** False if one is under way. */
+    private boolean noteCrossings() {
+        for (int i = 0; i < this.areaCount; i++) {
+            long crossings = this.cells.settledCrossings(this.areas[i]);
+            if (crossings == MobCells.UNDER_WAY) {
+                return false;
+            }
+            this.crossings[i] = crossings;
+        }
+        return true;
+    }
+
+    private boolean hasNewCrossings() {
+        for (int i = 0; i < this.areaCount; i++) {
+            if (this.cells.begunCrossings(this.areas[i]) != this.crossings[i]) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** Whether anything differs from the last time. By key: a cell that was emptied has another slot afterwards. */

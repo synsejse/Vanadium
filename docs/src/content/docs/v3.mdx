@@ -1414,6 +1414,10 @@ stale route can start another search, up to three per stroll. A teleport clears 
 independently claimed sets of members. A change of cell and the corresponding pose publish together. Moving
 within a cell only changes the pose. A lookup of an empty cell creates no slot.
 
+A change of cell counts its start and finish in each affected area, one chunk across. If no
+crossing is under way when the worker looks and none begins during the read, it only reads
+each cell once. Two areas can share counters. This can cause an extra read.
+
 `MobContacts` reads the cells around the animal, samples at most 32 bodies including itself and adds the
 resulting push to its own velocity. These reads do not invalidate a move if a neighbour moves too. The starting
 point varies with the animal and clock slot. In a crowd this can skip a contact. If the nearby cells keep
