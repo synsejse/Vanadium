@@ -5,16 +5,23 @@ import com.synsenetwork.vanadium.VanadiumServer;
 import com.synsenetwork.vanadium.commands.DirectCommand;
 import com.synsenetwork.vanadium.mixin.world.level.biome.ClimateAccessors;
 import com.synsenetwork.vanadium.mixin.world.level.biome.MultiNoiseBiomeSourceInvoker;
+import com.synsenetwork.vanadium.structure.StructureStartsAccess;
+import net.minecraft.SharedConstants;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.arguments.ResourceOrTagArgument;
+import net.minecraft.commands.arguments.ResourceOrTagKeyArgument;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
+import net.minecraft.core.HolderSet;
+import net.minecraft.server.level.ServerChunkCache;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.ai.village.poi.PoiType;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.biome.BiomeSource;
 import net.minecraft.world.level.biome.MultiNoiseBiomeSource;
 import net.minecraft.world.level.biome.TheEndBiomeSource;
+import net.minecraft.world.level.chunk.ChunkGeneratorStructureState;
+import net.minecraft.world.level.levelgen.structure.Structure;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.jspecify.annotations.Nullable;
@@ -27,12 +34,12 @@ import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
 /**
- * The {@code /locate biome} and {@code /locate poi} commands of one server that are under way. Workers look for a
- * biome. Points of interest are read from disk in the background and looked at here, in a short visit before each
- * tick. No search waits for another one, and the sender hears of the result once, at the end.
+ * The {@code /locate} commands of one server that are under way. Workers look for a biome and for the places of a
+ * structure. Points of interest are read from disk in the background and looked at here, in a short visit before each
+ * tick, and so are the chunks at which a structure could be. No search waits for another one, and the sender hears of
+ * the result once, at the end.
  *
- * <p>Takes only what a player or the console enters as {@code /locate} itself ({@link DirectCommand}). Structures are
- * vanilla's.
+ * <p>Takes only what a player or the console enters as {@code /locate} itself ({@link DirectCommand}).
  *
  * <p>Server thread.
  */
@@ -90,7 +97,7 @@ public final class LocateRequests implements AutoCloseable {
         return true;
     }
 
-    /** Null for the End, which has no lookup by climate. */
+    /** Null for a source without a lookup by climate, such as the End's. */
     private static @Nullable BiomeHintAccess hintsOf(BiomeSource biomes) {
         if (!(biomes instanceof MultiNoiseBiomeSource)) {
             return null;
@@ -98,6 +105,43 @@ public final class LocateRequests implements AutoCloseable {
         Object list = ((MultiNoiseBiomeSourceInvoker) biomes).vanadium$parameters();
         Object tree = ((ClimateAccessors.ListAccessor) list).vanadium$tree();
         return (BiomeHintAccess) tree;
+    }
+
+    /**
+     * {@link #takeBiome} for a structure. Only a chunk generator of a mod, which may have a search of its own, and a
+     * level that can't have the structure are left to vanilla.
+     *
+     * @param wanted what the level's registry has for the target
+     */
+    public boolean takeStructure(CommandSourceStack source, ResourceOrTagKeyArgument.Result<Structure> target,
+                                 HolderSet<Structure> wanted) {
+        VanadiumServer vanadium = VanadiumServer.instance();
+        if (this.closed || vanadium == null || !DirectCommand.of(source.getServer()).take(source, COMMAND)) {
+            return false;
+        }
+
+        ServerLevel level = source.getLevel();
+        ServerChunkCache chunks = level.getChunkSource();
+        // Its answer is no for a generator that Vanadium doesn't know, and for a level without structures.
+        boolean isKnown = ((StructureStartsAccess) chunks.chunkMap).vanadium$structureStarts()
+                .areReferencesForWorker();
+        if (!isKnown || SharedConstants.DEBUG_DISABLE_FEATURES
+                || !source.getServer().getWorldGenSettings().options().generateStructures()) {
+            return false;
+        }
+        // Here, because a reload changes the tags that the target names.
+        ChunkGeneratorStructureState structures = chunks.getGeneratorState();
+        List<StructureWalk.Group> groups = StructureWalk.group(wanted, structures::getPlacementsForStructure);
+        if (groups.isEmpty()) {
+            return false;
+        }
+
+        BlockPos origin = BlockPos.containing(source.getPosition());
+        this.submit(new LiveLocateHost(LiveLocateHost.Kind.STRUCTURE, source, target, origin),
+                () -> new StructureScan(new LiveStructureChunks(level, vanadium.generation(),
+                        hintsOf(chunks.getGenerator().getBiomeSource())), origin, groups,
+                        structures.getLevelSeed()));
+        return true;
     }
 
     /** {@link #takeBiome} for a point of interest. */

@@ -1009,7 +1009,7 @@ In that test v2 uses less CPU and answers players sooner. The
 | `furnace`     | Fire, cooking time and sleeping tickers for furnaces, smokers and blast furnaces.                                                  |
 | `randomtick`  | Draws of precipitation and random block ticks for each active chunk, with a limit on overdue work.                                 |
 | `trade`       | Purchases from villagers and wandering traders, with a turn per buyer.                                                             |
-| `locate`      | Direct biome and POI searches, their pending reads and delivery to the command source.                                             |
+| `locate`      | Direct biome, structure and POI searches, their pending reads and delivery to the command source.                                  |
 
 `Plan.require` pins a specific image. `Publisher.publish` tries the changed slots in key order and checks the
 remaining inputs against their exact heads. Readers can use the last committed value during a claim. A competing
@@ -1730,10 +1730,17 @@ A player or the console can also ask for `/locate biome` or `/locate poi`. A bac
 up to 1,024 biome samples, carrying the last climate match across workers to settle ties. Each search
 for points of interest asks Minecraft for up to 32 chunk reads at a time. The host visits the results
 in order and checks the chosen point again. It can miss a point added in a place already visited.
-Searches generate no terrain. The host accepts up to 16 searches and starts no further visit after
-about 1 ms in a tick. It stops a search on disconnect, reload, dimension unload or shutdown.
-Structure searches, unusual biome sources, functions, `/execute`, command blocks, signs and RCON
-keep Minecraft's handling.
+Neither search generates terrain.
+
+`/locate structure` visits the rings and edges of placement grids in Minecraft's order. It reads
+up to 16 batches of 32 places ahead. Minecraft's background pool checks saved starts. Generation
+workers try remaining placements with the same rules as new chunks. These attempts count towards
+structure work. Where an answer needs a
+real chunk, the search holds one ticket up to `STRUCTURE_STARTS` and releases it after the check.
+
+The host accepts up to 16 searches and starts no further visit after about 1 ms in a tick.
+It stops a search on disconnect, reload, dimension unload or shutdown. Unrecognised generators,
+unusual biome sources, functions, `/execute`, command blocks, signs and RCON keep Minecraft's handling.
 
 The [live checks](development#the-v3-build) hold one pig inside its ordinary turn while a neighbour moves
 and two players observe the world. In the End, a third player walks and a fourth must see the move.

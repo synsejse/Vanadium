@@ -3,6 +3,7 @@ package com.synsenetwork.vanadium.locate;
 import com.mojang.datafixers.util.Pair;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.arguments.ResourceOrTagArgument;
+import net.minecraft.commands.arguments.ResourceOrTagKeyArgument;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
 import net.minecraft.network.chat.Component;
@@ -18,6 +19,7 @@ import java.time.Duration;
 /** Answers in Minecraft's words. Server thread. */
 final class LiveLocateHost implements LocateHost {
     enum Kind {
+        STRUCTURE("commands.locate.structure", false),
         BIOME("commands.locate.biome", true),
         POI("commands.locate.poi", false);
 
@@ -32,10 +34,17 @@ final class LiveLocateHost implements LocateHost {
         }
     }
 
+    /** Minecraft has one method for each kind of argument. */
+    @FunctionalInterface
+    private interface Success {
+        void show(Pair<BlockPos, ? extends Holder<?>> found, Duration taken);
+    }
+
     private final Kind kind;
     private final CommandSourceStack source;
-    private final ResourceOrTagArgument.Result<?> target;
-    private final BlockPos origin;
+
+    private final String target;
+    private final Success success;
     private final long startNanos = System.nanoTime();
 
     /** Each reload makes another one. */
@@ -45,10 +54,22 @@ final class LiveLocateHost implements LocateHost {
     private final @Nullable ServerGamePacketListenerImpl connection;
 
     LiveLocateHost(Kind kind, CommandSourceStack source, ResourceOrTagArgument.Result<?> target, BlockPos origin) {
+        this(kind, source, target.asPrintable(), (found, taken) -> LocateCommand.showLocateResult(source, target,
+                origin, found, kind.key + ".success", kind.includesY, taken));
+    }
+
+    LiveLocateHost(Kind kind, CommandSourceStack source, ResourceOrTagKeyArgument.Result<?> target,
+                   BlockPos origin) {
+        this(kind, source, target.asPrintable(), (found, taken) -> LocateCommand.showLocateResult(source, target,
+                origin, found, kind.key + ".success", kind.includesY, taken));
+    }
+
+    /** @param target as it was entered */
+    private LiveLocateHost(Kind kind, CommandSourceStack source, String target, Success success) {
         this.kind = kind;
         this.source = source;
         this.target = target;
-        this.origin = origin;
+        this.success = success;
         this.resources = source.getServer().getResourceManager();
         ServerPlayer player = source.getPlayer();
         this.connection = player == null ? null : player.connection;
@@ -71,13 +92,12 @@ final class LiveLocateHost implements LocateHost {
 
     @Override
     public void reportFound(Pair<BlockPos, ? extends Holder<?>> found) {
-        LocateCommand.showLocateResult(this.source, this.target, this.origin, found, this.kind.key + ".success",
-                this.kind.includesY, Duration.ofNanos(System.nanoTime() - this.startNanos));
+        this.success.show(found, Duration.ofNanos(System.nanoTime() - this.startNanos));
     }
 
     @Override
     public void reportMissing() {
-        this.source.sendFailure(Component.translatableEscape(this.kind.key + ".not_found", this.target.asPrintable()));
+        this.source.sendFailure(Component.translatableEscape(this.kind.key + ".not_found", this.target));
     }
 
     @Override

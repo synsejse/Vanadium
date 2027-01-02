@@ -67,6 +67,7 @@
     "server.level.TerrainFluidsMixin",
     "server.level.ThreadedLevelLightEngineMixin",
     "server.level.TrackedEntityInterestMixin",
+    "server.level.WorldgenDispatcherAccessor",
     "server.network.CombatActionsMixin",
     "server.network.FillChatMixin",
     "server.network.HeldTravellerMixin",

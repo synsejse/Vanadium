@@ -350,6 +350,10 @@ block during a fill and leaves a gap in the loaded chunks. It checks a function,
 of reads, capacity and cancellation. `LocateChecks` compares replies with Minecraft's, holds a search
 during other commands, removes a lodestone, checks a stored distance and disconnects a player.
 Reload, POI data saved by a previous session, RCON and a full set of searches lack live checks.
+`StructureWalkTest` and `StructureScanTest` check the order of structure candidates, limits and ticket
+release. In `runTerrain`, `StructureLocateChecks` compares results with Minecraft in the Overworld
+and Nether. It repeats a search after unload, searches during a freeze and holds one file while a
+second search finishes.
 
 `MachineChecks` powers one hopper while another runs, changes a barrel after capture and races two hoppers
 for the last space. Every step checks the item totals. Successful transfers have to come from workers.

@@ -23,7 +23,8 @@ import java.util.function.Supplier;
  *
  * <p>A few owners, the lanes, take the jobs in the order of their arrival, one per turn. So no more than that many run
  * at a time. The queue has no limit of its own, because a job can't be refused without losing its chunk: it holds one
- * job at most for each chunk that Minecraft is generating, whose tickets limit those.
+ * job at most for each chunk that Minecraft is generating, whose tickets limit those. Each structure search also
+ * submits a bounded number of batches of possible starts.
  *
  * <p>Every job's future ends. If Minecraft's executor refuses a job after the {@linkplain #close close}, its future
  * fails with the refusal, because whoever waits for the chunk would otherwise wait forever.

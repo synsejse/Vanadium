@@ -6,6 +6,7 @@ import com.synsenetwork.vanadium.turn.WorkerTurns;
 import net.fabricmc.fabric.api.event.Event;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.minecraft.resources.Identifier;
+import net.minecraft.world.level.StructureManager;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.jspecify.annotations.Nullable;
@@ -15,6 +16,7 @@ import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Supplier;
 
 /**
  * Keeps the workers out of the live world in a live run. The mixins of the fixtures ask it at the head of Minecraft's
@@ -23,6 +25,8 @@ import java.util.concurrent.atomic.AtomicReference;
  *
  * <p>A breach ends the run, also if somebody catches it. Static, because mixins ask it and a live process has only one
  * server. Any thread.
+ *
+ * <p>It also gives a check's own thread structures apart from the level's, which belong to the server thread.
  */
 public final class WorkerBoundary {
     private static final Logger LOGGER = LogManager.getLogger("Vanadium");
@@ -35,6 +39,9 @@ public final class WorkerBoundary {
 
     /** Bound while a check breaks a rule on purpose, on its thread. Only asked once there is a breach. */
     private static final ScopedValue<Boolean> PROVOKED = ScopedValue.newInstance();
+
+    /** What every level has for its structures on the thread that has bound it. */
+    private static final ScopedValue<StructureManager> PRIVATE_STRUCTURES = ScopedValue.newInstance();
 
     private static final AtomicReference<@Nullable WorkerBreach> FIRST = new AtomicReference<>();
 
@@ -114,6 +121,19 @@ public final class WorkerBoundary {
             return breach;
         }
         throw new AssertionError("the guard of " + access + " let a worker pass");
+    }
+
+    /**
+     * Runs vanilla's code on this thread with a structure manager of its own, whichever level it asks for one. The
+     * levels keep theirs, and no other thread sees this one.
+     */
+    public static <T extends @Nullable Object> T withStructures(StructureManager structures, Supplier<T> action) {
+        return ScopedValue.where(PRIVATE_STRUCTURES, structures).call(action::get);
+    }
+
+    /** Of {@link #withStructures}, or null on a thread that uses the level's. */
+    public static @Nullable StructureManager privateStructures() {
+        return PRIVATE_STRUCTURES.isBound() ? PRIVATE_STRUCTURES.get() : null;
     }
 
     /** The first one that no check provoked, or null. */

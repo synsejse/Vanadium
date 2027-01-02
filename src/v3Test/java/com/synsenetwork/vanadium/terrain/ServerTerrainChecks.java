@@ -32,11 +32,13 @@ public final class ServerTerrainChecks implements DedicatedServerModInitializer 
             RingPositionChecks rings = new RingPositionChecks(server);
             StructureStartChecks starts = new StructureStartChecks(server);
             StructureReferenceChecks references = new StructureReferenceChecks(server.overworld());
+            StructureLocateChecks locate = new StructureLocateChecks(server);
             DecorationChecks decoration = new DecorationChecks(server.overworld());
             TickedChecks checks = new TickedChecks(server, () -> {
                 decoration.removeTickets();
                 starts.release();
                 references.release();
+                locate.release();
                 rings.release();
                 carvers.removeTickets();
                 blending.release();
@@ -53,6 +55,7 @@ public final class ServerTerrainChecks implements DedicatedServerModInitializer 
             new EndCityChecks(server).schedule(checks);
             starts.schedule(checks);
             references.schedule(checks);
+            locate.schedule(checks);
             storage.schedule(checks);
             blending.schedule(checks);
             checks.start(() -> LiveServer.finish(overworld::checkSettled));
