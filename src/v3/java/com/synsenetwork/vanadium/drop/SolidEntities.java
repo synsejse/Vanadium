@@ -9,9 +9,8 @@ import net.minecraft.world.phys.AABB;
 import java.util.List;
 
 /**
- * The entities of one level that stop others, such as boats and shulkers, found once per tick for all items or
- * experience orbs in a section. Vanilla searches around every single one, twice. One per level for each of the two
- * kinds. Server thread.
+ * Entities that stop others, such as boats and shulkers. Items, experience orbs and falling blocks each share one
+ * search per section in a tick. Server thread.
  */
 public final class SolidEntities {
     /** How far around a section an item in it asks, in blocks: more than a range exceeds the item in it. */

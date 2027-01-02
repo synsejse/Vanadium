@@ -1007,6 +1007,7 @@ In that test v2 uses less CPU and answers players sooner. The
 | `save`        | Flushed saves, the copies still needed by a level and replies to the caller.                                                       |
 | `drop`        | Independent motion, age and pickup delay for ordinary dropped items on dry ground.                                                 |
 | `orb`         | Attraction, movement and age of experience orbs on dry ground.                                                                     |
+| `falling`     | Independent descent for sand and gravel.                                                                                           |
 | `furnace`     | Fire, cooking time and sleeping tickers for furnaces, smokers and blast furnaces.                                                  |
 | `randomtick`  | Draws of precipitation and random block ticks for each active chunk, with a limit on overdue work.                                 |
 | `trade`       | Purchases from villagers and wandering traders, with a turn per buyer.                                                             |
@@ -1524,6 +1525,12 @@ missed slots, ignores tiny wall overlaps and drops the last trace of speed at re
 the value and count, merges orbs, repairs equipment with Mending and awards experience. A push or a
 change in age cancels pending motion. An entity waiting in a portal gives up its motion turns until
 it can tick again.
+
+`FallTurn` moves sand, red sand and gravel down through dry air. Minecraft starts the fall.
+The host checks the entire box between the last installed pose and the published one. A block
+placed in the way cancels the proposed movement. The check can also reject a clear diagonal path.
+Only Minecraft places the block, drops an item or ends a fall that runs out of time. A client
+predicting a fall can see a correction when a turn is late.
 
 `ViewerTurn` works out left, right and shift clicks on ordinary stacks in chests and barrels. Each
 half of a double chest has its own slots, shared by every viewer. The player's inventory and cursor

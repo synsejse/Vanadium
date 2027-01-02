@@ -201,6 +201,11 @@ final class TurnBoundaryTest {
         assertReaches(orb, "terrain/MotionSolver", "solve");
         assertReaches(orb, "publication/Publisher", "publish");
 
+        BoundaryScan fall = this.scan(this.classes.declared(ROOT + "falling/FallTurn", "run"));
+        assertReaches(fall, "falling/FallMotion", "advance");
+        assertReaches(fall, "terrain/MotionSolver", "solve");
+        assertReaches(fall, "publication/Publisher", "publish");
+
         BoundaryScan hopper = this.scan(this.classes.declared(ROOT + "machine/HopperTurn", "run"));
         assertReaches(hopper, "inventory/HopperTransfer", "move");
         assertReaches(hopper, "publication/Publisher", "publish");

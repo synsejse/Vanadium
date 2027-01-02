@@ -7,6 +7,7 @@ import com.synsenetwork.vanadium.combat.CombatTurns;
 import com.synsenetwork.vanadium.demand.PlayerDemand;
 import com.synsenetwork.vanadium.drop.DropTurns;
 import com.synsenetwork.vanadium.due.DueTurns;
+import com.synsenetwork.vanadium.falling.FallTurns;
 import com.synsenetwork.vanadium.fluid.FluidTurns;
 import com.synsenetwork.vanadium.furnace.FurnaceTurns;
 import com.synsenetwork.vanadium.light.LightTurns;
@@ -61,6 +62,7 @@ public final class WorldSimulation {
     private final FurnaceTurns furnaces;
     private final RandomTicks randomTicks;
     private final OrbTurns orbs;
+    private final FallTurns falls;
 
     /** Set before the mobs are settled for the last time. */
     private boolean closing;
@@ -92,6 +94,7 @@ public final class WorldSimulation {
         this.furnaces = new FurnaceTurns(server, level, dimension);
         this.randomTicks = new RandomTicks(server, level);
         this.orbs = new OrbTurns(server, level, this.columns);
+        this.falls = new FallTurns(server, level, this.columns);
     }
 
     /** The level's, or null before it starts and after it has closed. */
@@ -133,6 +136,10 @@ public final class WorldSimulation {
 
     public PoiProbes probes() {
         return this.probes;
+    }
+
+    public FallTurns falls() {
+        return this.falls;
     }
 
     public OrbTurns orbs() {
@@ -198,7 +205,8 @@ public final class WorldSimulation {
     public boolean tick(Entity entity) {
         this.checkHost();
         return !this.closing && (this.mobs.tick(entity) || this.vehicles.tick(entity)
-                || this.arrows.tick(entity) || this.drops.tick(entity) || this.orbs.tick(entity));
+                || this.arrows.tick(entity) || this.drops.tick(entity) || this.orbs.tick(entity)
+                || this.falls.tick(entity));
     }
 
     /** A rider no longer moves by itself. The boat carrying it keeps its own turns. Server thread. */
@@ -207,6 +215,7 @@ public final class WorldSimulation {
         this.arrows.remove(entity);
         this.drops.remove(entity);
         this.orbs.remove(entity);
+        this.falls.remove(entity);
     }
 
     /** While out of ticking range or waiting in a portal, the whole vehicle must stay where it is. */
@@ -238,7 +247,7 @@ public final class WorldSimulation {
         try (this.light; this.due; this.columns; this.blasts; this.arrows; this.probes; this.mobs; this.machines;
                 this.demand; this.streaming; this.combat; this.spawnCounts; this.naturalSpawns; this.travel;
                 this.redstone; this.fluids; this.merges; this.menus; this.vehicles; this.drops; this.furnaces;
-                this.randomTicks; this.orbs) {
+                this.randomTicks; this.orbs; this.falls) {
             this.pickups.close();
         }
     }

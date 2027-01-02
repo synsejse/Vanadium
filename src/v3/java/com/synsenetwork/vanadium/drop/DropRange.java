@@ -4,8 +4,8 @@ import com.synsenetwork.vanadium.publication.Kind;
 import net.minecraft.world.phys.AABB;
 
 /**
- * Where the turns of an item or an experience orb may move it: the server thread has seen no boat or other solid entity
- * there. An item's is in a slot of its own, so that neither side makes the other try again.
+ * Where an item, experience orb or falling block can move in its turns. The server thread has seen no solid entity
+ * there. An item's range is in a slot of its own, so that neither side makes the other try again.
  *
  * @param region in block coordinates
  */

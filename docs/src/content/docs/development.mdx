@@ -307,6 +307,9 @@ the same refresh that follows a reload while an item has an unfinished turn. Thi
 `OrbChecks` holds one orb while another flies towards a player during a host pause. It checks pushes,
 merging, collection, Mending, water, expiry and reload from disk. `OrbTurnTest` covers freezing the clock
 and replacing the orb while a turn is running. A tag reload with orbs has no live check.
+`FallingChecks` holds one block while another falls, obstructs the path, teleports a block, unloads
+one, and counts blocks and drops after landing and expiry. `FallTurnTest` also changes tags.
+Pistons, fluids, portals and the client's prediction during a delayed fall have no live check.
 
 `ClickRulesTest` covers primary, secondary and shift clicks. `ClickResultTest` compares a shift click
 with a second search after edits to the destination slots. `PublishedMenusTest` races two viewers,
