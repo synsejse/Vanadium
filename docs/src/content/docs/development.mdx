@@ -303,6 +303,9 @@ cover size changes, crossings between sections and levels, unloading and reloadi
 `PickupChecks` gives one player space for one of five items. It moves, removes and shrinks drops after a touch,
 changes a slot before installation and lets both players race for one drop. It checks worker and host counts,
 each live inventory, the remainder and the pickup and removal packets at both clients.
+`PickupRaceChecks` gives a hopper the remainder, then lets it take part or all of a stack while both
+players' pickups are waiting. It kills and respawns a player before and after releasing a pending pickup.
+It counts items on the ground, in the hopper and in the players' inventories and checks pickup statistics.
 
 `MergeCellsTest` checks borders and moving drops. `PublishedMergesTest` runs competing searches
 against changing stacks. A partner that moves between two cell reads can only count once.
