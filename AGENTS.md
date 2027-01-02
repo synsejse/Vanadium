@@ -153,6 +153,9 @@ V3 has its own entry point and resources in `src/v3/` and its tests in `src/v3Te
   and leaves its live stack to pickups and merges. `DropGround` checks the supporting blocks.
 - `menu/` in `src/v3/java/`: `ViewerTurn` stages clicks against the player's slots and the containers
   shared by the viewers. `PublishedMenus` orders the clicks. `LiveClick` installs them on the host.
+  `LandingClick` and `LiveSlots` also serve the merchant's menu.
+- `trade/` in `src/v3/java/`: `TraderTurn` plans purchases against a buyer's inventory and the merchant's
+  stock. `PublishedTrades` keeps them in order and `LiveTrade` checks the terms before payment.
 - `combat/` in `src/v3/java/`: `CombatTurns` owns a level's strikes. `AttackerTurn` stages one blow with
   both participants and `PublishedCombat` installs it after checking the live attacker and target.
 - `machine/` in `src/v3/java/`: `MachineTurns` owns a level's hoppers. `HopperTurn` publishes a transfer from

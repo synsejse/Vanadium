@@ -1008,6 +1008,7 @@ In that test v2 uses less CPU and answers players sooner. The
 | `drop`        | Independent motion, age and pickup delay for ordinary dropped items on dry ground.                                                 |
 | `furnace`     | Fire, cooking time and sleeping tickers for furnaces, smokers and blast furnaces.                                                  |
 | `randomtick`  | Draws of precipitation and random block ticks for each active chunk, with a limit on overdue work.                                 |
+| `trade`       | Purchases from villagers and wandering traders, with a turn per buyer.                                                             |
 
 `Plan.require` pins a specific image. `Publisher.publish` tries the changed slots in key order and checks the
 remaining inputs against their exact heads. Readers can use the last committed value during a claim. A competing
@@ -1505,9 +1506,20 @@ makes Minecraft work the click out again.
 
 The host hands a click to Minecraft by the third check. A player can have up to 16 clicks pending.
 At the limit the host finishes them before handling the next click. Closing the menu, a command or
-another use of an item also ends earlier clicks. Other menus, drag, double clicks, number keys,
+another use of an item also ends earlier clicks. Drag, double clicks, number keys,
 drops, bundles and ungenerated loot keep Minecraft's handling. If several viewers hit the deadline
 together, clicks on the same container can reach Minecraft out of publication order.
+
+`TraderTurn` plans which items pay for a selected offer and where to put the result of a normal
+or shift click. Villagers and wandering traders each have a single customer. The buyer's table and
+the merchant's offers belong to that session. Another buyer can trade with another merchant while
+the first turn is held. The host checks the session, range, payments, price, stock and affected slots
+for each purchase, even within a shift click. Minecraft's result slot charges the customer and
+awards experience, reputation and stats. On a conflict or by the third check the host lets Minecraft
+resolve the remaining clicks. It also handles offers that require specific item components, special
+click behaviour and other kinds of menu. A shift click stops before the first purchase that
+doesn't fit in full, even if Minecraft handles the click. Earlier purchases stand. The server
+corrects the buyer's view of the stock if the client predicted a partial purchase.
 
 `CombatTurns` handles ordinary survival attacks with bare hands, blocks or plain unenchanted items
 against players and against adult pigs, cows, sheep, chickens and zombies without equipment.

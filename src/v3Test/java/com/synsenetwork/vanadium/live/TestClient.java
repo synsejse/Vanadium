@@ -26,9 +26,11 @@ import net.minecraft.network.protocol.game.ServerboundClientCommandPacket;
 import net.minecraft.network.protocol.game.ServerboundClientTickEndPacket;
 import net.minecraft.network.protocol.game.ServerboundContainerClickPacket;
 import net.minecraft.network.protocol.game.ServerboundContainerClosePacket;
+import net.minecraft.network.protocol.game.ServerboundInteractPacket;
 import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
 import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket;
 import net.minecraft.network.protocol.game.ServerboundPunchPacket;
+import net.minecraft.network.protocol.game.ServerboundSelectTradePacket;
 import net.minecraft.network.protocol.game.ServerboundUseItemOnPacket;
 import net.minecraft.util.HashOps;
 import net.minecraft.world.InteractionHand;
@@ -127,6 +129,18 @@ public final class TestClient implements AutoCloseable {
     public synchronized void attack(int entity) {
         this.checkReady();
         this.run(() -> this.send(new ServerboundAttackPacket(entity), ServerboundPunchPacket.INSTANCE));
+    }
+
+    /** Uses the main hand at a point relative to the entity's feet. */
+    public synchronized void interact(int entity, Vec3 point) {
+        this.checkReady();
+        this.run(() -> this.send(new ServerboundInteractPacket(entity, InteractionHand.MAIN_HAND, point, false)));
+    }
+
+    /** Chooses an offer from the merchant's open menu. */
+    public synchronized void selectTrade(int offer) {
+        this.checkReady();
+        this.run(() -> this.send(new ServerboundSelectTradePacket(offer)));
     }
 
     /** Swings the main hand at nothing. */

@@ -11,7 +11,7 @@ import org.jspecify.annotations.Nullable;
  * @param before null if the slot was empty
  * @param after  null if it is then
  */
-record SlotChange(int slot, @Nullable HeldStack before, @Nullable HeldStack after) {
+public record SlotChange(int slot, @Nullable HeldStack before, @Nullable HeldStack after) {
     boolean isChange() {
         return this.before != this.after;
     }

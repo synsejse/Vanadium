@@ -112,6 +112,8 @@
     "world.entity.projectile.arrow.AbstractArrowMixin",
     "world.entity.vehicle.boat.AbstractBoatMixin",
     "world.inventory.AbstractContainerMenuAccessor",
+    "world.inventory.MerchantContainerAccessor",
+    "world.inventory.MerchantMenuMixin",
     "world.level.ReceiptPointsMixin",
     "world.level.ServerExplosionMixin",
     "world.level.SpawnAreaStartMixin",

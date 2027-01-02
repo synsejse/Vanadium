@@ -306,6 +306,14 @@ updates against the state on the server after a wrong prediction, a stale state 
 stack and a hopper taking an item. It closes the menu, breaks the chest and disconnects a third player
 with a click pending. The clients must agree with the server and account for each item.
 
+`TradeRulesTest` covers offer selection, price, stock and room for the result. `PublishedTradesTest`
+races the buyer's turn against the host. `TradeChecks` trades over TCP with two villagers. It checks
+payment, stock, experience, reputation and stats. A turn is held while a price, the payment, room,
+stock, reach or the merchant's life changes. Another buyer must be able to trade during the hold.
+`ResultRoomTest` compares available space with Minecraft's slot transfers. The live checks also
+leave room for part of a result, both before and after the worker decides, and check the amounts
+the players and the merchants keep.
+
 `ActionChecks` has two players break flowers and replace one with stone. It checks consecutive breaks,
 two players breaking the same block, a changed block, a teleport and a refusal out of reach. Each drop
 and mined block counts once. The check compares both clients' block updates with the acknowledgements.

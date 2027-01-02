@@ -251,6 +251,10 @@ final class TurnBoundaryTest {
         assertReaches(menu, "menu/ClickRules", "apply");
         assertReaches(menu, "publication/Publisher", "publish");
 
+        BoundaryScan trade = this.scan(this.classes.declared(ROOT + "trade/TraderTurn", "run"));
+        assertReaches(trade, "trade/TradeRules", "decide");
+        assertReaches(trade, "publication/Publisher", "publish");
+
         BoundaryScan demand = this.scan(this.classes.declared(ROOT + "demand/DemandTurn", "run"));
         assertReaches(demand, "demand/DemandRequest", "plan");
 

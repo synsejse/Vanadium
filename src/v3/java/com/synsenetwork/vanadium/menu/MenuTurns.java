@@ -4,7 +4,9 @@ import com.synsenetwork.vanadium.VanadiumServer;
 import com.synsenetwork.vanadium.inventory.ItemIdentities;
 import com.synsenetwork.vanadium.mixin.world.CompoundContainerAccessor;
 import com.synsenetwork.vanadium.mixin.world.inventory.AbstractContainerMenuAccessor;
+import com.synsenetwork.vanadium.trade.TradeTurns;
 import net.minecraft.network.protocol.game.ServerboundContainerClickPacket;
+import net.minecraft.network.protocol.game.ServerboundSelectTradePacket;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.CompoundContainer;
@@ -32,8 +34,9 @@ import java.util.Map;
  *
  * <p>Covers left and right clicks and those with shift, in the menus of single and double chests, trapped ones too, and
  * barrels. Everything else is vanilla's, after the player's open clicks: dragging, double clicks, number keys,
- * dropping, bundles and other menus. Like all players' turns, these also run during {@code /tick freeze}. One per
- * level, which closes it. Server thread, except {@link #progress}.
+ * dropping, bundles and other menus. {@link TradeTurns} has the trades with merchants, and a player's open ones end
+ * wherever their open clicks do. Like all players' turns, these also run during {@code /tick freeze}. One per level,
+ * which closes it. Server thread, except {@link #progress}.
  */
 public final class MenuTurns implements AutoCloseable {
     private static final Logger LOGGER = LogManager.getLogger("Vanadium");
@@ -41,6 +44,7 @@ public final class MenuTurns implements AutoCloseable {
     private final ServerLevel level;
     private final PublishedMenus published;
     private final ItemIdentities identities = new ItemIdentities();
+    private final TradeTurns trades;
 
     /** Those who clicked in a chest since they came. By object: a player who respawns is another one. */
     private final Map<ServerPlayer, ViewerTurn> viewers = new IdentityHashMap<>();
@@ -52,6 +56,11 @@ public final class MenuTurns implements AutoCloseable {
     public MenuTurns(VanadiumServer server, ServerLevel level, int dimension) {
         this.level = level;
         this.published = new PublishedMenus(dimension, server.publications(), server.hostPublisher(), server.turns());
+        this.trades = new TradeTurns(server, level, dimension);
+    }
+
+    public TradeTurns trades() {
+        return this.trades;
     }
 
     /** For tests: every click from now on passes this gate. */
@@ -70,7 +79,21 @@ public final class MenuTurns implements AutoCloseable {
         if (this.closed) {
             return false;
         }
-        if (this.open(player, packet, vanilla)) {
+        if (this.trades.take(player, packet, vanilla) || this.open(player, packet, vanilla)) {
+            return true;
+        }
+
+        this.settleAll(player);
+        return false;
+    }
+
+    /** As {@link #click}, for the offer that the player selects in a merchant's menu. */
+    public boolean selectOffer(ServerPlayer player, ServerboundSelectTradePacket packet, Runnable vanilla) {
+        this.checkHost();
+        if (this.closed) {
+            return false;
+        }
+        if (this.trades.select(player, packet, vanilla)) {
             return true;
         }
 
@@ -163,12 +186,13 @@ public final class MenuTurns implements AutoCloseable {
         this.checkHost();
         if (!this.closed) {
             this.published.settle();
+            this.trades.settle();
         }
     }
 
     /**
-     * Ends the player's open clicks now, decided or not. Before anything else of theirs that depends on them, such as
-     * using an item or a save.
+     * Ends the player's open clicks and trades now, decided or not. Before anything else of theirs that depends on
+     * them, such as using an item or a save.
      */
     public void settleAll(ServerPlayer player) {
         this.checkHost();
@@ -176,15 +200,19 @@ public final class MenuTurns implements AutoCloseable {
         if (viewer != null) {
             this.published.settleAll(viewer);
         }
+        this.trades.settleAll(player);
     }
 
-    /** Ends the player's open clicks before their menu closes. Vanilla then drops what is on the live cursor. */
+    /**
+     * Ends the player's open clicks and trades before their menu closes. Vanilla then drops what is on the live cursor.
+     */
     public void closeMenu(ServerPlayer player) {
         this.checkHost();
         ViewerTurn viewer = this.viewers.get(player);
         if (viewer != null) {
             this.published.closeMenu(viewer);
         }
+        this.trades.closeMenu(player);
     }
 
     /** When an entity leaves the level's loaded entities. Only players matter: each click looks at its container. */
@@ -195,23 +223,26 @@ public final class MenuTurns implements AutoCloseable {
             if (viewer != null) {
                 this.published.leave(viewer);
             }
+            this.trades.remove(player);
         }
     }
 
-    /** Any thread. */
+    /** Any thread. The trades have a {@linkplain TradeTurns#progress progress of their own}. */
     public MenuProgress progress() {
         return this.published.progress();
     }
 
     /**
-     * Carries out all open clicks. Before vanilla saves the players and the level, and while the players are still in
-     * it. Calling it again does nothing.
+     * Carries out all open clicks and trades. Before vanilla saves the players and the level, and while the players are
+     * still in it. Calling it again does nothing.
      */
     @Override
     public void close() {
         this.checkHost();
         this.closed = true;
-        this.published.close();
+        try (this.trades) {
+            this.published.close();
+        }
         this.viewers.clear();
     }
 

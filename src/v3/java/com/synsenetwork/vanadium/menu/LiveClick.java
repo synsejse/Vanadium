@@ -9,12 +9,7 @@ import net.minecraft.network.HashedStack;
 import net.minecraft.network.protocol.game.ServerboundContainerClickPacket;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
-import net.minecraft.world.entity.SlotAccess;
-import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.ChestMenu;
-import net.minecraft.world.inventory.ClickAction;
-import net.minecraft.world.inventory.Slot;
-import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import org.jspecify.annotations.Nullable;
 
@@ -23,28 +18,13 @@ import org.jspecify.annotations.Nullable;
  * out, with its checks of the menu, the distance and the state number, its corrections for the client, advancements and
  * comparators. Only the work on the slots can come from a turn. Server thread.
  */
-public final class LiveClick implements MenuHost {
-    /** Whether an item's class leaves clicks on its stacks to the menu. A bundle's doesn't, and a mod's may not. */
-    private static final ClassValue<Boolean> LEAVES_CLICKS_TO_MENU = new ClassValue<>() {
-        @Override
-        protected Boolean computeValue(Class<?> type) {
-            try {
-                return type.getMethod("overrideStackedOnOther", ItemStack.class, Slot.class, ClickAction.class,
-                                Player.class).getDeclaringClass() == Item.class
-                        && type.getMethod("overrideOtherStackedOnMe", ItemStack.class, ItemStack.class, Slot.class,
-                                ClickAction.class, Player.class, SlotAccess.class).getDeclaringClass() == Item.class;
-            } catch (NoSuchMethodException e) {
-                throw new IllegalStateException("items no longer hear of clicks on them as they did", e);
-            }
-        }
-    };
-
+public final class LiveClick implements MenuHost, LandingClick {
     private final ServerPlayer player;
     private final ServerGamePacketListenerImpl connection;
     private final ChestMenu menu;
     private final ServerboundContainerClickPacket packet;
     private final MenuClick click;
-    private final ItemIdentities identities;
+    private final LiveSlots slots;
     private final Runnable vanilla;
 
     /** While it lands. */
@@ -59,24 +39,20 @@ public final class LiveClick implements MenuHost {
         this.menu = menu;
         this.packet = packet;
         this.click = click;
-        this.identities = identities;
+        this.slots = new LiveSlots(menu, identities);
         this.vanilla = vanilla;
-    }
-
-    private ItemStack get(int slot) {
-        return slot == this.menu.slots.size() ? this.menu.getCarried() : this.menu.getSlot(slot).getItem();
     }
 
     /** Whether {@link ClickRules} know what this click does to the stacks that are there now. */
     boolean isOrdinary() {
-        ItemStack there = this.get(this.click.slot());
+        ItemStack there = this.slots.get(this.click.slot());
         if (this.click.kind() == MenuClick.Kind.QUICK_MOVE) {
             return isOrdinarySize(there);
         }
         ItemStack carried = this.menu.getCarried();
         return isOrdinarySize(there) && isOrdinarySize(carried)
-                && LEAVES_CLICKS_TO_MENU.get(there.getItem().getClass())
-                && LEAVES_CLICKS_TO_MENU.get(carried.getItem().getClass());
+                && this.slots.leavesClicksToMenu(this.click.slot())
+                && this.slots.leavesClicksToMenu(this.menu.slots.size());
     }
 
     private static boolean isOrdinarySize(ItemStack stack) {
@@ -85,24 +61,19 @@ public final class LiveClick implements MenuHost {
 
     @Override
     public boolean isExactly(int slot, @Nullable HeldStack stack) {
-        ItemStack live = this.get(slot);
-        if (stack == null || live.isEmpty()) {
-            return stack == null && live.isEmpty();
-        }
-        return live.getCount() == stack.count() && live.getItem() == stack.item().item()
-                && live.getComponentsPatch().equals(stack.item().components());
+        return this.slots.isExactly(slot, stack);
     }
 
     @Override
     public boolean hasRoomFor(int slot, ItemIdentity item) {
-        ItemStack live = this.get(slot);
+        ItemStack live = this.slots.get(slot);
         return live.getItem() == item.item() && live.getCount() < item.maxCount()
                 && live.getComponentsPatch().equals(item.components());
     }
 
     @Override
     public @Nullable HeldStack hold(int slot) {
-        return this.identities.hold(this.get(slot));
+        return this.slots.hold(slot);
     }
 
     @Override
@@ -133,10 +104,8 @@ public final class LiveClick implements MenuHost {
         this.menu.setRemoteCarried(this.packet.carriedItem());
     }
 
-    /**
-     * In place of {@code AbstractContainerMenu.clicked}. False if the click would do something else by now, and then it
-     * has touched nothing.
-     */
+    /** In place of {@code AbstractContainerMenu.clicked}. False if the click would do something else by now. */
+    @Override
     public boolean install() {
         ClickResult result = this.result;
         if (result == null || !this.isOrdinary() || !result.isCurrent(this)) {
@@ -147,30 +116,9 @@ public final class LiveClick implements MenuHost {
         this.installed = true;
         for (SlotChange change : result.changes()) {
             if (change.isChange()) {
-                this.set(change);
+                this.slots.set(change);
             }
         }
         return true;
-    }
-
-    /** Keeps the stack that is there if only its count changes, as vanilla does. */
-    private void set(SlotChange change) {
-        HeldStack before = change.before();
-        HeldStack after = change.after();
-        ItemStack live = this.get(change.slot());
-        boolean sameItem = before != null && after != null && before.item() == after.item();
-        if (sameItem) {
-            live.setCount(after.count());
-        }
-
-        if (change.slot() == this.menu.slots.size()) {
-            if (!sameItem) {
-                this.menu.setCarried(after == null ? ItemStack.EMPTY : after.toItemStack());
-            }
-        } else if (sameItem) {
-            this.menu.getSlot(change.slot()).setChanged();
-        } else {
-            this.menu.getSlot(change.slot()).setByPlayer(after == null ? ItemStack.EMPTY : after.toItemStack());
-        }
     }
 }
