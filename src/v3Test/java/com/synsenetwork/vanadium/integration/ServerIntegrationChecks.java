@@ -94,6 +94,7 @@ public final class ServerIntegrationChecks implements DedicatedServerModInitiali
             new LightChecks(server).schedule(checks);
             new SkyLightChecks(server).schedule(checks);
             new PaletteChecks(server).schedule(checks);
+            new SectionSnapshotChecks(server).schedule(checks);
             new MotionOutputChecks(server, independence).schedule(checks);
             new PlayOutputChecks(server, independence).schedule(checks);
             new InterestChecks(server, independence).schedule(checks);

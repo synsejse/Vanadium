@@ -13,7 +13,6 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.TicketType;
 import net.minecraft.util.BitStorage;
 import net.minecraft.util.SimpleBitStorage;
-import net.minecraft.util.ThreadingDetector;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.block.Block;
@@ -37,7 +36,6 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.concurrent.Semaphore;
 import java.util.stream.LongStream;
 
 import static com.synsenetwork.vanadium.live.Checks.check;
@@ -68,8 +66,7 @@ final class PaletteChecks {
     private static final Field DATA = Reflection.field(PalettedContainer.class, "data");
     private static final Field STORAGE = Reflection.field(DATA.getType(), "storage");
     private static final Field PALETTE = Reflection.field(DATA.getType(), "palette");
-    private static final Field DETECTOR = Reflection.field(PalettedContainer.class, "threadingDetector");
-    private static final Field DETECTOR_LOCK = Reflection.field(ThreadingDetector.class, "lock");
+    private static final Field OWNER = Reflection.field(PalettedContainer.class, "vanadium$owner");
     private static final Method REENCODE = Reflection.method(PalettedContainer.class, "reencodeContents",
             BitStorage.class, Palette.class, Palette.class);
     private static final Method CONFIGURATION =
@@ -170,7 +167,7 @@ final class PaletteChecks {
         PackedData<T> expected = packedByVanilla(container, strategy);
         long[] expectedWords = words(expected);
 
-        // A lock that stays would hold up the second one.
+        // A lock that stays would fail the second one.
         for (int run = 0; run < 2; run++) {
             PackedData<T> packed = container.pack(strategy);
             check(packed.bitsPerEntry() == expected.bitsPerEntry(), () -> "packed with " + packed.bitsPerEntry()
@@ -178,8 +175,7 @@ final class PaletteChecks {
             check(packed.storage().isPresent() == expected.storage().isPresent(), "the storage is there or not");
             check(Arrays.equals(expectedWords, words(packed)), "the packed entries differ from vanilla's");
             checkSame(expected.paletteEntries(), packed.paletteEntries());
-            Semaphore lock = Reflection.get(DETECTOR_LOCK, Reflection.get(DETECTOR, container));
-            check(lock.availablePermits() == 1, "the container's lock was not released once");
+            check(Reflection.get(OWNER, container) == null, "packing leaves the container locked");
         }
 
         checkReadsBack(container, codec, width);

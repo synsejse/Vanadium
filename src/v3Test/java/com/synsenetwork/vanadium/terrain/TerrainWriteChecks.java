@@ -14,7 +14,6 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.util.ThreadingDetector;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.biome.BiomeManager;
 import net.minecraft.world.level.block.state.BlockState;
@@ -38,14 +37,13 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.Semaphore;
 import java.util.function.Supplier;
 
 import static com.synsenetwork.vanadium.live.Checks.check;
 
 /**
  * The server's own generator writes the surface and the caves of a chunk as its owner, and makes the same chunk as
- * with vanilla's lock for every block. The chunks belong to no level, so nothing of them is left in the world.
+ * with a lock for every block. The chunks belong to no level, so nothing of them is left in the world.
  *
  * <p>Comes before all checks that generate something outside the Overworld.
  */
@@ -59,8 +57,7 @@ final class TerrainWriteChecks {
     private static final Duration SETTLE_LIMIT = Duration.ofSeconds(30);
     private static final Duration THREAD_LIMIT = Duration.ofSeconds(30);
 
-    private static final Field DETECTOR = Reflection.field(PalettedContainer.class, "threadingDetector");
-    private static final Field DETECTOR_LOCK = Reflection.field(ThreadingDetector.class, "lock");
+    private static final Field OWNER = Reflection.field(PalettedContainer.class, "vanadium$owner");
 
     /** Made by the real generator, and checks each block that is set after the noise. */
     private static final class OwnedChunk extends ProtoChunk {
@@ -86,12 +83,12 @@ final class TerrainWriteChecks {
             } else if (pos.getY() < 0) {
                 this.carvedWrites++;
             }
-            // Would fail if it asked the detector, which is locked.
+            // Would fail if it locked the section again.
             return super.setBlockState(pos, state, flags);
         }
     }
 
-    /** Gives up its section for each block, so that vanilla locks and unlocks the detector around it. */
+    /** Gives up its section for each block, so that the section is locked and unlocked around it. */
     private static final class VanillaChunk extends ProtoChunk {
         VanillaChunk(ServerLevel level, ChunkPos pos) {
             super(pos, UpgradeData.EMPTY, level, level.palettedContainerFactory(), null);
@@ -132,7 +129,7 @@ final class TerrainWriteChecks {
 
     void schedule(TickedChecks checks) {
         checks.then("terrain writes: the fluids are there before the first chunk", this::checkFluids);
-        checks.then("terrain writes: only the owner passes a detector", this::checkOwnership);
+        checks.then("terrain writes: only the owner passes without locking", this::checkOwnership);
 
         checks.then("terrain writes: build chunks with and without an owner", this::build);
         checks.await("terrain writes: the chunks are built", GENERATION_LIMIT, this::areBuilt);
@@ -158,8 +155,7 @@ final class TerrainWriteChecks {
     }
 
     private static boolean isLocked(PalettedContainer<BlockState> states) {
-        Semaphore lock = Reflection.get(DETECTOR_LOCK, Reflection.get(DETECTOR, states));
-        return lock.availablePermits() == 0;
+        return Reflection.get(OWNER, states) != null;
     }
 
     /** The mixin locks for a thread without the section, for another one's section and for other chunks. */

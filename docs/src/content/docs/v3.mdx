@@ -1091,9 +1091,14 @@ fails and the remaining jobs are still offered. Minecraft can report the failed 
 generation error. A job that Minecraft accepts and drops can still leave a request waiting.
 
 Before the first noise job, each dimension initializes its fluid picker. During surface construction
-and carving, `TerrainWrites` takes each section's threading detector once for that phase. Only the
-worker building that chunk can skip the repeated calls on individual blocks. Other threads still
-reach the detector. This ownership ends before decoration can write into neighbouring chunks.
+and carving, `TerrainWrites` claims each section once for that phase. Only the worker building that
+chunk can skip the repeated checks on individual blocks. This ownership ends before decoration can
+write into neighbouring chunks.
+
+Each palette, including a copy made for a save, records its owning thread in one field.
+`SnapshotDetectorMixin` checks that field with a compare-and-set. A competing thread throws
+an exception with its own stack and a sample of the owner's stack. Only the owner can release
+the palette.
 
 The chunks around a cave share the source chunk's carver settings. Each caller reads one volatile
 reference. Two callers that miss together can both look up the biome and publish its registry entry.

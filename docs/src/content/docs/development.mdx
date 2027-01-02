@@ -275,6 +275,9 @@ from two chunks and close a level while one chunk still has a section change pen
 equal values with different identities and nonzero padding. `PaletteChecks` repeats the comparison
 on blocks and biomes from all levels, checks the packed words, decoding and release of the container
 and compares allocated bytes with Minecraft's encoder on the same thread.
+`SnapshotDetectorTest` races two threads for the same palette and checks that a failed claim
+leaves the owner in control. `SectionSnapshotChecks` races claims in a running world, edits the
+original while a worker packs a copy and compares the memory used to make and claim a copy.
 
 `SpatialChecks` compares small box queries with the live lists in the same sections. A player, animals,
 a boat and a happy ghast move near the corner of four chunks at negative coordinates. The comparisons

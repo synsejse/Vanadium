@@ -10,6 +10,6 @@ public interface TerrainStatesAccess {
      */
     @Nullable TerrainWrites vanadium$terrainWrites();
 
-    /** Only by the thread that has Minecraft's detector of this section. */
+    /** Only by the thread that has this section locked. */
     void vanadium$setTerrainWrites(@Nullable TerrainWrites writes);
 }

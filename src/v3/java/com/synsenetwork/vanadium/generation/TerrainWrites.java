@@ -6,8 +6,8 @@ import net.minecraft.world.level.chunk.PalettedContainer;
 
 /**
  * The calling thread's hold on all sections of a chunk, for as long as it builds the surface or carves. It locks each
- * section's detector once, as vanilla does to fill the chunk with noise, instead of once more for every block. Each
- * access by another thread still goes to the detector and fails there.
+ * section once, as vanilla does to fill the chunk with noise, instead of once more for every block. Another thread that
+ * locks one of them meanwhile fails at once, and the owner goes on.
  *
  * <p>Nobody else has business in these sections meanwhile. {@code GenerationChunkHolder.acquireStatusBump} starts the
  * terrain of a chunk once. Its step writes to no other chunk, and the features of the neighbours, which do, wait for
@@ -26,7 +26,7 @@ public final class TerrainWrites implements AutoCloseable {
         this.states = states;
     }
 
-    /** Fails as vanilla does if another thread has one of the sections. The same thread has to close it. */
+    /** Fails at once if another thread has one of the sections. The same thread has to close it. */
     public static TerrainWrites begin(ChunkAccess chunk) {
         LevelChunkSection[] sections = chunk.getSections();
         PalettedContainer<?>[] states = new PalettedContainer<?>[sections.length];
@@ -57,7 +57,7 @@ public final class TerrainWrites implements AutoCloseable {
         for (PalettedContainer<?> container : this.states) {
             TerrainStatesAccess access = (TerrainStatesAccess) container;
             TerrainWrites current = access.vanadium$terrainWrites();
-            // Its detector would let the thread pass, and then be unlocked twice.
+            // It would let the thread pass without locking, and then be unlocked twice.
             if (current != null && current.isCallers()) {
                 throw new IllegalStateException("this thread has the section already");
             }
@@ -73,7 +73,7 @@ public final class TerrainWrites implements AutoCloseable {
         return this.owner == Thread.currentThread();
     }
 
-    /** Throws what the detectors found, after unlocking all of them. Calling it again does nothing. */
+    /** Throws what unlocking a section failed with, after trying all of them. Calling it again does nothing. */
     @Override
     public void close() {
         if (!this.isCallers()) {
