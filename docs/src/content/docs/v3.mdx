@@ -1667,6 +1667,10 @@ The limit is a choice for testing, and the total memory cost with many slow clie
 
 `PacketOutput` limits the queued packet count, retained bytes and work per event loop turn. Space wakes a
 sender that was refused. A stalled client has its own disconnect timer.
+A sender claims a place in `GroupQueue` after the connection accepts the packets. It fills that place
+before waking the connection. When the channel reaches an empty place it gives up its turn until the
+sender wakes it. A delay there holds up later groups on that connection. Each channel keeps its
+allocated segments and uses them again when it reaches the end of the queue.
 Motion can gather for up to 2 ms after the preceding output turn starts. Other packets and the end of
 the stream can bring the turn forward. The first viewer to encode a pose shares its bytes. Two viewers
 can encode concurrently without waiting. `FrameBatch` frames consecutive moves in one buffer for each

@@ -49,8 +49,11 @@ public final class PacketOutput implements Runnable, AutoCloseable {
     private final PacketTransport transport;
     private final OutputLimits limits;
 
-    /** The JDK's, as its {@code poll} never spins for a thread that was suspended while it was adding. */
-    private final Queue<PacketGroup> queue = new ConcurrentLinkedQueue<>();
+    /**
+     * Has a place for each packet that {@link OutputLimits} admits, and so for each group, as none is empty. Visible
+     * only for tests, which hold a thread between the place it claimed and the group it puts there.
+     */
+    final GroupQueue queue;
 
     /**
      * Retained bytes of the groups that are accepted and not written, their packets above {@link #BYTE_BITS}, and
@@ -64,7 +67,10 @@ public final class PacketOutput implements Runnable, AutoCloseable {
     /** A turn is queued or running. Whoever sets it is the only one to take from the queue. */
     private final AtomicBoolean scheduled = new AtomicBoolean();
 
-    /** The next turn must not wait for {@link #gathering}. Cleared by each turn before it looks at the queue. */
+    /**
+     * The next turn must not wait for {@link #gathering}. Cleared by each turn before it looks at the queue, and set
+     * again for what it leaves there, also if that is hidden behind a group that another thread is still adding.
+     */
     private volatile boolean urgent;
 
     /** A timer is set that gives a turn to what {@link #tryAppendSoon} has put in the queue. */
@@ -96,6 +102,7 @@ public final class PacketOutput implements Runnable, AutoCloseable {
     private PacketOutput(PacketTransport transport, OutputLimits limits) {
         this.transport = transport;
         this.limits = limits;
+        this.queue = new GroupQueue(limits.queuedPackets());
         this.lastTurnNanos = transport.nanoTime() - limits.gatherNanos();
     }
 
@@ -140,8 +147,7 @@ public final class PacketOutput implements Runnable, AutoCloseable {
     public Admission tryAppendSoon(PacketGroup group) {
         Admission admission = this.reservePlace(group);
         if (admission == Admission.ACCEPTED) {
-            this.queue.add(group);
-            this.wakeSoon();
+            this.publishSoon(this.queue.claim(), group);
         }
         return admission;
     }
@@ -242,8 +248,19 @@ public final class PacketOutput implements Runnable, AutoCloseable {
 
     /** Puts a group in the queue that {@link #reserve} accepted. */
     void enqueue(PacketGroup group) {
-        this.queue.add(group);
+        this.queue.publish(this.queue.claim(), group);
         this.wakeNow();
+    }
+
+    /** Fills a place of the queue with a group that can wait. Visible only for tests, like {@link #queue}. */
+    void publishSoon(long place, PacketGroup group) {
+        this.queue.publish(place, group);
+        // What follows the group may have had its turn already, which did not get past this place.
+        if (this.queue.isNext(place) && this.urgent) {
+            this.wakeNow();
+        } else {
+            this.wakeSoon();
+        }
     }
 
     private Admission admit(PacketGroup group, long closing) {
@@ -300,8 +317,8 @@ public final class PacketOutput implements Runnable, AutoCloseable {
 
     private void endGathering() {
         this.gathering.set(false);
-        // Another turn may have taken everything meanwhile.
-        if (!this.queue.isEmpty()) {
+        // Another turn may have taken everything meanwhile, or the next group is still missing and brings its own wake.
+        if (this.queue.hasNext()) {
             this.wakeNow();
         }
     }
@@ -358,7 +375,7 @@ public final class PacketOutput implements Runnable, AutoCloseable {
 
     private boolean needsTurn() {
         if (this.hasEnded()) {
-            return !this.endNoted || !this.queue.isEmpty() || this.last != null;
+            return !this.endNoted || this.queue.hasNext() || this.last != null;
         }
         // What came too late for the turn to note the stall needs another one. Then the timer or the client wakes it.
         // Work that is not urgent came with a timer of its own.
@@ -368,7 +385,7 @@ public final class PacketOutput implements Runnable, AutoCloseable {
 
     /** Whether there is something to write, if the client has room. */
     private boolean hasWork() {
-        return !this.queue.isEmpty() || this.isLastNext();
+        return this.queue.hasNext() || this.isLastNext();
     }
 
     /** False while an accepted group is not written. If it is not in the queue yet, its thread wakes the output. */
@@ -394,8 +411,9 @@ public final class PacketOutput implements Runnable, AutoCloseable {
             bytes += group.retainedBytes();
         }
 
-        // Nothing else wakes the output for what this turn leaves.
-        if (this.hasWork()) {
+        // Nothing else wakes the output for what this turn leaves. If a place is still empty, no turn follows before
+        // its thread has published, and then one follows at once.
+        if (!this.queue.isEmpty() || this.isLastNext()) {
             this.urgent = true;
         }
 
@@ -488,8 +506,11 @@ public final class PacketOutput implements Runnable, AutoCloseable {
     private void discard() {
         this.ended = true;
         this.admitted.getAndUpdate(before -> before | CLOSED);
-        // Of what is dropped nobody needs the space: no group gets in any more.
-        this.queue.clear();
+        // Of what is dropped nobody needs the space: no group gets in any more. What a thread is still adding gets a
+        // turn of its own.
+        while (this.queue.poll() != null) {
+            // Dropped.
+        }
         this.last = null;
         if (!this.endNoted) {
             this.endNoted = true;

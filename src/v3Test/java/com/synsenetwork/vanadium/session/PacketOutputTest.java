@@ -486,6 +486,183 @@ final class PacketOutputTest {
         assertEquals(1, finished.get());
     }
 
+    /** One thread is suspended between its place in the queue and the group, and another one appends after it. */
+    @Test
+    void aGroupThatIsStillMissingHoldsBackWhatFollowsWithoutTurns() {
+        PacketGroup late = TestPacket.group(2);
+        this.output.tryAppend(TestPacket.group(1));
+        long place = this.claim(this.output, late);
+        this.output.tryAppend(TestPacket.group(3));
+        this.transport.runTurn();
+        assertEquals(packets(1), this.transport.written);
+        assertEquals(2, this.output.queuedPackets());
+        this.assertWaitsForTheMissingGroup(this.output);
+
+        this.output.publishSoon(place, late);
+        this.transport.runTurns();
+        assertEquals(packets(1, 2, 3), this.transport.written);
+        assertEquals(0, this.output.queuedPackets());
+    }
+
+    /** The turn that was due at once for the group behind it has come and gone. */
+    @Test
+    void aMissingGroupThatCanWaitDoesNotDelayWhatFollowsAgain() {
+        PacketOutput gathering = this.openGathering();
+        PacketGroup late = TestPacket.group(1);
+        long place = this.claim(gathering, late);
+        gathering.tryAppend(TestPacket.group(2));
+        this.transport.runTurn();
+        this.assertWaitsForTheMissingGroup(gathering);
+
+        gathering.publishSoon(place, late);
+        assertEquals(0, this.transport.timers.size(), "what follows has waited long enough");
+        this.transport.runTurns();
+        assertEquals(packets(1, 2), this.transport.written);
+    }
+
+    /** As above, but the group comes while the turn that did not get past it ends. */
+    @Test
+    void aMissingGroupThatComesAtTheEndOfATurnGetsAnother() {
+        PacketOutput gathering = this.openGathering();
+        PacketGroup late = TestPacket.group(2);
+        gathering.tryAppend(TestPacket.group(1));
+        long place = this.claim(gathering, late);
+        gathering.tryAppend(TestPacket.group(3));
+        this.transport.atTurnEnd = () -> gathering.publishSoon(place, late);
+        this.transport.runTurn();
+        assertEquals(packets(1), this.transport.written);
+        assertEquals(1, this.transport.turns.size());
+
+        this.transport.runTurns();
+        assertEquals(packets(1, 2, 3), this.transport.written);
+    }
+
+    /** Two threads are suspended, and the later one goes on first. */
+    @Test
+    void eachMissingGroupLetsOutWhatFollowsUpToTheNext() {
+        PacketOutput gathering = this.openGathering();
+        PacketGroup first = TestPacket.group(1);
+        PacketGroup second = TestPacket.group(3);
+        long firstPlace = this.claim(gathering, first);
+        gathering.tryAppend(TestPacket.group(2));
+        long secondPlace = this.claim(gathering, second);
+        gathering.tryAppend(TestPacket.group(4));
+        this.transport.runTurns();
+
+        gathering.publishSoon(firstPlace, first);
+        this.transport.runTurns();
+        assertEquals(packets(1, 2), this.transport.written);
+        this.assertWaitsForTheMissingGroup(gathering);
+
+        gathering.publishSoon(secondPlace, second);
+        this.transport.runTurns();
+        assertEquals(packets(1, 2, 3, 4), this.transport.written);
+    }
+
+    /** What gathers behind the missing group has no turn and no timer left when that group comes. */
+    @Test
+    void theTimerLeavesWhatIsHiddenToTheMissingGroup() {
+        PacketOutput gathering = this.openGathering();
+        PacketGroup late = TestPacket.group(1);
+        long place = this.claim(gathering, late);
+        gathering.tryAppendSoon(TestPacket.group(2));
+        this.transport.now += GATHER_NANOS;
+        this.transport.timers.remove().run();
+        this.assertWaitsForTheMissingGroup(gathering);
+
+        gathering.publishSoon(place, late);
+        this.transport.runTurns();
+        assertEquals(packets(1, 2), this.transport.written);
+    }
+
+    @Test
+    void aMissingGroupKeepsItsSpace() {
+        AtomicInteger told = new AtomicInteger();
+        PacketGroup late = TestPacket.group(1, 2, 3);
+        this.output.onSpace(told::incrementAndGet);
+        long place = this.claim(this.output, late);
+        this.output.tryAppend(TestPacket.group(4));
+        assertEquals(Admission.FULL, this.output.tryAppend(TestPacket.group(5)));
+        this.transport.runTurns();
+        assertEquals(Admission.FULL, this.output.tryAppend(TestPacket.group(5)));
+        assertEquals(0, told.get());
+
+        this.output.publishSoon(place, late);
+        this.transport.runTurns();
+        assertEquals(1, told.get());
+        assertEquals(Admission.ACCEPTED, this.output.tryAppend(TestPacket.group(5)));
+        this.transport.runTurns();
+        assertEquals(packets(1, 2, 3, 4, 5), this.transport.written);
+    }
+
+    @Test
+    void finishWaitsForAMissingGroupAndWhatFollowsIt() {
+        AtomicInteger finished = new AtomicInteger();
+        PacketGroup late = TestPacket.group(1);
+        long place = this.claim(this.output, late);
+        this.output.tryAppend(TestPacket.group(2));
+        this.output.tryFinish(TestPacket.group(3), finished::incrementAndGet);
+        this.transport.runTurn();
+        assertEquals(0, finished.get());
+        this.assertWaitsForTheMissingGroup(this.output);
+
+        this.output.publishSoon(place, late);
+        this.transport.runTurns();
+        assertEquals(packets(1, 2, 3), this.transport.written);
+        assertEquals(1, finished.get());
+    }
+
+    @Test
+    void closeDropsWhatAMissingGroupHoldsBack() {
+        this.assertDropsMissingGroup(this.output::close);
+    }
+
+    @Test
+    void aClosedConnectionDropsWhatAMissingGroupHoldsBack() {
+        this.assertDropsMissingGroup(this.transport::closeConnection);
+    }
+
+    @Test
+    void anEventLoopThatIsShutDownDropsWhatAMissingGroupHoldsBack() {
+        this.assertDropsMissingGroup(() -> {
+            this.transport.rejects = true;
+            this.transport.read(5);
+        });
+    }
+
+    private void assertDropsMissingGroup(Runnable end) {
+        AtomicInteger told = new AtomicInteger();
+        PacketGroup late = TestPacket.group(1);
+        this.output.onSpace(told::incrementAndGet);
+        long place = this.claim(this.output, late);
+        this.output.tryAppend(TestPacket.group(2));
+        this.transport.runTurns();
+
+        end.run();
+        this.transport.runTurns();
+        assertEquals(1, told.get(), "the end does not wait for the missing group");
+        assertFalse(this.output.queue.isEmpty());
+
+        this.output.publishSoon(place, late);
+        this.transport.runTurns();
+        assertTrue(this.output.queue.isEmpty(), "nothing is kept");
+        assertEquals(List.of(), this.transport.written);
+        assertEquals(1, told.get(), "listeners hear of the end once");
+    }
+
+    /** Takes the space and the place of a group, as a thread does before it is suspended. */
+    private long claim(PacketOutput appending, PacketGroup group) {
+        assertEquals(Admission.ACCEPTED, appending.reserve(group, 0));
+        return appending.queue.claim();
+    }
+
+    private void assertWaitsForTheMissingGroup(PacketOutput waiting) {
+        assertEquals(0, this.transport.turns.size(), "nobody spins for the suspended thread");
+        assertEquals(0, this.transport.timers.size(), "the client is not to blame");
+        assertFalse(waiting.isStalled());
+        assertFalse(waiting.queue.isEmpty());
+    }
+
     @Test
     void closeEndsAFinishThatWaits() {
         this.assertEndsWaitingFinish(this.output::close);

@@ -129,6 +129,8 @@ keeps receiving motion, returns an animal to Minecraft and checks a viewer leavi
 The session tests compare packet bytes, order, compression framing and encryption against Minecraft.
 They cover the gathering timer, urgent packets and cleanup after a failed write.
 `PacketStreamTest` mixes ordinary play packets with groups, listeners and flushes and checks the end of play.
+`GroupQueueTest` and `PacketOutputTest` withhold a group at the front of a connection's queue.
+They check reuse after wraparound, wakeups, delivery of urgent groups and closure with a gap.
 `PlayOutputChecks` interleaves broadcasts with block updates that have write listeners. Both clients must see
 the same order and the cow's last motion before its removal.
 
