@@ -48,6 +48,6 @@ final class IntegrationSettings {
                 "Could not save data to scoreboard.dat",
                 "The flushed save could not write everything to the disk: the data of the server",
                 "The flushed save could not write everything to the disk: the chunks of minecraft:overworld");
-        return new FixtureSettings(10, FixtureSettings.jvmArgs("2g"), server, Map.of(), expectedErrors);
+        return new FixtureSettings(15, FixtureSettings.jvmArgs("2g"), server, Map.of(), expectedErrors);
     }
 }

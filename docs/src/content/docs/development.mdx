@@ -55,7 +55,7 @@ building either version. An incremental v2 build can otherwise keep the old clas
 The distribution tests open the release jar, check the dedicated entry point and mixins and reject v2's runtime
 and test fixtures. The v3 server runs without Lithium or C2ME. Its manifest rejects both. It has no nested jars.
 Use disposable worlds only. Interactive v3 runs default to `.vanadium/run-v3/`.
-V3's `runIntegration` has ten minutes for the whole suite. Each condition has its own shorter deadline.
+V3's `runIntegration` has fifteen minutes for the whole suite. Each condition has its own shorter deadline.
 When a check needs a ticking chunk for setup, it can request a forced ticket and wait for the ticking
 condition. Calling `setChunkForced` on a fresh chunk would wait for generation inside the setup step.
 
