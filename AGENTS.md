@@ -67,6 +67,7 @@ V3 has its own entry point and resources in `src/v3/` and its tests in `src/v3Te
   has its own `MotionSolver`. Only the host captures and updates loaded chunks in a level's `ColumnDirectory`.
   `PackedBlocks` reads the local palette and its packed indices a page at a time during capture.
   `BlockMethods` checks which block methods an item or a mob can skip when moving.
+  `ChunkLookup` answers non-loading reads and chunk presence on the host from the visible chunk holder.
 - `demand/` in `src/v3/java/`: `PlayerDemand` owns the player counts and loading tickets of a level.
   Each `DemandSource` has one turn to plan which chunks enter or leave when players move.
 - `streaming/` in `src/v3/java/`: `StreamingTurns` shares `RecordedSections` of a live chunk across viewers.

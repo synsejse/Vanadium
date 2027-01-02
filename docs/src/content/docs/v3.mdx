@@ -1064,6 +1064,19 @@ entity-dependent shapes and oversized sweeps to its caller. The caller handles o
 Each section records whether any collision shape extends past the block that owns it. Where none
 does, the solver can skip the blocks just outside the sweep.
 
+On the host, `ServerChunkCache.getChunk` with loading disabled and `getChunkNow` return only a
+completed step still covered by tickets. `hasChunk`, `hasChunkAt` and `isLoaded` also require the full
+chunk to be available. A ticket by itself is insufficient. Other threads retain Minecraft's ticket check.
+For a pending chunk, a height query on the host returns the bottom of the level. Commands can report
+that the position is unloaded, a raid can pause, a comparator can miss an update from across the
+border and a fireball moved into such a chunk can be discarded.
+A miss returns immediately, including for collision queries.
+It neither schedules generation nor runs a queued task. No missing result survives a load and no
+answer survives an unload. During a load callback the full chunk is visible as soon as Minecraft
+marks it loaded, even if the callback itself asks for a loading read. Other loading reads can still
+block. Vanilla collision callers can treat an unfinished chunk as empty. Movement at that edge needs
+testing with a real client.
+
 `PlayerDemand` replaces the loading and spawning distance searches for players. Players in one chunk
 share a source. Each source's turn computes the difference from the area installed for it, with new
 chunks ordered nearest first. The host rejects outdated requests, counts overlapping sources and

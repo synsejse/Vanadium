@@ -210,6 +210,12 @@ the comparison for jobs requested during the freeze and removes the tickets.
 checks late submissions and cancellations. `StartCreationTest` makes sure the server never announces
 a structure start whose job was refused.
 
+`ChunkLookupTest` asks at a missing, pending, failed and complete step and changes the tickets.
+`NonLoadingChecks` holds an End chunk during generation. It checks that reads leave queued tasks alone,
+request no further step and let a different owner run. It checks height queries and compares chunk
+presence on and off the host. It asks for the same chunk in the load callback,
+after loading, on unload and after loading the saved chunk again.
+
 `DemandRequestTest` and `PlayerDemandTest` compare moving groups with a full search and race changes
 of distance, moves and departures with held plans. `DemandChecks` joins two more clients. One keeps
 a plan on a worker while the other travels. The checks cover obsolete answers, unload, changes to
