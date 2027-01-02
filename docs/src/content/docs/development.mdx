@@ -338,6 +338,12 @@ crash handling. `FillChecks` runs player and console commands, compares fills ag
 block during a fill and leaves a gap in the loaded chunks. It checks a function, command block and
 `execute store`. RCON, signs, stopping midway and a reload during a fill lack live checks.
 
+`DirectCommandTest` separates direct commands from those whose callers need a result immediately.
+`BiomeScanTest`, `BiomeSearchTest`, `PoiScanTest` and `LocateRequestsTest` cover sampling, the order
+of reads, capacity and cancellation. `LocateChecks` compares replies with Minecraft's, holds a search
+during other commands, removes a lodestone, checks a stored distance and disconnects a player.
+Reload, POI data saved by a previous session, RCON and a full set of searches lack live checks.
+
 `MachineChecks` powers one hopper while another runs, changes a barrel after capture and races two hoppers
 for the last space. Every step checks the item totals. Successful transfers have to come from workers.
 `HopperChainChecks` holds the host while hoppers pass items along, then changes the power, a hopper or

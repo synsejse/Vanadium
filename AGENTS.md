@@ -191,6 +191,8 @@ V3 has its own entry point and resources in `src/v3/` and its tests in `src/v3Te
   `ReadyActions` wakes the host for moves, breaks and verdicts. `ArrivedPackets` follows the connection's order.
 - `fill/` in `src/v3/java/`: `FillRequests` orders overlapping commands. `FillRequest` visits each block
   and `LiveFill` changes it on the host.
+- `locate/` in `src/v3/java/`: `LocateRequests` visits searches for points of interest and checks results
+  of `BiomeSearch` turns. `DirectCommand` recognises player and console commands for both searches and fills.
 - `live/` and `integration/` in `src/v3Test/java/`: `TestClient` logs in over TCP. `TickedChecks` runs the live
   checks as their conditions become true. `HeldMobTurn` gates a private move for the independence checks.
   `StrollTrace` sets a destination on one idle cow and records its route for `NavigationChecks`.

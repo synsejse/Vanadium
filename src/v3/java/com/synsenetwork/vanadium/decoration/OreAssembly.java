@@ -8,7 +8,6 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.WorldGenLevel;
 import net.minecraft.world.level.biome.Biome;
-import net.minecraft.world.level.biome.BiomeResolver;
 import net.minecraft.world.level.biome.FeatureSorter;
 import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.chunk.ChunkGenerator;
@@ -32,13 +31,22 @@ import java.util.function.Consumer;
 public final class OreAssembly {
     private static final int CHUNKS_AROUND = 3 * 3;
 
+    /**
+     * Biomes of the nine chunks being decorated, in quart coordinates. This reads the region itself and must never
+     * serve as the detached biome resolver of a background search. The terrain checks also supply a reference source.
+     */
+    @FunctionalInterface
+    public interface RegionBiomes {
+        Holder<Biome> getNoiseBiome(int quartX, int quartY, int quartZ);
+    }
+
     private final WorldGenLevel level;
     private final ChunkGenerator generator;
     private final OreCatalogue catalogue;
-    private final BiomeResolver biomes;
+    private final RegionBiomes biomes;
 
     /** @param biomes of the chunk and its neighbours, in quarts */
-    public OreAssembly(WorldGenLevel level, ChunkGenerator generator, OreCatalogue catalogue, BiomeResolver biomes) {
+    public OreAssembly(WorldGenLevel level, ChunkGenerator generator, OreCatalogue catalogue, RegionBiomes biomes) {
         this.level = level;
         this.generator = generator;
         this.catalogue = catalogue;

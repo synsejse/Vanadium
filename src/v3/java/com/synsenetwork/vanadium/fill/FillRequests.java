@@ -1,6 +1,6 @@
 package com.synsenetwork.vanadium.fill;
 
-import net.minecraft.commands.CommandResultCallback;
+import com.synsenetwork.vanadium.commands.DirectCommand;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.arguments.blocks.BlockInput;
 import net.minecraft.resources.ResourceKey;
@@ -21,9 +21,7 @@ import java.util.function.Predicate;
  * with the others, while the server thread has nothing else to do, and one before each tick in any case. One that
  * touches the box of an earlier one waits for that, so the blocks end up as if they had been run one after the other.
  *
- * <p>Takes only what a player or the console enters as {@code /fill} itself. Nobody but the sender waits for the
- * result of these. A function, a command block, RCON and {@code /execute} go on with the result at once, so vanilla
- * runs theirs in one piece.
+ * <p>Takes only what a player or the console enters as {@code /fill} itself ({@link DirectCommand}).
  *
  * <p>Server thread.
  */
@@ -36,7 +34,7 @@ public final class FillRequests implements AutoCloseable {
     /** Bounds both the retained block lists and the earlier boxes to check before a visit. */
     static final int MAX_REQUESTS = 64;
 
-    private static final String COMMAND = "fill ";
+    private static final String COMMAND = "fill";
 
     /** Oldest first. */
     private final List<FillRequest> requests = new ArrayList<>();
@@ -44,25 +42,8 @@ public final class FillRequests implements AutoCloseable {
     /** The index of the one whose turn it is, or the size of {@link #requests}. */
     private int next;
 
-    /** Who has just entered a {@code /fill} that vanilla has not got to yet, or null. */
-    private @Nullable CommandSourceStack direct;
-
     private boolean running;
     private boolean closed;
-
-    /**
-     * Before vanilla runs what a player or the console has entered. {@link #endDirect} has to follow.
-     *
-     * @param command without a slash in front
-     */
-    public void beginDirect(CommandSourceStack source, String command) {
-        boolean isUnobserved = source.callback() == CommandResultCallback.EMPTY;
-        this.direct = !this.closed && isUnobserved && command.startsWith(COMMAND) ? source : null;
-    }
-
-    public void endDirect() {
-        this.direct = null;
-    }
 
     /**
      * Takes a command that vanilla has checked and is about to run.
@@ -71,10 +52,9 @@ public final class FillRequests implements AutoCloseable {
      */
     public boolean take(CommandSourceStack source, BoundingBox region, BlockInput block, FillModeAccess mode,
                         @Nullable Predicate<BlockInWorld> predicate, boolean strict) {
-        if (source != this.direct) {
+        if (this.closed || !DirectCommand.of(source.getServer()).take(source, COMMAND)) {
             return false;
         }
-        this.direct = null;
 
         ResourceKey<Level> dimension = source.getLevel().dimension();
         long positions = (long) region.getXSpan() * region.getYSpan() * region.getZSpan();

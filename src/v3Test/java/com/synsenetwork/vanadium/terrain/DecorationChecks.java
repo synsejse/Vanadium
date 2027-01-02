@@ -259,7 +259,8 @@ final class DecorationChecks {
 
         Map<BlockPos, BlockState> decided = changes(chunk, layer);
         OreAssembly again = new OreAssembly(this.level, this.generator, this.catalogue(),
-                this.generator.getBiomeSource().createUncachedResolver(this.level.getChunkSource().randomState()));
+                this.generator.getBiomeSource()
+                        .createUncachedResolver(this.level.getChunkSource().randomState())::getNoiseBiome);
         check(decided.equals(changes(chunk, again.assemble(chunk))),
                 () -> "the ores of " + chunk.getPos() + " can't be repeated");
 

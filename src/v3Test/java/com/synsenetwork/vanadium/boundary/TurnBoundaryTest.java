@@ -255,6 +255,11 @@ final class TurnBoundaryTest {
         assertReaches(trade, "trade/TradeRules", "decide");
         assertReaches(trade, "publication/Publisher", "publish");
 
+        BoundaryScan biomes = this.scan(this.classes.declared(ROOT + "locate/BiomeSearch", "run"));
+        assertReaches(biomes, "locate/BiomeScan", "advance");
+        assertFalse(biomes.hasReached(ROOT + "locate/LocateRequests", "visitAll"));
+        assertFalse(biomes.hasReached(ROOT + "locate/PoiScan", "advance"));
+
         BoundaryScan demand = this.scan(this.classes.declared(ROOT + "demand/DemandTurn", "run"));
         assertReaches(demand, "demand/DemandRequest", "plan");
 
