@@ -1006,6 +1006,7 @@ In that test v2 uses less CPU and answers players sooner. The
 | `vehicle`     | Boat and raft motion, rider claims and seats for groups of mob passengers.                                                         |
 | `save`        | Flushed saves, the copies still needed by a level and replies to the caller.                                                       |
 | `drop`        | Independent motion, age and pickup delay for ordinary dropped items on dry ground.                                                 |
+| `orb`         | Attraction, movement and age of experience orbs on dry ground.                                                                     |
 | `furnace`     | Fire, cooking time and sleeping tickers for furnaces, smokers and blast furnaces.                                                  |
 | `randomtick`  | Draws of precipitation and random block ticks for each active chunk, with a limit on overdue work.                                 |
 | `trade`       | Purchases from villagers and wandering traders, with a turn per buyer.                                                             |
@@ -1508,6 +1509,13 @@ An item advances at most once per slot and skips missed slots. The last of sever
 host ticks makes the landing event. Solid entities can move between checks. Water, special surfaces,
 riding, speeds above three blocks per slot and positions close to the world border can return the
 item to Minecraft. A save contains the state last installed on the item.
+
+`OrbTurn` advances an experience orb on the same dry terrain. `OrbTargets` gives it the players last
+seen by the host within eight blocks. It stops following a player who leaves the level. It skips
+missed slots, ignores tiny wall overlaps and drops the last trace of speed at rest. The host keeps
+the value and count, merges orbs, repairs equipment with Mending and awards experience. A push or a
+change in age cancels pending motion. An entity waiting in a portal gives up its motion turns until
+it can tick again.
 
 `ViewerTurn` works out left, right and shift clicks on ordinary stacks in chests and barrels. Each
 half of a double chest has its own slots, shared by every viewer. The player's inventory and cursor

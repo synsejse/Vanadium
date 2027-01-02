@@ -9,7 +9,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** Rebuilds the copies of block tags used by water, lava and falling items when {@code /reload} changes them. */
+/** Rebuilds the copies of block tags used by fluids, items and experience orbs when {@code /reload} changes them. */
 @Mixin(ReloadableServerResources.class)
 public abstract class ReloadedMaterialsMixin {
     /** On the server thread. Vanilla also gets here before there is a server. */
@@ -25,6 +25,7 @@ public abstract class ReloadedMaterialsMixin {
             if (simulation != null) {
                 simulation.fluids().reloadMaterials();
                 simulation.drops().reloadMaterials();
+                simulation.orbs().reloadMaterials();
             }
         }
     }

@@ -301,6 +301,9 @@ The count displayed by a client has no live check.
 items, lets a hopper take one and checks age, expiry and pickup delay. It changes a block tag and calls
 the same refresh that follows a reload while an item has an unfinished turn. This test does not run the
 `/reload` command. `DropMotionTest` checks dry sliding and falling against the movement rules.
+`OrbChecks` holds one orb while another flies towards a player during a host pause. It checks pushes,
+merging, collection, Mending, water, expiry and reload from disk. `OrbTurnTest` covers freezing the clock
+and replacing the orb while a turn is running. A tag reload with orbs has no live check.
 
 `ClickRulesTest` covers primary, secondary and shift clicks. `ClickResultTest` compares a shift click
 with a second search after edits to the destination slots. `PublishedMenusTest` races two viewers,
@@ -386,7 +389,9 @@ that is too fast. `MoveSolverTest` compares support on random arrangements of bl
 `PortalChecks` removes a pig and disconnects a player while a search is pending. A second pig gets a
 portal while the player waits. The player reconnects, uses that portal and returns. The trips cross
 negative coordinates and one includes a moving border. Vehicles, falling blocks, a sudden border
-change and restarts during a journey remain untested.
+change and restarts during a journey remain untested. `TravellingMotionChecks` lights a Nether
+portal around a dropped item and an experience orb in turn. It holds the portal search while a
+neighbour falls, tests leaving the portal and crossing it, and counts items and points on both sides.
 
 `RespawnChecks` waits for the full login area before it holds generation. While one player waits to
 respawn, the other plays. It changes a respawn point, removes tickets, reconnects the player twice

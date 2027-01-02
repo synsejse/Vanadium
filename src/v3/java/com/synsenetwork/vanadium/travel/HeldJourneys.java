@@ -50,20 +50,12 @@ public final class HeldJourneys implements AutoCloseable {
         }
 
         if (journey.heldAt == null) {
-            this.endTurns(entity);
+            WorldSimulation simulation = Objects.requireNonNull(WorldSimulation.of(this.level), "no simulation");
+            simulation.stopTicking(entity);
             journey.heldAt = entity.position();
         }
         this.keepWaiting(entity);
         return true;
-    }
-
-    /** Their turns would go on, and show it to players where it isn't. */
-    private void endTurns(Entity entity) {
-        WorldSimulation simulation = Objects.requireNonNull(WorldSimulation.of(this.level), "no simulation");
-        simulation.mobs().remove(entity);
-        simulation.vehicles().remove(entity);
-        simulation.arrows().remove(entity);
-        simulation.drops().remove(entity);
     }
 
     /** What would run out while the entity doesn't tick. */

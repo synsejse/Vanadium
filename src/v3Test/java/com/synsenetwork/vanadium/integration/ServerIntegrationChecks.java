@@ -48,6 +48,7 @@ public final class ServerIntegrationChecks implements DedicatedServerModInitiali
             new PickupChecks(server, independence).schedule(checks);
             new MergeChecks(server, independence).schedule(checks);
             new ItemMotionChecks(server, independence).schedule(checks);
+            new OrbChecks(server, independence).schedule(checks);
             new CombatChecks(server, independence).schedule(checks);
             new PlayerCombatChecks(server, independence).schedule(checks);
             new MenuChecks(server, independence).schedule(checks);
@@ -66,6 +67,7 @@ public final class ServerIntegrationChecks implements DedicatedServerModInitiali
             new OrderedMoveChecks(server).schedule(checks);
             new PlayerFootingChecks(server).schedule(checks);
             new PortalChecks(server).schedule(checks);
+            new TravellingMotionChecks(server).schedule(checks);
             new RespawnChecks(server).schedule(checks);
             new EndPortalChecks(server).schedule(checks);
             new DragonArenaChecks(server).schedule(checks);

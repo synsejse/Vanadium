@@ -41,6 +41,7 @@ public abstract class ServerLevelMixin implements WorldSimulationAccess {
         WorldSimulation simulation = this.vanadium$simulation;
         if (simulation != null) {
             simulation.columns().pump();
+            simulation.orbs().pump();
             simulation.pickups().pump();
             simulation.merges().pump();
             simulation.combat().settle();
@@ -63,9 +64,7 @@ public abstract class ServerLevelMixin implements WorldSimulationAccess {
     private void vanadium$tickPassenger(Entity vehicle, Entity passenger, CallbackInfo ci) {
         WorldSimulation simulation = this.vanadium$simulation;
         if (simulation != null) {
-            simulation.mobs().remove(passenger);
-            simulation.arrows().remove(passenger);
-            simulation.drops().remove(passenger);
+            simulation.stopIndependentMotion(passenger);
         }
     }
 }

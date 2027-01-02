@@ -15,10 +15,10 @@ import java.util.IdentityHashMap;
 import java.util.Map;
 
 /**
- * What the blocks are to an item, by block state id, so that a worker asks no block. Never changes: all items of a
- * level share it, and get another one when the tags are reloaded. Any thread.
+ * What the blocks are to an item or an experience orb, by block state id, so that a worker asks no block. Never
+ * changes: all items of a level share it, and get another one when the tags are reloaded. Any thread.
  */
-final class DropBlocks {
+public final class DropBlocks {
     private static final int INERT = 1;
     private static final int SLOWS = 1 << 1;
     private static final int TALL = 1 << 2;
@@ -39,7 +39,7 @@ final class DropBlocks {
     }
 
     /** Of all registered blocks, with the tags as they are. Server thread, once the data packs are loaded. */
-    static DropBlocks ofRegisteredBlocks() {
+    public static DropBlocks ofRegisteredBlocks() {
         DropBlocks blocks = new DropBlocks(Block.BLOCK_STATE_REGISTRY.size());
         // Most of the states share a few shapes.
         Map<VoxelShape, AABB[]> known = new IdentityHashMap<>();

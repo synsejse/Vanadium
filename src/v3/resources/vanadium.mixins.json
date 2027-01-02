@@ -95,6 +95,7 @@
     "world.entity.EntitySupportMixin",
     "world.entity.HeldTravellerDamageMixin",
     "world.entity.LivingMaintenanceMixin",
+    "world.entity.OrbMotionMixin",
     "world.entity.PlayerCollisionMixin",
     "world.entity.StruckCombatMixin",
     "world.entity.UnequippedMobMixin",

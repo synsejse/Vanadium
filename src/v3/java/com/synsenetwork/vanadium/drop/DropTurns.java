@@ -4,27 +4,17 @@ import com.synsenetwork.vanadium.VanadiumServer;
 import com.synsenetwork.vanadium.column.ColumnDirectory;
 import com.synsenetwork.vanadium.merging.MergeTurns;
 import com.synsenetwork.vanadium.mixin.world.entity.EntityMovementsAccessor;
-import com.synsenetwork.vanadium.mob.EntityMaintenanceAccess;
-import com.synsenetwork.vanadium.mob.SupportAccess;
-import com.synsenetwork.vanadium.publication.Plan;
-import com.synsenetwork.vanadium.terrain.TerrainView;
 import com.synsenetwork.vanadium.turn.TurnHandle;
 import com.synsenetwork.vanadium.turn.TurnPool;
 import com.synsenetwork.vanadium.turn.TurnPriority;
 import it.unimi.dsi.fastutil.HashCommon;
 import it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
-import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.Mth;
-import net.minecraft.util.debug.DebugSubscriptions;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.entity.item.ItemEntity;
-import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.border.WorldBorder;
-import net.minecraft.world.level.gameevent.GameEvent;
-import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -54,15 +44,6 @@ public final class DropTurns implements AutoCloseable {
     /** The same after a turn came to something that only vanilla can do, and would probably come to it again. */
     private static final int REST_TICKS = 100;
 
-    /**
-     * How far an item goes from where the server thread saw it, in blocks. It is moved after half of it, so that the
-     * fastest item still has a whole turn in it.
-     */
-    private static final double RANGE = 2.0 * DropMotion.MAX_SPEED;
-
-    /** More than a range exceeds the item in it, in blocks. */
-    private static final double SEARCH_REACH = 1.5 * RANGE + 1.0;
-
     /** Terrain so far around an item is asked for before its first turn, in blocks. */
     private static final double PREPARED_DISTANCE = 2.0;
 
@@ -80,10 +61,7 @@ public final class DropTurns implements AutoCloseable {
     private final DropSimulation simulation;
     private final PublishedDrops published;
     private final SolidEntities solids;
-
-    /** Only read, for whether evidence is current. Empty between two questions. */
-    private final Plan plan;
-    private final TerrainView terrain;
+    private final LivePoses poses;
 
     /** By entity id. */
     private final Int2ObjectOpenHashMap<AdoptedDrop> adopted = new Int2ObjectOpenHashMap<>();
@@ -117,9 +95,8 @@ public final class DropTurns implements AutoCloseable {
         this.simulation = new DropSimulation(server.publications(), this.pool.workerCount(), server.clock(),
                 server::requireRunning, columns::view, DropBlocks.ofRegisteredBlocks());
         this.published = new PublishedDrops(server.publications(), server.hostPublisher(), columns.dimension());
-        this.solids = new SolidEntities(level, SEARCH_REACH);
-        this.plan = server.publications().newPlan();
-        this.terrain = columns.view(this.plan);
+        this.solids = new SolidEntities(level);
+        this.poses = new LivePoses(level, columns, server.publications());
     }
 
     /**
@@ -254,7 +231,7 @@ public final class DropTurns implements AutoCloseable {
             this.columns.prepare(item.getBoundingBox().inflate(PREPARED_DISTANCE));
             return false;
         }
-        if (this.solids.areIn(rangeAround(item).region(), item)) {
+        if (this.solids.areIn(DropRange.around(item.getBoundingBox()).region(), item)) {
             return false;
         }
 
@@ -270,7 +247,7 @@ public final class DropTurns implements AutoCloseable {
     private void adopt(ItemEntity item) {
         DropState state = DropState.adopted(OrdinaryDrops.sizeOf(item), OrdinaryDrops.poseOf(item),
                 OrdinaryDrops.timersOf(item), item.tickCount + item.getId(), this.simulation.clock().slot());
-        DropRange range = rangeAround(item);
+        DropRange range = DropRange.around(item.getBoundingBox());
         DropTurn turn = this.published.create(this.simulation, item.getUUID(), state, range);
         if (turn == null) {
             return;
@@ -295,19 +272,10 @@ public final class DropTurns implements AutoCloseable {
         handle.signal();
     }
 
-    private static DropRange rangeAround(ItemEntity item) {
-        return new DropRange(item.getBoundingBox().inflate(RANGE));
-    }
-
     /** Lets the item go further if it has come far. False if something solid is too near for its turns. */
     private boolean keepsRange(AdoptedDrop known) {
         ItemEntity item = known.item;
-        AABB region = known.range.region();
-        AABB box = item.getBoundingBox();
-        // Of boxes of the same size around the same middle.
-        double away = Math.max(Math.abs(box.minX - region.minX - RANGE),
-                Math.max(Math.abs(box.minY - region.minY - RANGE), Math.abs(box.minZ - region.minZ - RANGE)));
-        DropRange range = away > RANGE / 2.0 ? rangeAround(item) : known.range;
+        DropRange range = known.range.movedWith(item.getBoundingBox());
         if (this.solids.areIn(range.region(), item)) {
             return false;
         }
@@ -326,7 +294,7 @@ public final class DropTurns implements AutoCloseable {
         item.commonTick();
 
         // Where a turn isn't done the item stays as it was given last, which the evidence is about, too.
-        DropEvidence evidence = this.currentEvidence(state);
+        DropEvidence evidence = this.poses.ifCurrent(state.evidence());
         if (state.ticks() != known.installedTicks) {
             this.installed++;
             this.install(known, state, evidence);
@@ -335,65 +303,27 @@ public final class DropTurns implements AutoCloseable {
             return;
         }
 
-        if (evidence != null && OrdinaryDrops.isRoutine(item)) {
+        if (this.poses.tickBase(item, evidence)) {
             this.proven++;
-            ((EntityMaintenanceAccess) item).vanadium$noteEntityTick();
-        } else {
-            item.baseTick();
         }
         if (this.isGone(item)) {
             return;
         }
 
-        // Without fire, rain has nothing to put out.
-        boolean unaffected = evidence != null && item.getRemainingFireTicks() == 0
-                && !this.level.getServer().debugSubscribers()
-                        .hasAnySubscriberFor(DebugSubscriptions.ENTITY_BLOCK_INTERSECTIONS);
-        if (!unaffected) {
-            item.applyEffectsFromBlocks(from, item.position());
-        }
+        this.poses.applyBlocks(item, from, evidence);
         if (!this.isGone(item)) {
             this.mergeOrExpire(item, from);
         }
-    }
-
-    /** What the turn has found out about the blocks around the item, or null if the server thread has to look. */
-    private @Nullable DropEvidence currentEvidence(DropState state) {
-        DropEvidence evidence = state.evidence();
-        if (evidence == null) {
-            return null;
-        }
-        this.plan.clear();
-        boolean isCurrent = evidence.isCurrent(this.terrain);
-        this.plan.clear();
-        return isCurrent ? evidence : null;
     }
 
     /** Gives the vanilla item the published state, and the world what comes of it. */
     private void install(AdoptedDrop known, DropState state, @Nullable DropEvidence evidence) {
         ItemEntity item = known.item;
         DropPose pose = state.pose();
-        Vec3 displacement = pose.position().subtract(item.position());
-        if (!pose.position().equals(item.position())) {
-            // May end the turns, if nothing ticks there. The item gets the rest of its state all the same.
-            item.setPos(pose.position());
-            item.recordMovement(MoverType.SELF, displacement);
-        }
         if (pose.velocity().distanceToSqr(item.getDeltaMovement()) > SYNC_CHANGE_SQUARED) {
             item.needsSync = true;
         }
-        item.setDeltaMovement(pose.velocity());
-
-        item.verticalCollision = pose.onGround();
-        item.verticalCollisionBelow = pose.onGround();
-        item.minorHorizontalCollision = false;
-        if (pose.onGround() && evidence != null) {
-            ((SupportAccess) item).vanadium$standOn(evidence.support(), pose.blocked());
-        } else {
-            item.setOnGroundWithMovement(pose.onGround(), pose.blocked(), displacement);
-        }
-        item.fallDistance = pose.fallDistance();
-
+        this.poses.install(item, pose, evidence);
         ((ItemMotionAccess) item).vanadium$setAge(state.timers().age());
         item.setPickUpDelay(state.timers().pickupDelay());
         known.installedTicks = state.ticks();
@@ -402,21 +332,8 @@ public final class DropTurns implements AutoCloseable {
         // Of several landings since the last tick, only the last one counts.
         if (state.landings() != known.landings) {
             known.landings = state.landings();
-            this.land(item, state.landedFrom());
+            this.poses.land(item, state.landedFrom());
         }
-    }
-
-    /** The end of {@code Entity.checkFallDamage}, which sculk sensors hear. */
-    private void land(ItemEntity item, double fallDistance) {
-        // Vanilla selects the landing effect with this offset, too.
-        @SuppressWarnings("deprecation")
-        BlockPos below = item.getOnPosLegacy();
-        BlockState state = this.level.getBlockState(below);
-        state.getBlock().fallOn(this.level, state, below, item, fallDistance);
-
-        BlockState support = item.mainSupportingBlockPos.isPresent()
-                ? this.level.getBlockState(item.mainSupportingBlockPos.get()) : state;
-        this.level.gameEvent(GameEvent.HIT_GROUND, item.position(), GameEvent.Context.of(item, support));
     }
 
     /** The end of {@code ItemEntity.tick}. */

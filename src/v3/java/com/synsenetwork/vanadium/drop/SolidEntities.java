@@ -9,34 +9,34 @@ import net.minecraft.world.phys.AABB;
 import java.util.List;
 
 /**
- * The entities of one level that stop others, such as boats and shulkers, found once per tick for all items in a
- * section. Vanilla searches around every single item, twice. One per level. Server thread.
+ * The entities of one level that stop others, such as boats and shulkers, found once per tick for all items or
+ * experience orbs in a section. Vanilla searches around every single one, twice. One per level for each of the two
+ * kinds. Server thread.
  */
-final class SolidEntities {
-    private final ServerLevel level;
+public final class SolidEntities {
+    /** How far around a section an item in it asks, in blocks: more than a range exceeds the item in it. */
+    private static final double REACH = 1.5 * DropRange.SIZE + 1.0;
 
-    /** How far around a section an item in it asks, in blocks. */
-    private final double reach;
+    private final ServerLevel level;
 
     /** By packed section position. */
     private final Long2ObjectOpenHashMap<List<Entity>> bySection = new Long2ObjectOpenHashMap<>();
 
-    SolidEntities(ServerLevel level, double reach) {
+    public SolidEntities(ServerLevel level) {
         this.level = level;
-        this.reach = reach;
     }
 
     /** At the start of each tick, as they move on. */
-    void clear() {
+    public void clear() {
         this.bySection.clear();
     }
 
     /**
-     * Whether one of them is in the region of an item.
+     * Whether one of them is in the region of an item's range.
      *
      * @param item where it is, which the region doesn't exceed by more than the reach
      */
-    boolean areIn(AABB region, Entity item) {
+    public boolean areIn(AABB region, Entity item) {
         int sectionX = SectionPos.posToSectionCoord(item.getX());
         int sectionY = SectionPos.posToSectionCoord(item.getY());
         int sectionZ = SectionPos.posToSectionCoord(item.getZ());
@@ -61,7 +61,7 @@ final class SolidEntities {
         int y = SectionPos.sectionToBlockCoord(sectionY);
         int z = SectionPos.sectionToBlockCoord(sectionZ);
         AABB around = new AABB(x, y, z, x + SectionPos.SECTION_SIZE, y + SectionPos.SECTION_SIZE,
-                z + SectionPos.SECTION_SIZE).inflate(this.reach);
+                z + SectionPos.SECTION_SIZE).inflate(REACH);
         return this.level.getEntities((Entity) null, around,
                 entity -> !entity.isSpectator() && entity.canBeCollidedWith(null));
     }

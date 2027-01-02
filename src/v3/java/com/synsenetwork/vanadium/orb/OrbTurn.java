@@ -1,0 +1,114 @@
+package com.synsenetwork.vanadium.orb;
+
+import com.synsenetwork.vanadium.drop.DropRange;
+import com.synsenetwork.vanadium.publication.Image;
+import com.synsenetwork.vanadium.publication.Plan;
+import com.synsenetwork.vanadium.publication.PublishResult;
+import com.synsenetwork.vanadium.publication.Slot;
+import com.synsenetwork.vanadium.turn.Turn;
+import com.synsenetwork.vanadium.turn.TurnHandle;
+import org.jspecify.annotations.Nullable;
+
+import java.util.UUID;
+import java.util.concurrent.TimeUnit;
+
+/**
+ * The turns of one orb: one per slot, and only the newest if it missed some. Each works out the next {@link OrbState}
+ * in private and publishes it if the orb, the terrain and the clock's policy are still what it began with. It asks for
+ * its next turn itself and never for the server thread.
+ */
+final class OrbTurn implements Turn {
+    /** Before it tries again after somebody else's change. */
+    private static final long RETRY_NANOS = TimeUnit.MILLISECONDS.toNanos(1);
+
+    private final OrbSimulation simulation;
+    private final UUID orb;
+    private final Slot<OrbState> state;
+
+    /** The state's. A later one at the same key belongs to another turn. */
+    private final long life;
+
+    /** Written by the server thread. Not part of a plan, so neither side makes the other try again. */
+    private volatile DropRange range;
+
+    OrbTurn(OrbSimulation simulation, UUID orb, Slot<OrbState> state, long life, DropRange range) {
+        this.simulation = simulation;
+        this.orb = orb;
+        this.state = state;
+        this.life = life;
+        this.range = range;
+    }
+
+    @Override
+    public void run(TurnHandle handle, int worker) {
+        OrbSimulation.Worker own = this.simulation.worker(worker);
+        Plan plan = own.plan();
+        plan.clear();
+        try {
+            this.advance(handle, own, plan);
+        } finally {
+            // Otherwise it keeps the terrain alive that it read.
+            plan.clear();
+        }
+    }
+
+    private void advance(TurnHandle handle, OrbSimulation.Worker worker, Plan plan) {
+        Image<OrbState> image = plan.require(this.state);
+        OrbState current = image.value();
+        if (current == null || image.life() != this.life || current.isOver()) {
+            return;
+        }
+        if (!this.simulation.requireRunning(plan)) {
+            return;
+        }
+
+        long slot = this.simulation.clock().slot();
+        if (slot <= current.lastTurn()) {
+            handle.scheduleSlot(this.simulation.clock(), current.lastTurn() + 1);
+            return;
+        }
+
+        OrbState next = worker.motion().advance(current, this.range, this.simulation.blocks(),
+                this.simulation.terrain(plan, handle), this.simulation.targets(), slot);
+        if (next == null) {
+            handle.scheduleSlot(this.simulation.clock(), slot + 1);
+            return;
+        }
+        plan.update(image, next);
+        this.simulation.gate().drafted(this.orb, current.pose().position(), next.pose().position());
+
+        if (worker.publisher().publish(plan) == PublishResult.RETRY) {
+            handle.schedule(System.nanoTime() + RETRY_NANOS);
+        } else if (!next.isOver()) {
+            handle.scheduleSlot(this.simulation.clock(), slot + 1);
+        }
+    }
+
+    /** The published state, or null if this orb has no turns of its own any more. Any thread. */
+    @Nullable OrbState state() {
+        Image<OrbState> image = this.state.observe();
+        return image.life() == this.life ? image.value() : null;
+    }
+
+    DropRange range() {
+        return this.range;
+    }
+
+    /** Server thread, which has seen that nothing solid is there. */
+    void setRange(DropRange range) {
+        this.range = range;
+    }
+
+    Slot<OrbState> stateSlot() {
+        return this.state;
+    }
+
+    long life() {
+        return this.life;
+    }
+
+    @Override
+    public String toString() {
+        return "orb " + this.orb;
+    }
+}

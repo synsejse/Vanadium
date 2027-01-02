@@ -152,6 +152,9 @@ V3 has its own entry point and resources in `src/v3/` and its tests in `src/v3Te
   whole stacks. `PublishedMerges` rechecks and combines them on the host after pickups.
 - `drop/` in `src/v3/java/`: `DropTurn` advances an item's pose and timers. `DropTurns` installs them
   and leaves its live stack to pickups and merges. `DropGround` checks the supporting blocks.
+  `LivePoses` installs a pose and applies block effects for items and experience orbs.
+- `orb/` in `src/v3/java/`: `OrbTurn` advances the motion and age of one experience orb.
+  `OrbTargets` groups player positions by section. `OrbTurns` leaves merging and collection to the host.
 - `menu/` in `src/v3/java/`: `ViewerTurn` stages clicks against the player's slots and the containers
   shared by the viewers. `PublishedMenus` orders the clicks. `LiveClick` installs them on the host.
   `LandingClick` and `LiveSlots` also serve the merchant's menu.

@@ -20,19 +20,19 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
 /** A floor whose top is at y = 1, and air. As in a level, a section is one object until a block in it changes. */
-final class DropTerrain implements TerrainView {
+public final class DropTerrain implements TerrainView {
     static {
         SharedConstants.tryDetectVersion();
         Bootstrap.bootStrap();
     }
 
     /** Of the real blocks, without the tags of any data pack. */
-    static final DropBlocks BLOCKS = DropBlocks.ofRegisteredBlocks();
+    public static final DropBlocks BLOCKS = DropBlocks.ofRegisteredBlocks();
 
     static final DropSize SIZE = new DropSize(0.25F, 0.25F);
 
     /** On the floor, in the middle of a block. */
-    static final Vec3 LYING = new Vec3(0.5, 1.0, 0.5);
+    public static final Vec3 LYING = new Vec3(0.5, 1.0, 0.5);
 
     private static final int FLOOR_RADIUS = 8;
 
@@ -41,7 +41,7 @@ final class DropTerrain implements TerrainView {
     /** Is not there, or null if everything is. */
     private volatile @Nullable SectionPos missing;
 
-    static DropTerrain floorOf(Block block) {
+    public static DropTerrain floorOf(Block block) {
         DropTerrain terrain = new DropTerrain();
         for (BlockPos pos : BlockPos.betweenClosed(-FLOOR_RADIUS, 0, -FLOOR_RADIUS, FLOOR_RADIUS, 0, FLOOR_RADIUS)) {
             terrain.place(pos, block.defaultBlockState());
@@ -49,7 +49,7 @@ final class DropTerrain implements TerrainView {
         return terrain;
     }
 
-    static DropTerrain stone() {
+    public static DropTerrain stone() {
         return floorOf(Blocks.STONE);
     }
 
@@ -63,14 +63,14 @@ final class DropTerrain implements TerrainView {
         return new DropRange(SIZE.box(position).inflate(32.0));
     }
 
-    void place(BlockPos pos, BlockState state) {
+    public void place(BlockPos pos, BlockState state) {
         CollisionShape shape = CollisionShape.of(state.getCollisionShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO));
         TerrainBlock block = new TerrainBlock(Block.getId(state), shape, ShapeDependence.NONE);
         SectionPos section = SectionPos.of(pos);
         this.sections.put(section, this.at(section).withBlock(pos.getX(), pos.getY(), pos.getZ(), block));
     }
 
-    void takeAway(SectionPos section) {
+    public void takeAway(SectionPos section) {
         this.missing = section;
     }
 

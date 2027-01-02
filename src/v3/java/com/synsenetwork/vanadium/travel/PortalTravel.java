@@ -136,8 +136,7 @@ public final class PortalTravel implements AutoCloseable {
             journey.heldAt = entity.position();
             // Their turns would go on, and show it to players where it isn't.
             WorldSimulation simulation = Objects.requireNonNull(WorldSimulation.of(this.level), "no simulation");
-            simulation.mobs().remove(entity);
-            simulation.arrows().remove(entity);
+            simulation.stopTicking(entity);
         } else if (!journey.heldAt.equals(entity.position())) {
             // Somebody has moved it. Its next tick finds out whether it is still in the portal.
             journey.heldAt = null;

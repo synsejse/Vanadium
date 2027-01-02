@@ -15,13 +15,13 @@ import java.util.Objects;
 import java.util.Optional;
 
 /**
- * The blocks around an item, with vanilla's rules for which of them holds it and which it slides on. One per worker,
- * which begins it anew for each turn.
+ * The blocks around an item or an experience orb, with vanilla's rules for which of them holds it and which it slides
+ * on. One per worker, which begins it anew for each turn.
  *
  * <p>Where terrain is missing or a block does something that only vanilla knows, the answers mean nothing. They are
  * still given, and the turn asks {@link #isMissing} and {@link #isUnsupported} before it uses what came of them.
  */
-final class DropGround {
+public final class DropGround {
     /** In place of a block that isn't there. Vanilla registers air first. */
     private static final int AIR = 0;
 
@@ -50,7 +50,7 @@ final class DropGround {
     private boolean unsupported;
     private float friction;
 
-    void begin(DropBlocks blocks, TerrainView terrain) {
+    public void begin(DropBlocks blocks, TerrainView terrain) {
         this.blocks = blocks;
         this.terrain = terrain;
         this.sections.clear();
@@ -60,29 +60,29 @@ final class DropGround {
     }
 
     /** Lets go of the terrain. */
-    void end() {
+    public void end() {
         this.terrain = null;
         this.sections.clear();
         this.section = null;
     }
 
     /** Whether something that was asked for isn't captured. */
-    boolean isMissing() {
+    public boolean isMissing() {
         return this.missing;
     }
 
     /** Whether something that was asked for is known to vanilla only. */
-    boolean isUnsupported() {
+    public boolean isUnsupported() {
         return this.unsupported;
     }
 
     /** Of the block that the item slides on, after {@link #survey}. */
-    float friction() {
+    public float friction() {
         return this.friction;
     }
 
     /** Whether the item is in something solid, out of which vanilla pushes it. */
-    boolean holdsFast(AABB item) {
+    public boolean holdsFast(AABB item) {
         AABB box = item.deflate(TOLERANCE);
         for (int x = Mth.floor(box.minX); x <= Mth.floor(box.maxX); x++) {
             for (int z = Mth.floor(box.minZ); z <= Mth.floor(box.maxZ); z++) {
@@ -104,7 +104,7 @@ final class DropGround {
      * @param after  the same at the end
      * @param moved  how it got there
      */
-    @Nullable DropEvidence survey(AABB before, AABB after, Vec3 position, boolean onGround, Vec3 moved) {
+    public @Nullable DropEvidence survey(AABB before, AABB after, Vec3 position, boolean onGround, Vec3 moved) {
         this.examine(before.minmax(after));
         BlockPos support = onGround ? this.support(after, position, moved) : null;
         if (support != null) {

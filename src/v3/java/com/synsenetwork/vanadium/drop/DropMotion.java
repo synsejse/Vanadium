@@ -13,7 +13,7 @@ import org.jspecify.annotations.Nullable;
  * Gives an item on dry ground or in the air one tick, as {@code ItemEntity.tick} does on the server: gravity,
  * collisions, friction, its age and its pickup delay. Changes nothing but its own buffers: one per worker.
  */
-final class DropMotion {
+public final class DropMotion {
     /** In blocks per tick. */
     private static final double GRAVITY = 0.04;
 
@@ -27,7 +27,7 @@ final class DropMotion {
     private static final double MAX_REST_SPEED_SQUARED = 1.0E-5F;
 
     /** Vanilla moves faster items itself, in blocks per tick. One that falls for long gets to 1.96. */
-    static final double MAX_SPEED = 3.0;
+    public static final double MAX_SPEED = 3.0;
 
     /** Vanilla doesn't move an entity by less than this, in square blocks. */
     private static final double MIN_MOVE_SQUARED = 1.0E-7;
