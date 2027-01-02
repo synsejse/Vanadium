@@ -1,0 +1,14 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "com.synsenetwork.vanadium.integration.mixin",
+  "compatibilityLevel": "JAVA_25",
+  "server": [
+    "server.EmptyLoginMixin",
+    "server.level.HeldLoginEntitiesMixin",
+    "travel.UnreadableLoginEntitiesMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

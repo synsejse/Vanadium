@@ -1623,6 +1623,12 @@ as the world expands. A rapidly shrinking border can force repeated searches. Wh
 to clear space, the final check distinguishes solid, obstructed and open cells. Replacing a block
 with another of the same kind can still let the portal clear it.
 
+`LoginArea` keeps a connection in configuration until the 49 chunks around the player are full
+and their entities have loaded. Minecraft renews the tickets as the connection ticks. On an empty
+server that has paused, the login admits pending entities while the levels stay paused. The host
+checks again before placing the player. A failed entity read or a destination lost before placement
+disconnects just that player. A chunk that never finishes generating can still hold a login open.
+
 `PlayerRespawn` holds one request per connection. While the destination loads, the player remains
 dead and others keep playing. The host checks a bed or an anchor again just before Minecraft performs
 the respawn and spends any charge. Changing the destination restarts preparation. Departure releases

@@ -39,6 +39,7 @@ public final class ServerIntegrationChecks implements DedicatedServerModInitiali
             IndependenceChecks independence = new IndependenceChecks(server);
             TickedChecks checks = new TickedChecks(server, independence::release);
             new WorkerBoundaryChecks(server).schedule(checks);
+            new EmptyLoginChecks(server).schedule(checks);
             independence.schedule(checks);
             new StatusChecks(server).schedule(checks);
             new HostPauseChecks(server, independence).schedule(checks);
@@ -66,6 +67,7 @@ public final class ServerIntegrationChecks implements DedicatedServerModInitiali
             new TeleportChecks(server).schedule(checks);
             new LivenessChecks(server).schedule(checks);
             new ReconfigurationChecks(server).schedule(checks);
+            new LoginEntityChecks(server).schedule(checks);
             new OrderedMoveChecks(server).schedule(checks);
             new PlayerFootingChecks(server).schedule(checks);
             new PortalChecks(server).schedule(checks);

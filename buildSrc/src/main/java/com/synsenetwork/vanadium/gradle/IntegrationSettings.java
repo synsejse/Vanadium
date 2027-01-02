@@ -34,6 +34,8 @@ final class IntegrationSettings {
         byte[] name = "OfflinePlayer:StalledSave".getBytes(StandardCharsets.UTF_8);
         String player = UUID.nameUUIDFromBytes(name).toString();
         List<String> expectedErrors = List.of(player + ".dat could ", player + ".json could ",
+                // LoginEntityChecks tells one login that a chunk's entities could not be read.
+                "Returning can't join near chunk [-400, -401] in minecraft:overworld",
                 // RespawnChecks removes the tickets of a player waiting to respawn.
                 "can't respawn, because the chunks there can't be loaded",
                 // EndPortalChecks removes the shared destination tickets of a traveller.

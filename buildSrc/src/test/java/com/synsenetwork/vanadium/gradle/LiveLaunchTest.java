@@ -181,6 +181,7 @@ final class LiveLaunchTest {
                 launch.systemProperties());
         String player = "fba48dc1-dfde-373e-b13f-68043fb71fc0";
         assertEquals(List.of(player + ".dat could ", player + ".json could ",
+                "Returning can't join near chunk [-400, -401] in minecraft:overworld",
                 "can't respawn, because the chunks there can't be loaded",
                 "Endfarer can't leave through the End portal at",
                 "can't leave through the End gateway at",

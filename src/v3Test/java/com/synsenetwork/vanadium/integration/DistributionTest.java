@@ -66,6 +66,7 @@ final class DistributionTest {
         try (ZipFile jar = release()) {
             List<String> names = jar.stream().map(ZipEntry::getName).toList();
             assertFalse(names.contains("worker-boundary.mixins.json"));
+            assertFalse(names.contains("integration.mixins.json"));
             assertFalse(names.contains("com/synsenetwork/vanadium/turn/WorkerTurns.class"));
             for (String folder : List.of("boundary", "integration", "hubbench", "live", "removal", "compat",
                     "tick", "stage")) {

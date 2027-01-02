@@ -402,6 +402,12 @@ change and restarts during a journey remain untested. `TravellingMotionChecks` l
 portal around a dropped item and an experience orb in turn. It holds the portal search while a
 neighbour falls, tests leaving the portal and crossing it, and counts items and points on both sides.
 
+`EmptyLoginChecks` unloads a player's chunks and pauses an empty server. The first player back
+finds the saved armor stand before the level resumes. `LoginEntityChecks` holds the entities
+of one corner of the login area. Another player breaks a flower and gets the change and its
+acknowledgement. It releases one login, drops another connection while it waits and simulates
+an unreadable corner. The refused player gets a reason and can join when the fault clears.
+
 `RespawnChecks` waits for the full login area before it holds generation. While one player waits to
 respawn, the other plays. It changes a respawn point, removes tickets, reconnects the player twice
 and races two players for an anchor's last charge.

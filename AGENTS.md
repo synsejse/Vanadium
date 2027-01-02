@@ -184,6 +184,7 @@ V3 has its own entry point and resources in `src/v3/` and its tests in `src/v3Te
   `MoveSolver` finds the supporting block and checks for fluids in the same sections.
 - `travel/` in `src/v3/java/`: `PortalTravel` follows each traveller through a Nether portal. A
   `Journey` holds its destination tickets while `SiteTurn` looks for a place on captured terrain.
+  `LoginArea` keeps a login in configuration while its chunks and their entities load.
   `PlayerRespawn` holds one request per connection. `RespawnWait` prepares the place and `SpawnSearch`
   keeps the chunks that Minecraft's spawn search needs until it checks them.
   `EndTravel` holds travellers on the portal. `SharedLoads` owns the destination tickets and

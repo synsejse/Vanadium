@@ -3,7 +3,7 @@ package com.synsenetwork.vanadium.save;
 import it.unimi.dsi.fastutil.longs.LongSet;
 import net.minecraft.world.level.chunk.storage.SimpleRegionStorage;
 
-/** What {@link EntityCopies} needs of a level's entity manager. Chunks are packed positions. Server thread. */
+/** What saves and logins need of a level's entity manager. Chunks are packed positions. Server thread. */
 public interface EntitySavesAccess {
     /** The caller's own set. */
     LongSet vanadium$chunksToSave();
