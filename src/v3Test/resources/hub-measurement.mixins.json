@@ -1,0 +1,13 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "com.synsenetwork.vanadium.hubbench.mixin",
+  "compatibilityLevel": "JAVA_25",
+  "server": [
+    "world.WorldSimulationVisitsMixin",
+    "world.level.LevelVisitsMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

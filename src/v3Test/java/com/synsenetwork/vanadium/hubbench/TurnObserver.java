@@ -15,6 +15,8 @@ import com.synsenetwork.vanadium.turn.TurnPool;
 import com.synsenetwork.vanadium.turn.TurnPriority;
 import com.synsenetwork.vanadium.world.WorldSimulation;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
@@ -32,6 +34,8 @@ import static com.synsenetwork.vanadium.live.Checks.check;
  * The turns of v3: those of the animals, which {@link MobStalls} counts and holds, of all hoppers
  * in the level and of generation, and how long all turns of the server waited for a worker. Server thread, except for
  * the gate and {@link #progress}.
+ *
+ * <p>With {@code hub.survival=true} it also has {@link EntityVisits} count what the host does for each type of entity.
  */
 final class TurnObserver implements HubObserver, TurnGate {
     /**
@@ -46,11 +50,18 @@ final class TurnObserver implements HubObserver, TurnGate {
                           @Nullable Map<TurnPriority, Long> remoteTurns) {
     }
 
+    /** For the visits that are timed. Any number does. */
+    private static final long SAMPLING_SEED = 42;
+
+    private final MinecraftServer server;
     private final VanadiumServer vanadium;
     private final WorldSimulation simulation;
     private final Hub hub;
     private final HubSettings settings;
     private final MobStalls stalls;
+
+    /** Those of all levels in the measured time, or null without the survival workload. */
+    private final @Nullable EntityVisits entityVisits;
 
     /** Only the server thread writes it. */
     private volatile long ticks;
@@ -60,11 +71,14 @@ final class TurnObserver implements HubObserver, TurnGate {
     private @Nullable Totals after;
 
     TurnObserver(ServerLevel level, Hub hub, HubSettings settings) {
+        this.server = level.getServer();
         this.vanadium = Objects.requireNonNull(VanadiumServer.instance(), "Vanadium has no server");
         this.simulation = Objects.requireNonNull(WorldSimulation.of(level), "Vanadium does not simulate the hub");
         this.hub = hub;
         this.settings = settings;
         this.stalls = new MobStalls(hub.mobs(), settings.stallMillis(), settings.stallEveryMillis(), this::progress);
+        this.entityVisits = settings.survival()
+                ? new EntityVisits(BuiltInRegistries.ENTITY_TYPE.size(), System::nanoTime, SAMPLING_SEED) : null;
         this.simulation.mobs().setGate(this);
         // It waits for the held turn.
         ServerLifecycleEvents.SERVER_STOPPING.addPhaseOrdering(HubBenchRun.RELEASE, VanadiumMod.STOP_TURNS);
@@ -135,11 +149,20 @@ final class TurnObserver implements HubObserver, TurnGate {
             mob.turnsBefore = mob.turns.get();
         }
         this.before = this.totals();
+        this.countVisits(this.entityVisits);
     }
 
     @Override
     public void end() {
+        this.countVisits(null);
         this.after = this.totals();
+    }
+
+    /** Both ends of the measured time are between two ticks. */
+    private void countVisits(@Nullable EntityVisits visits) {
+        for (ServerLevel level : this.server.getAllLevels()) {
+            ((EntityVisitsAccess) level).vanadium$setEntityVisits(visits);
+        }
     }
 
     private Totals totals() {
@@ -187,6 +210,10 @@ final class TurnObserver implements HubObserver, TurnGate {
         generation.add("biomes", reportStep(from.biomes, to.biomes));
         generation.add("terrain", reportStep(from.terrain, to.terrain));
         result.add("turnWaits", reportWaits(to.usage.since(from.usage)));
+        if (this.entityVisits != null) {
+            result.add("entityVisits", this.entityVisits.report(
+                    type -> BuiltInRegistries.ENTITY_TYPE.getKey(BuiltInRegistries.ENTITY_TYPE.byId(type)).toString()));
+        }
         if (from.remoteTurns != null && to.remoteTurns != null) {
             result.add("remoteTurns", reportRemoteTurns(from.remoteTurns, to.remoteTurns));
         }

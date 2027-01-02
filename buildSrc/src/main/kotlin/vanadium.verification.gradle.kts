@@ -76,7 +76,8 @@ val hubBaselineSources = sourceSets.create("hubBaseline") {
         include("com/synsenetwork/vanadium/hubbench/*.java")
         include(listOf("ClientSession", "ClientView", "KnownEntity", "LiveServer", "Observation", "TestClient")
             .map { "com/synsenetwork/vanadium/live/$it.java" })
-        exclude("**/HubBench.java", "**/TurnObserver.java", "**/*Test.java")
+        exclude("**/HubBench.java", "**/TurnObserver.java", "**/EntityVisits.java",
+            "**/EntityVisitsAccess.java", "**/*Test.java")
     })
     java.source(objects.sourceDirectorySet("shared", "test helpers shared with v2").apply {
         srcDir("${ModBuild.V2.testDirectory()}/java")
@@ -140,6 +141,9 @@ LiveFixture.of(modBuild).forEach { fixture ->
             include("${fixture.modName()}.*")
             if (guardWorkers) {
                 include("worker-boundary.mixins.json")
+            }
+            if (fixture == LiveFixture.HUB_BENCH) {
+                include("hub-measurement.mixins.json")
             }
             rename(".*fabric.mod.json", "fabric.mod.json")
         }

@@ -121,6 +121,15 @@ spent saving levels on the host. This time excludes writes still running after t
 new terrain and time waiting for each route. Each explorer must advance into new chunks.
 The benchmark does not require the zombies to land a blow. Check `hitsOnPlayers` separately.
 
+With `hub.survival=true` the v3 benchmark reports `entityVisits` across all levels. For each
+root entity type it counts calls to the simulation that took over the tick (`simulated`), calls
+that returned it to Minecraft (`fallbacks`) and ticks that bypassed the call (`neverAsked`).
+One visit in 16 on average records elapsed time, including riders. The `sampled` fields give
+microseconds. `estimatedMs` multiplies the sampled mean by the visit count for the whole window.
+`byOutcome` repeats the estimates separately for each path. A path with no sample has no estimate.
+The estimates can miss rare stalls. They exclude player connection ticks, worker time and the actions
+that run between entities. The cost of the measurement itself is unknown.
+
 `mobs.drafts` counts plans, including retries. `mobs.turns` counts published states, even if the animal stood
 still, and excludes handbacks to vanilla. `turnCoverage` divides that count by clock slots and configured
 population. The counters are sampled independently at each end of the run. Combat can return an animal to

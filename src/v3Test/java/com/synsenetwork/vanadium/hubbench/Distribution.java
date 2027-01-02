@@ -62,6 +62,11 @@ final class Distribution {
         return this.max;
     }
 
+    /** 0 if there is no value. */
+    double mean() {
+        return this.count == 0 ? 0 : this.sum / this.count;
+    }
+
     /** What at least this share of the values doesn't exceed, or 0 if there is no value. */
     long quantile(double share) {
         long wanted = Math.max(1, (long) Math.ceil(share * this.count));
@@ -89,6 +94,20 @@ final class Distribution {
         return json;
     }
 
+    /** For values in nanoseconds of which many are below a microsecond. */
+    JsonObject micros() {
+        JsonObject json = new JsonObject();
+        json.addProperty("count", this.count);
+        if (this.count > 0) {
+            json.addProperty("meanMicros", roundedMicros(this.mean()));
+            json.addProperty("p50Micros", roundedMicros(this.quantile(0.5)));
+            json.addProperty("p95Micros", roundedMicros(this.quantile(0.95)));
+            json.addProperty("p99Micros", roundedMicros(this.quantile(0.99)));
+            json.addProperty("maxMicros", roundedMicros(this.max));
+        }
+        return json;
+    }
+
     /** For values that count something. */
     JsonObject counts() {
         JsonObject json = new JsonObject();
@@ -101,6 +120,11 @@ final class Distribution {
             json.addProperty("max", this.max);
         }
         return json;
+    }
+
+    /** To the nanosecond. */
+    private static double roundedMicros(double nanos) {
+        return Math.round(nanos) / NANOS_PER_MICRO;
     }
 
     /** To the microsecond. */
