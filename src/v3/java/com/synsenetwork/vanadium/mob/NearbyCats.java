@@ -10,7 +10,8 @@ import java.util.function.Function;
 
 /**
  * Which cats can be near the creepers with turns, for the server thread. Creepers in the same cube of {@link #SIZE}
- * blocks share one search per tick, as hardly any of them ever finds one.
+ * blocks share one search per tick, as hardly any of them ever finds one. {@link Frights} finds the wolves around
+ * skeletons in the same way.
  *
  * <p>It remembers who was there, not where: the caller tests the live cats. One that is added during a tick, or comes
  * from further away than the margin, counts from the next tick on.

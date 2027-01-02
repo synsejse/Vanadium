@@ -67,6 +67,7 @@ final class MobMotion {
     private final GroundTable ground;
     private final MobNavigation navigation;
     private final MobPursuit pursuit;
+    private final BowPursuit bowPursuit;
     private final MotionSolver solver = new MotionSolver();
 
     /** The body's random state during a call. */
@@ -76,6 +77,7 @@ final class MobMotion {
         this.ground = ground;
         this.navigation = new MobNavigation(ground);
         this.pursuit = new MobPursuit(this.navigation);
+        this.bowPursuit = new BowPursuit(this.navigation, this.pursuit);
     }
 
     /**
@@ -125,6 +127,10 @@ final class MobMotion {
             }
             float speed = input.prey() == null ? traits.strollSpeed() : traits.movementSpeed();
             velocity = velocity.add(walkingAcceleration(speed, friction, pose.onGround(), yRot));
+        } else if (input.prey() != null && intent.hunt().aim() != null && pose.onGround()) {
+            float speed = traits.movementSpeed() * BowPursuit.STRAFE_SPEED;
+            velocity = velocity.add(this.bowPursuit.strafe(intent.hunt().aim(), body, input, yRot, terrain)
+                    .scale(groundInfluence(speed, friction)));
         }
 
         MotionResult result = this.solver.solve(terrain, traits.box(pose.position()), velocity, traits.stepHeight(),
@@ -224,10 +230,13 @@ final class MobMotion {
             return intent.stand();
         }
         if (input.prey() != null) {
+            if (intent.hunt().aim() != null) {
+                return this.bowPursuit.advance(intent, body, input, input.prey(), terrain, slot, this.nextLong());
+            }
             return this.pursuit.advance(intent, body, input, input.prey(), terrain, slot);
         }
         if (intent.hunt().isHunting()) {
-            return intent.stand().withHunt(MobHunt.NONE);
+            return intent.stand().withHunt(intent.hunt().end());
         }
 
         MobPose pose = body.pose();
@@ -329,15 +338,15 @@ final class MobMotion {
     }
 
     private static Vec3 walkingAcceleration(float speed, float friction, boolean onGround, float yRot) {
-        float influence = AIR_ACCELERATION;
-        if (onGround) {
-            influence = friction > ORDINARY_FRICTION
-                    ? speed * (GROUND_ACCELERATION / (friction * friction * friction))
-                    : speed;
-        }
+        float influence = onGround ? groundInfluence(speed, friction) : AIR_ACCELERATION;
         double forward = (double) Math.min(speed, 1.0F) * influence;
         return new Vec3(-Mth.sin(yRot * DEGREES_TO_RADIANS) * forward, 0.0,
                 Mth.cos(yRot * DEGREES_TO_RADIANS) * forward);
+    }
+
+    /** How much of its input a body on the ground turns into velocity, in blocks per turn. */
+    private static float groundInfluence(float speed, float friction) {
+        return friction > ORDINARY_FRICTION ? speed * (GROUND_ACCELERATION / (friction * friction * friction)) : speed;
     }
 
     private static Vec3 withoutSlowMotion(Vec3 velocity) {

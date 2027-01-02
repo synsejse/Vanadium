@@ -30,10 +30,10 @@ final class MobCells {
 
     /**
      * The maximum width and height in blocks. Searches rely on these bounds even when a command changes a mob's scale.
-     * A grown zombie is as high as this. Two such bodies together have to stay below the height of a cell.
+     * A skeleton is as high as this. Two such bodies together have to stay below the height of a cell.
      */
     static final float MAX_WIDTH = 1.0F;
-    static final float MAX_HEIGHT = 1.95F;
+    static final float MAX_HEIGHT = 1.99F;
 
     /** A cell is 2 blocks wide and 4 high: two bodies that touch are at most one cell apart on each axis. */
     private static final int WIDTH_BITS = 1;

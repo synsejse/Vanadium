@@ -47,7 +47,7 @@ final class MobPursuit {
         boolean reaches = prey.isWithin(body.traits().box(position), STRIKE_REACH);
         if (intent.hunt().prey() != prey.entity()) {
             // Where it was going has nothing to do with this one.
-            intent = intent.stand().withHunt(new MobHunt(prey.entity(), reaches, slot));
+            intent = intent.stand().withHunt(intent.hunt().on(prey.entity(), reaches, slot));
         }
         intent = intent.withHunt(intent.hunt().withReach(reaches));
 

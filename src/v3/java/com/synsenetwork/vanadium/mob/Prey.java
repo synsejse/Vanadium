@@ -11,12 +11,24 @@ import net.minecraft.world.phys.Vec3;
  * @param entity   the network ID, which no later life of a player has again
  * @param position the middle of the underside
  * @param width    in blocks, as the height and the eyes' height
+ * @param visible  whether the mob saw them in that look. Only told to those who shoot
  */
-record Prey(int entity, Vec3 position, float width, float height, float eyeHeight) {
+record Prey(int entity, Vec3 position, float width, float height, float eyeHeight, boolean visible) {
+    /** Of somebody whom the mob sees. */
+    Prey(int entity, Vec3 position, float width, float height, float eyeHeight) {
+        this(entity, position, width, height, eyeHeight, true);
+    }
+
     /** Server thread. */
     static Prey of(LivingEntity entity) {
         return new Prey(entity.getId(), entity.position(), entity.getBbWidth(), entity.getBbHeight(),
                 entity.getEyeHeight());
+    }
+
+    /** The same place, where the mob doesn't see them any more. */
+    Prey hidden() {
+        return this.visible
+                ? new Prey(this.entity, this.position, this.width, this.height, this.eyeHeight, false) : this;
     }
 
     Vec3 eyes() {
@@ -34,7 +46,7 @@ record Prey(int entity, Vec3 position, float width, float height, float eyeHeigh
     /** Whether the other sight says the same but for a move of so many blocks. */
     boolean isNear(Prey other, double distance) {
         return this.entity == other.entity && this.width == other.width && this.height == other.height
-                && this.eyeHeight == other.eyeHeight
+                && this.eyeHeight == other.eyeHeight && this.visible == other.visible
                 && this.position.distanceToSqr(other.position) <= distance * distance;
     }
 }

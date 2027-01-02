@@ -3,13 +3,10 @@ package com.synsenetwork.vanadium.mob;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
-import net.minecraft.world.entity.ai.targeting.TargetingConditions;
 import net.minecraft.world.entity.animal.feline.Cat;
 import net.minecraft.world.entity.animal.feline.Ocelot;
 import net.minecraft.world.entity.monster.Creeper;
-import net.minecraft.world.phys.AABB;
 
-import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -23,22 +20,10 @@ final class Creepers {
     /** As near as this to its prey vanilla's {@code SwellGoal} begins, in blocks. */
     private static final double FUSE_DISTANCE = 3.0;
 
-    /** As those of vanilla's {@code AvoidEntityGoal}. */
-    private final TargetingConditions frightening = TargetingConditions.forCombat().range(NearbyCats.REACH);
-
-    private final ServerLevel level;
-    private final NearbyCats<LivingEntity> cats;
+    private final Frights cats;
 
     Creepers(ServerLevel level) {
-        this.level = level;
-        this.cats = new NearbyCats<>(this::findCats);
-    }
-
-    /** Whom vanilla's creepers run away from. A search by class costs next to nothing where there is none. */
-    private List<LivingEntity> findCats(AABB box) {
-        List<LivingEntity> found = new ArrayList<>(this.level.getEntitiesOfClass(Cat.class, box));
-        found.addAll(this.level.getEntitiesOfClass(Ocelot.class, box));
-        return found;
+        this.cats = new Frights(level, List.of(Cat.class, Ocelot.class));
     }
 
     /** At the beginning of a tick, and when the level closes. */
@@ -69,19 +54,6 @@ final class Creepers {
 
     /** Whether there is somebody to run away from, which goes before a hunt. */
     boolean isFrightened(Creeper creeper) {
-        AABB box = creeper.getBoundingBox();
-        List<LivingEntity> near = this.cats.around(box);
-        if (near.isEmpty()) {
-            return false;
-        }
-
-        AABB reach = box.inflate(NearbyCats.REACH, NearbyCats.VERTICAL_REACH, NearbyCats.REACH);
-        for (int i = 0; i < near.size(); i++) {
-            LivingEntity cat = near.get(i);
-            if (cat.getBoundingBox().intersects(reach) && this.frightening.test(this.level, creeper, cat)) {
-                return true;
-            }
-        }
-        return false;
+        return this.cats.frighten(creeper);
     }
 }

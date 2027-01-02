@@ -13,6 +13,7 @@ import net.minecraft.world.entity.animal.pig.Pig;
 import net.minecraft.world.entity.animal.sheep.Sheep;
 import net.minecraft.world.entity.monster.Creeper;
 import net.minecraft.world.entity.monster.Monster;
+import net.minecraft.world.entity.monster.skeleton.Skeleton;
 import net.minecraft.world.entity.monster.zombie.Zombie;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.border.WorldBorder;
@@ -24,9 +25,10 @@ import java.util.List;
 
 /**
  * Which mobs can have turns of their own, and when: grown pigs, cows, sheep and chickens without equipment on dry
- * ground, as long as they have nothing to do but stroll, look around, graze and lay eggs, and grown zombies and
- * creepers, which also hunt players ({@link HostileMobs}). Everything else about them, such as panic, breeding, riding,
- * leashes, effects, teams that don't push everybody, dying and a creeper's fuse, is vanilla's. Server thread.
+ * ground, as long as they have nothing to do but stroll, look around, graze and lay eggs, and grown zombies,
+ * creepers and skeletons with a plain bow, which also hunt players ({@link HostileMobs}). Everything else about them,
+ * such as panic, breeding, riding, leashes, effects, teams that don't push everybody, dying and a creeper's fuse, is
+ * vanilla's. Server thread.
  */
 final class OrdinaryMobs {
     /** How far from the world border, in blocks. Its turns keep within {@link HostInput#RANGE} of a place near it. */
@@ -42,7 +44,7 @@ final class OrdinaryMobs {
     static @Nullable Mob ofPortedType(Entity entity) {
         Class<?> type = entity.getClass();
         boolean ported = type == Pig.class || type == Cow.class || type == Sheep.class || type == Chicken.class
-                || type == Zombie.class || type == Creeper.class;
+                || type == Zombie.class || type == Creeper.class || type == Skeleton.class;
         return ported ? (Mob) entity : null;
     }
 
@@ -54,7 +56,7 @@ final class OrdinaryMobs {
     static boolean isSuitable(WorldBorder border, Mob mob) {
         boolean alone = !mob.isPassenger() && !mob.isVehicle() && !mob.isLeashed();
         if (!alone || !mob.isAlive() || mob.isRemoved() || mob.isNoAi() || mob.noPhysics || mob.isNoGravity()
-                || mob.isSleeping() || mob.isUsingItem()) {
+                || mob.isSleeping() || mob.isUsingItem() && !(mob instanceof Skeleton)) {
             return false;
         }
 
@@ -82,8 +84,13 @@ final class OrdinaryMobs {
             return false;
         }
 
-        return ((EquipmentAccess) mob).vanadium$isUnequipped()
-                && border.getDistanceToBorder(mob) > BORDER_DISTANCE;
+        return hasPortedEquipment(mob) && border.getDistanceToBorder(mob) > BORDER_DISTANCE;
+    }
+
+    /** Whether the mob has nothing on it but what its turns know, none of which has effects in a tick. */
+    static boolean hasPortedEquipment(Mob mob) {
+        return mob instanceof Skeleton skeleton ? Skeletons.hasPlainBow(skeleton)
+                : ((EquipmentAccess) mob).vanadium$isUnequipped();
     }
 
     /**
@@ -124,7 +131,8 @@ final class OrdinaryMobs {
 
     /** Whether the mob can have its first turn here. */
     static boolean canBegin(ServerLevel level, Mob mob, GroundTable ground) {
-        if (!mob.onGround() || mob instanceof PathfinderMob walker && walker.isPanicking()) {
+        // Vanilla finishes the shot of a skeleton that draws its bow.
+        if (!mob.onGround() || mob.isUsingItem() || mob instanceof PathfinderMob walker && walker.isPanicking()) {
             return false;
         }
         // Sample halfway through the tick. At the start of the first tick its head is still up.

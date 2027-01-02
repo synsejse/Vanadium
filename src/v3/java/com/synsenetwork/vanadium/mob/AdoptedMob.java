@@ -3,6 +3,7 @@ package com.synsenetwork.vanadium.mob;
 import com.synsenetwork.vanadium.turn.TurnHandle;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.animal.chicken.Chicken;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
 
@@ -39,8 +40,11 @@ final class AdoptedMob {
     long preySeen;
     long nextAttack;
 
-    /** The slot of the last turn that got a hit, before which there was none. */
+    /** The slot of the last turn that got a hit, or whose shot was looked at. Before the first there was none. */
     long attackTurn = Long.MIN_VALUE;
+
+    /** The bow that the vanilla skeleton draws for its turns, or null. Whatever else it uses is somebody else's. */
+    @Nullable ItemStack drawnBow;
 
     /** About the blocks around the pose that the vanilla mob was given last, or null if there is none. */
     @Nullable ProjectionEvidence evidence;

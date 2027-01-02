@@ -108,6 +108,17 @@ final class MobNavigation {
         }
     }
 
+    /** Whether a body on the ground can take its next step in that direction, along x and z, as a straight walk may. */
+    boolean isSafe(MobBody body, Vec3 direction, TerrainView terrain) {
+        this.steps.begin(terrain);
+        try {
+            // Further than it looks.
+            return this.groundAhead(body, direction.x * 2.0, direction.z * 2.0) == GroundTable.Support.SUPPORTED;
+        } finally {
+            this.steps.end();
+        }
+    }
+
     private MobIntent walkStraight(MobIntent intent, MobBody body, HostInput input) {
         MobPose pose = body.pose();
         double distanceX = intent.targetX() - pose.position().x;

@@ -29,9 +29,13 @@ record MobBody(MobTraits traits, MobPose pose, MobIntent intent, Vec3 impulse, i
         return new MobBody(traits, pose, MobIntent.none(random), Vec3.ZERO, 0, 0.0, lastTurn, false);
     }
 
-    /** At a pose that something else gave it. It forgets where it was going, but not its chores, as in vanilla. */
+    /**
+     * At a pose that something else gave it. It forgets where it was going, but not its chores, as in vanilla, nor how
+     * long its bow has to rest.
+     */
     MobBody movedTo(MobPose pose, Vec3 impulse) {
-        MobIntent intent = MobIntent.none(this.intent.random()).withChores(this.intent.chores());
+        MobIntent intent = MobIntent.none(this.intent.random()).withChores(this.intent.chores())
+                .withHunt(this.intent.hunt().end());
         return new MobBody(this.traits, pose, intent, impulse, this.landings, this.landedFrom, this.lastTurn, false);
     }
 
@@ -42,6 +46,11 @@ record MobBody(MobTraits traits, MobPose pose, MobIntent intent, Vec3 impulse, i
 
     MobBody withChores(MobChores chores) {
         return new MobBody(this.traits, this.pose, this.intent.withChores(chores), this.impulse, this.landings,
+                this.landedFrom, this.lastTurn, this.handedBack, this.evidence);
+    }
+
+    MobBody withHunt(MobHunt hunt) {
+        return new MobBody(this.traits, this.pose, this.intent.withHunt(hunt), this.impulse, this.landings,
                 this.landedFrom, this.lastTurn, this.handedBack, this.evidence);
     }
 

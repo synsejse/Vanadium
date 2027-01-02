@@ -23,6 +23,7 @@ import net.minecraft.world.entity.animal.pig.Pig;
 import net.minecraft.world.entity.animal.sheep.Sheep;
 import net.minecraft.world.entity.monster.Creeper;
 import net.minecraft.world.entity.monster.Monster;
+import net.minecraft.world.entity.monster.skeleton.Skeleton;
 import net.minecraft.world.entity.monster.zombie.Zombie;
 import net.minecraft.world.level.block.SoundType;
 import net.minecraft.world.level.block.state.BlockState;
@@ -43,8 +44,8 @@ import java.util.UUID;
  * The mobs of one level that have turns of their own ({@link OrdinaryMobs}). Their behaviour and motion run on workers,
  * whether or not the server thread gets anywhere. In each of its ticks the vanilla mob is given the newest published
  * pose, and the server thread does what needs the world: damage, effects of blocks, sounds, game events, and pushes
- * between the mob and whatever has no turns. It tells hostile mobs where their prey is, and hits it for them. A creeper
- * goes back to vanilla for its fuse.
+ * between the mob and whatever has no turns. It tells hostile mobs where their prey is, and hits it or shoots at it for
+ * them. A creeper goes back to vanilla for its fuse.
  *
  * <p>What the world does to the vanilla mob goes the other way. A push is added to its turns, and a teleport replaces
  * its pose, which makes a turn under way begin again. A mob whose state its turns don't know goes back to vanilla in
@@ -149,6 +150,9 @@ public final class MobTurns implements AutoCloseable {
         this.published.retryRetirements();
         AdoptedMob known = this.adopted.get(mob.getId());
         if (known == null) {
+            if (mob instanceof Skeleton skeleton) {
+                this.hostiles.skeletons().lowerBow(skeleton);
+            }
             known = this.adoptIfSettled(mob);
             if (known == null) {
                 this.players.recheck();
@@ -172,16 +176,16 @@ public final class MobTurns implements AutoCloseable {
         this.tickTime = time;
         this.neighbourhoods.clear();
         this.players.clear();
-        this.hostiles.creepers().clear();
+        this.hostiles.clear();
         this.projection.clear();
         this.border = this.level.getWorldBorder();
         this.maxCramming = this.level.getGameRules().get(GameRules.MAX_ENTITY_CRAMMING);
     }
 
     /**
-     * Ends the turns of an entity that the level no longer ticks: it is unloaded, removed or out of entity-ticking
-     * range. The vanilla entity stays as it is, so this may be called from the level's entity callbacks. Does nothing
-     * for others.
+     * Ends the turns of an entity that the level no longer ticks by itself: it is unloaded, removed, out of
+     * entity-ticking range, a rider or waiting in a portal. The vanilla entity stays where it is, so this may be called
+     * from the level's entity callbacks. For a rider it is called in each tick.
      */
     public void remove(Entity entity) {
         if (this.closed) {
@@ -193,8 +197,12 @@ public final class MobTurns implements AutoCloseable {
             // Inside a section callback it is unsafe to call setPos, even to give the last published pose.
             this.adopted.remove(entity.getId());
             known.handle.retire();
+            this.endHunt(known);
             this.published.retire(known.turn);
             EntityMotion.of(entity).end();
+        } else if (entity instanceof Skeleton skeleton && !this.isGone(skeleton)) {
+            // It can have begun to ride where nothing ticks.
+            this.hostiles.skeletons().lowerBow(skeleton);
         }
     }
 
@@ -216,16 +224,17 @@ public final class MobTurns implements AutoCloseable {
         this.settling.clear();
         this.neighbourhoods.clear();
         this.players.clear();
-        this.hostiles.creepers().clear();
+        this.hostiles.clear();
         this.projection.clear();
     }
 
     /**
      * For vanilla's melee goal: how many ticks after its current one a mob may hit again, because its turns can have
-     * hit somebody just before. 0 if it may now, and for mobs that never have turns.
+     * hit somebody just before. 0 if it may now, and for mobs whose turns never hit: a skeleton's shoot.
      */
     public int ticksUntilAttack(Mob mob) {
-        return OrdinaryMobs.ofPortedType(mob) == null ? 0 : HostileMobs.ticksUntilAttack(mob);
+        return OrdinaryMobs.ofPortedType(mob) == null || mob instanceof Skeleton ? 0
+                : HostileMobs.ticksUntilAttack(mob);
     }
 
     /** How many mobs have turns of their own. Server thread. */
@@ -295,6 +304,9 @@ public final class MobTurns implements AutoCloseable {
         long random = HashCommon.mix(uuid.getMostSignificantBits() ^ uuid.getLeastSignificantBits()) + lastTurn;
         MobBody body = this.chores.equip(mob,
                 MobBody.adopted(MobTraits.of(mob), MobPose.of(mob), random, lastTurn));
+        if (mob instanceof Skeleton skeleton) {
+            body = this.hostiles.skeletons().equip(skeleton, body);
+        }
         HostInput input = new HostInput(Vec3.ZERO, isIdle(mob), onlookers.eyes(), mob.getX(), mob.getZ());
         EntityMotion motion = EntityMotion.of(mob);
         MobTurn turn = this.published.create(this.simulation, uuid, body, input, motion, mob.getId());
@@ -340,7 +352,8 @@ public final class MobTurns implements AutoCloseable {
             this.settling.put(mob.getId(), -REST_TICKS);
             return false;
         }
-        if (this.missedTicks(known) || !OrdinaryMobs.isSuitable(this.border, mob) || this.chores.wereChanged(known)) {
+        if (this.missedTicks(known) || !OrdinaryMobs.isSuitable(this.border, mob) || this.chores.wereChanged(known)
+                || mob instanceof Skeleton skeleton && Skeletons.usesOther(known, skeleton)) {
             this.release(known);
             return false;
         }
@@ -394,12 +407,23 @@ public final class MobTurns implements AutoCloseable {
         this.adopted.remove(known.mob.getId());
         known.handle.retire();
         this.giveLastPose(known);
+        this.endHunt(known);
+        this.published.retire(known.turn);
+        EntityMotion.of(known.mob).end();
+    }
+
+    /** Takes back what the turns have made the vanilla mob do for their hunt. Doesn't move it. */
+    private void endHunt(AdoptedMob known) {
+        if (this.isGone(known.mob)) {
+            return;
+        }
         if (known.mob instanceof Monster) {
             // Vanilla's goal sets this again when it goes on with the hunt, and only takes back what it has set.
             known.mob.setAggressive(false);
         }
-        this.published.retire(known.turn);
-        EntityMotion.of(known.mob).end();
+        if (known.mob instanceof Skeleton skeleton) {
+            this.hostiles.skeletons().release(known, skeleton, this.simulation.clock().slot());
+        }
     }
 
     private void giveLastPose(AdoptedMob known) {
@@ -550,6 +574,9 @@ public final class MobTurns implements AutoCloseable {
         }
         if (mob instanceof Zombie) {
             return SoundEvents.ZOMBIE_STEP;
+        }
+        if (mob instanceof Skeleton) {
+            return SoundEvents.SKELETON_STEP;
         }
         if (mob instanceof Chicken) {
             return Objects.requireNonNull(mob.get(DataComponents.CHICKEN_SOUND_VARIANT)).value().adultSounds()

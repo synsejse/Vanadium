@@ -8,8 +8,8 @@ public interface LivingMaintenanceAccess {
     boolean vanadium$isUnharassed();
 
     /**
-     * What {@code LivingEntity.baseTick} does in each tick of an entity without equipment: its arm swings on, and it
-     * notes where it is.
+     * What {@code LivingEntity.baseTick} does in each tick of an entity whose equipment has no effects: its arm swings
+     * on, and it notes where it is.
      *
      * @param block the one that the entity is in
      */

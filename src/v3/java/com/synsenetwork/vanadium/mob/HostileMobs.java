@@ -16,6 +16,7 @@ import net.minecraft.world.entity.animal.turtle.Turtle;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.monster.Creeper;
 import net.minecraft.world.entity.monster.Monster;
+import net.minecraft.world.entity.monster.skeleton.Skeleton;
 import net.minecraft.world.entity.monster.zombie.Zombie;
 import net.minecraft.world.entity.npc.villager.AbstractVillager;
 import net.minecraft.world.entity.player.Player;
@@ -35,7 +36,8 @@ import java.util.function.Predicate;
  * What the server thread does for hostile mobs with turns: it finds their prey, which is always a player, and hits it
  * when their turns have got there. It also finds out what only vanilla's goals can do, for which the mob goes back to
  * vanilla: burn in daylight, pick something up, hunt anybody but players, and look for villages and turtle eggs. What
- * differs for creepers, which hit nobody, is in {@link Creepers}.
+ * differs for creepers, which hit nobody, is in {@link Creepers}, and what does for skeletons and their bows in
+ * {@link Skeletons}.
  *
  * <p>The target of the vanilla mob is the prey, so vanilla goes on with the same hunt when it gets the mob back.
  *
@@ -76,15 +78,28 @@ final class HostileMobs {
             TargetingConditions.forCombat().selector(Turtle.BABY_ON_LAND_SELECTOR);
 
     private final Creepers creepers;
+    private final Skeletons skeletons;
 
     HostileMobs(ServerLevel level) {
         this.level = level;
         this.creepers = new Creepers(level);
+        this.skeletons = new Skeletons(level);
+    }
+
+    /** At the beginning of a tick, and when the level closes. */
+    void clear() {
+        this.creepers.clear();
+        this.skeletons.clear();
     }
 
     /** For what only creepers need. */
     Creepers creepers() {
         return this.creepers;
+    }
+
+    /** The same for skeletons. */
+    Skeletons skeletons() {
+        return this.skeletons;
     }
 
     /** Whether the mob is in a state that its turns know. Asked in every tick. */
@@ -96,6 +111,7 @@ final class HostileMobs {
         return switch (mob) {
             case Zombie zombie -> !zombie.isBaby() && !zombie.isUnderWaterConverting() && !zombie.canBreakDoors();
             case Creeper creeper -> ((CreeperFuseAccess) creeper).vanadium$isFuseOut();
+            case Skeleton skeleton -> !skeleton.isShaking();
             default -> throw new IllegalArgumentException(mob + " is of no hostile type that can have turns");
         };
     }
@@ -114,7 +130,7 @@ final class HostileMobs {
     /**
      * Whether vanilla has to go on with a mob that has turns. As often as vanilla's goals look around.
      *
-     * @param hunting whether the mob has prey, which goes before all other plans of a zombie
+     * @param hunting whether the mob has prey, which goes before all other plans of a zombie or a skeleton
      */
     boolean needsVanilla(Monster mob, List<Entity> outsiders, boolean hunting) {
         if (this.isClaimed(mob, outsiders)) {
@@ -128,7 +144,8 @@ final class HostileMobs {
 
     /** Whether something happens to the mob here that doesn't wait for the end of a hunt. */
     private boolean isClaimed(Monster mob, List<Entity> outsiders) {
-        return this.burns(mob) || this.seesLoot(mob, outsiders);
+        return this.burns(mob) || this.seesLoot(mob, outsiders)
+                || mob instanceof Skeleton skeleton && this.skeletons.isClaimed(skeleton);
     }
 
     /** {@code Mob.isSunBurnTick} without its chance. Rain only delays the fire, so vanilla has the mob then, too. */
@@ -160,20 +177,25 @@ final class HostileMobs {
         return false;
     }
 
-    /** Whether vanilla's goals would do more with a zombie that hunts no player than stroll and look around. */
+    /**
+     * Whether vanilla's goals would do more with a zombie or a skeleton that hunts no player than stroll and look
+     * around. Skeletons don't care for villages and eggs.
+     */
     private boolean hasOtherPlans(Monster mob) {
+        boolean isZombie = mob instanceof Zombie;
         BlockPos pos = mob.blockPosition();
         // MoveThroughVillageGoal
-        if (!this.level.isBrightOutside() && this.level.isCloseToVillage(pos, VILLAGE_DISTANCE)) {
+        if (isZombie && !this.level.isBrightOutside() && this.level.isCloseToVillage(pos, VILLAGE_DISTANCE)) {
             return true;
         }
 
         double range = mob.getAttributeValue(Attributes.FOLLOW_RANGE);
         AABB area = mob.getBoundingBox().inflate(range);
-        return this.finds(mob, AbstractVillager.class, this.enemies.range(range), area)
+        this.enemies.range(range);
+        return isZombie && this.finds(mob, AbstractVillager.class, this.enemies, area)
                 || this.finds(mob, IronGolem.class, this.enemies, area)
                 || this.finds(mob, Turtle.class, this.youngTurtles.range(range), area)
-                || this.isNearTurtleEggs(pos);
+                || isZombie && this.isNearTurtleEggs(pos);
     }
 
     private boolean finds(Monster mob, Class<? extends LivingEntity> type, TargetingConditions conditions, AABB area) {
@@ -237,7 +259,7 @@ final class HostileMobs {
                 return last != null && seen.isNear(last, SIGHT_TOLERANCE) ? last : seen;
             }
             if (time - known.preySeen <= MEMORY_TICKS) {
-                return last;
+                return mob instanceof Skeleton ? last.hidden() : last;
             }
         }
 
@@ -269,7 +291,7 @@ final class HostileMobs {
      * a mob whose turns are held up doesn't go on hitting. What the turn saw doesn't count here: only the live prey
      * does, where it is now.
      *
-     * <p>A creeper hits nobody. Like any mob in vanilla's {@code MeleeAttackGoal} it is aggressive all along, where a
+     * <p>A creeper hits nobody, and a skeleton shoots. Like most mobs in vanilla they are aggressive all along, where a
      * zombie is only while it raises its arms.
      */
     void attack(AdoptedMob known, Monster mob, MobBody body) {
@@ -277,12 +299,17 @@ final class HostileMobs {
         LivingEntity target = mob.getTarget();
         MobHunt hunt = body.intent().hunt();
         boolean isAggressive = target != null && hunt.isHunting()
-                && (mob instanceof Creeper || known.nextAttack - time < ATTACK_INTERVAL_TICKS / 2);
+                && (!(mob instanceof Zombie) || known.nextAttack - time < ATTACK_INTERVAL_TICKS / 2);
         if (mob.isAggressive() != isAggressive) {
             mob.setAggressive(isAggressive);
         }
 
         if (mob instanceof Creeper) {
+            return;
+        }
+        if (mob instanceof Skeleton skeleton) {
+            boolean isPrey = target != null && hunt.prey() == target.getId() && this.canKeep(mob, target);
+            this.skeletons.followBow(known, skeleton, hunt, isPrey ? target : null);
             return;
         }
         if (target == null || !hunt.reaches() || hunt.prey() != target.getId() || time < known.nextAttack

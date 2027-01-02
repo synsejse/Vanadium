@@ -2,6 +2,7 @@ package com.synsenetwork.vanadium.mob;
 
 import com.synsenetwork.vanadium.world.WorldSimulation;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.monster.skeleton.Skeleton;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.Objects;
@@ -29,8 +30,35 @@ public final class HostileTrace {
         return this.body(mob).pose().position();
     }
 
+    /** Whether the published skeleton draws its bow. */
+    public boolean isDrawing(Skeleton skeleton) {
+        return this.aim(skeleton).isDrawing();
+    }
+
+    /** Whether a turn has asked for a shot that the server thread hasn't looked at yet. */
+    public boolean hasOpenShot(Skeleton skeleton) {
+        return this.askedShot(skeleton) > this.judgedShot(skeleton);
+    }
+
+    /** The slot of the last turn that has asked for a shot at the prey. */
+    public long askedShot(Skeleton skeleton) {
+        return this.aim(skeleton).shotSlot();
+    }
+
+    /** The slot of the last shot that the server thread has looked at, whether or not there was an arrow. */
+    public long judgedShot(Skeleton skeleton) {
+        return this.known(skeleton).attackTurn;
+    }
+
+    private BowAim aim(Skeleton skeleton) {
+        return Objects.requireNonNull(this.body(skeleton).intent().hunt().aim(), () -> skeleton + " has no bow");
+    }
+
     private MobBody body(Mob mob) {
-        AdoptedMob known = this.simulation.mobs().adopted(mob);
-        return Objects.requireNonNull(known == null ? null : known.body(), () -> mob + " has no turns");
+        return Objects.requireNonNull(this.known(mob).body(), () -> mob + " has no published state");
+    }
+
+    private AdoptedMob known(Mob mob) {
+        return Objects.requireNonNull(this.simulation.mobs().adopted(mob), () -> mob + " has no turns");
     }
 }

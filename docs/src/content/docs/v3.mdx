@@ -955,7 +955,7 @@ save only after every required write succeeds. Test the actual files with an unm
 Use the [v3 build](development#the-v3-build) only with disposable worlds. The live checks exercise a flat
 survival world and a separate normal Overworld. No test establishes that an existing world is safe.
 The dedicated entry point in `src/v3/` loads without v2's mixins, Lithium or C2ME. **Adult pigs, cows, sheep,
-chickens, zombies and creepers on ordinary dry ground** can run movement and simple behaviour independently.
+chickens, zombies, creepers and skeletons on ordinary dry ground** can run movement and simple behaviour independently.
 Workers also check player movement.
 Some survival attacks use turns. Final damage, player movement and much of gameplay still run on the host.
 The [hub comparison](performance#the-same-hub-on-fabric-api-v2-and-v3) covers eight cores on one socket.
@@ -1400,6 +1400,14 @@ blocks and ignition. Any of these can return the creeper to Minecraft. The host 
 cooling fuse. Only Minecraft lights a fuse, advances a lit one and causes an explosion. A creeper
 close to a player behind a wall can stay with Minecraft even though it cannot see the player.
 
+A skeleton with a plain bow and no other equipment can aim, approach and strafe on a worker.
+`BowAim` times its draw. The host checks the same prey, team, range, line of sight, bow and visible
+draw before shooting one arrow. A late host can lose a shot. A handoff can interrupt a draw, and the
+wait until the next draw travels with the skeleton. Outside ticking range it can keep showing the
+bow drawn until its next tick. It can step down one block while strafing.
+Daylight at its eyes, a nearby wolf, modified equipment or a different kind of prey can return it
+to Minecraft.
+
 `MobChores` records when a sheep eats and when a chicken lays its next egg. The host checks a bite against
 the live block before regrowing wool and respects `mob_griefing`. A delayed host applies only the latest
 bite. A bite still pending at handoff can be lost. Chicken drops use Minecraft's loot table. Only settled
@@ -1429,7 +1437,7 @@ changing across the bounded rereads, a body can be missed or counted twice for o
 
 The host still ticks base effects, handles pushes involving other entities, checks cramming and projects the latest pose for live
 interactions and saves. It returns control to vanilla for breeding, panic, vehicles, leashes, equipment, fluids, special blocks
-and long falls. Bodies wider than one block or taller than 1.95 blocks and teams with restricted collision
+and long falls. Bodies wider than one block or taller than 1.99 blocks and teams with restricted collision
 rules stay with vanilla. Other species stay with vanilla. Unloading uses the last projected pose. At shutdown the host
 applies the final published pose unless an external move or a change of ownership supersedes it.
 

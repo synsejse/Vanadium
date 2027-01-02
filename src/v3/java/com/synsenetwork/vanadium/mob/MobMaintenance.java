@@ -41,7 +41,7 @@ final class MobMaintenance {
         // A hostile mob remembers whom it has hit for as long as that one lives.
         LivingEntity victim = mob.getLastHurtMob();
         return (victim == null || victim.isAlive())
-                && ((EquipmentAccess) mob).vanadium$isUnequipped()
+                && OrdinaryMobs.hasPortedEquipment(mob)
                 && ((EntityMaintenanceAccess) mob).vanadium$isRoutineEntity()
                 && ((LivingMaintenanceAccess) mob).vanadium$isUnharassed()
                 // So there is no fluid around it and no block at its eyes, and it isn't below the world.
