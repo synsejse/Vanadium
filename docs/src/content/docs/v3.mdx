@@ -1345,7 +1345,11 @@ formats and names. A process crash can still separate updates to different files
 A failed write stays in memory. A later save, flush or retry can write it again. The retry delay
 starts at five seconds and doubles to five minutes. A backlog of about 256 departed players can
 refuse new logins. [A flushed save](configuration#configuration) reports failed writes. Shutdown retries
-unwritten files and reports any it loses. The host can still wait for advancement files during a reload.
+unwritten files and reports any it loses.
+
+When advancements reload, Minecraft takes each online player's progress from memory, including
+unsaved awards and revocations. It passes through the usual JSON encoder and decoder on the host
+without opening a file. Loading the data packs themselves can still hold up the server.
 
 The same writers handle `usercache.json`. A join requests a save without copying or sorting the
 names. The writer copies each profile and its access time before selecting the 1,000 most recent

@@ -519,6 +519,10 @@ queue retirement. They check the same file never opens twice and failures surviv
 region files. `FailedSavesTest` checks the limit on retained copies. No live check fills a disk or
 stops a server by exceeding one of these limits.
 
+`AdvancementReloadChecks` holds a read of a player's file while the player list reloads. It checks earned
+and revoked criteria, automatic listeners, nested reloads and a removed advancement, then checks the
+saved file. Loading a data pack through the entire `/reload` command is outside the check.
+
 `UserCacheTest` checks Minecraft's reader, the most recent names, symbolic links, retries and concurrent
 updates. `UserCacheChecks` holds a write to `usercache.json` while a player joins and a name changes.
 It checks the file after the release and after shutdown.
