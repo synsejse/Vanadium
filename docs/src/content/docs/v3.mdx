@@ -994,13 +994,14 @@ In that test v2 uses less CPU and answers players sooner. The
 | `demand`      | Player loading and spawning distances, one source per occupied chunk and changes to loading tickets.                               |
 | `streaming`   | Shared section bytes for chunk batches and refusal of stale encodings.                                                             |
 | `combat`      | Survival strikes, their participants and the recheck of a blow at landing.                                                         |
-| `commands`    | Operator reports on the pool, work by level, generation and output.                                                                |
+| `commands`    | Operator reports, and the order and visits of direct fills and clones.                                                             |
 | `spawning`    | Natural mob totals by column, local caps and the cost of spawning near other mobs.                                                 |
 | `playerfile`  | A player's data, statistics and advancements during login, save and recovery.                                                      |
 | `travel`      | Preparation for a Nether portal, destination tickets and the search for a place to build.                                          |
 | `redstone`    | Dust circuits, power along their wires and unfinished updates at the edge of loaded terrain.                                       |
 | `fluid`       | Due water and lava updates, grouped by section and solved against captured blocks.                                                 |
 | `fill`        | Large player and console fills, sliced between complete block edits and neighbour updates.                                         |
+| `clone`       | A captured source and the placement, neighbour and scheduled updates of a copy.                                                    |
 | `merging`     | Nearby dropped items, shared searches and reservations for a whole-stack merge.                                                    |
 | `menu`        | Chest and barrel clicks, published per viewer across shared container slots.                                                       |
 | `vehicle`     | Boat and raft motion, rider claims and seats for groups of mob passengers.                                                         |
@@ -1750,17 +1751,27 @@ Acknowledgements go through `PacketOutput` behind the updates for the correspond
 dimension invalidates the old predictions, including acknowledgements still waiting for a slow client.
 Vanilla still installs changes and determines drops and statistics on the host.
 
-A player or console `/fill` of more than 1,024 positions runs in visits on the host. A smaller fill that
-touches an unfinished one also queues. Each visit ends after 1,024 positions or about 1 ms, between
-complete edits. There is one visit before a tick and more while the server is idle. Independent fills
-take turns. A fill waits alone for the chunks around its next block. The server accepts up to 64 fills.
-It places the blocks in Minecraft's order before updating their neighbours and reports the result at
-the end. One long chain of neighbour updates can still delay a tick.
+Player and console fills and copies of more than 1,024 positions run in visits on the host. The server
+accepts up to 64 fills and 16 clones. A later write waits for earlier reads and writes of the same
+blocks, including a one-block margin for updates. A read waits only for an earlier write. This order
+also covers small commands. `DirectEdits` visits the independent edits in turn, once before a tick and
+more while idle. Missing terrain holds only the commands that need it.
 
-Permissions are checked at submission. A disconnect does not cancel the command. Filters read the world
-as the visit reaches each position. Other commands can change the same area between visits. RCON,
-`/execute`, functions, signs and command blocks still run a whole fill on the host. Shutdown finishes
-accepted fills where the chunks are available and reports partial changes otherwise.
+`/fill` tests the filter at each block and places blocks in Minecraft's order before updating neighbours.
+`/clone` takes a copy of the source sections, block entities and scheduled block ticks in one host visit,
+then releases the source. An item moving between two chests after that visit appears once in the copy.
+Solid blocks go first, then block entities, then other blocks. Each replacement finishes before the next
+starts. A player can change a placed block while the command continues. A change to a later block can
+still be overwritten. Rails, powered bulbs and fences can see different neighbours during placement.
+
+Placement and update visits end after 1,024 positions or about 1 ms, between complete edits. The initial
+copy and a single long chain of neighbour updates can still delay a tick. Minecraft handles moves,
+overlapping boxes and copies between dimensions in one pass. A direct command of these kinds fails
+with a retry message if an earlier edit still needs those blocks.
+
+Permissions are checked at submission. Disconnecting leaves the command running. RCON, `/execute`,
+functions, signs, command blocks and `/setblock` still run on the host outside this order. Shutdown
+finishes accepted edits where the chunks are available and reports partial changes otherwise.
 
 A player or the console can also ask for `/locate biome` or `/locate poi`. A background turn tries
 up to 1,024 biome samples, carrying the last climate match across workers to settle ties. Each search

@@ -1,5 +1,7 @@
 package com.synsenetwork.vanadium.fill;
 
+import com.synsenetwork.vanadium.commands.DirectEdit;
+import com.synsenetwork.vanadium.commands.EditArea;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.level.Level;
@@ -10,7 +12,9 @@ import net.minecraft.world.level.levelgen.structure.BoundingBox;
  * only then do they tell their neighbours, in the same order. A visit ends between two positions, never within one.
  * The sender hears of the result once, at the end. Server thread.
  */
-final class FillRequest {
+final class FillRequest implements DirectEdit {
+    static final String COMMAND = "fill";
+
     /** In one visit, in either phase. Chosen, not measured. */
     static final int MAX_POSITIONS = 1024;
 
@@ -18,9 +22,8 @@ final class FillRequest {
         PLACE, UPDATE, ENDED
     }
 
-    private final ResourceKey<Level> dimension;
     private final BoundingBox region;
-    private final BoundingBox withNeighbours;
+    private final EditArea area;
     private final FillHost host;
 
     /** What is placed next. */
@@ -32,32 +35,29 @@ final class FillRequest {
     private int updated;
 
     FillRequest(ResourceKey<Level> dimension, BoundingBox region, FillHost host) {
-        this.dimension = dimension;
         this.region = region;
-        this.withNeighbours = region.inflatedBy(1);
+        this.area = EditArea.writing(dimension, region);
         this.host = host;
         this.next = new BlockPos.MutableBlockPos(region.minX(), region.minY(), region.minZ());
     }
 
-    /** Whether the order of this one and another matters: a block's shape depends on the blocks beside it. */
-    boolean touches(ResourceKey<Level> dimension, BoundingBox region) {
-        return this.dimension.equals(dimension) && this.withNeighbours.intersects(region);
+    @Override
+    public String command() {
+        return COMMAND;
     }
 
-    boolean touches(FillRequest other) {
-        return this.touches(other.dimension, other.region);
+    @Override
+    public EditArea area() {
+        return this.area;
     }
 
-    boolean isEnded() {
+    @Override
+    public boolean isEnded() {
         return this.phase == Phase.ENDED;
     }
 
-    /**
-     * Goes on for a while, with one position at least.
-     *
-     * @return false if it could do nothing, as it waits for terrain
-     */
-    boolean visit(long budgetNanos) {
+    @Override
+    public boolean visit(long budgetNanos) {
         if (!this.host.begin()) {
             this.cancel("its dimension was unloaded");
             return true;
@@ -111,17 +111,8 @@ final class FillRequest {
         }
     }
 
-    /** Does the rest at once, for a server that stops. Missing terrain ends it, as nothing loads it any more. */
-    void finish() {
-        while (this.phase != Phase.ENDED) {
-            if (!this.visit(Long.MAX_VALUE)) {
-                this.cancel("the server stopped before its chunks were loaded");
-            }
-        }
-    }
-
-    /** Leaves the world as it is by now and tells the sender. Does nothing after the end. */
-    void cancel(String reason) {
+    @Override
+    public void cancel(String reason) {
         if (this.phase != Phase.ENDED) {
             this.phase = Phase.ENDED;
             this.host.reportCancelled(this.changed, reason);

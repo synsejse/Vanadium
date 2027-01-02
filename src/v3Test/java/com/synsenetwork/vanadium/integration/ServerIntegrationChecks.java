@@ -60,6 +60,7 @@ public final class ServerIntegrationChecks implements DedicatedServerModInitiali
             receipts.scheduleWithoutEarlyBreaks(checks, () -> new ActionChecks(server, independence).schedule(checks));
             receipts.schedule(checks);
             new FillChecks(server, independence).schedule(checks);
+            new CloneChecks(server, independence).schedule(checks);
             new LocateChecks(server).schedule(checks);
             new MachineChecks(server, independence).schedule(checks);
             new HopperChainChecks(server).schedule(checks);

@@ -23,6 +23,8 @@
     "server.RingPositionsStartMixin",
     "server.SaveFailuresMixin",
     "server.WorldSavesMixin",
+    "server.commands.CloneCommandsMixin",
+    "server.commands.CloneModeMixin",
     "server.commands.FillCommandMixin",
     "server.commands.FillModeMixin",
     "server.commands.LocateCommandMixin",

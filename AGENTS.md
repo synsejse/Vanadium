@@ -62,6 +62,7 @@ V3 has its own entry point and resources in `src/v3/` and its tests in `src/v3Te
   the clock, `CpuBudget` sizes the pool and `TurnWatchdog` reports turns that do not return.
   `NumaPlacement` chooses a CPU per worker from the allowed set. `ThreadAffinity` binds the calling worker on Linux.
 - `commands/` in `src/v3/java/`: `VanadiumCommand` reads `PoolUsage` and the levels for `/vanadium status`.
+  `DirectEdits` gives fills and clones turns. `EditArea` compares their reads and writes by level.
 - `terrain/` and `column/` in `src/v3/java/`: `TerrainSection` and `CollisionShape` are immutable. Each worker
   has its own `MotionSolver`. Only the host captures and updates loaded chunks in a level's `ColumnDirectory`.
   `PackedBlocks` reads the local palette and its packed indices a page at a time during capture.
@@ -199,11 +200,13 @@ V3 has its own entry point and resources in `src/v3/` and its tests in `src/v3Te
 - `action/` in `src/v3/java/`: `PredictedActions` owns a play connection's outstanding breaks and receipts.
   `BreakTurn` checks the captured block and reach. `LiveActions` applies or corrects the result.
   `ReadyActions` wakes the host for moves, breaks and verdicts. `ArrivedPackets` follows the connection's order.
-- `fill/` in `src/v3/java/`: `FillRequests` orders overlapping commands. `FillRequest` visits each block
+- `fill/` in `src/v3/java/`: `FillRequests` accepts direct fills. `FillRequest` visits each block
   and `LiveFill` changes it on the host.
+- `clone/` in `src/v3/java/`: `CloneRequests` accepts direct copies. `LiveClone` takes a `CapturedSource`.
+  `CloneRequest` visits each placement and neighbour update in `CloneOrder`.
 - `locate/` in `src/v3/java/`: `LocateRequests` visits searches for points of interest and checks results
   of `BiomeSearch` turns. `StructureScan` visits potential starts in the order of `StructureWalk`.
-  `DirectCommand` recognises player and console commands for searches and fills.
+  `DirectCommand` recognises player and console commands for searches, fills and clones.
 - `live/` and `integration/` in `src/v3Test/java/`: `TestClient` logs in over TCP. `TickedChecks` runs the live
   checks as their conditions become true. `HeldMobTurn` gates a private move for the independence checks.
   `StrollTrace` sets a destination on one idle cow and records its route for `NavigationChecks`.

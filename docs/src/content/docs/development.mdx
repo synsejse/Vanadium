@@ -354,6 +354,13 @@ crash handling. `FillChecks` runs player and console commands, compares fills ag
 block during a fill and leaves a gap in the loaded chunks. It checks a function, command block and
 `execute store`. RCON, signs, stopping midway and a reload during a fill lack live checks.
 
+`DirectEditsTest` covers independent progress, entry order and failure during cancellation.
+`CloneRequestsTest` and `CloneOrderTest` cover visit limits, a missing chunk and edits to both boxes.
+`CloneChecks` compares nine commands with Minecraft at negative coordinates. It moves diamonds between
+chests after the copy starts, orders clones against fills in both directions and checks that another
+player can break a block. Unload and shutdown during a clone, powered components and occupied beds
+lack live checks.
+
 `DirectCommandTest` separates direct commands from those whose callers need a result immediately.
 `BiomeScanTest`, `BiomeSearchTest`, `PoiScanTest` and `LocateRequestsTest` cover sampling, the order
 of reads, capacity and cancellation. `LocateChecks` compares replies with Minecraft's, holds a search

@@ -1,5 +1,6 @@
 package com.synsenetwork.vanadium.fill;
 
+import com.synsenetwork.vanadium.commands.DirectEdits;
 import net.minecraft.SharedConstants;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceKey;
@@ -102,7 +103,8 @@ final class FillRequestsTest {
         }
     }
 
-    private final FillRequests requests = new FillRequests();
+    private final DirectEdits edits = new DirectEdits();
+    private final FillRequests requests = new FillRequests(this.edits);
 
     private NotingHost submit(ResourceKey<Level> dimension, BoundingBox region) {
         NotingHost host = new NotingHost();
@@ -112,7 +114,7 @@ final class FillRequestsTest {
 
     private void runAll() {
         while (this.requests.size() > 0) {
-            assertTrue(this.requests.runNext(), "nothing goes on");
+            assertTrue(this.edits.runNext(), "nothing goes on");
         }
     }
 
@@ -137,7 +139,7 @@ final class FillRequestsTest {
         assertEquals(FillRequests.MAX_REQUESTS, this.requests.size());
 
         while (this.requests.size() == FillRequests.MAX_REQUESTS) {
-            assertTrue(this.requests.runNext());
+            assertTrue(this.edits.runNext());
         }
         NotingHost admitted = this.submit(Level.NETHER, SMALL);
         this.runAll();
@@ -151,7 +153,7 @@ final class FillRequestsTest {
         while (this.requests.size() > 0) {
             int before = host.edits;
             assertTrue(host.reports.isEmpty(), "the result came before the end");
-            assertTrue(this.requests.runNext());
+            assertTrue(this.edits.runNext());
             int edits = host.edits - before;
             assertTrue(edits > 0 && edits <= FillRequest.MAX_POSITIONS, () -> edits + " edits in a visit");
         }
@@ -187,10 +189,10 @@ final class FillRequestsTest {
         waiting.loaded = pos -> pos.getX() < 0;
         NotingHost other = this.submit(Level.OVERWORLD, SMALL);
         while (other.reports.isEmpty()) {
-            assertTrue(this.requests.runNext(), "the loaded box waits as well");
+            assertTrue(this.edits.runNext(), "the loaded box waits as well");
         }
 
-        assertFalse(this.requests.runNext(), "a fill got on without its terrain");
+        assertFalse(this.edits.runNext(), "a fill got on without its terrain");
         assertEquals(9, waiting.placed.size());
         assertTrue(waiting.reports.isEmpty());
 
@@ -204,7 +206,7 @@ final class FillRequestsTest {
     void theUpdatesWaitForTerrainToo() {
         NotingHost host = this.submit(Level.OVERWORLD, SMALL);
         host.loaded = _ -> host.placed.size() < 8;
-        while (this.requests.runNext()) {
+        while (this.edits.runNext()) {
             assertTrue(host.updated.isEmpty());
         }
         assertEquals(8, host.placed.size());
@@ -221,14 +223,14 @@ final class FillRequestsTest {
         NotingHost beside = this.submit(Level.OVERWORLD, LARGE.moved(LARGE.getXSpan(), 0, 0));
         NotingHost elsewhere = this.submit(Level.NETHER, LARGE);
         while (elsewhere.reports.isEmpty()) {
-            assertTrue(this.requests.runNext());
+            assertTrue(this.edits.runNext());
         }
-        assertFalse(this.requests.runNext());
+        assertFalse(this.edits.runNext());
         assertEquals(0, beside.edits);
 
         first.loaded = _ -> true;
         while (first.reports.isEmpty()) {
-            assertTrue(this.requests.runNext());
+            assertTrue(this.edits.runNext());
             assertEquals(0, beside.edits);
         }
         this.runAll();
@@ -248,7 +250,7 @@ final class FillRequestsTest {
     @Test
     void anUnloadedLevelEndsItsFill() {
         NotingHost host = this.submit(Level.NETHER, LARGE);
-        assertTrue(this.requests.runNext());
+        assertTrue(this.edits.runNext());
         int placed = host.placed.size();
         host.gone = true;
         this.runAll();
@@ -260,8 +262,8 @@ final class FillRequestsTest {
         NotingHost complete = this.submit(Level.OVERWORLD, LARGE);
         NotingHost missing = this.submit(Level.NETHER, SMALL);
         missing.loaded = pos -> pos.getZ() == SMALL.minZ();
-        this.requests.close();
-        this.requests.close();
+        this.edits.close();
+        this.edits.close();
 
         assertEquals(positions(LARGE), complete.updated);
         assertEquals(List.of("done " + complete.placed.size()), complete.reports);
@@ -272,10 +274,10 @@ final class FillRequestsTest {
     @Test
     void aCrashLeavesTheLevelsAlone() {
         NotingHost host = this.submit(Level.OVERWORLD, LARGE);
-        assertTrue(this.requests.runNext());
+        assertTrue(this.edits.runNext());
         int edits = host.edits;
-        this.requests.abandon();
-        this.requests.close();
+        this.edits.abandon();
+        this.edits.close();
         assertEquals(edits, host.edits);
         assertTrue(host.reports.isEmpty());
     }
