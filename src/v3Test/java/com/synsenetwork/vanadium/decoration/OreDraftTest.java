@@ -35,6 +35,7 @@ final class OreDraftTest {
     private static final BlockState STONE;
     private static final BlockState GRANITE;
     private static final BlockState IRON;
+    private static final BlockState NETHERRACK;
 
     static {
         SharedConstants.tryDetectVersion();
@@ -43,15 +44,20 @@ final class OreDraftTest {
         STONE = Blocks.STONE.defaultBlockState();
         GRANITE = Blocks.GRANITE.defaultBlockState();
         IRON = Blocks.IRON_ORE.defaultBlockState();
+        NETHERRACK = Blocks.NETHERRACK.defaultBlockState();
     }
 
-    /** One that is full of stone at first. */
+    /** One that is full of the same block at first. */
     private record Column(int chunkX, int chunkZ, LevelChunkSection[] sections) {
         static Column ofStone(int chunkX, int chunkZ) {
+            return of(STONE, chunkX, chunkZ);
+        }
+
+        static Column of(BlockState terrain, int chunkX, int chunkZ) {
             LevelChunkSection[] sections = new LevelChunkSection[SECTIONS];
             for (int i = 0; i < SECTIONS; i++) {
                 // No test asks for a biome.
-                sections[i] = new LevelChunkSection(new PalettedContainer<>(STONE,
+                sections[i] = new LevelChunkSection(new PalettedContainer<>(terrain,
                         Strategy.createForBlockStates(Block.BLOCK_STATE_REGISTRY)), null);
             }
             return new Column(chunkX, chunkZ, sections);
@@ -157,6 +163,96 @@ final class OreDraftTest {
         ironFirst.place(iron, vein);
         ironFirst.place(granite, vein);
         assertEquals(changes, column.changes(ironFirst.finish()));
+    }
+
+    /**
+     * Two ores that only replace netherrack, as the Nether's, where their veins cross each other and the borders at
+     * x = 0 and z = -16. The first one keeps what it has, on every side and whichever chunk is decided first.
+     */
+    @Test
+    void laterOresSettleConflictsTheSameInAllChunks() {
+        BlockState gold = Blocks.NETHER_GOLD_ORE.defaultBlockState();
+        BlockState quartz = Blocks.NETHER_QUARTZ_ORE.defaultBlockState();
+        OreFeature first = ore(NETHERRACK, gold, 0.0F);
+        OreFeature second = ore(NETHERRACK, quartz, 0.0F);
+        OreVein firstVein = new OreVein(new BlockPos(-1, 0, -16), SIZE, 7);
+        OreVein secondVein = new OreVein(new BlockPos(1, 1, -15), SIZE, 8);
+        Map<BlockPos, BlockState> expected = new HashMap<>();
+        firstVein.forEachIn(-64, BOTTOM, -64, 64, TOP, 64, (x, y, z) -> expected.put(new BlockPos(x, y, z), gold));
+        int ofFirst = expected.size();
+        int[] conflicts = new int[1];
+        secondVein.forEachIn(-64, BOTTOM, -64, 64, TOP, 64, (x, y, z) ->
+                conflicts[0] += expected.putIfAbsent(new BlockPos(x, y, z), quartz) == null ? 0 : 1);
+        assertTrue(conflicts[0] > 0 && expected.size() > ofFirst, "the veins don't cross, so this proves nothing");
+
+        List<Column> columns = new ArrayList<>();
+        for (int x = -2; x <= 1; x++) {
+            for (int z = -3; z <= 1; z++) {
+                columns.add(Column.of(NETHERRACK, x, z));
+            }
+        }
+        for (List<Column> order : List.of(columns, columns.reversed())) {
+            Map<BlockPos, BlockState> placed = new HashMap<>();
+            for (Column column : order) {
+                OreDraft draft = column.draft();
+                draft.startLaterStep();
+                draft.place(first, firstVein);
+                draft.place(second, secondVein);
+                placed.putAll(column.changes(draft.finish()));
+            }
+            assertEquals(expected, placed);
+        }
+    }
+
+    /** What features in between have put there stays. A block that both steps want waits for the later one. */
+    @Test
+    void oresOfTheLaterStepWaitForIt() {
+        OreVein early = new OreVein(new BlockPos(-8, 0, -8), SIZE, 13);
+        OreVein later = new OreVein(new BlockPos(-6, 2, -7), SIZE, 14);
+        OreFeature iron = new OreFeature(List.of(
+                new BlockReplacement(new BlockMatchTest(Blocks.STONE), IRON),
+                new BlockReplacement(new BlockMatchTest(Blocks.GRANITE), IRON)), SIZE, 0.0F);
+
+        Column column = Column.ofStone(-1, -1);
+        Map<BlockPos, BlockState> ofLater = assemble(column, iron, later);
+        Map<BlockPos, BlockState> ofEarly = assemble(column, ore(STONE, GRANITE, 0.0F), early);
+        assertTrue(ofEarly.keySet().stream().anyMatch(ofLater::containsKey));
+        ofEarly.keySet().removeAll(ofLater.keySet());
+        assertFalse(ofEarly.isEmpty());
+
+        OreDraft draft = column.draft();
+        draft.place(ore(STONE, GRANITE, 0.0F), early);
+        draft.startLaterStep();
+        draft.place(iron, later);
+        OreLayer layer = draft.finish();
+        assertTrue(layer.hasLaterOres());
+        assertEquals(ofEarly.size() + ofLater.size(), layer.size());
+
+        layer.placeIn(column.sections);
+        assertHas(column, ofEarly);
+
+        BlockPos taken = ofLater.keySet().iterator().next();
+        BlockState basalt = Blocks.BASALT.defaultBlockState();
+        column.set(taken, basalt);
+        layer.placeLaterIn(column.sections);
+        Map<BlockPos, BlockState> all = new HashMap<>(ofEarly);
+        all.putAll(ofLater);
+        all.put(taken, basalt);
+        assertHas(column, all);
+    }
+
+    /** These and stone everywhere else. */
+    private static void assertHas(Column column, Map<BlockPos, BlockState> changes) {
+        for (BlockPos pos : BlockPos.betweenClosed(-16, BOTTOM, -16, -1, TOP, -1)) {
+            assertSame(changes.getOrDefault(pos, STONE), column.get(pos), pos::toShortString);
+        }
+    }
+
+    @Test
+    void withoutALaterStepNothingWaits() {
+        OreDraft draft = Column.ofStone(0, 0).draft();
+        draft.place(ore(STONE, IRON, 0.0F), new OreVein(new BlockPos(8, 0, 8), SIZE, 3));
+        assertFalse(draft.finish().hasLaterOres());
     }
 
     /** One that is put back to what the terrain has is no change. */

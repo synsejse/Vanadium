@@ -2,6 +2,8 @@ package com.synsenetwork.vanadium.decoration;
 
 import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
+import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
+import it.unimi.dsi.fastutil.ints.IntSet;
 import it.unimi.dsi.fastutil.objects.Object2IntMap;
 import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
 import net.minecraft.core.BlockPos;
@@ -14,6 +16,7 @@ import net.minecraft.world.level.chunk.LevelChunkSection;
 import net.minecraft.world.level.levelgen.SingleThreadedRandomSource;
 import net.minecraft.world.level.levelgen.feature.BlockReplacement;
 import net.minecraft.world.level.levelgen.feature.OreFeature;
+import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -29,6 +32,9 @@ final class OreDraft {
     private static final int CHUNK_BLOCKS = 16;
     private static final int SECTION_BLOCKS = 16;
 
+    /** Sorts the cells of the later step behind all others. A cell itself is far smaller. */
+    private static final int LATER = 1 << 30;
+
     private static final BlockState ABOVE_AND_BELOW = Blocks.AIR.defaultBlockState();
     private static final BlockState OTHER_CHUNK = Blocks.BEDROCK.defaultBlockState();
 
@@ -43,6 +49,9 @@ final class OreDraft {
 
     /** By {@link OreLayer#cell}. */
     private final Int2ObjectMap<BlockState> changes = new Int2ObjectOpenHashMap<>();
+
+    /** Those of the changes that an ore of the later step has made, maybe on top of an earlier one. */
+    private @Nullable IntSet laterCells;
 
     private final SingleThreadedRandomSource blockRandom = new SingleThreadedRandomSource(0);
     private final BlockPos.MutableBlockPos blockPos = new BlockPos.MutableBlockPos();
@@ -75,6 +84,13 @@ final class OreDraft {
                 && origin.getY() + verticalReach >= this.lowestY && origin.getY() - verticalReach <= this.highestY;
     }
 
+    /** All ores from here on have the later step. */
+    void startLaterStep() {
+        if (this.laterCells == null) {
+            this.laterCells = new IntOpenHashSet();
+        }
+    }
+
     void place(OreFeature ore, OreVein vein) {
         vein.forEachIn(this.minX, this.lowestY, this.minZ,
                 this.minX + CHUNK_BLOCKS - 1, this.highestY, this.minZ + CHUNK_BLOCKS - 1,
@@ -91,6 +107,9 @@ final class OreDraft {
         for (BlockReplacement target : ore.targetStates()) {
             if (ore.canPlaceOre(current, this.terrain, this.blockRandom, target, this.blockPos)) {
                 this.changes.put(cell, target.state());
+                if (this.laterCells != null) {
+                    this.laterCells.add(cell);
+                }
                 return;
             }
         }
@@ -113,6 +132,11 @@ final class OreDraft {
 
     OreLayer finish() {
         int[] cells = this.changes.keySet().toIntArray();
+        if (this.laterCells != null) {
+            for (int i = 0; i < cells.length; i++) {
+                cells[i] |= this.laterCells.contains(cells[i]) ? LATER : 0;
+            }
+        }
         Arrays.sort(cells);
 
         List<OreLayer.Replacement> replacements = new ArrayList<>();
@@ -120,7 +144,9 @@ final class OreDraft {
         indexes.defaultReturnValue(-1);
         long[] layer = new long[cells.length];
         int size = 0;
-        for (int cell : cells) {
+        int laterStart = 0;
+        for (int sorted : cells) {
+            int cell = sorted & ~LATER;
             BlockState before = this.sections[cell >> 12].getBlockState(cell & 15, cell >> 8 & 15, cell >> 4 & 15);
             BlockState after = this.changes.get(cell);
             if (before == after) {
@@ -135,7 +161,8 @@ final class OreDraft {
                 indexes.put(replacement, index);
             }
             layer[size++] = OreLayer.change(cell, index);
+            laterStart += sorted == cell ? 1 : 0;
         }
-        return new OreLayer(this.bottomY, Arrays.copyOf(layer, size), replacements);
+        return new OreLayer(this.bottomY, Arrays.copyOf(layer, size), laterStart, replacements);
     }
 }

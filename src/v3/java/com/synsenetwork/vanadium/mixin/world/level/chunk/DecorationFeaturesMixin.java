@@ -2,6 +2,7 @@ package com.synsenetwork.vanadium.mixin.world.level.chunk;
 
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import com.llamalad7.mixinextras.sugar.Local;
 import com.llamalad7.mixinextras.sugar.Share;
 import com.llamalad7.mixinextras.sugar.ref.LocalRef;
 import com.synsenetwork.vanadium.VanadiumServer;
@@ -31,7 +32,8 @@ import java.util.function.Supplier;
 
 /**
  * Vanilla's ore veins write into the chunks around the one they start in, so what is there depends on the order that
- * the chunks are decorated in. Here each chunk places its part of all veins itself, before its other features.
+ * the chunks are decorated in. Here each chunk places its part of all veins itself, before its other features. Ores of
+ * a later step, as in the Nether, wait until vanilla gets to the first of them.
  */
 @Mixin(ChunkGenerator.class)
 public abstract class DecorationFeaturesMixin implements OreCatalogueAccess {
@@ -58,15 +60,16 @@ public abstract class DecorationFeaturesMixin implements OreCatalogueAccess {
 
     @Inject(method = "applyBiomeDecoration", at = @At("HEAD"))
     private void vanadium$placeOres(WorldGenLevel level, ChunkAccess chunk, StructureManager structureManager,
-            CallbackInfo callback, @Share("placedOres") LocalRef<@Nullable OreCatalogue> placedOres) {
+            CallbackInfo callback, @Share("ores") LocalRef<@Nullable OreAssembly> ores) {
         if (VanadiumServer.instance() == null) {
             return;
         }
 
         OreCatalogue catalogue = this.vanadium$oreCatalogue(level);
         if (!catalogue.isEmpty()) {
-            OreAssembly.inRegion(level, (ChunkGenerator) (Object) this, catalogue).placeIn(chunk);
-            placedOres.set(catalogue);
+            OreAssembly assembly = OreAssembly.inRegion(level, (ChunkGenerator) (Object) this, catalogue);
+            assembly.placeIn(chunk);
+            ores.set(assembly);
         }
     }
 
@@ -74,13 +77,27 @@ public abstract class DecorationFeaturesMixin implements OreCatalogueAccess {
             target = "Lnet/minecraft/world/level/levelgen/placement/FeaturePlacer;placeWithBiomeCheck("
                     + "Lnet/minecraft/world/level/levelgen/placement/PlacedFeature;"
                     + "Lnet/minecraft/util/RandomSource;Lnet/minecraft/core/BlockPos;)Z"))
-    private boolean vanadium$skipPlacedOres(FeaturePlacer placer, PlacedFeature feature, RandomSource random,
-            BlockPos origin, Operation<Boolean> original,
-            @Share("placedOres") LocalRef<@Nullable OreCatalogue> placedOres) {
-        OreCatalogue catalogue = placedOres.get();
-        if (catalogue != null && catalogue.owns(feature)) {
+    private boolean vanadium$placeOwnOres(FeaturePlacer placer, PlacedFeature feature, RandomSource random,
+            BlockPos origin, Operation<Boolean> original, @Local(argsOnly = true) ChunkAccess chunk,
+            @Share("ores") LocalRef<@Nullable OreAssembly> ores) {
+        OreAssembly assembly = ores.get();
+        if (assembly != null && assembly.placesInstead(feature, chunk)) {
             return false;
         }
         return original.call(placer, feature, random, origin);
+    }
+
+    /**
+     * Vanilla leaves out biomes that the generator hasn't, as in an older save. If only those have ores of the later
+     * step, it gets to none of them.
+     */
+    @Inject(method = "applyBiomeDecoration", at = @At("TAIL"))
+    private void vanadium$placeRemainingOres(WorldGenLevel level, ChunkAccess chunk,
+            StructureManager structureManager, CallbackInfo callback,
+            @Share("ores") LocalRef<@Nullable OreAssembly> ores) {
+        OreAssembly assembly = ores.get();
+        if (assembly != null) {
+            assembly.placeLaterIn(chunk);
+        }
     }
 }

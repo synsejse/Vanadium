@@ -14,6 +14,7 @@ import net.minecraft.world.level.chunk.ChunkGenerator;
 import net.minecraft.world.level.levelgen.NoiseBasedChunkGenerator;
 import net.minecraft.world.level.levelgen.WorldGenerationContext;
 import net.minecraft.world.level.levelgen.feature.OreFeature;
+import net.minecraft.world.level.levelgen.placement.PlacedFeature;
 import net.minecraft.world.level.levelgen.placement.PlacementContext;
 
 import java.util.List;
@@ -25,8 +26,8 @@ import java.util.function.Consumer;
  * from the seed and the biomes alone, and each chunk decides about its own blocks from its own terrain. So it makes no
  * difference which of two chunks comes first, and no chunk writes to another one.
  *
- * <p>The ores are applied in vanilla's order, and the veins of one ore by the chunk that they start in, from west to
- * east and then from north to south. Any thread, one object per thread.
+ * <p>The ores are applied in vanilla's order, by step and then by index, and the veins of one ore by the chunk that
+ * they start in, from west to east and then from north to south. Any thread, one object per thread.
  */
 public final class OreAssembly {
     private static final int CHUNKS_AROUND = 3 * 3;
@@ -70,8 +71,9 @@ public final class OreAssembly {
         if (generator.getClass() != NoiseBasedChunkGenerator.class) {
             return OreCatalogue.EMPTY;
         }
-        return OreCatalogue.of(featuresPerStep, level.registryAccess().lookupOrThrow(Registries.BIOME),
-                new WorldGenerationContext(generator, level));
+        return OreCatalogue.of(featuresPerStep,
+                OreCatalogue.laterOres(level.registryAccess().lookupOrThrow(Registries.PLACED_FEATURE)),
+                level.registryAccess().lookupOrThrow(Registries.BIOME), new WorldGenerationContext(generator, level));
     }
 
     /** Only reads the chunk, whose terrain has to be finished. */
@@ -94,6 +96,10 @@ public final class OreAssembly {
         }
 
         for (OreCatalogue.Ore ore : this.catalogue.ores()) {
+            if (ore.step() == OreCatalogue.LATER_STEP) {
+                draft.startLaterStep();
+            }
+
             OreFeature feature = ore.feature();
             Consumer<BlockPos> chunks = ore.veinsOf(context, random, (origin, veinSeed) -> {
                 if (draft.isReached(origin, feature.size()) && this.hasOre(origin, ore)) {
@@ -101,7 +107,7 @@ public final class OreAssembly {
                 }
             });
             for (int i = 0; i < CHUNKS_AROUND; i++) {
-                random.setFeatureSeed(seeds[i], ore.index(), OreCatalogue.STEP);
+                random.setFeatureSeed(seeds[i], ore.index(), ore.step());
                 chunks.accept(origins[i]);
             }
         }
@@ -120,14 +126,42 @@ public final class OreAssembly {
     }
 
     /**
-     * Places the ores before all other features of the chunk. One that was saved after its terrain, by vanilla or by
-     * us, has no layer and gets one here. On the thread that decorates the chunk.
+     * Places the ores before all other features of the chunk, except those of the later step, which stay in its layer.
+     * One that was saved after its terrain, by vanilla or by us, has no layer and gets one here. On the thread that
+     * decorates the chunk.
      */
     public void placeIn(ChunkAccess chunk) {
         OreLayerAccess access = (OreLayerAccess) chunk;
         OreLayer decided = access.vanadium$oreLayer();
         OreLayer layer = decided == null ? this.assemble(chunk) : decided;
-        access.vanadium$setOreLayer(null);
+        access.vanadium$setOreLayer(layer.hasLaterOres() ? layer : null);
         layer.placeIn(chunk.getSections());
+    }
+
+    /**
+     * Places the ores that {@link #placeIn} has left, or nothing if there are none any more. Vanilla's basalt and
+     * blackstone blobs, fortresses and others have changed the chunk by then, and what they put there stays. On the
+     * thread that decorates the chunk.
+     */
+    public void placeLaterIn(ChunkAccess chunk) {
+        OreLayerAccess access = (OreLayerAccess) chunk;
+        OreLayer layer = access.vanadium$oreLayer();
+        if (layer == null) {
+            return;
+        }
+        access.vanadium$setOreLayer(null);
+        layer.placeLaterIn(chunk.getSections());
+    }
+
+    /**
+     * For each feature, when vanilla gets to it. The first ore of the later step brings all ores of that step.
+     *
+     * @return whether vanilla must not place it
+     */
+    public boolean placesInstead(PlacedFeature feature, ChunkAccess chunk) {
+        if (this.catalogue.isLater(feature)) {
+            this.placeLaterIn(chunk);
+        }
+        return this.catalogue.owns(feature);
     }
 }

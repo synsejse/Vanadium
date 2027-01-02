@@ -7,6 +7,9 @@ import com.synsenetwork.vanadium.live.TickedChecks;
 import net.fabricmc.api.DedicatedServerModInitializer;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.world.level.Level;
+
+import java.util.Objects;
 
 /** Live checks of v3 in a world with vanilla's terrain, without clients; packaged only by {@code terrainJar}. */
 public final class ServerTerrainChecks implements DedicatedServerModInitializer {
@@ -34,7 +37,9 @@ public final class ServerTerrainChecks implements DedicatedServerModInitializer 
             StructureReferenceChecks references = new StructureReferenceChecks(server.overworld());
             StructureLocateChecks locate = new StructureLocateChecks(server);
             DecorationChecks decoration = new DecorationChecks(server.overworld());
+            NetherOreChecks netherOres = new NetherOreChecks(Objects.requireNonNull(server.getLevel(Level.NETHER)));
             TickedChecks checks = new TickedChecks(server, () -> {
+                netherOres.removeTickets();
                 decoration.removeTickets();
                 starts.release();
                 references.release();
@@ -50,6 +55,7 @@ public final class ServerTerrainChecks implements DedicatedServerModInitializer 
             carvers.schedule(checks);
             rings.schedule(checks);
             decoration.schedule(checks);
+            netherOres.schedule(checks);
             overworld.schedule(checks);
             new StructureChecks(server).schedule(checks);
             new EndCityChecks(server).schedule(checks);

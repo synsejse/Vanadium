@@ -85,7 +85,7 @@ V3 has its own entry point and resources in `src/v3/` and its tests in `src/v3Te
   `StructureStarts` checks candidate chunks. `StartCreation` sends a worker's result to the dispatcher.
   `StructureReferences` checks their published bounds. The dispatcher installs references on the receiving chunk.
 - `decoration/` in `src/v3/java/`: `OreAssembly` computes veins from a 3 × 3 area for one destination.
-  The destination's `OreLayer` holds its changes until decoration begins.
+  The destination's `OreLayer` holds its changes for the Overworld and Nether decoration steps.
 - `due/` in `src/v3/java/`: `DueTicks` connects the level's block or fluid ticks to `DueQueues`.
   `DueColumn` seals arrivals into a `DueRun`. A worker can order it before the host needs it.
 - `randomtick/` in `src/v3/java/`: `DrawTurn` chooses locations in one chunk. `TickColumns` gives chunks

@@ -990,7 +990,7 @@ In that test v2 uses less CPU and answers players sooner. The
 | `palette`     | Packing section blocks and biomes for vanilla chunk saves.                                                                         |
 | `blending`    | Old terrain searches and the biome and terrain steps waiting for them.                                                             |
 | `interest`    | Viewer counts by tracked chunk, with range checks for players and passengers.                                                      |
-| `decoration`  | Ordinary ore proposals and the layer of changes for one chunk's own terrain.                                                       |
+| `decoration`  | Overworld and Nether ore proposals and the layer of changes for one chunk's own terrain.                                           |
 | `demand`      | Player loading and spawning distances, one source per occupied chunk and changes to loading tickets.                               |
 | `streaming`   | Shared section bytes for chunk batches and refusal of stale encodings.                                                             |
 | `combat`      | Survival strikes, their participants and the recheck of a blow at landing.                                                         |
@@ -1164,21 +1164,25 @@ can move later during placement. The search uses the horizontal extent of the or
 Minecraft's order. The dispatcher installs the references and still manages the placement of blocks.
 An empty result needs no installation.
 
-`OreAssembly` computes ordinary Overworld veins for a single destination. It uses the seed, feature
-index and biome cells of the nine possible origins. Its private `OreRandom` computes the two scales
+`OreAssembly` computes ordinary Overworld and Nether veins for one destination. It uses the seed,
+decoration step, feature index and biome cells of the nine possible origins. Its private `OreRandom` computes the two scales
 once. Reseeding discards the spare Gaussian so counts from data packs cannot depend on a previous
 chunk. Each block goes to the first matching replacement in feature order, then by origin x and z
 and finally by placement within the origin.
 
-The layer is built after the chunk's terrain and applied before its other features, skipping blocks
-that changed. It stays out of saves. A chunk loaded at the terrain step can compute the layer again.
+The layer is built after the chunk's terrain. The Overworld deposits go in before other features.
+The Nether part waits until the first eligible deposit in the later decoration step. It covers
+magma, soul sand, gravel, blackstone, gold and quartz, including the two variants for basalt deltas.
+It skips blocks that changed in the meantime, for example during fortress placement. Gold and quartz
+can prevent a closed lava spring from forming. The layer stays out of saves. A chunk loaded at the terrain step can compute it again.
 Assembly can run on the generation dispatcher if its terrain job has already finished.
 
 This changes ore placement. Biome checks use unblurred cells. Air across the border does not count
 toward exposure. Other features, including structures, can overwrite ores. A chunk saved between
 steps can already contain a neighbour's edits. A seam with vanilla decoration can have extra or
 partial veins. The supported features also include some rock, gravel, clay and dirt deposits.
-The Nether, infested stone, disks, lakes, trees and structures still use Minecraft's placement.
+Ancient debris, basalt blobs, infested stone, disks, lakes, trees and structures still use Minecraft's
+placement. Where they reach across a border, generation order can still affect the finished blocks.
 
 Minecraft still owns the generation functions, most continuations, status dependencies, most
 features and lighting during generation. Jobs operate on chunks under construction and may acquire

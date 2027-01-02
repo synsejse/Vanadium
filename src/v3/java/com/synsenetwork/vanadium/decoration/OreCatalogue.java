@@ -4,7 +4,11 @@ import it.unimi.dsi.fastutil.objects.Reference2ObjectMap;
 import it.unimi.dsi.fastutil.objects.Reference2ObjectMaps;
 import it.unimi.dsi.fastutil.objects.Reference2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet;
+import it.unimi.dsi.fastutil.objects.ReferenceSet;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.HolderGetter;
+import net.minecraft.data.worldgen.placement.OrePlacements;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.biome.BiomeGenerationSettings;
@@ -28,12 +32,12 @@ import org.apache.logging.log4j.Logger;
 import java.util.ArrayList;
 import java.util.BitSet;
 import java.util.List;
-import java.util.Set;
 import java.util.function.Consumer;
 
 /**
  * The ores of a generator that {@link OreAssembly} places instead of vanilla. Those are the features of vanilla's step
- * for ores whose veins are found without a look at the terrain. All others stay vanilla's.
+ * for ores whose veins are found without a look at the terrain, and the Nether's own ores of that kind, which have a
+ * later step. All others stay vanilla's, such as ancient debris, which only lies where no air is next to it.
  *
  * <p>It also knows which biomes have which ore. Vanilla collects a biome's features when it is first asked, under a
  * lock, and then hashes the whole placement of an ore for each vein. Nothing here belongs to one level, so levels may
@@ -42,8 +46,16 @@ import java.util.function.Consumer;
 public final class OreCatalogue {
     private static final Logger LOGGER = LogManager.getLogger("Vanadium");
 
-    /** Of the features that are considered. Nether ores and infested stone have a later one. */
+    /** All features of this one are considered. */
     static final int STEP = GenerationStep.Decoration.UNDERGROUND_ORES.ordinal();
+
+    /** Of this one only {@link #laterOres}. It also has infested stone, and features that look at the terrain. */
+    static final int LATER_STEP = GenerationStep.Decoration.UNDERGROUND_DECORATION.ordinal();
+
+    private static final List<ResourceKey<PlacedFeature>> NETHER_ORES = List.of(OrePlacements.ORE_MAGMA,
+            OrePlacements.ORE_SOUL_SAND, OrePlacements.ORE_GRAVEL_NETHER, OrePlacements.ORE_BLACKSTONE,
+            OrePlacements.ORE_GOLD_NETHER, OrePlacements.ORE_QUARTZ_NETHER, OrePlacements.ORE_GOLD_DELTAS,
+            OrePlacements.ORE_QUARTZ_DELTAS);
 
     static final OreCatalogue EMPTY = new OreCatalogue(List.of(), Reference2ObjectMaps.emptyMap());
 
@@ -61,10 +73,13 @@ public final class OreCatalogue {
     }
 
     /**
-     * @param index     vanilla's within the step, which its random numbers and the order of the ores come from
+     * @param step      {@link #STEP} or {@link #LATER_STEP}
+     * @param index     vanilla's within the step. Both go into its random numbers and the order of the ores.
+     * @param position  in {@link #ores()}. Two steps may have ores with the same index.
      * @param placement without the check of the biome, which comes last
      */
-    record Ore(int index, PlacedFeature placed, OreFeature feature, List<PlacementStep> placement) {
+    record Ore(int step, int index, int position, PlacedFeature placed, OreFeature feature,
+            List<PlacementStep> placement) {
         /**
          * Takes the origins of chunks and proposes the veins of each before it returns. One serves for all chunks of
          * an assembly, so that no vein needs a callback of its own.
@@ -83,45 +98,61 @@ public final class OreCatalogue {
     }
 
     private final List<Ore> ores;
-    private final Set<PlacedFeature> placed = new ReferenceOpenHashSet<>();
+    private final Reference2ObjectMap<PlacedFeature, Ore> oresByFeature = new Reference2ObjectOpenHashMap<>();
 
-    /** By biome: the {@link Ore#index} of each ore that it has. */
+    /** By biome: the {@link Ore#position} of each ore that it has. */
     private final Reference2ObjectMap<Biome, BitSet> oresByBiome;
 
     private OreCatalogue(List<Ore> ores, Reference2ObjectMap<Biome, BitSet> oresByBiome) {
         this.ores = List.copyOf(ores);
         this.oresByBiome = oresByBiome;
         for (Ore ore : ores) {
-            this.placed.add(ore.placed);
+            this.oresByFeature.put(ore.placed, ore);
         }
+    }
+
+    /** The ores to consider in {@link #LATER_STEP}. A data pack may have changed them or taken them out. */
+    static ReferenceSet<PlacedFeature> laterOres(HolderGetter<PlacedFeature> features) {
+        ReferenceSet<PlacedFeature> ores = new ReferenceOpenHashSet<>();
+        for (ResourceKey<PlacedFeature> key : NETHER_ORES) {
+            features.get(key).ifPresent(feature -> ores.add(feature.value()));
+        }
+        return ores;
     }
 
     /**
      * On the thread that decorates the level's chunks.
      *
      * @param featuresPerStep vanilla's order for this generator
+     * @param laterOres       the only features of {@link #LATER_STEP} that are considered
      * @param biomes          all that a chunk can have. Blending and older saves bring some that the generator hasn't.
      * @param heights         of the level, only to warn of ranges that are empty there
      */
-    static OreCatalogue of(List<FeatureSorter.StepFeatureData> featuresPerStep, Iterable<Biome> biomes,
-            WorldGenerationContext heights) {
-        if (featuresPerStep.size() <= STEP) {
-            return EMPTY;
-        }
-
+    static OreCatalogue of(List<FeatureSorter.StepFeatureData> featuresPerStep,
+            ReferenceSet<PlacedFeature> laterOres, Iterable<Biome> biomes, WorldGenerationContext heights) {
         List<Ore> ores = new ArrayList<>();
-        List<PlacedFeature> features = featuresPerStep.get(STEP).features();
-        for (int index = 0; index < features.size(); index++) {
-            PlacedFeature placed = features.get(index);
-            if (isSupported(placed) && !isInAnotherStep(placed, featuresPerStep)) {
-                List<PlacementStep> placement = new ArrayList<>();
-                for (PlacementModifier modifier : placed.placement().subList(0, placed.placement().size() - 1)) {
-                    placement.add(step(modifier, heights));
+        for (int step = STEP; step <= LATER_STEP && step < featuresPerStep.size(); step++) {
+            List<PlacedFeature> features = featuresPerStep.get(step).features();
+            for (int index = 0; index < features.size(); index++) {
+                PlacedFeature placed = features.get(index);
+                if (step == LATER_STEP && !laterOres.contains(placed)) {
+                    continue;
                 }
-                ores.add(new Ore(index, placed, (OreFeature) placed.feature().value(), List.copyOf(placement)));
+                if (isSupported(placed) && !isInAnotherStep(placed, step, featuresPerStep)) {
+                    ores.add(new Ore(step, index, ores.size(), placed, (OreFeature) placed.feature().value(),
+                            placementSteps(placed, heights)));
+                }
             }
         }
         return ores.isEmpty() ? EMPTY : new OreCatalogue(ores, oresByBiome(ores, biomes));
+    }
+
+    private static List<PlacementStep> placementSteps(PlacedFeature placed, WorldGenerationContext heights) {
+        List<PlacementStep> placement = new ArrayList<>();
+        for (PlacementModifier modifier : placed.placement().subList(0, placed.placement().size() - 1)) {
+            placement.add(step(modifier, heights));
+        }
+        return List.copyOf(placement);
     }
 
     private static PlacementStep step(PlacementModifier modifier, WorldGenerationContext heights) {
@@ -145,13 +176,13 @@ public final class OreCatalogue {
         Reference2ObjectMap<Biome, BitSet> oresByBiome = new Reference2ObjectOpenHashMap<>();
         for (Biome biome : biomes) {
             BiomeGenerationSettings settings = biome.getGenerationSettings();
-            BitSet indexes = new BitSet();
+            BitSet positions = new BitSet(ores.size());
             for (Ore ore : ores) {
                 if (settings.hasFeature(ore.placed)) {
-                    indexes.set(ore.index);
+                    positions.set(ore.position);
                 }
             }
-            oresByBiome.put(biome, indexes);
+            oresByBiome.put(biome, positions);
         }
         return oresByBiome;
     }
@@ -190,31 +221,39 @@ public final class OreCatalogue {
     }
 
     /** Vanilla is asked by feature alone whether to place one, so the other step would lose it. */
-    private static boolean isInAnotherStep(PlacedFeature placed, List<FeatureSorter.StepFeatureData> featuresPerStep) {
+    private static boolean isInAnotherStep(PlacedFeature placed, int ownStep,
+            List<FeatureSorter.StepFeatureData> featuresPerStep) {
         for (int step = 0; step < featuresPerStep.size(); step++) {
-            if (step != STEP && featuresPerStep.get(step).features().contains(placed)) {
+            if (step != ownStep && featuresPerStep.get(step).features().contains(placed)) {
                 return true;
             }
         }
         return false;
     }
 
+    /** By step, and within one by index. */
     List<Ore> ores() {
         return this.ores;
     }
 
     /** Whether the biome lets one of these ores start in it. Any thread. */
     boolean hasOre(Biome biome, Ore ore) {
-        BitSet indexes = this.oresByBiome.get(biome);
-        if (indexes == null) {
+        BitSet positions = this.oresByBiome.get(biome);
+        if (positions == null) {
             throw new IllegalArgumentException("the biome is not in the registry of the server");
         }
-        return indexes.get(ore.index);
+        return positions.get(ore.position);
     }
 
     /** Whether vanilla must not place it in any chunk. */
     public boolean owns(PlacedFeature feature) {
-        return this.placed.contains(feature);
+        return this.oresByFeature.containsKey(feature);
+    }
+
+    /** Whether it is one of these ores and has the later step. */
+    boolean isLater(PlacedFeature feature) {
+        Ore ore = this.oresByFeature.get(feature);
+        return ore != null && ore.step == LATER_STEP;
     }
 
     public boolean isEmpty() {

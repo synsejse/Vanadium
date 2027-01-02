@@ -1,11 +1,13 @@
 package com.synsenetwork.vanadium.decoration;
 
+import it.unimi.dsi.fastutil.objects.ReferenceSet;
 import net.minecraft.SharedConstants;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.data.registries.VanillaRegistries;
+import net.minecraft.data.worldgen.placement.NetherPlacements;
 import net.minecraft.data.worldgen.placement.OrePlacements;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.Bootstrap;
@@ -17,11 +19,11 @@ import net.minecraft.world.level.biome.BiomeGenerationSettings;
 import net.minecraft.world.level.biome.BiomeSpecialEffects;
 import net.minecraft.world.level.biome.FeatureSorter;
 import net.minecraft.world.level.biome.MultiNoiseBiomeSource;
+import net.minecraft.world.level.biome.MultiNoiseBiomeSourceParameterList;
 import net.minecraft.world.level.biome.MultiNoiseBiomeSourceParameterLists;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.levelgen.SingleThreadedRandomSource;
 import net.minecraft.world.level.levelgen.VerticalAnchor;
-import net.minecraft.world.level.levelgen.WorldGenerationContext;
 import net.minecraft.world.level.levelgen.WorldgenRandom;
 import net.minecraft.world.level.levelgen.XoroshiroRandomSource;
 import net.minecraft.world.level.levelgen.feature.Feature;
@@ -38,6 +40,7 @@ import net.minecraft.world.level.levelgen.structure.templatesystem.BlockMatchTes
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -46,6 +49,7 @@ import java.util.function.Consumer;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -78,28 +82,37 @@ final class OreCatalogueTest {
     }
 
     private static Biome biome(PlacedFeature... ores) {
+        return biome(OreCatalogue.STEP, ores);
+    }
+
+    private static Biome biome(int step, PlacedFeature... ores) {
         BiomeGenerationSettings.PlainBuilder settings = new BiomeGenerationSettings.PlainBuilder();
         for (PlacedFeature ore : ores) {
-            settings.addFeature(OreCatalogue.STEP, Holder.direct(ore));
+            settings.addFeature(step, Holder.direct(ore));
         }
         return new Biome.BiomeBuilder().temperature(0.5F).downfall(0.5F)
                 .specialEffects(new BiomeSpecialEffects.Builder().waterColor(0).build())
                 .generationSettings(settings.build()).build();
     }
 
-    /** With these in the step for ores and one in the step after it. */
+    /** With these in the step for ores and one in the step after it, which is not among the Nether's ores. */
     private static OreCatalogue catalogue(PlacedFeature later, PlacedFeature... features) {
         return catalogue(List.of(), later, features);
     }
 
     private static OreCatalogue catalogue(List<Biome> biomes, PlacedFeature later, PlacedFeature... features) {
+        return OreCatalogue.of(steps(List.of(features), List.of(later)), ReferenceSet.of(), biomes, null);
+    }
+
+    /** All steps up to the later one. Those before the one for ores are empty. */
+    private static List<FeatureSorter.StepFeatureData> steps(List<PlacedFeature> ores, List<PlacedFeature> later) {
         List<FeatureSorter.StepFeatureData> steps = new ArrayList<>();
         for (int step = 0; step < OreCatalogue.STEP; step++) {
             steps.add(step(List.of()));
         }
-        steps.add(step(List.of(features)));
-        steps.add(step(List.of(later)));
-        return OreCatalogue.of(steps, biomes, null);
+        steps.add(step(ores));
+        steps.add(step(later));
+        return steps;
     }
 
     private static FeatureSorter.StepFeatureData step(List<PlacedFeature> features) {
@@ -149,7 +162,58 @@ final class OreCatalogueTest {
 
     @Test
     void aGeneratorWithoutTheStepHasNoOres() {
-        assertTrue(OreCatalogue.of(List.of(), List.of(), null).isEmpty());
+        assertTrue(OreCatalogue.of(List.of(), ReferenceSet.of(), List.of(), null).isEmpty());
+    }
+
+    /** Infested stone is an ordinary ore in the same step as the Nether's. */
+    @Test
+    void ofTheLaterStepOnlyNamedOresAreTaken() {
+        PlacedFeature unnamed = ordinaryOre(3);
+        PlacedFeature scattered = placed(new ScatteredOreFeature(new BlockMatchTest(Blocks.STONE),
+                Blocks.IRON_ORE.defaultBlockState(), 9, 1.0F), InSquarePlacement.spread(), HEIGHT, BiomeFilter.biome());
+        PlacedFeature named = ordinaryOre(4);
+        PlacedFeature both = ordinaryOre(5);
+        PlacedFeature early = ordinaryOre(6);
+
+        OreCatalogue catalogue = OreCatalogue.of(
+                steps(List.of(both, early), List.of(unnamed, scattered, both, named)),
+                ReferenceSet.of(scattered, both, named), List.of(), null);
+        assertEquals(List.of(early, named), catalogue.ores().stream().map(OreCatalogue.Ore::placed).toList());
+        assertEquals(List.of(OreCatalogue.STEP, OreCatalogue.LATER_STEP),
+                catalogue.ores().stream().map(OreCatalogue.Ore::step).toList());
+        assertEquals(List.of(1, 3), catalogue.ores().stream().map(OreCatalogue.Ore::index).toList());
+
+        assertTrue(catalogue.owns(named) && catalogue.isLater(named));
+        assertTrue(catalogue.owns(early) && !catalogue.isLater(early));
+        for (PlacedFeature vanillas : List.of(unnamed, scattered, both)) {
+            assertFalse(catalogue.owns(vanillas) || catalogue.isLater(vanillas));
+        }
+    }
+
+    /** Both are the first of their step. Neither the biomes nor the random numbers may take one for the other. */
+    @Test
+    void oresWithTheSameIndexInTwoStepsStayApart() {
+        PlacedFeature early = ordinaryOre(40);
+        PlacedFeature later = ordinaryOre(41);
+        Biome withEarly = biome(early);
+        Biome withLater = biome(OreCatalogue.LATER_STEP, later);
+        OreCatalogue catalogue = OreCatalogue.of(steps(List.of(early), List.of(later)), ReferenceSet.of(later),
+                List.of(withEarly, withLater), null);
+        assertEquals(List.of(0, 0), catalogue.ores().stream().map(OreCatalogue.Ore::index).toList());
+        assertEquals(List.of(true, false), oresOf(catalogue, withEarly));
+        assertEquals(List.of(false, true), oresOf(catalogue, withLater));
+
+        BlockPos chunk = new BlockPos(-16, -64, 0);
+        OreRandom random = new OreRandom(5);
+        List<List<Vein>> veins = new ArrayList<>();
+        for (OreCatalogue.Ore ore : catalogue.ores()) {
+            assertVeinsAreVanillas(ore, 5, List.of(chunk, BlockPos.ZERO));
+            List<Vein> ofOre = new ArrayList<>();
+            random.setFeatureSeed(random.decorationSeed(chunk.getX(), chunk.getZ()), ore.index(), ore.step());
+            ore.veinsOf(null, random, (origin, seed) -> ofOre.add(new Vein(origin, seed))).accept(chunk);
+            veins.add(ofOre);
+        }
+        assertTrue(Collections.disjoint(veins.getFirst(), veins.getLast()));
     }
 
     /** Vanilla compares features by what is in them, so a biome has an ore that equals one of its own, too. */
@@ -180,13 +244,9 @@ final class OreCatalogueTest {
     void theOverworldsBiomesKeepTheirOres() {
         HolderLookup.Provider registries = VanillaRegistries.createWorldLookup();
         List<Biome> biomes = registries.lookupOrThrow(Registries.BIOME).listElements().map(Holder::value).toList();
-        MultiNoiseBiomeSource source = MultiNoiseBiomeSource.createFromPreset(
-                registries.lookupOrThrow(Registries.MULTI_NOISE_BIOME_SOURCE_PARAMETER_LIST)
-                        .getOrThrow(MultiNoiseBiomeSourceParameterLists.OVERWORLD));
-        List<FeatureSorter.StepFeatureData> featuresPerStep = FeatureSorter.buildFeaturesPerStep(
-                List.copyOf(source.possibleBiomes()), biome -> biome.value().getGenerationSettings().features(), true);
-        WorldGenerationContext heights = OreHeightTest.overworldHeights(registries, -64, 384);
-        OreCatalogue catalogue = OreCatalogue.of(featuresPerStep, biomes, heights);
+        MultiNoiseBiomeSource source = biomeSource(registries, MultiNoiseBiomeSourceParameterLists.OVERWORLD);
+        OreCatalogue catalogue = catalogue(registries, source, biomes);
+        assertTrue(catalogue.ores().stream().allMatch(ore -> ore.step() == OreCatalogue.STEP));
 
         assertTrue(source.possibleBiomes().size() < biomes.size(), "no biome is from another level");
         for (ResourceKey<PlacedFeature> key : List.of(OrePlacements.ORE_DIRT, OrePlacements.ORE_IRON_UPPER,
@@ -195,6 +255,57 @@ final class OreCatalogueTest {
         }
         assertFalse(catalogue.owns(placed(registries, OrePlacements.ORE_INFESTED)));
 
+        assertBiomesKeepTheirOres(catalogue, biomes);
+    }
+
+    /** All that are ordinary veins, with vanilla's index among the other features of their step. */
+    @Test
+    void theNethersBiomesKeepTheirOres() {
+        HolderLookup.Provider registries = VanillaRegistries.createWorldLookup();
+        List<Biome> biomes = registries.lookupOrThrow(Registries.BIOME).listElements().map(Holder::value).toList();
+        MultiNoiseBiomeSource source = biomeSource(registries, MultiNoiseBiomeSourceParameterLists.NETHER);
+        OreCatalogue catalogue = catalogue(registries, source, biomes);
+
+        List<ResourceKey<PlacedFeature>> ours = List.of(OrePlacements.ORE_MAGMA, OrePlacements.ORE_SOUL_SAND,
+                OrePlacements.ORE_GRAVEL_NETHER, OrePlacements.ORE_BLACKSTONE, OrePlacements.ORE_GOLD_NETHER,
+                OrePlacements.ORE_QUARTZ_NETHER, OrePlacements.ORE_GOLD_DELTAS, OrePlacements.ORE_QUARTZ_DELTAS);
+        for (ResourceKey<PlacedFeature> key : ours) {
+            assertTrue(catalogue.isLater(placed(registries, key)), () -> "vanilla places " + key.identifier());
+        }
+        assertEquals(ours.size(), catalogue.ores().size());
+        for (ResourceKey<PlacedFeature> key : List.of(OrePlacements.ORE_ANCIENT_DEBRIS_LARGE,
+                OrePlacements.ORE_ANCIENT_DEBRIS_SMALL, NetherPlacements.BASALT_BLOBS,
+                NetherPlacements.BLACKSTONE_BLOBS, NetherPlacements.GLOWSTONE, NetherPlacements.SPRING_CLOSED)) {
+            assertFalse(catalogue.owns(placed(registries, key)), () -> "nobody places " + key.identifier());
+        }
+
+        List<PlacedFeature> step = featuresPerStep(source).get(OreCatalogue.LATER_STEP).features();
+        for (OreCatalogue.Ore ore : catalogue.ores()) {
+            assertSame(ore.placed(), step.get(ore.index()));
+        }
+        assertBiomesKeepTheirOres(catalogue, biomes);
+    }
+
+    private static MultiNoiseBiomeSource biomeSource(HolderLookup.Provider registries,
+            ResourceKey<MultiNoiseBiomeSourceParameterList> preset) {
+        return MultiNoiseBiomeSource.createFromPreset(
+                registries.lookupOrThrow(Registries.MULTI_NOISE_BIOME_SOURCE_PARAMETER_LIST).getOrThrow(preset));
+    }
+
+    private static List<FeatureSorter.StepFeatureData> featuresPerStep(MultiNoiseBiomeSource source) {
+        return FeatureSorter.buildFeaturesPerStep(List.copyOf(source.possibleBiomes()),
+                biome -> biome.value().getGenerationSettings().features(), true);
+    }
+
+    /** As for a level, whose heights only matter for a warning. */
+    private static OreCatalogue catalogue(HolderLookup.Provider registries, MultiNoiseBiomeSource source,
+            List<Biome> biomes) {
+        return OreCatalogue.of(featuresPerStep(source),
+                OreCatalogue.laterOres(registries.lookupOrThrow(Registries.PLACED_FEATURE)), biomes,
+                OreHeightTest.overworldHeights(registries, -64, 384));
+    }
+
+    private static void assertBiomesKeepTheirOres(OreCatalogue catalogue, List<Biome> biomes) {
         int present = 0;
         int missing = 0;
         for (Biome biome : biomes) {
@@ -271,12 +382,12 @@ final class OreCatalogueTest {
         for (BlockPos chunk : chunks) {
             WorldgenRandom vanillas = new WorldgenRandom(new XoroshiroRandomSource(0));
             vanillas.setFeatureSeed(vanillas.setDecorationSeed(worldSeed, chunk.getX(), chunk.getZ()), ore.index(),
-                    OreCatalogue.STEP);
+                    ore.step());
             List<Vein> expected = new ArrayList<>();
             addVanillasVeins(placement.subList(0, placement.size() - 1), vanillas, chunk, expected);
 
             actual.clear();
-            random.setFeatureSeed(random.decorationSeed(chunk.getX(), chunk.getZ()), ore.index(), OreCatalogue.STEP);
+            random.setFeatureSeed(random.decorationSeed(chunk.getX(), chunk.getZ()), ore.index(), ore.step());
             veins.accept(chunk);
             assertEquals(expected, actual, () -> "ore " + ore.index() + " in the chunk at " + chunk);
             count += expected.size();

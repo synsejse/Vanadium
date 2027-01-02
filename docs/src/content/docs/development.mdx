@@ -504,6 +504,9 @@ It assembles the pieces directly. Generating cities in the End itself remains a 
 `OreDraftTest` and `OreVeinTest` check which blocks each side of a border receives, in both orders.
 `DecorationChecks` compares four decisions with another assembly, unloads one pair between terrain
 and features and checks iron, copper and redstone in finished chunks and after a reload.
+`NetherOreChecks` compares decisions at two borders across x = 0. It reloads two chunks before
+decoration and checks all four after generation and another reload. Quartz and gold must appear
+only where the layer planned them.
 
 `ChunkFilesTest` checks reads during writes, failed encoders, writes and flushes, closing, external
 chunks and damaged files. With an encoder held, its own reads wait while other chunks of the same
